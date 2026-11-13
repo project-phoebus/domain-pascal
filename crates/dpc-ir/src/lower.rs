@@ -10534,6 +10534,12 @@ fn word_sign_field(p: &Program, e: &SExpr, addr: &Addr, field: BitField, ty: Sca
         || !(field.shift == 7 || absolute)
         || matches!(addr, Addr::Volatile { .. })
         || (byte_aligned(p, base) && even(p, base) != Some(true))
+        // A record with no byte after this one (a `[byte]` packed record,
+        // ref 3.15.5; reference-clarifications 52) has no word to read:
+        // `tst.b` of its byte.  Reported, not checked here: the DOMAIN C
+        // compiler's print_tree_ref (cc.m68k 0x07FA44) `tst.b (A2); bpl`
+        // (bead domain-pascal-338r, domain-c's gap 49).
+        || p.types.size(base.ty) < b.bit / 8 + 2
     {
         return field;
     }

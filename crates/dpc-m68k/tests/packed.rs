@@ -866,3 +866,27 @@ fn negative_values_are_masked() {
     assert_eq!(record_bits(&m), 7u128 << (128 - 8));
     let _ = GW;
 }
+
+/// The top bit of a `[byte]` packed record (ref 3.15.5;
+/// reference-clarifications 52) is tested in its byte: the record has no
+/// second byte to read as a word.  Reported, not checked here: the DOMAIN
+/// C compiler's print_tree_ref (cc.m68k 0x07FA44) `tst.b (A2); bpl` (bead
+/// domain-pascal-338r, domain-c's gap 49).
+#[test]
+fn byte_record_top_bit_tested_in_its_byte() {
+    let src = "module m;
+type
+  fl_t = packed record rewritten, f6, f5, f4, f3, f2, f1, f0: boolean; end;
+  n_t = record flags: [byte] fl_t; more: [byte] fl_t; kind: integer; end;
+  p_t = ^n_t;
+var cnt: integer;
+procedure t(p: p_t);
+begin
+  if p^.flags.rewritten then cnt := 1;
+  if not p^.more.rewritten then cnt := 2;
+end;
+";
+    let lines = compile(src).unwrap();
+    let tests: Vec<&String> = lines.iter().filter(|l| l.starts_with("tst")).collect();
+    assert_eq!(tests, ["tst.b\t(%a0)", "tst.b\t(1,%a0)"], "{lines:?}");
+}

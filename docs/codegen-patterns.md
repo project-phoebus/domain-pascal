@@ -6972,6 +6972,11 @@ same `bset #c mod 8` on the member's byte).
     (0xE1206A `move.b (0x1,A3),(0x4,A2)`): no packed boolean of bit 15
     is tested `tst.b`.  The top bit of an odd byte, bit 7 of a word,
     stays `tst.b` (AST_$INVALIDATE 0xE066B2 `tst.b (185,A0); smi D0`).
+    So does the top bit of a `[byte]` packed record (ref 3.15.5;
+    reference-clarifications 52), which has no second byte: reported,
+    not checked here, the DOMAIN C compiler's print_tree_ref (cc.m68k
+    0x07FA44) `tst.b (A2); bpl` (bead domain-pascal-338r, domain-c's
+    gap 49; `crates/dpc-m68k/tests/packed.rs`).
     No `tst.l` of a packed boolean is seen: the top bit of a longword
     record is the first word's sign (the segment map entries, AST_$TOUCH
     0xE03214 `tst.w (A0)`, whose low 23 bits are merged with `andi.l
