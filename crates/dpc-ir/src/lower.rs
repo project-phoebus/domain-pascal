@@ -6944,13 +6944,20 @@ fn hidden_result_assignment(p: &Program, r: &Routine, s: &SStmt, value: &SExpr) 
             "a record function result assigned from a volatile or device record (ref              3.15.1-3.15.3) is",
         ));
     }
-    check_even(p, value)?;
+    // An array of char goes byte by byte, as an assignment of one does
+    // ([`byte_copy`]): reported, not the kernel, SR10.2 /lib/dblib's
+    // convert_name (0x10510 `moveq #31,D2; move.b (A1)+,(A2)+; dbf` for its
+    // 32-character result; bead domain-pascal-15kt).
+    let chars = byte_copy(p, res.ty) == ByteCopy::Chars && byte_copy(p, value.ty) == ByteCopy::Chars;
+    if !chars {
+        check_even(p, value)?;
+    }
     Ok(Stmt {
         kind: StmtKind::Copy {
             dst: var_addr(p, var, s.span)?,
             src: addr_of(p, value)?,
             bytes,
-            chars: false,
+            chars,
         },
         span: s.span,
     })

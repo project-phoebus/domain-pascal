@@ -5690,6 +5690,30 @@ fn partly_read_params(f: &Function) -> Vec<i32> {
             .iter()
             .find(|p| p.offset <= o && o < p.offset + p.ty.bytes() as i32)
     };
+    // The offsets inside a parameter passed by address to a value or `in`
+    // parameter (the low word of an integer32 to an `in integer`): the
+    // address is the slot's, which holds the parameter's value as long as
+    // the body does not assign it, so such a parameter may still be held
+    // in a register (reported, not the kernel: SR10.2 /lib/dblib's
+    // xptask_$tasking_enabled 0x12984 holds `pid` in D3 and passes `pea
+    // (10,fp)`; bead domain-pascal-15kt), as one passed whole is
+    // (MST_$TOUCH 0xE0DEFC).
+    let assigned = assigned_params(f);
+    let mut passed = Vec::new();
+    walk(&f.body, &mut |n| {
+        if let Node::Call(c) = n {
+            for a in &c.args {
+                if let Arg::Address {
+                    addr: Addr::Frame(o),
+                    writable: false,
+                    ..
+                } = a
+                {
+                    passed.push(*o);
+                }
+            }
+        }
+    });
     let mut out = Vec::new();
     walk(&f.body, &mut |n| {
         let hit = match n {
@@ -5705,7 +5729,9 @@ fn partly_read_params(f: &Function) -> Vec<i32> {
                 Addr::Frame(o) => owner(o),
                 _ => None,
             },
-            Node::Addr(Addr::Frame(o)) => owner(*o).filter(|p| p.offset != *o),
+            Node::Addr(Addr::Frame(o)) => owner(*o).filter(|p| {
+                p.offset != *o && !(passed.contains(o) && !assigned.contains(&p.offset))
+            }),
             _ => None,
         };
         if let Some(p) = hit {

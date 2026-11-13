@@ -47,8 +47,11 @@ addq.w #1,%d1
 dbf %d0,2b
 lea (-0x10,%fp),%a0
 movea.l (8,%fp),%a1
-move.l (%a0)+,(%a1)
-move.l (%a0)+,(4,%a1)
+moveq #7,%d0
+.balignw 4,0x2048
+10:
+move.b (%a0)+,(%a1)+
+dbf %d0,10b
 movem.l (-0x18,%fp),%d2-%d3
 unlk %fp
 rts
