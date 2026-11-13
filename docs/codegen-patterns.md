@@ -8928,6 +8928,14 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     (the 5.1 reading: a set in memory is narrowed to the part holding
     the bit, an integer is read whole):
     - `(x & 2^k) <> 0`/`= 0` of a register-held `x`: `btst #k,Dx`;
+    - of a `0..65535` word, which dpc-ir widens to a longword for the
+      `&`, with k < 16: the word itself, `move.w M,Dn; btst #k,Dn` (WIN
+      check_disk_status 0xE192AA `move.w (-0x1a,A6),D1; btst #11,D1`, its
+      `stat` a `pinteger` in ../source; `clr.l; move.w; btst` is not
+      seen; reported, not checked here: the DOMAIN C compiler's
+      evaluation_order_function, cc.a88k 0x2124A6 `btst #1,D4`; bead
+      domain-pascal-kqa2, domain-c's gap 51; driver test
+      `one_bit_test_of_a_widened_word`);
     - of a word or longword variable in memory: `move.<s> M,Dn; btst
       #k,Dn` at its own size, whatever k (tty_$i_put_chars 0xE1B01E
       `move.w (8,A0),D1; btst #5,D1; beq.s`, 0xE1B0E6 `move.l
@@ -8979,10 +8987,8 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   bit 7, 15 or 31 alone (no `btst #7`/`#15`/`#31`; a lead for bit 7 of
   a loaded word, 0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3; bpl`;
   bead domain-pascal-fhd4; dpc used to emit `btst #31` on a register);
-  a byte variable, and a `0..65535` variable with an integer mask, both
-  widened for the `&` by dpc-ir (`btst` on a byte in memory, or `clr.w;
-  move.b` first?  `clr.l; move.w; btst` is not seen; bead
-  domain-pascal-kqa2, and domain-pascal-9js for the width); a variable
+  a byte variable widened for the `&` by dpc-ir (`btst` on a byte in
+  memory, or `clr.w; move.b` first?  bead domain-pascal-kqa2); a variable
   in memory as a boolean value, `&` or `odd` (the `s<cc>` register:
   the loaded one at 0xE04C3C and 0xE5EC4A, another at 0xE02CD8,
   0xE052FE, 0xE70E98; bead domain-pascal-uwfe); a call's result (not

@@ -24668,6 +24668,19 @@ impl Selector {
                      memory, or `clr.w; move.b` first: not settled, bead domain-pascal-kqa2) is",
                 )?;
             }
+            // A bit below 16 of a word widened to a longword for the `&`
+            // (an unsigned word with an integer mask) is the word's own:
+            // tested in the word, `move.w; btst` (WIN's check_disk_status
+            // 0xE192AA `move.w (-0x1a,A6),D1; btst #11,D1`, its `stat` a
+            // `pinteger` in ../source; reported, not checked here: the
+            // DOMAIN C compiler's evaluation_order_function, cc.a88k
+            // 0x2124A6 `btst #1,D4` on a 0..65535 it zero-extends for a
+            // call at 0x2124CC; bead domain-pascal-kqa2, domain-c's gap 51).
+            Expr::Convert { value, .. }
+                if value.ty().width == Width::Word && x.ty().width == Width::Long && k < 16 =>
+            {
+                return self.one_bit_test(value, k);
+            }
             Expr::Convert { .. } => {
                 best_effort(
                     self.span,

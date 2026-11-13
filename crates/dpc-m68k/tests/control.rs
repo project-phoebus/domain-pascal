@@ -1356,6 +1356,17 @@ end;
 /// bit 7, 15 or 31 (no `btst #7`/`#15`/`#31` in compiled code), a byte
 /// variable in memory, a variable in memory as a boolean value (`&` or
 /// `odd`), a call's result, a widened value.
+/// A bit below 16 of an unsigned word widened for the `&` is tested in the
+/// word (WIN's check_disk_status 0xE192AA `move.w (-0x1a,A6),D1; btst
+/// #11,D1`; bead domain-pascal-kqa2, domain-c's gap 51).
+#[test]
+fn one_bit_test_of_a_widened_word() {
+    assert_eq!(
+        body("procedure t; begin if (u & 4) <> 0 then r := 0; end;"),
+        ["move.w\t(U).l,%d0", "btst\t#2,%d0", "beq.s\t1f", "clr.w\t(R).l", "1:"]
+    );
+}
+
 #[test]
 fn one_bit_test_refusals() {
     for (routine, why) in [
@@ -1378,10 +1389,6 @@ fn one_bit_test_refusals() {
         (
             "if (c & 4) <> 0 then r := 0;",
             "one bit of a byte widened for the `&`",
-        ),
-        (
-            "if (u & 4) <> 0 then r := 0;",
-            "one bit of a word widened to a longword",
         ),
         ("if odd(c) then r := 0;", "`odd` of a byte value"),
         (
