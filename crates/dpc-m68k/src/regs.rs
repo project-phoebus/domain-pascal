@@ -305,6 +305,7 @@ pub fn access(insn: &Insn) -> Access {
         | Insn::Label(_)
         | Insn::Align4
         | Insn::PoolLabel(_)
+        | Insn::SymLabel(_)
         | Insn::Words(_)
         | Insn::AddrCell { .. }
         | Insn::Encoded { .. }
@@ -487,6 +488,7 @@ pub fn rename(insn: &mut Insn, f: &dyn Fn(Reg) -> Reg) {
         | Insn::Label(_)
         | Insn::Align4
         | Insn::PoolLabel(_)
+        | Insn::SymLabel(_)
         | Insn::Words(_)
         | Insn::AddrCell { .. }
         | Insn::Encoded { .. }

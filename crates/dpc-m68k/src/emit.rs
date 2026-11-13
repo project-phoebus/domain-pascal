@@ -1664,6 +1664,8 @@ mod tests {
             uplevel_refs: Vec::new(),
             param_copies: Vec::new(),
             with_temps: Vec::new(),
+            nonlocal_labels: Vec::new(),
+            data_base_slot: None,
             result_slot: None,
             body: Vec::new(),
             span,

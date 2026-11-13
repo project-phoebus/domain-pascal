@@ -37,7 +37,7 @@ mod lower;
 #[cfg(test)]
 mod tests;
 
-pub use lower::{lower, lower_each, lower_with, WITH_TEMP_BASE};
+pub use lower::{lower, lower_each, lower_with, nonlocal_label_symbol, WITH_TEMP_BASE};
 
 use dpc_syntax::Span;
 
@@ -306,6 +306,17 @@ pub struct Function {
     /// a pointer's gets none (HINT_$ADD_NET 0xE49C76; Uncertain, bead
     /// domain-pascal-njy0).
     pub with_temps: Vec<i32>,
+    /// The labels of this routine that a routine nested in it jumps to (a
+    /// non-local `goto`, ref "Goto", p. 4-97), and the frame slot where
+    /// the routine keeps the unit's data base for them: the original's
+    /// form (reported from SR10.2 /lib, not the kernel: dblib's get_caller
+    /// `move.l A5,(-180,A6)` at entry, `movea.l (-180,A6),A5` at its
+    /// label 0x11274; the nested routine's `pea label; pea frame; jsr
+    /// pas_$nlg2`, which leaves the frames between without their
+    /// epilogues, so no register keeps a value across such a label).
+    /// Empty and `None` for most routines.
+    pub nonlocal_labels: Vec<u32>,
+    pub data_base_slot: Option<i32>,
     pub body: Vec<Stmt>,
     pub span: Span,
 }

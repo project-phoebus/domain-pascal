@@ -4125,16 +4125,6 @@ fn univ_size_mismatches_are_refused() {
             "1-byte constant of this type to a 4-byte `univ` parameter",
         ),
         (
-            "in a: univ buf",
-            "-1",
-            "a nonzero integer constant for a 1024-byte non-integer `univ` parameter",
-        ),
-        (
-            "in a: univ buf",
-            "16#12345",
-            "a nonzero integer constant for a 1024-byte non-integer `univ` parameter",
-        ),
-        (
             "in a: univ integer32",
             "w + 1",
             "passing a 2-byte expression by address to a 4-byte parameter",
@@ -4218,6 +4208,45 @@ end;
     assert_eq!(cells[2].1, cells[4].1);
     assert_eq!(cells[2].1, cells[5].1);
     assert_ne!(cells[0].1, cells[1].1);
+}
+
+/// Any integer constant for a non-integer `univ` parameter of more than 4
+/// bytes is a 4-byte integer32 cell, as 0 is (reported, not the kernel:
+/// SR10.2 /lib/dblib's xpstk passes integer32(-1) to a 6-byte timeout as
+/// 0x109B8 `ffff ffff`, its errlog 32 to an 80-byte command as 0xA268
+/// `0000 0020`; bead domain-pascal-15kt).
+#[test]
+fn nonzero_integer_constants_for_large_univ_parameters() {
+    let m = lower_src(
+        "module m;
+type buf = array[1..1024] of char; clk = record h: integer32; l: integer; end;
+procedure q(in a: univ buf; in b: univ clk; in c: univ buf);
+  extern;
+procedure p;
+begin
+  q(-1, integer32(-1), 32);
+end;
+",
+    )
+    .unwrap();
+    let StmtKind::Call(c) = &func(&m, "P").body[0].kind else {
+        panic!()
+    };
+    let bytes: Vec<Vec<u8>> = c
+        .args
+        .iter()
+        .map(|a| match a {
+            Arg::Address {
+                addr: Addr::Const(k),
+                ..
+            } => k.bytes.clone(),
+            a => panic!("{a:?}"),
+        })
+        .collect();
+    assert_eq!(
+        bytes,
+        [vec![0xff, 0xff, 0xff, 0xff], vec![0xff, 0xff, 0xff, 0xff], vec![0, 0, 0, 0x20]]
+    );
 }
 
 /// A field or element of a type transfer of a variable (`T(v).f`,

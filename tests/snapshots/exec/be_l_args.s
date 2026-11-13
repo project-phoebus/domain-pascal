@@ -11,8 +11,7 @@ move.l %d0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-move.w (-6,%fp),(-0xa,%fp)
-pea (-0xa,%fp)
+pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
 unlk %fp
 rts

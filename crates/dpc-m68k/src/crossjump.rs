@@ -103,6 +103,7 @@ fn straight(i: &Insn) -> bool {
             | Insn::Link { .. }
             | Insn::Align4
             | Insn::PoolLabel(_)
+            | Insn::SymLabel(_)
             | Insn::Words(_)
             | Insn::TableEntry { .. }
             | Insn::TableJump { .. }

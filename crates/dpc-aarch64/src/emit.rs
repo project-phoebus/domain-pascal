@@ -566,6 +566,12 @@ impl<'a> FnGen<'a> {
 
     fn function(&mut self) -> Res<String> {
         let f = self.f;
+        if !f.nonlocal_labels.is_empty() {
+            return Err(unsupported(
+                f.span,
+                "a label a nested routine reaches by a non-local `goto` (ref p. 4-97) is",
+            ));
+        }
         // The body first: the prologue needs the registers it used.
         let body = f.body.clone();
         self.stmts(&body)?;
@@ -1270,6 +1276,12 @@ impl<'a> FnGen<'a> {
             }
         }
         match &c.callee {
+            Callee::External(s) if s == "PAS_$NLG2" => {
+                return Err(unsupported(
+                    self.span,
+                    "a non-local `goto` (ref p. 4-97; the m68k run time's pas_$nlg2) is",
+                ))
+            }
             Callee::Local(s) | Callee::External(s) | Callee::Section(s) => {
                 self.e(format!("bl\t{}", sym(s)))
             }

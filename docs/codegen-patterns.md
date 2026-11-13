@@ -1050,10 +1050,14 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
       status_$t` gets the same (0xE7504E, cell 0xE7508C, after the word
       cell `0003` of the event type).  The word 0 beside such a cell is a
       cell of its own (RIP_$SERVER 0xE68E26 `0000`, 0xE68E28 `0000
-      0000`).  For a parameter of more than 4 bytes only the value 0
-      is seen, and `dpc` refuses another value (the 4-byte cell is not
-      the extension to the parameter's size that 5.3.3 describes, so
-      what another value gets is not settled);
+      0000`).  For a parameter of more than 4 bytes the kernel shows only
+      the value 0; SR10.2 /lib shows others in the same 4-byte integer32
+      cell, which is not the extension to the parameter's size that 5.3.3
+      describes (reported by source-7e, not the kernel: dblib's xpstk
+      passes `mutex_$wait_forever`, integer32(-1), to mutex_$lock's 6-byte
+      timeout as cell 0x109B8 `ffff ffff`; errlog passes 32 to
+      error_$print_format's 80-byte command as 0xA268 `0000 0020`; bead
+      domain-pascal-15kt), which `dpc` does for any integer constant;
     - any integer constant for a 4-byte non-integer parameter gets the
       same integer32 cell, its value sign-extended to 32 bits,
       big-endian (**Verified in SAU5; bead domain-pascal-45yc**): ref
@@ -1297,9 +1301,14 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
 - **Variable of another size by address:** an `integer32` variable for a
   value or `in` `integer` parameter (assignment compatible, ref 5.3.2)
   cannot be passed as its own address (the callee would read its high
-  word); presumably a converted copy is passed like an expression, not
-  catalogued.  `dpc-sema` marks such an argument `needs_temp` and
-  `dpc-ir` rejects it ("not supported yet").
+  word).  SR10.2 /lib passes the address of its low-order word, whose
+  value is the integer32's narrowed as in an assignment (reported by
+  source-7e, not the kernel: dblib's coff_ldm and coff_dst_info).
+  `dpc-sema` marks such an argument `needs_temp`; `dpc-ir` passes a
+  larger integer variable's low-order bytes (`+2` for an integer32 on
+  the m68k, best effort, bead domain-pascal-15kt; exec test
+  `narrow_in_arg`) and a smaller one's value widened in a frame
+  temporary (best effort, bead domain-pascal-5kgg: no site).
 
 **More `univ` arguments (bead domain-pascal-ogf8).**  A 4-byte integer
 constant for a smaller non-integer `univ` parameter keeps its own 4-byte
@@ -3134,6 +3143,10 @@ module supplies the two run-time routines).
   | module-local 0xE4232A | `uid_$t`, 8 | 0xE42344 `lea (-0x10,A6),A0; movea.l (0x8,A6),A1; ...`; word parameter at `(0xc,A6)` | 1 |
   | module-locals 0xE58C02, 0xE58C3A | `time_$clock_t`, 6 | 0xE58C28 `movea.l (0x8,A6),A1; move.l (-0xc,A6),(A1); move.w (-0x8,A6),(0x4,A1)`; parameter at `(0xc,A6)` | 4 + 3 |
 
+  An array result of more than 4 bytes goes the same way (reported,
+  not the kernel: SR10.2 /lib/dblib's convert_name, nested in
+  svc_name_$lookup, 0x104B0, its `kg_$name_t` result's address at
+  (8,A6); bead domain-pascal-15kt; exec test `array_fn_result`).
   `../source`'s C writes each as a `void` routine whose first parameter
   points to a `uid_t` or `clock_t` (its Pascal, after the merge sweep,
   as functions for ACL_$DEFAULT_ACL and the TIME_ and PROC2 ones); the
@@ -3927,7 +3940,10 @@ this pair.
   as a value refused (`scs` into another register at both sites, the
   load in D3 at 0xE70E98: bead domain-pascal-uwfe); `odd` of a byte is
   widened to a word first, best effort (no site; bead
-  domain-pascal-338r; refused under `--strict`).  Golden `control/one_bit`; exec test `onebit`.
+  domain-pascal-338r; refused under `--strict`); `odd` of a value held in
+  an address register (`odd(integer32(p))`, SR10.2 /lib/dblib's xptb,
+  reported) copied to a data register for the `btst`, best effort (bead
+  domain-pascal-15kt).  Golden `control/one_bit`; exec test `onebit`.
   (The earlier lead: ../source pascal-translation-notes finding 2; bead
   domain-pascal-ogzd.)
 - **Set constants** sit in data, for example the two 32-byte `set of char`
@@ -11223,7 +11239,21 @@ and `tools/loopalign.py`'s `head_rows`, not kept):
   4; 0xE05C98, 0xE3A608, 0xE5F1A0 4-aligned).  The C's `goto`s are
   reconstructions: what this measures is the backward branch, whatever
   the source construct was.
-- **Non-local `goto`** (out of a nested routine): not looked for.
+- **Non-local `goto`** (out of a nested routine, ref p. 4-97): none
+  in the kernel looked for.  SR10.2 /lib has them (reported by source-7e,
+  ../source evidence/lib: dblib's xpstk, clib's qspace and unix_ipc,
+  pmlib's loadu_int, ftnlib's fio_$open), all one form: the nested
+  routine pushes the label's address and the enclosing frame, `pea
+  (label,PC); pea (A0)` (A0 its static link; `move.l (A6),-(SP)` when the
+  frame is its caller's) and calls the run time's `pas_$nlg2` (dblib
+  get_caller's unwind routines, 0x10FA0, to the label at 0x11274); the
+  enclosing routine saves A5 in its last frame slot at entry (get_caller
+  0x1110F8 `move.l A5,(-180,A6)` after its `movem`) and reloads it at
+  the label (0x11274 `movea.l (-180,A6),A5`).  pas_$nlg2 (SR10.2 0xFC6E,
+  ../source lib/pmlib/pas_$nlg.s) leaves the frames between through
+  their links without their epilogues, so no register is restored: the
+  code after the label reloads what it needs from the frame (get_caller
+  0x11278 `movem.l (-216,A6),...`).
 - **A `goto` to the next instruction**, a label right before a `bra`, a
   `case` arm that is only a `goto` (7.3: the one jump arm seen goes to
   its target directly): not seen.
@@ -11246,7 +11276,19 @@ and `tools/loopalign.py`'s `head_rows`, not kept):
   never loaded) or reads an entered `with`'s record (`routine_labels`,
   `entry_unset`; the kernel's three sites do neither); a `while` or
   `repeat` reached at its end tests its condition (accepted);
-  non-local `goto`s are refused;
+  a non-local `goto` is **best effort** (bead domain-pascal-15kt): the
+  call of `PAS_$NLG2` with the frame (the static link, or its chain for
+  a routine two or more levels out) and the address of the label's
+  local symbol `.Lnlg.<routine>.<n>` (pushed `move.l #label`, not the
+  image's `pea (label,PC)`); the enclosing routine
+  (`Function::nonlocal_labels`) keeps A5 in its last frame slot (`move.l
+  %a5,(slot,%fp)` after the A5 load), reloads it at the label (written
+  as its encoding, so the register cache keeps nothing across it), and
+  holds no value in a register across such a label: its parameters are
+  read from their slots and all of D2-D7/A2-A4 saved, as for a call of an
+  `abnormal` routine, and its locals stay in the frame.  Refused: a label
+  inside a loop or `with` of its routine; on aarch64 (no run time yet).
+  Exec test `nonlocal_goto` (the stubs' reduced pas_$nlg2);
 - selection: `goto` a `bra`; `if c then goto L` and `if c then T else
   goto L` as above; a label that a `goto` selected later still branches
   to gets the loop head's `Align4` (dropped in non-aligning routines),

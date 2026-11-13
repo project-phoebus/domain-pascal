@@ -24,6 +24,25 @@ PAS_$WRITE:
 PAS_$WRITELN:
 	illegal
 
+| The Pascal run time's non-local goto, pas_$nlg2 (../source
+| lib/pmlib/pas_$nlg.s, SR10.2 0xFC6E), reduced to what the tests need:
+| the frame pointer argument (pushed last) and the label; the frames are
+| left until the target's, SP set to just above the return address of
+| the last frame left (the target's SP at its call), and the label
+| jumped to.  No floating point descriptor, no SR9 entry, no stack
+| adjustment at the label.
+	.globl	PAS_$NLG2
+PAS_$NLG2:
+	addq.l	#4,%sp
+	movea.l	(%sp)+,%a0
+	movea.l	(%sp)+,%a1
+1:	lea	(8,%fp),%a2
+	movea.l	(%fp),%fp
+	cmpa.l	%fp,%a0
+	bne.s	1b
+	movea.l	%a2,%sp
+	jmp	(%a1)
+
 | A "device register" (runner.c): each word read returns the next value.
 	.section	".data.exec_stubs","aw",@progbits
 	.balign	2

@@ -266,6 +266,7 @@ fn fx(insn: &Insn) -> Fx {
         | Insn::TableEntry { .. }
         | Insn::Align4
         | Insn::PoolLabel(_)
+        | Insn::SymLabel(_)
         | Insn::Words(_)
         | Insn::AddrCell { .. }
         | Insn::Encoded { .. }

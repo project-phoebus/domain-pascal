@@ -71,3 +71,5 @@ ptr_dregs_flow skip a type transfer between a pointer and integer32
 store_order skip a type transfer between a pointer and integer32
 univ_symbol_addr skip a type transfer between a pointer and integer32
 wide_index skip a type transfer between a pointer and integer32
+array_fn_result expect little-endian memory dumps
+nonlocal_goto skip a non-local goto needs an aarch64 run time (bead domain-pascal-15kt)

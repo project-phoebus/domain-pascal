@@ -774,6 +774,10 @@ pub enum Insn {
     /// Pseudo-instruction: the label of constant-pool cell `n`
     /// ([`pool_label`]), at the start of the line.
     PoolLabel(u32),
+    /// Pseudo-instruction: a named label (`name:`), the target of a
+    /// non-local `goto` ([`dpc_ir::Function::nonlocal_labels`]): its
+    /// address is pushed by the nested routine that jumps there.
+    SymLabel(String),
     /// Pseudo-instruction: words of data, `.short` (a constant-pool
     /// cell, codegen-patterns 1.5: `0000` at 0xE1AB26).
     Words(Vec<u16>),
@@ -828,6 +832,7 @@ impl Insn {
             | Insn::MoveFromSr { .. }
             | Insn::Align4
             | Insn::PoolLabel(_)
+            | Insn::SymLabel(_)
             | Insn::Words(_)
             | Insn::AddrCell { .. }
             | Insn::Encoded { .. } => vec![],
@@ -1024,6 +1029,7 @@ impl fmt::Display for Insn {
             Insn::Scc { cond, dst } => write!(f, "s{cond}\t{dst}"),
             Insn::Align4 => f.write_str(".balignw\t4,0x2048"),
             Insn::PoolLabel(n) => write!(f, "{}:", pool_label(*n)),
+            Insn::SymLabel(name) => write!(f, "{name}:"),
             Insn::Encoded { words, text } => {
                 f.write_str(".short\t")?;
                 for (i, x) in words.iter().enumerate() {
@@ -1277,7 +1283,7 @@ impl Insn {
         match self {
             Insn::Label(_) => 0,
             Insn::Align4 => (4 - pos % 4) % 4,
-            Insn::PoolLabel(_) => 0,
+            Insn::PoolLabel(_) | Insn::SymLabel(_) => 0,
             Insn::Words(w) | Insn::Encoded { words: w, .. } => 2 * w.len() as u32,
             Insn::AddrCell { .. } => 4,
             Insn::Unlk | Insn::Rts | Insn::Moveq { .. } | Insn::Cmpm { .. } => 2,

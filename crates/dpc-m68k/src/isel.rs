@@ -1062,6 +1062,17 @@ fn select_body_once(
     if f.loads_data_base {
         s.load_data_base();
     }
+    // A routine a nested one leaves by a non-local `goto` keeps its data
+    // base in the frame for the label (reported, not the kernel: dblib's
+    // get_caller `move.l A5,(-180,A6)` at entry; bead domain-pascal-15kt).
+    if let Some(slot) = f.data_base_slot {
+        s.out.push(Insn::Move {
+            size: Size::L,
+            src: Ea::Reg(Reg::A(5)),
+            dst: Ea::Disp(slot, 6),
+        });
+        s.nonlocal = Some((f.symbol.clone(), f.nonlocal_labels.clone(), slot));
+    }
     if f.data_absolute {
         // codegen-patterns 4: the only sites are straight-line stores
         // (REM_NAME_$REGISTER_SERVER 0xE4A4AE, AUDIT_$SUSPEND 0xE70DB6).
@@ -8687,6 +8698,10 @@ pub struct Selector {
     /// loaded with `movea.l #block,An` ([`Self::other_base`]).  A call
     /// ends them.
     other_bases: Vec<(String, RegNo)>,
+    /// The routine's labels a non-local `goto` reaches, with its symbol and
+    /// the frame slot its data base is kept in
+    /// ([`dpc_ir::Function::nonlocal_labels`]).
+    nonlocal: Option<(String, Vec<u32>, i32)>,
     /// The row of the last 8-byte copy from an array element
     /// ([`Selector::copy8_element`]): its base (offset dropped), index and
     /// scale, and where in `out` the copy ended.
@@ -9078,6 +9093,7 @@ impl Selector {
             abs_base: None,
             abs_elem_update: false,
             other_bases: Vec::new(),
+            nonlocal: None,
             elem8_row: None,
             other_base_loads: Vec::new(),
             loops: Vec::new(),
@@ -9169,6 +9185,26 @@ impl Selector {
     /// loop is not, 0xE0FDE2), and the code from it on is in a loop until
     /// the last such `goto` ([`Self::in_loop`]).  Only forward `goto`s:
     /// a join, not aligned (7, "Other branch targets").
+    /// At a label a non-local `goto` reaches ([`Self::nonlocal`]): its
+    /// named label, then the data base reloaded from the frame (dblib's
+    /// get_caller 0x11274 `movea.l (-180,A6),A5`), written as its
+    /// encoding: the register cache keeps nothing across it
+    /// (`cache.rs`), as `pas_$nlg2` restores no register.
+    fn place_nonlocal_label(&mut self, id: u32) {
+        let Some((sym, labels, slot)) = &self.nonlocal else {
+            return;
+        };
+        if !labels.contains(&id) {
+            return;
+        }
+        let (name, slot) = (dpc_ir::nonlocal_label_symbol(sym, id), *slot);
+        self.out.push(Insn::SymLabel(name));
+        self.out.push(Insn::Encoded {
+            words: vec![0x2A6E, slot as i16 as u16],
+            text: format!("movea.l ({slot},%fp),%a5"),
+        });
+    }
+
     fn place_user_label(&mut self, id: u32) {
         let l = self.user_label(id);
         let k = id as usize;
@@ -9602,7 +9638,10 @@ impl Selector {
                 StmtKind::Discard(e) => {
                     self.eval(e)?;
                 }
-                StmtKind::Label(id) => self.place_user_label(*id),
+                StmtKind::Label(id) => {
+                    self.place_user_label(*id);
+                    self.place_nonlocal_label(*id);
+                }
                 // `goto L` (ref "Goto", p. 4-95): a `bra` to the label, as
                 // a `return` is one to the epilogue (codegen-patterns 7.5).
                 StmtKind::Goto(id) => {
@@ -16967,6 +17006,7 @@ impl Selector {
             entry_tail,
             // No index into `out`.
             out: _,
+            nonlocal: _,
             elem_hold_req: _,
             held_elem_regs: _,
             const_form: _,
@@ -24274,6 +24314,25 @@ impl Selector {
                 });
                 (d, false)
             }
+            // A pointer converted to an integer, held in an address
+            // register (`odd(integer32(p))`): copied to a data register
+            // for the `btst`.  Best effort (bead domain-pascal-15kt; no
+            // kernel site; SR10.2 /lib/dblib's xptb get_obj_source,
+            // reported by source-7e).
+            Val::Reg(Reg::A(a)) => {
+                best_effort(
+                    self.span,
+                    "`odd` of a value held in an address register (copied to a data register for \
+                     the `btst`: no site) is",
+                )?;
+                let d = self.alloc_d()?;
+                self.out.push(Insn::Move {
+                    size: Size::L,
+                    src: Ea::Reg(Reg::A(a)),
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+                (d, false)
+            }
             _ => return Err(unsupported(self.span, "`odd` of a constant here is")),
         };
         self.out.push(Insn::BtstImm {
@@ -29460,6 +29519,8 @@ mod tests {
             uplevel_refs: Vec::new(),
             param_copies: Vec::new(),
             with_temps: Vec::new(),
+            nonlocal_labels: Vec::new(),
+            data_base_slot: None,
             result_slot: None,
             body: body
                 .into_iter()

@@ -111,7 +111,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         .map(|r| r.symbol.clone())
         .collect();
     for f in &mut functions {
-        f.calls_abnormal = crate::constprop::calls_any(&f.body, &abnormal);
+        f.calls_abnormal |= crate::constprop::calls_any(&f.body, &abnormal);
     }
     if errors.is_empty() {
         if let Err(d) = set_static_links(&mut functions) {
@@ -628,6 +628,7 @@ fn check_section_name(name: &str, span: Span) -> Res<()> {
 /// its heading or at its body.
 fn lower_family(p: &Program, id: RoutineId, out: &mut Vec<Function>, errors: &mut Vec<Diagnostic>) {
     NEEDS_LINK.with(|n| n.borrow_mut().clear());
+    NLG_TARGETS.with(|t| t.borrow_mut().clear());
     lower_tree(p, id, out, errors);
 }
 
@@ -703,6 +704,27 @@ fn lower_tree(
     OUTER_REFS.with(|o| o.borrow_mut().clear());
     match lower_routine(p, id, &uplevel) {
         Ok(mut f) => {
+            // The labels the nested routines' non-local `goto`s reach: the
+            // data base kept in the frame's last slot for them, no
+            // register holding a value across them (the parameters read
+            // from their slots, every callee-saved register saved, as for
+            // a call of an `abnormal` routine; the locals in the frame).
+            let mut nlg: Vec<u32> = NLG_TARGETS.with(|t| {
+                t.borrow()
+                    .iter()
+                    .filter(|(sym, _)| *sym == f.symbol)
+                    .map(|&(_, k)| k)
+                    .collect()
+            });
+            if !nlg.is_empty() {
+                nlg.sort_unstable();
+                nlg.dedup();
+                f.frame_size = f.frame_size.div_ceil(2) * 2 + p.pointer_size;
+                f.data_base_slot = Some(-(f.frame_size as i32));
+                f.nonlocal_labels = nlg;
+                f.calls_abnormal = true;
+                f.scalar_locals.clear();
+            }
             if store_link {
                 f.body.insert(
                     0,
@@ -747,6 +769,56 @@ fn lower_tree(
         Err(d) => errors.extend(d),
     }
     up
+}
+
+thread_local! {
+    /// The labels non-local `goto`s of the routines lowered so far jump
+    /// to: (the enclosing routine's symbol, its label number).  Applied
+    /// to that routine when it is lowered, after its nested ones
+    /// ([`lower_tree`]; [`Function::nonlocal_labels`]).
+    static NLG_TARGETS: std::cell::RefCell<Vec<(String, u32)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The assembler label of label `k` of routine `symbol` that a non-local
+/// `goto` jumps to ([`Function::nonlocal_labels`]): local to the module.
+pub fn nonlocal_label_symbol(symbol: &str, k: u32) -> String {
+    format!(".Lnlg.{symbol}.{k}")
+}
+
+/// Whether label `name` prefixes a statement inside a `for`, `while`,
+/// `repeat` or `with` statement of `stmts` (a non-local `goto` into one
+/// is refused: its set-up is not done, [`routine_labels`]).
+fn label_in_loop_or_with(stmts: &[SStmt], name: &str) -> bool {
+    fn find(s: &SStmt, name: &str, inside: bool) -> Option<bool> {
+        match &s.kind {
+            SStmtKind::Labeled { label, stmt } => {
+                if label == name {
+                    Some(inside)
+                } else {
+                    find(stmt, name, inside)
+                }
+            }
+            SStmtKind::Compound(b) => b.stmts.iter().find_map(|x| find(x, name, inside)),
+            SStmtKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => find(then_branch, name, inside)
+                .or_else(|| else_branch.as_ref().and_then(|e| find(e, name, inside))),
+            SStmtKind::Case {
+                arms, otherwise, ..
+            } => arms
+                .iter()
+                .find_map(|a| find(&a.stmt, name, inside))
+                .or_else(|| otherwise.iter().flatten().find_map(|x| find(x, name, inside))),
+            SStmtKind::While { body, .. } | SStmtKind::For { body, .. } => find(body, name, true),
+            SStmtKind::Repeat { body, .. } => body.iter().find_map(|x| find(x, name, true)),
+            SStmtKind::With { body, .. } => find(body, name, true),
+            _ => None,
+        }
+    }
+    stmts.iter().find_map(|s| find(s, name, false)).unwrap_or(false)
 }
 
 thread_local! {
@@ -1933,6 +2005,8 @@ fn lower_routine_in_context(
         uplevel_refs: uplevel.to_vec(),
         param_copies,
         with_temps,
+        nonlocal_labels: Vec::new(),
+        data_base_slot: None,
         body,
         span: r.span,
     })
@@ -3752,12 +3826,11 @@ fn routine_labels(stmts: &[SStmt]) -> Res<Vec<String>> {
     let (mut defs, mut gotos) = (Vec::new(), Vec::new());
     walk(stmts, &mut Vec::new(), &mut defs, &mut gotos);
     for (name, from, span) in &gotos {
+        // A label of an enclosing routine: a non-local `goto`
+        // ([`Cx::nonlocal_goto`]).
         let Some((_, to)) = defs.iter().find(|(n, _)| n == name) else {
-            return Err(unsupported(
-                *span,
-                "a `goto` to a label of an enclosing routine (a non-local `goto`, ref p. 4-97; \
-                 its frame unwinding has not been looked for in the image) is",
-            ));
+            let _ = span;
+            continue;
         };
         let common = to.iter().zip(from).take_while(|(a, b)| a == b).count();
         let mut entered = &to[common..];
@@ -4201,6 +4274,75 @@ fn flatten<'s>(stmts: &'s [SStmt], out: &mut Vec<&'s SStmt>) {
 
 impl Cx<'_> {
     /// The number of the label `name` of the routine ([`routine_labels`]).
+    /// `goto L` to a label of an enclosing routine (a non-local `goto`,
+    /// ref "Goto", p. 4-97): a call of the Pascal run time's `pas_$nlg2`
+    /// with the label's address and the enclosing routine's frame
+    /// (pushed last), which leaves the frames between and continues at
+    /// the label, where the enclosing routine reloads its data base
+    /// ([`Function::nonlocal_labels`]).  Reported, not checked against
+    /// the kernel (SR10.2 /lib: dblib's xpstk get_caller 0x10FA0 `pea
+    /// (0x11274,PC); pea (A0); jsr pas_$nlg2`, clib's qspace, pmlib's
+    /// loadu_int, ftnlib's fio_$open: ../source evidence/lib).  Best
+    /// effort (bead domain-pascal-15kt).  Refused: a label inside a loop
+    /// or a `with` of its routine.
+    fn nonlocal_goto(&self, name: &str, span: Span) -> Res<Stmt> {
+        let p = self.p;
+        let mut levels = 0u32;
+        let mut cur = self.r.parent;
+        while let Some(pid) = cur {
+            levels += 1;
+            let pr = p.routine(pid);
+            if let Some(b) = pr.body.as_ref() {
+                let labels = routine_labels(&b.stmts).unwrap_or_default();
+                if let Some(k) = labels.iter().position(|n| n == name) {
+                    if label_in_loop_or_with(&b.stmts, name) {
+                        return Err(unsupported(
+                            span,
+                            "a non-local `goto` to a label inside a loop or a `with` statement is",
+                        ));
+                    }
+                    best_effort(
+                        span,
+                        "a non-local `goto` (a call of the run time's pas_$nlg2; no kernel site, \
+                         ../source evidence/lib) is",
+                    )?;
+                    NLG_TARGETS.with(|t| t.borrow_mut().push((pr.symbol.clone(), k as u32)));
+                    let frame = if levels == 1 {
+                        Addr::Enclosing(0)
+                    } else {
+                        outer(Addr::Frame(0), levels, 0)
+                    };
+                    let slot = p.pointer_size;
+                    return Ok(Stmt {
+                        kind: StmtKind::Call(Call {
+                            callee: Callee::External("PAS_$NLG2".into()),
+                            args: vec![
+                                Arg::Address {
+                                    addr: frame,
+                                    slot,
+                                    writable: false,
+                                },
+                                Arg::Address {
+                                    addr: Addr::Symbol {
+                                        name: nonlocal_label_symbol(&pr.symbol, k as u32),
+                                        offset: 0,
+                                    },
+                                    slot,
+                                    writable: false,
+                                },
+                            ],
+                            pad: 0,
+                            link: None,
+                        }),
+                        span,
+                    });
+                }
+            }
+            cur = pr.parent;
+        }
+        Err(unsupported(span, format!("a `goto` to `{name}`, a label no enclosing routine has, is")))
+    }
+
     fn label(&self, name: &str) -> u32 {
         self.labels
             .iter()
@@ -4534,8 +4676,10 @@ impl Cx<'_> {
                     });
                     out.extend(self.seq(std::slice::from_ref(stmt))?);
                 }
-                // Non-local and refused jumps were refused by
-                // [`routine_labels`].
+                // Refused jumps were refused by [`routine_labels`].
+                SStmtKind::Goto(name) if !self.labels.iter().any(|n| n == name) => {
+                    out.push(self.nonlocal_goto(name, s.span)?)
+                }
                 SStmtKind::Goto(name) => out.push(Stmt {
                     kind: StmtKind::Goto(self.label(name)),
                     span: s.span,
@@ -8202,14 +8346,15 @@ fn symbol_address(e: &Expr) -> Option<(String, i32)> {
 ///   (0xE7508C, after the word cell `0003`).
 /// - Any other integer constant for a 4-byte non-integer parameter: the
 ///   same integer32 cell, the value sign-extended to 32 bits, big-endian
-///   (bead domain-pascal-45yc).  Ref 5.3.3 p. 5-11 extends the constant
+///   (bead domain-pascal-45yc); likewise for a larger parameter, below.  Ref 5.3.3 p. 5-11 extends the constant
 ///   to the parameter's 4 bytes, and 3.2.3 p. 3-5 makes it a 32-bit
 ///   integer: both give the integer32 value.  Verified in SAU5:
 ///   MBUS_$UNDEF_INT 0xE0AA10 `pea (0xe,PC); jsr CRASH_SYSTEM` (a `univ
 ///   status_$t` in ../source's reading), cell 0xE0AA20 `0000 002a`.  For
-///   a larger parameter (a 1024-byte buffer) only 0 is seen, and the
-///   cell is 4 bytes there, not the parameter's size as 5.3.3 would
-///   have it; another value is refused.
+///   a larger parameter the cell is 4 bytes too, not the parameter's size
+///   as 5.3.3 would have it: 0 for a 1024-byte buffer in the kernel; -1
+///   and 32 in SR10.2 /lib's dblib (cells 0x109B8 `ffff ffff`, 0xA268
+///   `0000 0020`; bead domain-pascal-15kt).
 /// - A string constant: its own type, whatever the parameter's size
 ///   (0xE2FF7C's 37 and 32 characters for VFMT_$WRITE2's 200-character
 ///   format, cells 0xE2FFD4 and 0xE30000; its 36 characters for the
@@ -8224,8 +8369,7 @@ fn symbol_address(e: &Expr) -> Option<(String, i32)> {
 /// - Anything else is not supported yet (no site known): an integer
 ///   constant larger than an integer parameter, a 1- or 2-byte integer
 ///   constant for a non-integer parameter of 1 to 3 bytes other than its
-///   own size, a nonzero integer constant for a non-integer parameter of
-///   more than 4 bytes, a character for a larger integer parameter, a
+///   own size, a character for a larger integer parameter, a
 ///   boolean, enumeration or set constant of another size than the
 ///   parameter.
 fn univ_const_type(
@@ -8263,22 +8407,16 @@ fn univ_const_type(
              its bits: not settled) is"
                 .to_string(),
         ))
-    } else if cs <= 4 && (fs == 4 || fs > 4 && v.ordinal() == Some(0)) && int {
+    } else if cs <= 4 && fs >= 4 && int {
         // The integer32 value (ref 5.3.3 p. 5-11; 3.2.3 p. 3-5): SAU5
         // MBUS_$UNDEF_INT's `0000 002a` for CRASH_SYSTEM's 4-byte status;
-        // the 0 for a 1024-byte buffer is a 4-byte cell too.
+        // for a larger parameter a 4-byte cell too, 0 for a 1024-byte
+        // buffer in the kernel, other values reported from SR10.2 /lib
+        // (not the kernel; bead domain-pascal-15kt): dblib's xpstk passes
+        // `mutex_$wait_forever` (integer32(-1)) to mutex_$lock's 6-byte
+        // timeout as the cell 0x109B8 `ffff ffff`, its errlog the
+        // command 32 to error_$print_format as 0xA268 `0000 0020`.
         Ok(p.types.builtins.integer32)
-    } else if cs <= 4 && fs > 4 && int {
-        // Only 0 is seen for a parameter larger than 4 bytes, in a 4-byte
-        // cell, which is not the extension 5.3.3 describes; another value
-        // is not settled.
-        Err(unsupported(
-            span,
-            format!(
-                "a nonzero integer constant for a {fs}-byte non-integer `univ` parameter (only 0 \
-                 is seen, codegen-patterns 1.5) is"
-            ),
-        ))
     } else if cs < fs && p.types.is_char(cty) && !fint {
         Ok(cty)
     } else if cs == 4 && cs > fs && int && !fint {
@@ -12105,6 +12243,28 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     ) else {
                         return Err(unsupported(a.expr.span, what));
                     };
+                    // A larger integer variable: the address of its
+                    // low-order bytes, which hold the value narrowed as in
+                    // an assignment (the callee copies a value parameter
+                    // and may not write an `in` one).  Reported, not the
+                    // kernel: SR10.2 /lib/dblib's coff_ldm and
+                    // coff_dst_info pass an integer32's low word to an `in
+                    // integer` (bead domain-pascal-15kt).  Best effort.
+                    let (vs, ps) = (p.types.size(a.expr.ty), width.bytes());
+                    if vs > ps && volatile_access(p, &a.expr).is_none() {
+                        best_effort(
+                            a.expr.span,
+                            "passing a larger integer variable by address to a smaller value or \
+                             `in` parameter (the address of its low-order bytes; no kernel site) is",
+                        )?;
+                        let low = if p.big_endian { (vs - ps) as i32 } else { 0 };
+                        args.push(Arg::Address {
+                            addr: addr_of(p, &a.expr)?.offset_by(low),
+                            slot,
+                            writable: false,
+                        });
+                        continue;
+                    }
                     best_effort(a.expr.span, what)?;
                     let ty = Scalar::integer(width, sign_of(&p.types, prm_ty));
                     let v = value_of(p, &a.expr)?;

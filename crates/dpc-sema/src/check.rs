@@ -5053,12 +5053,22 @@ impl<'t> Checker<'t> {
             if matches!(mode, ParamMode::Var | ParamMode::Out | ParamMode::InOut)
                 && self.in_param_part(&x)
             {
-                // ref 5.3.2 p. 5-7; see [`Checker::in_param_part`].
-                self.unsupported(
+                // ref 5.3.2 p. 5-7 forbids altering an `in` parameter (see
+                // [`Checker::in_param_part`]), but Apollo's compiler passed
+                // one on to an `out` parameter (reported, not the kernel:
+                // SR10.2 /lib/dblib's xptb, get_coff_block_line's `name`
+                // to strl_$copy, an `in` because get_coff_source passes it
+                // a code constant; bead domain-pascal-15kt): best effort.
+                // A caller that holds the object in a register across the
+                // call does not see what the callee writes there.
+                if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
                     a.span,
                     "passing an `in` parameter (or a part of one) to a `var`, `out` or `in out` \
-                     parameter",
-                );
+                     parameter (ref 5.3.2 p. 5-7: the routine \"is not allowed to alter its \
+                     value\") is not supported yet",
+                )) {
+                    self.errors.push(d);
+                }
             }
             if self.is_bit_field(&x) {
                 // ref 3.10.3 p. 3-21: "you cannot pass a field from a packed

@@ -284,7 +284,11 @@ pub fn result_reg(
     // ("returns results in D0", 5.2 p. 5-3): no site, left unknown.
     // TODO(target): an ABI decision of Apollo's m68k compiler, to move
     // into the target description (bead domain-pascal-wiue).
-    if matches!(types.kind(ty), TypeKind::Record(_))
+    // An array larger than that, likewise (reported, not checked here:
+    // source-7e's /lib/dblib, svc_name_$lookup's nested convert_name, SR10.2
+    // dblib 0x104B0, its `kg_$name_t` result's address at (8,A6); bead
+    // domain-pascal-15kt).
+    if matches!(types.kind(ty), TypeKind::Record(_) | TypeKind::Array { .. })
         && types.size(ty) > target.val_param_max_size()
         && !opts.a0_return
         && !opts.d0_return
