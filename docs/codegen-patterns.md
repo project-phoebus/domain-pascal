@@ -1057,7 +1057,11 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
       passes `mutex_$wait_forever`, integer32(-1), to mutex_$lock's 6-byte
       timeout as cell 0x109B8 `ffff ffff`; errlog passes 32 to
       error_$print_format's 80-byte command as 0xA268 `0000 0020`; bead
-      domain-pascal-15kt), which `dpc` does for any integer constant;
+      domain-pascal-15kt), which `dpc` does for any integer constant.
+      A constant for a `univ` `var` or `in out` parameter gets the same
+      cell, its address passed, best effort (ref 5.3.1 wants a variable;
+      reported, not the kernel: SR10.2 /etc/invol 0x105DC, the 0 for
+      vfmt_$decode2's `in out` a2; bead domain-pascal-hi5e);
     - any integer constant for a 4-byte non-integer parameter gets the
       same integer32 cell, its value sign-extended to 32 bits,
       big-endian (**Verified in SAU5; bead domain-pascal-45yc**): ref
@@ -2531,6 +2535,11 @@ module supplies the two run-time routines).
   sio_i_get_desc.pas` matches the image but for an element offset
   computed again (bead domain-pascal-gg57) and the slot's place in the
   frame (section 2, "Frame size").
+- **A pointer function declared both `a0_return` and `d0_return`:** the
+  caller reads A0 (reported, not the kernel: SR10.2 /etc/invol 0x82E4
+  `move.l A0,(72,A5)` after ms_$crtemp, `options(extern, a0_return,
+  d0_return)` in ms.ins.pas; bead domain-pascal-hi5e); `d0_return` alone
+  is read from D0.  No kernel routine declares both.
 - **Callers of pointer functions (Verified by survey; implemented; bead
   domain-pascal-ae9).**  `tools/resultsurvey.py callers` takes the 234
   calls of A0 functions after which the caller reads A0, and classes the
@@ -5158,7 +5167,14 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     `dbf` loops and 2 unrolled runs of four `move.b`, against 237
     longword loops and 117 unrolled longword runs; no word loop.
     MC68020 (`-cpu mathchip`): by longwords like a record, with a byte
-    for an odd remainder (section 14, "Arrays of char").
+    for an odd remainder (section 14, "Arrays of char").  The callee's
+    entry copy of a value parameter that is an array of char goes the same
+    way (no kernel site; reported, not the kernel: SR10.2 /etc/invol's
+    get_length 0x9630 `movea.l (8,A6),A0; lea (-40,A6),A1; moveq #31,D0;
+    move.b (A0)+,(A1)+; dbf`; best effort, bead domain-pascal-hi5e; exec
+    test `char_value_param`), and so does a function's char-array result
+    copied into its hidden result (SR10.2 /lib/dblib's convert_name
+    0x10510; bead domain-pascal-15kt).
     - **The element type decides, not the size, the place or the
       alignment of the address.**  The only copies whose types Apollo
       declared (/sys/ins/cal.ins.pas of the SR10.2 install:
@@ -11952,7 +11968,10 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     relational operators, `min`, `max`) are unsigned when both operands
     are unsigned run-time values, or one is and the other a constant in
     0..2147483647.  The image's unsigned entries (`M$DIU`, `M$OIU`,
-    `M$MIU`) take zero-extended `0..65535` words, their sums, and
+    `M$MIU`) take zero-extended `0..65535` words, their sums, their
+    quotients (reported, not the kernel: SR10.2 /etc/invol's enter_bs
+    0x15F16 `M$DIU$LLL` by `sects_per_trk * trks_per_cyl div
+    sects_per_blk`; bead domain-pascal-hi5e), and
     unsigned longwords (0xE1C2B4; AST_$GET_SEG_MAP 0xE06E16 `M$DIU$LLL`
     of two run-time longwords; CAL_$DECODE_TIME 0xE68794); `dpc` gives
     `*` the same rule (Uncertain, above).  A non-negative subrange stored

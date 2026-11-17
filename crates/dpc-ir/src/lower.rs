@@ -1951,10 +1951,13 @@ fn lower_routine_in_context(
             }
         }
     }
-    let param_copies = param_copies(p, r).unwrap_or_else(|d| {
+    let (param_copies, char_copies) = param_copies(p, r).unwrap_or_else(|d| {
         errors.push(d);
-        Vec::new()
+        (Vec::new(), Vec::new())
     });
+    // The arrays of char among them: copied byte by byte by the body's
+    // first statements ([`param_copies`]).
+    body.splice(0..0, char_copies);
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -2724,7 +2727,8 @@ fn scalar_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<ValueP
 /// copy of one is seen, and [`ParamCopy`] has no volatile marking for
 /// the selector.  (An assignment of one is the ordinary block copy, its
 /// moves marked volatile, [`copy`]; codegen-patterns 5.5.)
-fn param_copies(p: &Program, r: &Routine) -> Res<Vec<ParamCopy>> {
+fn param_copies(p: &Program, r: &Routine) -> Res<(Vec<ParamCopy>, Vec<Stmt>)> {
+    let mut chars = Vec::new();
     let mut out = Vec::new();
     for prm in &r.params {
         let Some(copy) = prm.copy_offset else {
@@ -2763,11 +2767,38 @@ fn param_copies(p: &Program, r: &Routine) -> Res<Vec<ParamCopy>> {
                  3.15.6.6) is",
             ));
         }
-        // No byte copy of compiled code copies a parameter's argument to
-        // the frame at entry (of the 50 `move.b (Am)+,(An)+` copies of
-        // codegen-patterns 5.2, "Arrays of char", the one at a routine's
-        // start, ACL_ 0xE45134, copies into an `out` parameter), so the
-        // callee's copy of an array of char is not seen.
+        // No byte copy of the kernel's compiled code copies a parameter's
+        // argument to the frame at entry (of the 50 `move.b (Am)+,(An)+`
+        // copies of codegen-patterns 5.2, "Arrays of char", the one at a
+        // routine's start, ACL_ 0xE45134, copies into an `out`
+        // parameter).  SR10.2 /etc/invol copies an array of char so
+        // (reported, not the kernel: get_length 0x9630 `movea.l (8,A6),A0;
+        // lea (-40,A6),A1; moveq #31,D0; move.b (A0)+,(A1)+; dbf`; bead
+        // domain-pascal-hi5e): a byte copy as the body's first statement,
+        // best effort.  Other one-byte elements stay refused.
+        if byte_copy(p, prm.ty) == ByteCopy::Chars {
+            best_effort(
+                p.var(prm.var).span,
+                "copying a value parameter that is an array of char at entry (byte by byte; no \
+                 kernel site) is",
+            )?;
+            chars.push(Stmt {
+                kind: StmtKind::Copy {
+                    dst: Addr::Frame(copy),
+                    src: Addr::Indirect {
+                        base: Box::new(Expr::Load {
+                            addr: Addr::Frame(prm.slot_offset),
+                            ty: ptr_scalar(p),
+                        }),
+                        offset: 0,
+                    },
+                    bytes: p.types.size(prm.ty),
+                    chars: true,
+                },
+                span: p.var(prm.var).span,
+            });
+            continue;
+        }
         if byte_copy(p, prm.ty) != ByteCopy::No {
             return Err(unsupported(
                 p.var(prm.var).span,
@@ -2783,7 +2814,7 @@ fn param_copies(p: &Program, r: &Routine) -> Res<Vec<ParamCopy>> {
             span: p.var(prm.var).span,
         });
     }
-    Ok(out)
+    Ok((out, chars))
 }
 
 /// The parameters passed by value, in parameter order (ref 5.2 Table 5-1,
@@ -9459,6 +9490,14 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
             let reg = match &c.callee {
                 SCallee::Routine(id) => match p.routine(*id).result.as_ref().map(|r| r.reg) {
                     Some(ResultReg::Address) => ResultClass::Address,
+                    // Under `a0_return` too, the caller reads A0
+                    // (reported, not the kernel: SR10.2 /etc/invol
+                    // 0x82E4 `move.l A0,(72,A5)` after ms_$crtemp,
+                    // `options(extern, a0_return, d0_return)` in
+                    // ms.ins.pas; bead domain-pascal-hi5e).
+                    Some(ResultReg::AddressAndData) if p.routine(*id).options.a0_return => {
+                        ResultClass::Address
+                    }
                     Some(ResultReg::AddressAndData) => ResultClass::AddressAndData,
                     _ => ResultClass::Data,
                 },
@@ -10435,9 +10474,13 @@ fn scalar_of(p: &Program, e: &SExpr) -> Res<Scalar> {
 
 /// Whether `x`, an operand of `div`, counts as unsigned (codegen-patterns
 /// 8, "The sign"): a constant that is non-negative, or a run-time value of
-/// an unsigned type ([`sign_of`]) or the `+`, `*`, `&` or `!` of such
-/// operands, one of them a run-time value (PMAP_$PURIFIER_L 0xE1404E, an
-/// unsigned sum divided with `M$DIU$LLW`).  Only for `div`: the operands
+/// an unsigned type ([`sign_of`]) or the `+`, `*`, `&`, `!`, `div` or
+/// `mod` of such operands, one of them a run-time value (PMAP_$PURIFIER_L
+/// 0xE1404E, an unsigned sum divided with `M$DIU$LLW`; a quotient:
+/// reported, not the kernel, SR10.2 /etc/invol's enter_bs 0x15F16
+/// `M$DIU$LLL` for `blks_per_pvol div (sects_per_trk * trks_per_cyl div
+/// sects_per_blk)`, all `0..65535`/`0..2147483647`; bead
+/// domain-pascal-hi5e).  Only for `div`: the operands
 /// of `+` itself are checked one level deep ([`binary`]), and `mod` takes
 /// its operands' own types.
 fn unsigned_operand(p: &Program, x: &SExpr) -> bool {
@@ -10449,7 +10492,7 @@ fn unsigned_operand(p: &Program, x: &SExpr) -> bool {
     }
     match &x.kind {
         ExprKind::Binary {
-            op: BinOp::Add | BinOp::Mul | BinOp::BitAnd | BinOp::BitOr,
+            op: BinOp::Add | BinOp::Mul | BinOp::BitAnd | BinOp::BitOr | BinOp::Div | BinOp::Mod,
             lhs,
             rhs,
         } if p.types.is_integer(x.ty) => unsigned_operand(p, lhs) && unsigned_operand(p, rhs),

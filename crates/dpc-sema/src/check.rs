@@ -5150,6 +5150,23 @@ impl<'t> Checker<'t> {
                         self.check_assignable(ty, &x, a.span);
                     }
                 }
+            } else if matches!(mode, ParamMode::Var | ParamMode::InOut)
+                && x.value.is_some()
+                && !self.types.is_error(x.ty)
+            {
+                // A constant for a `univ` `var` or `in out` parameter: its
+                // cell's address, as for an `in` one (ref 5.3.1 p. 5-6 wants
+                // a variable; Apollo's compiler passed the constant:
+                // reported, not the kernel, SR10.2 /etc/invol 0x105DC, the 0
+                // for vfmt_$decode2's `in out` a2; bead domain-pascal-hi5e).
+                // Best effort: a callee that writes it writes the cell.
+                if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
+                    a.span,
+                    "a constant passed to a `univ` `var` or `in out` parameter (ref 5.3.1 p. \
+                     5-6: a variable is needed) is not supported yet",
+                )) {
+                    self.errors.push(d);
+                }
             } else if matches!(mode, ParamMode::Var | ParamMode::Out | ParamMode::InOut)
                 && !x.is_designator()
             {
