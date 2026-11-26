@@ -82,7 +82,7 @@ stable:
 	rm -rf $(STABLE)/src && mkdir -p $(STABLE)/src $(STABLE)/bin && \
 	git archive HEAD | tar -x -C $(STABLE)/src && \
 	( cd $(STABLE)/src && DPC_COMMIT=$$rev $(CARGO) build --release --quiet ) && \
-	$(MAKE) --no-print-directory -C $(STABLE)/src runtime RUNTIME_OUT=$(CURDIR)/$(STABLE)/runtime/m68k && \
+	$(MAKE) --no-print-directory -C $(STABLE)/src runtime RUNTIME_OUT=$(CURDIR)/$(STABLE)/runtime/m68k A64_RUNTIME_OUT=$(CURDIR)/$(STABLE)/runtime/aarch64 && \
 	cp $(STABLE)/src/target/release/dpc $(STABLE)/bin/dpc.new && \
 	mv $(STABLE)/bin/dpc.new $(STABLE)/bin/dpc && \
 	echo $$rev > $(STABLE)/COMMIT && \

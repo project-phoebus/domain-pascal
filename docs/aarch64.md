@@ -225,10 +225,31 @@ include path.
 `warns:` lines are not checked: they name the m68k backend's best-effort
 paths.
 
-## Open questions
+## Known limits
 
+- **Record results and C.**  A function whose record result goes through
+  a hidden address passes that address as its first argument, in x0, as
+  on the m68k; Apple's convention passes it in x8.  Pascal calls Pascal
+  correctly; a C function returning a struct (or C calling such a Pascal
+  function) does not match.  Held by the owner (2026-11-26).
+- **Routine pointers and reals.**  A call through a routine pointer
+  passes every argument in x registers and reads its result from x0: a
+  real value argument or result there does not use v registers
+  (`Module::real_sigs` names only routines).
+- **No debug information** (DWARF line tables); held by the owner.
 - **Pointers and `integer32`.**  Kernel and Apollo code moves addresses
   through `integer32` (`integer32(p)`, `ptr_t(i)`); the type transfer
-  needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64.  Such
-  code needs `PtrInt` instead (above).
-- `read`/`readln` (bead domain-pascal-54tf).
+  needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64 (owner,
+  2026-11-26: kept).  Such code needs `PtrInt` instead (above); the
+  exec tests that made one use it under `%if` (tests/exec/aarch64.txt).
+
+## Building and running
+
+`make stable` builds `target/stable/bin/dpc` and, on an arm64 macOS host,
+the aarch64 run time beside it; then, for example:
+
+```
+target/stable/bin/dpc --target=aarch64-apple-darwin -I include -o hello.s examples/hello-world.pas
+clang -o hello hello.s $(target/stable/bin/dpc --print-runtime=aarch64-apple-darwin)
+./hello
+```
