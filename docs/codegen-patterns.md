@@ -3510,8 +3510,11 @@ variables.  Each module's static data is a data segment, addressed off
       isc_pass_1_04_integer_arithmetic, A5 = 0x45898C, 0x10A0C2 and
       0x10A0D4 `move.l (-4,A5),-(SP)` push PAS_$OUTPUT from the cell at
       A5-4, a `.rwdi` longword relocated against it); dpc does this for
-      a `program` only, and a module pushes the absolute address (part
-      of the Rev 8.89 layout, held by the owner 2026-11-12).  `.data` has the cells' addresses, and `.long SYM` is dpc's
+      a `program`, and for a module under `--module-extern-cells`
+      (owner 2026-11-26: a per-unit option, off by default for the
+      kernel; Reported: SR10.2 /com/sigp's node_owners module, no data of
+      its own, `lea 0x101E4,A5`, its two extern variables at A5-8 and
+      A5-4; exec test `module_extern_cells`).  `.data` has the cells' addresses, and `.long SYM` is dpc's
       form of it: acl's `.data` has no bytes in the file.
     - *Best effort:* an 8-byte copy into such a variable (no image site
       read yet).

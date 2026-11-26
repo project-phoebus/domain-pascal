@@ -69,6 +69,13 @@ pub struct Program {
     pub big_endian: bool,
     /// [`dpc_target::Target::program_extern_cells`].
     pub extern_cells: bool,
+    /// A `module` reaches other units' variables through cells below its
+    /// data base too, as a program does ([`Self::extern_cells`]): the
+    /// driver's `--module-extern-cells` (owner, 2026-11-26; Reported:
+    /// SR10.2 /com/sigp's node_owners module, `lea 0x101E4,A5`, cells at
+    /// A5-8 and A5-4).  The kernel's modules use absolute addresses, so it
+    /// is off by default.
+    pub module_extern_cells: bool,
 }
 
 impl Program {

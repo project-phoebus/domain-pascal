@@ -666,6 +666,7 @@ impl<'t> Checker<'t> {
             pointer_size: self.target.pointer_size(),
             big_endian: self.target.big_endian(),
             extern_cells: self.target.program_extern_cells(),
+            module_extern_cells: false,
             code_section: self.code_section,
             data_section: self.data_section,
             types,

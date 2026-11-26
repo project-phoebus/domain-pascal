@@ -8,6 +8,7 @@
 //!            [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]...
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
+//!            [--module-extern-cells]
 //!            [--target=TRIPLE]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
@@ -131,6 +132,14 @@
 //! option to the ../source modules whose segments merge.  Shapes neither
 //! kind of unit settles are refused either way (`dpc-m68k`, `isel/merge.rs`).
 //!
+//! `--module-extern-cells` (a per-unit build setting; owner 2026-11-26): a
+//! `module` reaches other units' variables through cells below its data
+//! base, one per variable, as a program does (codegen-patterns 4, "Main
+//! programs"; Reported: SR10.2 /com/sigp's node_owners module, no data of
+//! its own, `lea 0x101E4,A5` and its two extern variables at A5-8 and
+//! A5-4; domain-c's Rev 8.89 modules too).  The kernel's modules address
+//! them absolutely, which stays the default.
+//!
 //! `--substitute-constants` (a per-unit build setting, as
 //! `--merge-constant-stores` is; bead domain-pascal-pvy8): constants are
 //! substituted for reaching definitions of the routines' scalar locals,
@@ -172,6 +181,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
+                     [--module-extern-cells] \
                      [--target=TRIPLE] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -212,6 +222,8 @@ struct Args {
     schedule: Schedule,
     data_bases: Vec<(String, String)>,
     merge_constant_stores: bool,
+    /// `--module-extern-cells`: [`dpc_sema::Program::module_extern_cells`].
+    module_extern_cells: bool,
     /// `--substitute-constants`: `dpc_ir::constprop`.
     substitute_constants: bool,
     /// `--strict`: every refusal is an error, also those with a
@@ -378,6 +390,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut schedule = None;
     let mut data_bases: Vec<(String, String)> = Vec::new();
     let mut merge_constant_stores = false;
+    let mut module_extern_cells = false;
     let mut substitute_constants = false;
     let mut strict = false;
     let mut target: Option<TargetName> = None;
@@ -533,6 +546,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 merge_constant_stores = true;
             }
+            "--module-extern-cells" => {
+                if module_extern_cells {
+                    return Err("--module-extern-cells given more than once".into());
+                }
+                module_extern_cells = true;
+            }
             "--substitute-constants" => {
                 if substitute_constants {
                     return Err("--substitute-constants given more than once".into());
@@ -612,6 +631,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         schedule: schedule.unwrap_or_default(),
         data_bases,
         merge_constant_stores,
+        module_extern_cells,
         substitute_constants,
         strict,
         target: target.unwrap_or_default(),
@@ -666,7 +686,8 @@ fn compile(
     let sema = dpc_sema::Options {
         natural: args.refs.natural,
     };
-    let program = dpc_sema::analyze_with(&unit, target, &sema)?;
+    let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
+    program.module_extern_cells = args.module_extern_cells;
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
         return Ok(());

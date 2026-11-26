@@ -12137,7 +12137,7 @@ fn extern_cell(symbol: &str) -> Addr {
 /// with the unit's data base has the cells), else its symbol.
 fn extern_addr(p: &Program, symbol: &str) -> Addr {
     let own = DATA_SECTION.with(|d| d.borrow().as_deref() == Some(&p.data_section));
-    if p.is_program && own && p.extern_cells {
+    if (p.is_program || p.module_extern_cells) && own && p.extern_cells {
         return extern_cell(symbol);
     }
     Addr::Symbol {

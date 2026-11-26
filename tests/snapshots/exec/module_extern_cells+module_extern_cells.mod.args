@@ -1,0 +1,1 @@
+tests/exec/module_extern_cells.mod.pas -I tests/exec --module-extern-cells
