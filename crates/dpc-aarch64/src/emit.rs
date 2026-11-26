@@ -75,6 +75,10 @@ fn unsupported(span: Span, what: impl std::fmt::Display) -> Diagnostic {
     Diagnostic::error(span, format!("{what} not supported on aarch64 yet"))
 }
 
+/// The place of a non-local `goto` target's stack-pointer reset in the
+/// body's code, patched once the frame's size is known.
+const NLG_SP: &str = "@nlg-sp@";
+
 /// A register of the evaluation stack (or a scratch register).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct R(u8);
@@ -566,22 +570,33 @@ impl<'a> FnGen<'a> {
 
     fn function(&mut self) -> Res<String> {
         let f = self.f;
-        if !f.nonlocal_labels.is_empty() {
-            return Err(unsupported(
-                f.span,
-                "a label a nested routine reaches by a non-local `goto` (ref p. 4-97) is",
-            ));
-        }
         // The body first: the prologue needs the registers it used.
         let body = f.body.clone();
         self.stmts(&body)?;
-        let body_code = std::mem::take(&mut self.code);
+        let mut body_code = std::mem::take(&mut self.code);
 
         let nslots = arg_slots(f);
         let nhome = nslots.min(8) as i64;
         let home = round(8 * nhome, 16);
-        let nsaved = self.max_depth as i64;
+        // A routine a non-local `goto` reaches saves every callee-saved
+        // register it could be handed back: the frames the `goto` leaves
+        // do not restore theirs, so this routine's epilogue restores its
+        // caller's.
+        let nsaved = if f.nonlocal_labels.is_empty() {
+            self.max_depth as i64
+        } else {
+            EVAL.len() as i64
+        };
         let total = round(self.save_base + 8 * nsaved, 16);
+        for l in &mut body_code {
+            if l.trim() == NLG_SP {
+                *l = if total < 4096 {
+                    format!("\tsub\tsp, x29, #{total}")
+                } else {
+                    format!("\tmov\tx16, #{total}\n\tsub\tsp, x29, x16")
+                };
+            }
+        }
 
         let mut out = String::new();
         let _ = writeln!(out, "\n\t.p2align\t2");
@@ -1285,12 +1300,6 @@ impl<'a> FnGen<'a> {
             }
         }
         match &c.callee {
-            Callee::External(s) if s == "PAS_$NLG2" => {
-                return Err(unsupported(
-                    self.span,
-                    "a non-local `goto` (ref p. 4-97; the m68k run time's pas_$nlg2) is",
-                ))
-            }
             Callee::Local(s) | Callee::External(s) | Callee::Section(s) => {
                 self.e(format!("bl\t{}", sym(s)))
             }
@@ -1915,6 +1924,16 @@ impl<'a> FnGen<'a> {
             StmtKind::Label(n) => {
                 let l = format!("L{}_g{n}", self.idx);
                 self.label(&l);
+                if self.f.nonlocal_labels.contains(n) {
+                    // A non-local `goto`'s target (ref "Goto", p. 4-97):
+                    // the run time's PAS_$NLG2 arrives with x29 the
+                    // routine's frame; the stack pointer is set back from
+                    // it (the frame's size, known after the body: patched
+                    // in [`Self::function`]).
+                    let s = sym(&dpc_ir::nonlocal_label_symbol(&self.f.symbol, *n));
+                    self.label(&s);
+                    self.e(NLG_SP);
+                }
             }
             StmtKind::Goto(n) => {
                 let l = format!("L{}_g{n}", self.idx);

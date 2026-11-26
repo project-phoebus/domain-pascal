@@ -19,6 +19,7 @@
      64-bit integer, is dpc's own).
    - PAS_$READ / PAS_$READLN / PAS_$INPUT: `read`/`readln` from the
      standard input (ref "Read, Readln", p. 4-155).
+   - PAS_$NLG2: a non-local `goto` (p. 4-97).
    - PAS_$NEW / PAS_$DISPOSE: `new` and `dispose` (pp. 4-117, 4-64), the
      headings of ../source lib/ftnlib/new_dispose.pas: `pas_$new(out p:
      univ_ptr; size: linteger); options(val_param)`, `pas_$dispose(in out
@@ -180,6 +181,16 @@ void PAS_$READLN(void *f)
     (void)f;
     while ((c = getchar()) != EOF && c != '\n')
         ;
+}
+
+/* A non-local `goto` (ref "Goto", p. 4-97): `frame` the target routine's
+   frame pointer, `label` the code address of its label, where the routine
+   sets its stack pointer back from x29 (dpc-aarch64's emit.rs).  The
+   frames between are left as they are; the target saved every
+   callee-saved register at entry and restores them itself. */
+__attribute__((naked)) void PAS_$NLG2(void *frame, void *label)
+{
+    __asm__ volatile("mov x29, x0\n\tbr x1\n");
 }
 
 void PAS_$NEW(void **p, int32_t size)

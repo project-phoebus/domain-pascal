@@ -1,0 +1,1 @@
+tests/exec/nonlocal_goto_regs.pas -I tests/exec

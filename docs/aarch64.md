@@ -167,6 +167,14 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   parameter still travel in integer registers (their bits), not Apple's
   floating point registers: Pascal to Pascal only, for now.
 
+- **Non-local `goto`** (ref p. 4-97): the nested routine calls the run
+  time's `PAS_$NLG2(frame, label)` as on the m68k; on aarch64 it sets
+  x29 to the target's frame and branches; at the label (a global symbol,
+  `dpc_ir::nonlocal_label_symbol`) the target sets `sp` back from x29.
+  The frames left restore nothing, so a routine with such a label saves
+  all ten callee-saved registers x19-x28 at entry and its epilogue hands
+  them back (exec tests `nonlocal_goto`, `nonlocal_goto_regs`).
+
 Refused on aarch64: `disable`, `enable`, `set_sr` (supervisor
 instructions, ref Appendix E); a call of an `internal` routine of
 another unit.
