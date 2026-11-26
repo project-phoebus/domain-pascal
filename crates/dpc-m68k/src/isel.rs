@@ -1188,6 +1188,7 @@ fn select_body_once(
     cpu: Cpu,
 ) -> Result<Selected, Diagnostic> {
     let mut s = Selector::new(f.span);
+    s.in_program = f.in_program;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -8852,6 +8853,8 @@ pub struct Selector {
     /// the block, pseudo local, size, and whether the body assigns it (a
     /// call taking its address then stores the register first).
     held_statics: Vec<(i32, i32, Size, bool)>,
+    /// The routine is a program's ([`Function::in_program`]).
+    in_program: bool,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9333,6 +9336,7 @@ impl Selector {
             reg_locals: Vec::new(),
             webs: Vec::new(),
             held_statics: Vec::new(),
+            in_program: false,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -12696,7 +12700,12 @@ impl Selector {
             // with `not.b` and the branch on its sign (0xE0AED6..0xE0AEDA
             // `or.b D1,D0; not.b D0; bmi.w`; `tools/boolsurvey.py`, the one
             // `not` read of such a value).
-            IrCond::Not(x) if matches!(**x, IrCond::And(..) | IrCond::Or(..)) => {
+            // Not in a program: SR10.2 /com branches on the `or` itself
+            // with the opposite sense (Reported by ../source: ppri, lusr
+            // `or.b; bmi`), as any `not` of a condition (below).
+            IrCond::Not(x)
+                if matches!(**x, IrCond::And(..) | IrCond::Or(..)) && !self.in_program =>
+            {
                 let d = self.logic_value(x)?;
                 self.out.push(Insn::Unary {
                     op: UnaryOp::Not,
@@ -17364,6 +17373,7 @@ impl Selector {
             reg_locals: _,
             webs: _,
             held_statics: _,
+            in_program: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
