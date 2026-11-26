@@ -5747,6 +5747,12 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
                     // same signed.  Best effort (not byte-identical): no
                     // site.
                     let ordered = !matches!(rel, Rel::Eq | Rel::Ne);
+                    // An 8-byte pointer (aarch64) against a negative
+                    // constant for `=` or `<>` (`p = univ_ptr(-1)`): its 64
+                    // bits, as a longword takes a constant's 32 bits below.
+                    if ty.width == Width::Quad && !ordered {
+                        return Ok(Expr::Const { value, ty });
+                    }
                     if ty.width == Width::Long
                         && ty.sign == Sign::Unsigned
                         && ordered

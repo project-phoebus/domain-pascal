@@ -53,6 +53,5 @@ ptr_a0 skip disable/enable (ref Appendix E)
 # is refused: ref "Type Transfer Functions", p. 4-197, wants equal sizes.
 # The tests that made one keep their m68k text under `%if _ISP__M68K' and
 # use PtrInt (include/ptrint.ins.pas) otherwise (owner, 2026-11-26).
-pointer_consts xfail ported to PtrInt, but dpc refuses comparing an 8-byte pointer with univ_ptr(-1): "comparing with a constant outside the other operand's type is not supported yet"
 
 array_fn_result expect little-endian memory dumps
