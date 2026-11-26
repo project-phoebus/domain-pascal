@@ -548,8 +548,15 @@ fn select_in_context(
                 .collect()
         };
         let (with, without) = (pick(true), pick(false));
-        let tries = if with == without { vec![with] } else { vec![with, without] };
-        for keep in tries {
+        let mut tries = if with == without { vec![with] } else { vec![with, without] };
+        // Where the registers run out ([`STATICS_PRESSURE`]), the held
+        // variable with the fewest references is left in its home and the
+        // body selected again (which one the original leaves out is not
+        // known: register model, step 4; bead domain-pascal-46wh item 5).
+        let mut k = 0;
+        while k < tries.len() {
+            let keep = tries[k].clone();
+            k += 1;
             let g = statics::hold(f, &keep);
             // Every data variable held must be a register local of the
             // body as selected (the read-backs dropped as dead do not
@@ -572,8 +579,20 @@ fn select_in_context(
                 dpc_syntax::diag::take_best_effort();
             }
             dpc_syntax::diag::restore_best_effort(saved);
-            if got.is_ok() {
-                return got;
+            match got {
+                Ok(_) => return got,
+                Err(e) if e.message.contains(STATICS_PRESSURE) && keep.len() > 1 => {
+                    let uses = crate::locals::body_uses(&g);
+                    let refs = |kk: usize| {
+                        g.body_statics[kk]
+                            .local
+                            .and_then(|l| uses.locals.iter().find(|u| u.offset == l))
+                            .map_or(0, |u| u.loads.len() + u.stores.len())
+                    };
+                    let drop = *keep.iter().min_by_key(|&&kk| (refs(kk), kk)).unwrap();
+                    tries.push(keep.into_iter().filter(|&kk| kk != drop).collect());
+                }
+                Err(_) => {}
             }
         }
     }
@@ -1115,6 +1134,11 @@ fn select_body_with(
         }
     }
 }
+
+/// A body holding program variables in registers that runs out of
+/// registers ([`select_in_context`] selects it again with fewer).
+const STATICS_PRESSURE: &str =
+    "more program variables held in registers than there are registers (selected again with fewer) is";
 
 /// The refusal of a register-held local read before the code first assigns
 /// it, under `--strict` ([`Selected::Predefine`]).
@@ -1998,6 +2022,15 @@ fn select_body_once(
                             DROPPED_PTRS.with(|d| d.borrow_mut().clear());
                             return Err(unsupported(f.span, DROP_PTR));
                         }
+                    }
+                    // A body holding program variables in registers
+                    // ([`statics`]) does not spill: it is selected again
+                    // with fewer of them, the one left out staying in its
+                    // home (Reported: /com/date holds 6 of 13 flags in
+                    // D2-D7 and leaves the rest in the block, `link #0`;
+                    // [`select_in_context`]).
+                    if f.body_statics.iter().any(|b| b.local.is_some()) {
+                        return Err(unsupported(f.span, STATICS_PRESSURE));
                     }
                     let Ok(sp) = crate::spill::allocate_spilling(
                         &pre,
