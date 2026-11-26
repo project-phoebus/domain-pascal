@@ -5283,6 +5283,12 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       with no `.aptv`.  **Uncertain, best effort:** a 2- or 4-byte array
       anywhere else (through a pointer: no site); it takes the byte form.
       `MC68020` follows the longword form (Uncertain; /com is `68010`).
+    - *A text ending in a NUL* (`'text'(0)`) is any text, the NUL one of
+      its characters, from a cell holding exactly the text (Reported by
+      ../source: SR10.2 /com/dmtvol, a 16-byte cell copied by four
+      `move.l`, then 252 longwords of blanks for an `array [1..1024] of
+      char`; implemented, `dpc_ir::PoolConst::text`, exec test
+      `nul_string_assign`).
     **Implemented** (`dpc-ir` `lower.rs` `byte_copy`, `copy`;
     `StmtKind::Copy::chars`; `isel.rs` `copy_chars`): an assignment of an
     unpacked one-dimensional array of `char` from a variable, at every
@@ -16407,9 +16413,8 @@ followed; execution test `be_u_kinds`.
   carry.
 - **A record or array selected from a type transfer of a variable,
   assigned** (5.2): copied as a block from the variable's bytes, in place
-  (ref p. 4-197).  A string constant ending in a NUL assigned to a longer
-  array of char: a byte copy from a cell padded with blanks (no site; the
-  others are 5.2, "String constants").
+  (ref p. 4-197).  (A string constant ending in a NUL assigned to a longer
+  array of char is no longer best effort: 5.2, "String constants".)
 - **Comparing booleans** (7.1): as bytes (SMD_$SHOW_CURSOR 0xE6E32E
   `cmp.b (0x38,A4),D1`, SIO2681_$SET_LINE 0xE1D30C `cmp.b D5,D1; seq`);
   `true` is 0xFF, and an ordering (`false < true`) is the reversed

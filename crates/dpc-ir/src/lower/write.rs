@@ -221,6 +221,7 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
                     bytes,
                     key: ty.0,
                     symbol: None,
+                    text: None,
                 }),
                 slot: 4,
                 writable: false,

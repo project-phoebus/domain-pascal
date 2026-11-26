@@ -1249,6 +1249,11 @@ pub struct PoolConst {
     /// by address": SAU5 VME_$INT 0xE0ABBE `pea (0x80,PC)`, the cell
     /// 0xE0AC40 holding PBU_CTL's address; bead domain-pascal-68tc).
     pub symbol: Option<(String, i32)>,
+    /// A string's own cell whose text ends in a NUL (`'text'(0)`): the
+    /// text's length, the NUL included, which a cell padded to an even
+    /// size with a 0 cannot tell (the selector's `string_store`).  `None`
+    /// for every other cell.
+    pub text: Option<u32>,
 }
 
 impl PoolConst {
@@ -1260,6 +1265,7 @@ impl PoolConst {
             bytes: vec![0; 4],
             key: u32::MAX,
             symbol: Some((name, offset)),
+            text: None,
         }
     }
 }

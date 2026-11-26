@@ -1,0 +1,1 @@
+tests/exec/nul_string_assign.pas -I tests/exec

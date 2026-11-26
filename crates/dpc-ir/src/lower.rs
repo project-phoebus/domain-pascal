@@ -7897,6 +7897,7 @@ fn copy(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
                         bytes: cell,
                         key: target.ty.0,
                         symbol: None,
+                        text: None,
                     }),
                     bytes: n,
                     chars: false,
@@ -7951,6 +7952,7 @@ fn copy(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
                         bytes: cell,
                         key: target.ty.0,
                         symbol: None,
+                        text: None,
                     }),
                     bytes,
                     // The copy of an array of char (longwords, then the
@@ -8078,14 +8080,14 @@ fn copy_side(p: &Program, e: &SExpr) -> Res<Addr> {
 /// arrays of char "unassigned chars are padded with spaces").  A
 /// [`StmtKind::Copy`] of `chars` from a code-section cell of the text alone,
 /// as a string's own cell; the target forms the store (codegen-patterns 5.2,
-/// "String constants").  A text ending in a NUL, whose cell cannot say so, is
-/// copied padded, best effort.
+/// "String constants").  A text ending in a NUL is copied as any text, the
+/// NUL one of its characters, its length in the cell ([`PoolConst::text`]):
+/// SR10.2 /com/dmtvol copies a 16-byte cell by four `move.l` and fills the
+/// other 252 longwords of an `array [1..1024] of char` with blanks
+/// (Reported by ../source, evidence/com/dmtvol/dmtvol.codegen.md).
 fn string_assign(p: &Program, s: &SStmt, target: &SExpr, text: &[u8], bytes: u32) -> Res<Stmt> {
     let mut cell = text.to_vec();
-    if text.last() == Some(&0) {
-        best_effort(s.span, "assigning a string constant ending in a NUL to an array of char is")?;
-        cell.resize(bytes as usize, b' ');
-    }
+    let nul = (text.last() == Some(&0)).then_some(text.len() as u32);
     if cell.len() % 2 == 1 {
         cell.push(0);
     }
@@ -8105,6 +8107,7 @@ fn string_assign(p: &Program, s: &SStmt, target: &SExpr, text: &[u8], bytes: u32
                 bytes: cell,
                 key: target.ty.0,
                 symbol: None,
+                text: nul,
             }),
             bytes,
             chars: true,
@@ -8252,6 +8255,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
                 bytes: varying_image(s, *max),
                 key: ty.0,
                 symbol: None,
+                text: None,
             });
         }
     }
@@ -8264,6 +8268,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
             bytes,
             key: ty.0,
             symbol: None,
+            text: None,
         });
     }
     let size = p.types.size(ty);
@@ -8312,6 +8317,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
                 bytes,
                 key: ty.0,
                 symbol: None,
+                text: None,
             });
         }
     }
@@ -8344,6 +8350,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
             bytes: int_cell(p, value, width),
             key: ty.0,
             symbol: None,
+            text: None,
         });
     }
     if *v == ConstValue::Nil && size == 8 && p.pointer_size == 8 {
@@ -8353,6 +8360,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
             bytes: vec![0; 8],
             key: ty.0,
             symbol: None,
+            text: None,
         });
     }
     if *v == ConstValue::Nil && size == 4 {
@@ -8370,6 +8378,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
             bytes: vec![0; 4],
             key: p.types.builtins.integer32.0,
             symbol: None,
+            text: None,
         });
     }
     let width = match width_of_type(&p.types, ty).filter(|_| !p.types.is_pointer(ty) || size <= 4) {
@@ -8412,6 +8421,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
         bytes,
         key,
         symbol: None,
+        text: None,
     })
 }
 
@@ -9279,6 +9289,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
                 bytes: large_set_bytes(members, size, rhs.span)?,
                 key: rhs.ty.0,
                 symbol: None,
+                text: None,
             }),
             bytes: size,
         });

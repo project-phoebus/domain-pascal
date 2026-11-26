@@ -1508,7 +1508,10 @@ impl<'a> FnGen<'a> {
                 let (n, pad) = match src {
                     Addr::Const(c) if c.symbol.is_none() && *chars => {
                         let mut t = (c.bytes.len() as u32).min(*bytes);
-                        if c.bytes.last() == Some(&0) && t == c.bytes.len() as u32 {
+                        if let Some(n) = c.text {
+                            // A text ending in a NUL (`PoolConst::text`).
+                            t = n.min(*bytes);
+                        } else if c.bytes.last() == Some(&0) && t == c.bytes.len() as u32 {
                             t -= 1;
                         }
                         (t, *bytes - t)

@@ -14768,7 +14768,10 @@ impl Selector {
     ///   this: it is stored by displacement (below).
     fn string_store(&mut self, dst: &Addr, src: &Addr, cell: &dpc_ir::PoolConst, bytes: u32) -> Res<()> {
         let mut text = cell.bytes.as_slice();
-        if let [rest @ .., 0] = text {
+        if let Some(n) = cell.text {
+            // A text ending in a NUL ([`dpc_ir::PoolConst::text`]).
+            text = &text[..n as usize];
+        } else if let [rest @ .., 0] = text {
             text = rest;
         }
         // A whole array of 2, 4 or 6 bytes in the frame or the data, by

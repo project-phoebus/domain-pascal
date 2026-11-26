@@ -2512,11 +2512,13 @@ mod tests {
             bytes: vec![0, v],
             key: 1,
             symbol: None,
+            text: None,
         };
         let l = |v: u8| PoolConst {
             bytes: vec![0, 0, 0, v],
             key: 2,
             symbol: None,
+            text: None,
         };
         let pea = |c: PoolConst| Insn::Pea(Ea::Pool(c));
         let mut pool = Pool::default();
@@ -2558,6 +2560,7 @@ mod tests {
                 bytes: vec![0, 2],
                 key: 7,
                 symbol: None,
+                text: None,
             }),
             pea(l(4)),
             Insn::Rts,
@@ -2618,6 +2621,7 @@ mod tests {
                         bytes: vec![0; cell],
                         key: 0,
                         symbol: None,
+                        text: None,
                     })
                 })
                 .collect();
@@ -2654,6 +2658,7 @@ mod tests {
                             bytes: vec![0, 1],
                             key: 0,
                             symbol: None,
+                            text: None,
                         }),
                         slot: 4,
                         writable: false,
