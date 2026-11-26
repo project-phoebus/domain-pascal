@@ -11849,7 +11849,12 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     #9,D0`) or after it (0xE0920C, 0xE094A2, 0xE09F86): `dpc` refuses a
     computed operand with a pad, except an M$ARITH result as `a`, whose
     call and pop come first (0xE1695C..0xE16970: `M$DIS$LLW`, `addq.w`,
-    then the pad and `move.l D0,-(SP)` for `M$MIS$LLW`).  Two computed
+    then the pad and `move.l D0,-(SP)` for `M$MIS$LLW`), and an `a`
+    computed in D0 from such a result (Reported by ../source, SR10.2
+    /com/lvolfs 0x8794..0x87BA, `(free * 1000 div total + 5) div 10`:
+    `jsr M$DIU$LLL; addq.w #8,SP; addq.l #5,D0; subq.l #2,SP; move.w
+    #10,-(SP); move.l D0,-(SP)`: the pad after the computation; exec
+    test `program_statics4`).  Two computed
     operands: the order differs (0xE10A86..0xE10A98 `b` first,
     0xE69560..0xE69572 `a` first); **best effort** (beads
     domain-pascal-5kgg, and -sq4a with calls in them), `a` first, then
@@ -16354,8 +16359,11 @@ call while it is live).
   locals (`tools/regalloc_check.py`) 3 more agree on SAU2 and on SAU9,
   none fewer.  A narrowed one still does (MMAP_$FREE_PAGES 0xE0CF2C
   pushes a longword local's low word from its slot).
+- *A body with labels* holds them too (Reported: /com/lvolfs, whose
+  failure branch jumps to the outer loop's step, holds `free` D3, `total`
+  D2, `j` D4); at a label `dpc` takes every candidate as possibly assigned.
 - Not seen, so kept in memory by `dpc`: a `define`d program variable (none
-  in /com), and every candidate of a body with labels.  Whether a variable
+  in /com).  Whether a variable
   assigned since its last store is stored again for a second call, and
   whether an `out` parameter is stored first, is not distinguished (dpc
   stores before every such call once the body assigns it anywhere).

@@ -28,9 +28,8 @@
 //! [`super::Selector::call`] stores and reloads around it.
 //!
 //! `dpc`'s own restrictions (not seen in the image either way): the
-//! variable must have a value in its register before any read (assigned,
-//! or written by a call through its address, on every path to the read);
-//! a body with labels keeps all of them in memory.
+//! variable must be assigned (or written by a call through its address)
+//! on some path before each read.
 
 use super::{addrs_mut, walk, Node};
 use dpc_ir::{Addr, Arg, BodyStatic, Cond, Expr, Function, Stmt, StmtKind, ValueParam};
@@ -40,13 +39,6 @@ use dpc_ir::{Addr, Arg, BodyStatic, Cond, Expr, Function, Stmt, StmtKind, ValueP
 /// indexes into `f.body_statics`.
 pub(super) fn candidates(f: &Function) -> Vec<usize> {
     if f.body_statics.is_empty() || f.body_statics.len() > 64 {
-        return Vec::new();
-    }
-    let mut labels = false;
-    dpc_ir::visit_stmts(&f.body, &mut |s| {
-        labels |= matches!(s.kind, StmtKind::Label(_) | StmtKind::Goto(_));
-    });
-    if labels {
         return Vec::new();
     }
     let shape: Vec<bool> = f
@@ -409,6 +401,15 @@ impl Flow<'_> {
                     out |= self.stmts(&a.body, d);
                 }
                 out
+            }
+            // A label a `goto` may reach from anywhere: every candidate
+            // may have been assigned (/com/lvolfs's body, its failure
+            // branch jumping to the outer loop's step, holds free D3,
+            // total D2, j D4).
+            StmtKind::Label(_) => {
+                d | u64::MAX
+                    .checked_shr(64 - self.homes.len() as u32)
+                    .unwrap_or(0)
             }
             // Every other statement: its reads first, then its calls'
             // writes.

@@ -22706,11 +22706,20 @@ impl Selector {
                 const PAD: &str = "an M$ARITH call with a word argument and a computed operand \
                                    (the pad is scheduled into the computation, codegen-patterns \
                                    8, 12.4 R9) is";
-                if calls && !self.call_mode().save {
-                    return Err(unsupported(self.span, PAD));
+                // A first operand computed with calls of its own, its value
+                // in D0, then the pad: /com/lvolfs 0x8794..0x87BA, `pct :=
+                // (free * 1000 div total + 5) div 10`, `jsr M$DIU$LLL;
+                // addq.w #8,SP; addq.l #5,D0; subq.l #2,SP; move.w
+                // #10,-(SP); move.l D0,-(SP); jsr M$DIU$LLW` (Reported by
+                // ../source, evidence/com/lvolfs/lvolfs.codegen.md).
+                let pad_after = calls && !b_code && is_d0(&av);
+                if !pad_after {
+                    if calls && !self.call_mode().save {
+                        return Err(unsupported(self.span, PAD));
+                    }
+                    // Best effort: the pad after the computation.
+                    best_effort(self.span, PAD)?;
                 }
-                // Best effort: the pad after the computation.
-                best_effort(self.span, PAD)?;
             }
         }
         if (pre_called || self.called) && !is_d0(&av) && !is_d0(&bv) && !self.call_mode().save {
