@@ -9306,7 +9306,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   later arm branches back (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s
   0xE66C10`, one site), MC68020 code the last arm's (SAU9 SCSI_$C90_INT
   0x3C4A5B36 `bra.s 0x3C4A5BA0`, six arms into the last's `move.l
-  D4,-(SP); pea (A3); pea (A2); bsr.w; lea (16,SP),SP`; section 14).  An
+  D4,-(SP); pea (A3); pea (A2); bsr.w; lea (16,SP),SP`; section 14) and
+  a program's routines (Reported by ../source: SR10.2 /com/ppri's two
+  `then` arms sharing `pea; jsr pgm_$set_severity; bra`, the earlier
+  branching forward into the later; sigp; edsd's write tails; /com 24
+  routines up, 4 slightly down).  An
   arm that is nothing but the tail goes: the branches to its label are
   retargeted (PARITY_$CHK_IO's `bne.s 0xE0B1AA`) and the condition's
   branch over it inverted (LOG_$ADD's `beq.s 0xE176D2`; SIO_$K_SET_PARAM

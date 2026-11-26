@@ -46,9 +46,15 @@ use crate::insn::{Cond, Insn};
 use crate::Cpu;
 
 /// Merge the identical tails of `out`'s joins (the module doc).
-pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu) {
+///
+/// `last`: with no arm falling through, keep the last arm's copy (the
+/// MC68020 code, and a program's routines: Reported by ../source, SR10.2
+/// /com/ppri's two `then` arms sharing `pea; jsr pgm_$set_severity; bra`,
+/// the earlier arm branching into the later; sigp; edsd's write tails),
+/// else the first's (the MC68010 kernel's TERM_$CONTROL 0xE66C24).
+pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
     let mut emptied = Vec::new();
-    while merge_one(out, cpu, &mut emptied) {}
+    while merge_one(out, cpu.is_68020() || last, &mut emptied) {}
     invert_over_bra(out, &emptied);
     fix_directions(out);
 }
@@ -139,7 +145,7 @@ fn common_suffix(out: &[Insn], a: usize, b: usize) -> usize {
 /// arm when their tails agree; otherwise, in MC68010 code, into the
 /// earliest arm before it whose tail agrees (TERM_$CONTROL 0xE66C24), in
 /// MC68020 code into the latest arm after it (SCSI_$C90_INT 0x3C4A5B36).
-fn merge_one(out: &mut Vec<Insn>, cpu: Cpu, emptied: &mut Vec<u32>) -> bool {
+fn merge_one(out: &mut Vec<Insn>, last: bool, emptied: &mut Vec<u32>) -> bool {
     let at: HashMap<u32, usize> = out
         .iter()
         .enumerate()
@@ -211,7 +217,7 @@ fn merge_one(out: &mut Vec<Insn>, cpu: Cpu, emptied: &mut Vec<u32>) -> bool {
                 }
             }
             if partner.is_none() {
-                let others: Vec<usize> = if cpu.is_68020() {
+                let others: Vec<usize> = if last {
                     (pi + 1..ps.len()).rev().collect()
                 } else {
                     (0..pi).collect()
