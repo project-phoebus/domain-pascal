@@ -110,7 +110,9 @@ A tree-walking code generator over the IR, with no optimisation:
 
 - Expression values live on an evaluation stack of the callee-saved
   registers x19-x28, so they survive calls; a routine saves those it
-  uses.  An expression needing more than 10 is refused (not seen yet).
+  uses.  Past ten entries the stack rotates: entry k takes entry k-10's
+  register, that value pushed on the machine stack and popped back with
+  entry k (bead domain-pascal-y6oz; exec test `deep_expr`).
 - A value of 1, 2 or 4 bytes is held in the 32-bit view of its register,
   sign- or zero-extended to 32 bits by its type; a pointer in the 64-bit
   view.  A word or byte operation wraps at its width, except a word `*`,

@@ -403,22 +403,30 @@ impl<'a> FnGen<'a> {
         format!("L{}_{}", self.idx, self.labels)
     }
 
+    /// A new entry of the evaluation stack.  Past ten entries the stack
+    /// rotates (bead domain-pascal-y6oz): entry k takes entry k-10's
+    /// register, whose value goes onto the machine stack first and comes
+    /// back when entry k is popped.  Every use takes the top few entries
+    /// (an operator's two, a call's eight register arguments), which stay
+    /// in distinct registers.
     fn push(&mut self) -> Res<R> {
-        if self.depth == EVAL.len() {
-            return Err(unsupported(
-                self.span,
-                "an expression needing more than 10 registers is",
-            ));
+        let n = EVAL.len();
+        let r = R(EVAL[self.depth % n]);
+        if self.depth >= n {
+            self.e(format!("str\t{}, [sp, #-16]!", r.x()));
         }
-        let r = R(EVAL[self.depth]);
         self.depth += 1;
-        self.max_depth = self.max_depth.max(self.depth);
+        self.max_depth = self.max_depth.max(self.depth.min(n));
         Ok(r)
     }
 
     fn pop(&mut self, r: R) {
+        let n = EVAL.len();
         self.depth -= 1;
-        debug_assert_eq!(R(EVAL[self.depth]), r, "evaluation stack out of order");
+        debug_assert_eq!(R(EVAL[self.depth % n]), r, "evaluation stack out of order");
+        if self.depth >= n {
+            self.e(format!("ldr\t{}, [sp], #16", r.x()));
+        }
     }
 
     fn free(&mut self, av: Av) {
