@@ -4592,6 +4592,13 @@ impl Cx<'_> {
                             )?;
                         }
                     }
+                    // The condition first, as the code tests it before
+                    // either part: what lowering numbers by first use
+                    // (another unit's variables' cells, codegen-patterns 4)
+                    // goes in code order (Reported by ../source: /com/obty,
+                    // an `else if` chain's cells numbered innermost first
+                    // before this).
+                    let c = cond_of(p, cond)?;
                     let then_ = self.seq(std::slice::from_ref(then_branch))?;
                     if then_.is_empty() {
                         // An empty `then` and no `else` (ref "Statements", p. 4-188: the
@@ -4611,7 +4618,7 @@ impl Cx<'_> {
                         // original emitted (a branch on the negated
                         // condition?) is not known.
                         let ops = match else_branch {
-                            None => empty_if_operands(&cond_of(p, cond)?),
+                            None => empty_if_operands(&c),
                             Some(_) => None,
                         };
                         let Some(ops) = ops else {
@@ -4632,7 +4639,7 @@ impl Cx<'_> {
                     };
                     out.push(Stmt {
                         kind: StmtKind::If {
-                            cond: cond_of(p, cond)?,
+                            cond: c,
                             then_,
                             else_,
                         },
@@ -4647,6 +4654,9 @@ impl Cx<'_> {
                     // (codegen-patterns 7.2, MEM_LITES 0xE0C410).
                     // `until true` runs the body once; whether the
                     // original kept a loop head for it is not seen.
+                    // The body first, as the code runs it before the
+                    // test (first-use numbering in code order, above).
+                    let body = self.seq(body)?;
                     let until =
                         match cond.value {
                             Some(ConstValue::Bool(false)) => None,
@@ -4660,7 +4670,7 @@ impl Cx<'_> {
                         };
                     out.push(Stmt {
                         kind: StmtKind::Repeat {
-                            body: self.seq(body)?,
+                            body,
                             until,
                         },
                         span: s.span,
