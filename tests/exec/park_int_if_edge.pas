@@ -63,6 +63,18 @@
 module pie;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   desc_t = record
     a: integer32;
@@ -70,14 +82,14 @@ type
   end;
   desc_ptr_t = ^desc_t;
 
-function park_int_$getd(in k: integer32; out st: integer32): integer32;
+function park_int_$getd(in k: integer32; out st: integer32): addr32;
   options(extern, a0_return);
 
 { The result set in the then part only; the else part is empty. }
 function pie_$res(k: integer32; out st: integer32): integer32;
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   pie_$res := 0;
   d := park_int_$getd(k, st);
@@ -90,7 +102,7 @@ end;
 function pie_$pre(k: integer32; out st: integer32): integer32;
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
   x, y: integer32;
 begin
   x := -1;
@@ -107,7 +119,7 @@ end;
 function pie_$cmpx(k: integer32; out st: integer32): integer32;
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
   x: integer32;
 begin
   x := 5;
@@ -121,7 +133,7 @@ end;
 function pie_$nest(k: integer32; out st: integer32): integer32;
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
   x: integer32;
 begin
   x := 2;
@@ -138,7 +150,7 @@ end;
 function pie_$loop(k: integer32; out st: integer32): integer32;
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
   x: integer32;
 begin
   x := -1;
@@ -157,7 +169,7 @@ end;
 procedure pie_$stat(k: integer32; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   d := park_int_$getd(k, st);
   if st = 0 then
@@ -169,7 +181,7 @@ end;
 function pie_$arith(k: integer32; out st: integer32): integer32;
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   d := park_int_$getd(k, st);
   if st <> 0 then begin

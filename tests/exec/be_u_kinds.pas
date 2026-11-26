@@ -164,6 +164,18 @@
 module be_u_kinds;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   blk = record a: integer32; pad: array[1..60] of integer32; z: integer32; end;
   blks = array[1..4] of blk;
@@ -273,12 +285,12 @@ function bu_$addr_arith(i: integer; k: integer32): integer32;
 var
   base, d1, d2: integer32;
 begin
-  base := integer32(addr(bu_$blks[1]));
-  d1 := (k + integer32(addr(bu_$blks[i]))) - base;
-  d2 := (integer32(addr(bu_$blks[i])) + k) - base;
+  base := addr32(addr(bu_$blks[1]));
+  d1 := (k + addr32(addr(bu_$blks[i]))) - base;
+  d2 := (addr32(addr(bu_$blks[i])) + k) - base;
   exec_$logv_l(d1 - d2 + 1000);
-  d1 := (k - integer32(addr(bu_$blks[i]))) + base;
-  d2 := integer32(addr(bu_$blks[i])) - k - base;
+  d1 := (k - addr32(addr(bu_$blks[i]))) + base;
+  d2 := addr32(addr(bu_$blks[i])) - k - base;
   exec_$logv_l(d1 + d2 + 501);
   bu_$addr_arith := d2 + 510;
 end;
@@ -288,8 +300,8 @@ function bu_$addr_mask(i: integer; v: integer32): integer32;
 var
   va: integer32;
 begin
-  va := (v & 16#3FF) + integer32(addr(bu_$blks[i]));
-  bu_$addr_mask := va - integer32(addr(bu_$blks[1]));
+  va := (v & 16#3FF) + addr32(addr(bu_$blks[i]));
+  bu_$addr_mask := va - addr32(addr(bu_$blks[1]));
 end;
 
 function bu_$addr_bits: integer32;
@@ -298,11 +310,11 @@ var
   r: integer32;
 begin
   loc := 0;
-  r := (integer32(addr(loc)) & 1) + (integer32(addr(loc)) ! 1) - integer32(addr(loc));
+  r := (addr32(addr(loc)) & 1) + (addr32(addr(loc)) ! 1) - addr32(addr(loc));
   exec_$logv_l(r);
-  r := integer32(addr(h.p)) + 4 - integer32(addr(h));
+  r := addr32(addr(h.p)) + 4 - addr32(addr(h));
   exec_$logv_l(r);
-  bu_$addr_bits := xor(integer32(addr(loc)), 1) - integer32(addr(loc)) + loc;
+  bu_$addr_bits := xor(addr32(addr(loc)), 1) - addr32(addr(loc)) + loc;
 end;
 
 { A pointer function of one statement whose result is computed
@@ -332,7 +344,7 @@ end;
 function next_blk(p: blk_ptr): blk_ptr;
   options(val_param);
 begin
-  next_blk := blk_ptr(integer32(p) + sizeof(blk));
+  next_blk := blk_ptr(addr32(p) + sizeof(blk));
 end;
 
 function field_of(p: node_ptr): node_ptr;

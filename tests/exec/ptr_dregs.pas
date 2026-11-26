@@ -22,7 +22,14 @@ type
     value: integer32;
     awaiters: integer;
   end;
+  { addr_t holds an address: PtrInt (dpc's include/ptrint.ins.pas)
+    where a pointer is wider than 4 bytes (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
   addr_t = 0..16#7fffffff;
+%else
+%include 'ptrint.ins.pas';
+  addr_t = PtrInt;
+%endif
 
 var
   r: rec;

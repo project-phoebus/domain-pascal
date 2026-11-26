@@ -55,6 +55,18 @@
 module be_ptr_views;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   big_t = record
     x: integer32;
@@ -102,7 +114,7 @@ end;
 
 procedure be_ptr_views_$comp(off: integer); options(val_param);
 var
-  lv: integer32;
+  lv: addr32;
 begin
   buf[0] := 10;
   buf[1] := 11;
@@ -111,12 +123,12 @@ begin
   buf[1] := 7;
   exec_$log_w(buf[1]);
   pv := addr(buf);
-  w_ptr_t(integer32(pv) + off)^ := 77;
+  w_ptr_t(addr32(pv) + off)^ := 77;
   exec_$log_w(buf[2]);
   buf[1] := 11;
-  exec_$log_w(w_ptr_t(integer32(pv) + 2)^);
+  exec_$log_w(w_ptr_t(addr32(pv) + 2)^);
   pv := addr(buf[3]);
-  lv := -integer32(pv);
+  lv := -addr32(pv);
   w_ptr_t(-lv)^ := 33;
   exec_$log_w(buf[3]);
 end;
@@ -136,7 +148,7 @@ end;
 function be_ptr_views_$next(p: univ_ptr): w_ptr_t; options(val_param);
 begin
   exec_$clobber;
-  be_ptr_views_$next := univ_ptr(integer32(p) + 2);
+  be_ptr_views_$next := univ_ptr(addr32(p) + 2);
 end;
 
 { One statement: `lea` straight into A0 (GET_WIRED 0xE1D8E8); a computed
@@ -148,7 +160,7 @@ end;
 
 function be_ptr_views_$plus(p: univ_ptr): w_ptr_t; options(val_param);
 begin
-  be_ptr_views_$plus := univ_ptr(integer32(p) - 2);
+  be_ptr_views_$plus := univ_ptr(addr32(p) - 2);
 end;
 
 procedure be_ptr_views_$res(i: integer); options(val_param);

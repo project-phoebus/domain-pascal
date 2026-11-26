@@ -36,6 +36,18 @@
 module pck;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   node_p = ^node;
   node = record
@@ -91,10 +103,10 @@ begin
     if tab[i] = univ_ptr(no_handler) then
       n := n + 1;
   exec_$log_w(n);
-  exec_$log_x(integer32(tab[4]));
-  exec_$log_x(integer32(hp^.h[7]));
-  exec_$log_x(integer32(hold.stack));
-  exec_$log_x(integer32(n3.next));
+  exec_$log_x(addr32(tab[4]));
+  exec_$log_x(addr32(hp^.h[7]));
+  exec_$log_x(addr32(hold.stack));
+  exec_$log_x(addr32(n3.next));
 end;
 
 function pck_$walk(in lim: integer32): integer32;
@@ -131,6 +143,16 @@ begin
 end;
 
 function pck_$is_none(in x: integer32): boolean;
+%if _ISP__M68K %then
 begin
   pck_$is_none := exec_$id_p(univ_ptr(x)) = univ_ptr(no_handler);
 end;
+%else
+{ x is narrower than a pointer here: widened first. }
+var
+  a: addr32;
+begin
+  a := x;
+  pck_$is_none := exec_$id_p(univ_ptr(a)) = univ_ptr(no_handler);
+end;
+%endif

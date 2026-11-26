@@ -36,6 +36,18 @@
 module park_int_calls;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   desc_t = record
     a: integer32;
@@ -45,7 +57,7 @@ type
 var
   sel: integer := 0;
 
-function park_int_$getd(in k: integer32; out st: integer32): integer32;
+function park_int_$getd(in k: integer32; out st: integer32): addr32;
   options(extern, a0_return);
 
 procedure show(in d: desc_t);
@@ -56,7 +68,7 @@ end;
 procedure park_int_calls_$after_call(k: integer32; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   d := park_int_$getd(k, st);
   if st <> 0 then
@@ -69,7 +81,7 @@ end;
 procedure park_int_calls_$case(k: integer32; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   d := park_int_$getd(k, st);
   case sel of
@@ -88,7 +100,7 @@ end;
 procedure park_int_calls_$by_addr(k: integer32; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   d := park_int_$getd(k, st);
   if st <> 0 then

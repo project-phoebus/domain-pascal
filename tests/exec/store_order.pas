@@ -38,6 +38,18 @@
 module store_order;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   k_t = (k0, k1, k2, k3, k4);
   desc_t = record
@@ -46,13 +58,13 @@ type
   end;
   desc_ptr_t = ^desc_t;
 
-function store_order_$getd(in k: integer; out st: integer32): integer32;
+function store_order_$getd(in k: integer; out st: integer32): addr32;
   options(extern, a0_return);
 
 procedure store_order_$set(in line: integer; in k: k_t; in v: integer;
                            out st: integer32);
 var
-  d: integer32;
+  d: addr32;
 begin
   if not in_range(k) then begin
     st := 2;
@@ -67,7 +79,7 @@ end;
 procedure store_order_$get(in line: integer; in k: k_t; out v: integer;
                            out st: integer32);
 var
-  d: integer32;
+  d: addr32;
 begin
   if not in_range(k) then begin
     st := 2;

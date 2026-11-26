@@ -32,6 +32,18 @@
 module usa;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   ctl_t = record
     csr: integer;
@@ -74,15 +86,15 @@ begin
   exec_$logv_w(b^);
 end;
 
-procedure take_int(in v: integer32);
+procedure take_int(in v: addr32);
 begin
-  if v = integer32(addr(usa_$ctl)) then exec_$logv_w(1)
+  if v = addr32(addr(usa_$ctl)) then exec_$logv_w(1)
   else exec_$logv_w(0);
 end;
 
 procedure take_routine(in r: univ_ptr);
 begin
-  if integer32(r) = integer32(addr(usa_$cb)) then exec_$logv_w(1)
+  if addr32(r) = addr32(addr(usa_$cb)) then exec_$logv_w(1)
   else exec_$logv_w(0);
 end;
 
@@ -91,7 +103,7 @@ begin
   ov_count := 321;
   take_big(6, addr(usa_$ctl), 7);
   take_ptrs(addr(usa_$long), addr(usa_$ctl.mask), addr(usa_$ctl.mask));
-  take_int(integer32(addr(usa_$ctl)));
+  take_int(addr32(addr(usa_$ctl)));
   take_routine(addr(usa_$cb));
   take_ptrs(addr(usa_$long), addr(ov_count), addr(ov_count));
 end;

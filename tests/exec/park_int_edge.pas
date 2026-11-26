@@ -41,6 +41,18 @@
 module park_int_edge;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   desc_t = record
     a: integer32;
@@ -52,13 +64,13 @@ var
   h: desc_t;
   hp: desc_ptr_t := addr(h);
 
-function park_int_$getd(in k: integer32; out st: integer32): integer32;
+function park_int_$getd(in k: integer32; out st: integer32): addr32;
   options(extern, a0_return);
 
 procedure park_int_edge_$loop(k: integer32; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
   i: integer;
 begin
   d := park_int_$getd(k, st);
@@ -73,7 +85,7 @@ end;
 procedure park_int_edge_$two(k: integer32; out st: integer32);
   options(val_param);
 var
-  d, e: integer32;
+  d, e: addr32;
 begin
   d := park_int_$getd(k, st);
   e := park_int_$getd(k + 1, st);
@@ -84,7 +96,7 @@ end;
 procedure park_int_edge_$whole(k: integer32; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   d := park_int_$getd(k, st);
   if d = 0 then
@@ -95,7 +107,7 @@ end;
 procedure park_int_edge_$nested(k: integer32; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 
   procedure show;
   begin
@@ -112,12 +124,17 @@ end;
 procedure park_int_edge_$viad0(k: integer32; out st: integer32);
   options(val_param);
 var
-  t: integer32;
+  t: addr32;
   q: desc_ptr_t;
 begin
   t := park_int_$getd(k, st);
   exec_$clobber;
+%if _ISP__M68K %then
   q := desc_ptr_t(exec_$id_l(t));
+%else
+  { exec_$id_l's integer32 cannot hold an address here: exec_$id_p }
+  q := exec_$id_p(univ_ptr(t));
+%endif
   exec_$clobber;
   exec_$logv_l(q^.a);
 end;

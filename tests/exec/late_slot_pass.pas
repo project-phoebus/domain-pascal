@@ -28,6 +28,18 @@
 module lsp;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   uid_$t = record
     high, low: integer32;
@@ -41,13 +53,13 @@ var
   u: uid_$t := [high := 7, low := 8];
   w: integer;
 
-function lsp_$getd(in k: integer32; out st: integer32): integer32;
+function lsp_$getd(in k: integer32; out st: integer32): addr32;
   options(extern, a0_return);
 
 procedure lsp_$inq(k: integer32; out uid: uid_$t; out st: integer32);
   options(val_param);
 var
-  d: integer32;
+  d: addr32;
 begin
   d := lsp_$getd(k, st);
   if st <> 0 then

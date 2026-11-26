@@ -133,6 +133,18 @@
 module be_h4ba_mem;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   pinteger = 0..65535;
   rec6 = record a, b, c: integer; end;
@@ -237,7 +249,7 @@ procedure bh_m_$far(i: integer; v: integer); options(val_param);
 var p: memp;
 begin
   words[i] := 7;
-  p := univ_ptr(integer32(addr(words)) - 130944);
+  p := univ_ptr(addr32(addr(words)) - 130944);
   exec_$logv_l(p^[1023, i]);
   p^[1023, i] := v;
   exec_$logv_l(words[i]);
@@ -250,11 +262,11 @@ var q: lp;
 begin
   bigv.pad[3] := v;
   bigv.pad[5] := v + 1;
-  q := univ_ptr(integer32(addr(bigv.pad[1])) + 8);
+  q := univ_ptr(addr32(addr(bigv.pad[1])) + 8);
   exec_$logv_l(q^);
-  q := univ_ptr(16 + integer32(addr(bigv.pad[1])));
+  q := univ_ptr(16 + addr32(addr(bigv.pad[1])));
   exec_$logv_l(q^);
-  q := univ_ptr(integer32(addr(bigv.pad[7])) - 16);
+  q := univ_ptr(addr32(addr(bigv.pad[7])) - 16);
   exec_$logv_l(q^);
 end;
 

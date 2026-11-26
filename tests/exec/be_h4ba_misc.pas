@@ -38,6 +38,18 @@
 }
 module be_h4ba_misc;
 %include 'exec.ins.pas';
+
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
 type
   ubyte = [byte] 0..255;
   hdr = record
@@ -71,7 +83,7 @@ end;
 
 procedure bh_x_$past;
 begin
-  exec_$logv_l(integer32(addr(bytes[9])) - integer32(addr(bytes[1])));
-  exec_$logv_l(integer32(addr(longs[5])) - integer32(addr(longs[1])));
-  exec_$logv_l(integer32(addr(longs[0])) - integer32(addr(longs[1])));
+  exec_$logv_l(addr32(addr(bytes[9])) - addr32(addr(bytes[1])));
+  exec_$logv_l(addr32(addr(longs[5])) - addr32(addr(longs[1])));
+  exec_$logv_l(addr32(addr(longs[0])) - addr32(addr(longs[1])));
 end;

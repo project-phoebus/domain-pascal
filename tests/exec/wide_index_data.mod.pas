@@ -9,6 +9,18 @@
   but the last. }
 module wide_index_data;
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   r228 = record z: integer32; pad: array[1..112] of integer; end;
   r48 = record z: integer32; pad: array[1..22] of integer; end;
@@ -41,28 +53,28 @@ begin
   k := 1;
   while k <= 300 do begin
     q228^.z := k + 100000;
-    q228 := univ_ptr(integer32(q228) + 228);
+    q228 := univ_ptr(addr32(q228) + 228);
     k := k + 1;
   end;
   q48 := univ_ptr(q228);
   k := 1;
   while k <= 16#540 do begin
     q48^.z := k + 200000;
-    q48 := univ_ptr(integer32(q48) + 48);
+    q48 := univ_ptr(addr32(q48) + 48);
     k := k + 1;
   end;
   q24 := univ_ptr(q48);
   k := -1000;
   while k <= 1400 do begin
     q24^.z := k + 300000;
-    q24 := univ_ptr(integer32(q24) + 24);
+    q24 := univ_ptr(addr32(q24) + 24);
     k := k + 1;
   end;
   q44 := univ_ptr(q24);
   k := 1;
   while k <= 1000 do begin
     q44^.z := k + 400000;
-    q44 := univ_ptr(integer32(q44) + 44);
+    q44 := univ_ptr(addr32(q44) + 44);
     k := k + 1;
   end;
   qc := univ_ptr(q44);
@@ -70,7 +82,7 @@ begin
   c := 0;
   while k <= 40000 do begin
     qc^ := chr(c);
-    qc := univ_ptr(integer32(qc) + 1);
+    qc := univ_ptr(addr32(qc) + 1);
     k := k + 1;
     c := c + 1;
     if c = 251 then

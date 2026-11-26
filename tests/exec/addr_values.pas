@@ -27,6 +27,18 @@
 module addrv;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   drv_t = record
     a: integer32;
@@ -39,10 +51,10 @@ var
   addrv_$drv: extern drv_t;
   addrv_$long: extern integer32;
   mine: integer32;
-  saved: integer32;
+  saved: addr32;
   w: integer;
 
-procedure addrv_$through(p: integer32); options(val_param);
+procedure addrv_$through(p: addr32); options(val_param);
 begin
   exec_$logv_l(lp_t(p)^);
 end;
@@ -54,38 +66,38 @@ var
   k: integer32;
 begin
   { another unit's field offsets, as NET_$OPEN computes its entry's }
-  k := integer32(addr(addrv_$drv.c)) - integer32(addr(addrv_$drv));
+  k := addr32(addr(addrv_$drv.c)) - addr32(addr(addrv_$drv));
   exec_$log_l(k);
-  w := integer32(addr(addrv_$drv.d)) - integer32(addr(addrv_$drv));
+  w := addr32(addr(addrv_$drv.d)) - addr32(addr(addrv_$drv));
   exec_$log_w(w);
-  k := integer32(addr(addrv_$drv.d)) - integer32(addr(addrv_$drv)) + 2;
+  k := addr32(addr(addrv_$drv.d)) - addr32(addr(addrv_$drv)) + 2;
   exec_$log_l(k);
   { an element's offset in a frame array: both addresses `lea'd }
-  k := integer32(addr(loc[2])) - integer32(addr(loc));
+  k := addr32(addr(loc[2])) - addr32(addr(loc));
   exec_$log_l(k);
-  k := integer32(addr(loc[8])) - integer32(addr(loc[2]));
+  k := addr32(addr(loc[8])) - addr32(addr(loc[2]));
   exec_$log_l(k);
   { an address plus and minus a value }
   i := 20;
-  k := (i & 16#3FF) + integer32(addr(addrv_$long));
-  k := k - integer32(addr(addrv_$long));
+  k := (i & 16#3FF) + addr32(addr(addrv_$long));
+  k := k - addr32(addr(addrv_$long));
   exec_$log_l(k);
   k := 0 - i;
-  k := k + integer32(addr(addrv_$long)) ;
-  k := k - integer32(addr(addrv_$long));
+  k := k + addr32(addr(addrv_$long)) ;
+  k := k - addr32(addr(addrv_$long));
   exec_$log_l(k);
   { addresses stored as integers and read back through a pointer }
   mine := 1234;
-  saved := integer32(addr(mine));
+  saved := addr32(addr(mine));
   exec_$logv_l(lp_t(saved)^);
   addrv_$long := 5678;
-  saved := integer32(addr(addrv_$long));
+  saved := addr32(addr(addrv_$long));
   exec_$logv_l(lp_t(saved)^);
   loc[3] := 99;
-  saved := integer32(addr(loc[3]));
+  saved := addr32(addr(loc[3]));
   exec_$logv_l(lp_t(saved)^);
   { passed by value as an integer }
-  addrv_$through(integer32(addr(addrv_$long)));
+  addrv_$through(addr32(addr(addrv_$long)));
   mine := 7;
-  addrv_$through(integer32(addr(mine)));
+  addrv_$through(addr32(addr(mine)));
 end;

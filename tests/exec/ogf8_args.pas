@@ -45,6 +45,18 @@
 module ogf8_args;
 %include 'exec.ins.pas';
 
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
+
 type
   b1_t = array[1..1] of char;
   d16_t = array[1..4] of integer32;
@@ -84,7 +96,7 @@ begin
     if p^ = 10 then
       p := nil
     else
-      p := ip(integer32(p) - 4);
+      p := ip(addr32(p) - 4);
     n := n - 1;
   end;
   if p = nil then

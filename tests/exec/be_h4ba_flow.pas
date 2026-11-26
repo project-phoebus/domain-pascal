@@ -57,6 +57,18 @@
 }
 module be_h4ba_flow;
 %include 'exec.ins.pas';
+
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
 type
   desc_t = record
     a: integer32;
@@ -66,7 +78,7 @@ type
 var
   gw: integer;
 
-function park_int_$getd(in k: integer32; out st: integer32): integer32;
+function park_int_$getd(in k: integer32; out st: integer32): addr32;
   options(extern, a0_return);
 
 procedure bh_f_$bool(v: boolean); options(val_param);
@@ -105,7 +117,7 @@ end;
 { The function returns its record's address in A0; `a' is 7, `b' 10
   (park_int_desc.mod.pas). }
 procedure bh_f_$deref(k: integer32); options(val_param);
-var d: integer32; st: integer32; s: integer32;
+var d: addr32; st: integer32; s: integer32;
 begin
   d := park_int_$getd(k, st);
   if st <> 0 then

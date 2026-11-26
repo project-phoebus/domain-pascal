@@ -99,6 +99,18 @@
 }
 module be_sq4a;
 %include 'exec.ins.pas';
+
+{ addr32: an integer that holds an address.  integer32 on the m68k, as
+  the test was written; PtrInt (dpc's include/ptrint.ins.pas) elsewhere,
+  where a pointer is wider (tests/exec/aarch64.txt). }
+%if _ISP__M68K %then
+type
+  addr32 = integer32;
+%else
+%include 'ptrint.ins.pas';
+type
+  addr32 = PtrInt;
+%endif
 type
   ub = [byte] 0..255;
   pr = record a: ub; b: ub; end;
@@ -233,15 +245,15 @@ var
   lb: array[1..8] of integer;
 begin
   q := exec_$id_p(addr(buf));
-  m := integer32(q);
-  l := integer32(addr(buf)) & 16#3ff;
+  m := addr32(q);
+  l := addr32(addr(buf)) & 16#3ff;
   exec_$log_bool(l = (m & 16#3ff));
-  l := integer32(addr(buf)) ! 3;
+  l := addr32(addr(buf)) ! 3;
   exec_$log_bool(l = (m - (m & 3)) + 3);
-  l := xor(integer32(addr(buf)), 16#55);
+  l := xor(addr32(addr(buf)), 16#55);
   exec_$log_bool(l = (m + 16#55) - 2 * (m & 16#55));
   q := exec_$id_p(addr(lb));
-  m := integer32(q);
-  l := integer32(addr(lb[3])) & 16#ffff;
+  m := addr32(q);
+  l := addr32(addr(lb[3])) & 16#ffff;
   exec_$log_bool(l = ((m + 4) & 16#ffff));
 end;
