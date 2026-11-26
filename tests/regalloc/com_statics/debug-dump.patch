@@ -1,0 +1,35 @@
+diff --git a/crates/dpc-m68k/src/isel.rs b/crates/dpc-m68k/src/isel.rs
+index e6335e2..483fcdc 100644
+--- a/crates/dpc-m68k/src/isel.rs
++++ b/crates/dpc-m68k/src/isel.rs
+@@ -547,6 +547,30 @@ fn select_in_context(
+                 .map(|(&k, _)| k)
+                 .collect()
+         };
++        if std::env::var_os("DPC_DEBUG_STATICS").is_some() {
++            let uses = crate::locals::body_uses(&all);
++            for (&k, l) in cands.iter().zip(&locals) {
++                let b = &f.body_statics[k];
++                if let Some(u) = uses.locals.iter().find(|u| u.offset == *l) {
++                    let inloop = u.loads.iter().filter(|r| r.at.lp.is_some()).count()
++                        + u.stores.iter().filter(|r| r.at.lp.is_some()).count();
++                    let mut byaddr = 0;
++                    walk(&all.body, &mut |n| {
++                        if let Node::Call(c) = n {
++                            byaddr += c.args.iter().filter(|a| matches!(a, Arg::Address { addr: Addr::Static(o), .. } if *o == b.home)).count();
++                        }
++                    });
++                    eprintln!(
++                        "STATIC {} home={} w={} loads={} pushed={} stores={} konst={} callst={} inloop={} byaddr={} held={} idx={} deref={} other={}",
++                        f.symbol, b.home, b.ty.bytes(), u.loads.len(),
++                        u.loads.iter().filter(|r| r.whole).count(), u.stores.len(),
++                        u.stores.iter().filter(|s| s.konst).count(),
++                        u.stores.iter().filter(|s| s.call).count(), inloop, byaddr,
++                        held.contains(l) as u8, statics::index_only(f, b) as u8, u.deref as u8, u.other as u8
++                    );
++                }
++            }
++        }
+         let (with, without) = (pick(true), pick(false));
+         let tries = if with == without { vec![with] } else { vec![with, without] };
+         for keep in tries {

@@ -5662,6 +5662,25 @@ fn a0_call(e: &Expr) -> Option<&Call> {
     }
 }
 
+/// Whether `e`, assigned to a pointer local, is a call's result: a
+/// pointer function's A0, or that or a longword function's D0 under a
+/// type transfer to the pointer's type ([`call_pointer_locals`]).  /com/fst
+/// holds `df` in A2 for both: 0x83A4 `movea.l A0,A2` after `pbu_$get_ptr`,
+/// 0x83D2 `movea.l D0,A2` after `pfm_$fault_info` in
+/// `fim_$df_ptr_t(pfm_$fault_info)` (Reported by ../source).
+fn pointer_call_value(e: &Expr) -> bool {
+    let mut x = e;
+    let mut transfer = false;
+    while let Expr::Convert { value, ty, .. } = x {
+        if !(ty.pointer && value.ty().width == ty.width) {
+            return false;
+        }
+        transfer = true;
+        x = value;
+    }
+    a0_call(x).is_some() || (transfer && d0_call(x))
+}
+
 /// Whether `e` is the value of a function whose result is in D0.
 fn d0_call(e: &Expr) -> bool {
     matches!(
@@ -7471,7 +7490,7 @@ fn held_pointer_locals(f: &Function, exclude: &[i32], free: bool) -> Vec<i32> {
                         if value.ty().bytes() != 4 {
                             st.bad = true;
                         }
-                    } else if value.ty() != st.ty || a0_call(value).is_none() {
+                    } else if value.ty() != st.ty || !pointer_call_value(value) {
                         st.bad = true;
                     }
                     if st.first.is_none() {
