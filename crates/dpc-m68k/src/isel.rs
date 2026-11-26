@@ -156,6 +156,16 @@ thread_local! {
 /// compares with a constant, with its type, when there are
 /// two terms or more of one kind of chain and the variable is in memory:
 /// the unit's data, the frame or through a pointer, not volatile.
+/// A condition made only of comparisons with no call, joined by plain
+/// `and`/`or` (a program's jumping code, [`Selector::branch`]).
+fn relations_only(c: &IrCond) -> bool {
+    match c {
+        IrCond::Compare { .. } => !cond_has_call(c),
+        IrCond::And(a, b) | IrCond::Or(a, b) => relations_only(a) && relations_only(b),
+        _ => false,
+    }
+}
+
 fn chain_variable(c: &IrCond) -> Option<(Addr, Scalar)> {
     fn leaves<'a>(c: &'a IrCond, or: bool, out: &mut Vec<&'a IrCond>) {
         match c {
@@ -12759,6 +12769,33 @@ impl Selector {
             // `or`/`and` whose right operand calls a function"; bead
             // domain-pascal-1rwo; `tools/cmpsurvey.py callcmp`: no and.b/or.b
             // combines a right operand with a call in compiled code).
+            // In a program, a plain `and`/`or` of comparisons (no calls):
+            // jumping code, as `and then`/`or else`, an operand that is
+            // itself an `and`/`or` tested after a comparison beside it
+            // (Reported by ../source from Apollo's own source of SR10.2
+            // /com/siotf: convert 0x8368 `cmpi.b #48,D3; bcs.s; cmpi.b
+            // #57,D3; bhi.s` for `(numin[i] >= '0') AND (numin[i] <=
+            // '9')`; open_file 0x8410 `cmpi.w #1,D0; bne.s; cmpi.w
+            // #6,(2,A3); bne.s`; rcv_rec's `a or e or n or h or g or z`
+            // tested z, g, h, n, a, e).  Kernel modules form the value
+            // (below).
+            IrCond::And(a, b) | IrCond::Or(a, b)
+                if self.in_program && relations_only(a) && relations_only(b) =>
+            {
+                let (x, y) = if !matches!(**a, IrCond::Compare { .. })
+                    && matches!(**b, IrCond::Compare { .. })
+                {
+                    (b.clone(), a.clone())
+                } else {
+                    (a.clone(), b.clone())
+                };
+                let j = if matches!(c, IrCond::Or(..)) {
+                    IrCond::OrElse(x, y)
+                } else {
+                    IrCond::AndThen(x, y)
+                };
+                self.branch(&j, when, l)
+            }
             IrCond::And(a, b) | IrCond::Or(a, b) if cond_has_call(b) && !cond_has_call(a) => {
                 if !matches!(**a, IrCond::Compare { .. }) {
                     // E5DE5A's left operand is a chain of jumping tests:

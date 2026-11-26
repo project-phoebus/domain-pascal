@@ -9494,6 +9494,19 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   pushing the value as an argument (no site), a right operand that
   calls a function (next item).  Golden `control/and_or`; exec test
   `bools`; dpc-ir test `plain_and_or_and_odd`.
+- **A plain `and`/`or` of comparisons in a program (Reported by
+  ../source, from Apollo's own source of SR10.2 /com/siotf and siorf;
+  implemented):** jumping code, as `and then`/`or else`, with no Scc:
+  siotf convert 0x8368 `cmpi.b #48,D3; bcs.s; cmpi.b #57,D3; bhi.s` for
+  `(numin[i] >= '0') AND (numin[i] <= '9')`, open_file 0x8410 `cmpi.w
+  #1,D0; bne.s; cmpi.w #6,(2,A3); bne.s`.  An operand that is itself an
+  `and`/`or` is tested after a comparison beside it (rcv_rec's `a or e or
+  n or h or g or z` tests z, g, h, n, a, e).  Only operands that are
+  comparisons without calls take this form; boolean operands are formed
+  as values (`or.b`), and an operand with a call is not settled
+  (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
+  evaluates the right operand first).  Kernel modules form the value
+  (below).  Golden `program/and_branches`.
 - **A plain `or`/`and` whose right operand calls a function (Verified
   at the sites given for the form; the register partly Uncertain; a
   reading, the source unknown; beads domain-pascal-i1by, -1rwo):** seven
