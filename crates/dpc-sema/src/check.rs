@@ -379,6 +379,8 @@ impl<'t> Checker<'t> {
             ("discard", Builtin::Discard),
             ("write", Builtin::Write),
             ("writeln", Builtin::Writeln),
+            ("read", Builtin::Read),
+            ("readln", Builtin::Readln),
             ("new", Builtin::New),
             ("dispose", Builtin::Dispose),
             ("sqrt", Builtin::Sqrt),
@@ -3543,6 +3545,50 @@ impl<'t> Checker<'t> {
                         args: out,
                     };
                 }
+                // "Read, Readln", p. 4-155: from the standard input (a
+                // first argument `input` is that file; another file is not
+                // supported yet), each item a variable.  Best effort in
+                // the code (owner 2026-11-26; bead domain-pascal-54tf).
+                Some(Sym::Builtin(b @ (Builtin::Read | Builtin::Readln))) => {
+                    let mut items = args;
+                    if let Some(ast::Expr {
+                        kind: ast::ExprKind::Name(f),
+                        ..
+                    }) = items.first()
+                    {
+                        if f.name == "input" && self.lookup("input").is_none() {
+                            items = &items[1..];
+                        }
+                    }
+                    if b == Builtin::Read && items.is_empty() {
+                        self.error(e.span, "`read` needs a variable to read into");
+                        return StmtKind::Empty;
+                    }
+                    let mut out = Vec::new();
+                    for it in items {
+                        let x = self.expr(it);
+                        if self.types.is_error(x.ty) {
+                            continue;
+                        }
+                        if !x.is_designator() {
+                            self.error(it.span, "a `read` item must be a variable (ref p. 4-155)");
+                        } else if matches!(self.types.kind(self.types.canon(x.ty)), TypeKind::StringLit { .. })
+                            || !self.writable_item(x.ty)
+                            || self.types.is_pointer(x.ty)
+                        {
+                            self.error(
+                                it.span,
+                                "a `read` item must be an integer, real, char, boolean, \
+                                 enumeration, array of char or varying string (ref p. 4-155)",
+                            );
+                        }
+                        out.push(x);
+                    }
+                    return StmtKind::Builtin {
+                        builtin: b,
+                        args: out,
+                    };
+                }
                 // "New", p. 4-117, and "Dispose", p. 4-64: the short form,
                 // `new(p)` / `dispose(p)`, `p` a pointer variable.  The
                 // long form's tag constants (a variant record's size) are
@@ -5416,7 +5462,9 @@ impl<'t> Checker<'t> {
             | Builtin::New
             | Builtin::Dispose
             | Builtin::Write
-            | Builtin::Writeln => {
+            | Builtin::Writeln
+            | Builtin::Read
+            | Builtin::Readln => {
                 self.error(span, format!("`{name}` is a procedure"));
                 return self.error_expr(span);
             }
@@ -5748,6 +5796,8 @@ impl<'t> Checker<'t> {
             | Builtin::Dispose
             | Builtin::Write
             | Builtin::Writeln
+            | Builtin::Read
+            | Builtin::Readln
             | Builtin::Sizeof
             | Builtin::Firstof
             | Builtin::Lastof => unreachable!(),

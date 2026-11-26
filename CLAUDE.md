@@ -53,7 +53,11 @@ compiler's output patterns**, not to produce good code.
   kernel routine needs them.  Exception (owner, 2026-11-12): the real
   arithmetic and `write`/`writeln` that Apollo's DOMAIN C compiler source
   needs (domain-c's gaps 7 and 4, bead domain-pascal-338r), as best
-  effort that leaves the kernel's output unchanged.
+  effort that leaves the kernel's output unchanged.  Owner, 2026-11-26:
+  `read`/`readln` too (bead domain-pascal-54tf), the short PAS_$WRITE /
+  PAS_$READ argument lists (bead domain-pascal-j714; the rest of the Rev
+  8.89 form work stays held), and module extern cells as a per-unit
+  option, all best effort, kernel unchanged.
 
 ## 2. The language
 

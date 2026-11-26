@@ -4737,6 +4737,11 @@ impl Cx<'_> {
                     builtin: b @ (Builtin::Write | Builtin::Writeln),
                     args,
                 } => out.extend(write::write(p, s, *b == Builtin::Writeln, args)?),
+                // "Read, Readln", p. 4-155 ([`write::read`]).
+                SStmtKind::Builtin {
+                    builtin: b @ (Builtin::Read | Builtin::Readln),
+                    args,
+                } => out.extend(write::read(p, s, *b == Builtin::Readln, args)?),
                 // "New", p. 4-117; "Dispose", p. 4-64 (it "sets p to nil"):
                 // a call of the Pascal run time's `pas_$new(out p:
                 // univ_ptr; size: linteger); options(val_param)` or
@@ -12126,20 +12131,25 @@ fn extern_cell(symbol: &str) -> Addr {
     }
 }
 
+/// The address of another unit's variable `symbol` (`extern`, ref 7.2):
+/// through its cell below the data base in a program's own data section
+/// ([`extern_cell`]; codegen-patterns 4, "Main programs"; only a routine
+/// with the unit's data base has the cells), else its symbol.
+fn extern_addr(p: &Program, symbol: &str) -> Addr {
+    let own = DATA_SECTION.with(|d| d.borrow().as_deref() == Some(&p.data_section));
+    if p.is_program && own && p.extern_cells {
+        return extern_cell(symbol);
+    }
+    Addr::Symbol {
+        name: symbol.to_string(),
+        offset: 0,
+    }
+}
+
 fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
     let v = p.var(id);
     match &v.storage {
-        Storage::Extern { symbol } => {
-            // Only a routine with the unit's data base has the cells.
-            let own = DATA_SECTION.with(|d| d.borrow().as_deref() == Some(&p.data_section));
-            if p.is_program && own && p.extern_cells {
-                return Ok(extern_cell(symbol));
-            }
-            Ok(Addr::Symbol {
-                name: symbol.clone(),
-                offset: 0,
-            })
-        }
+        Storage::Extern { symbol } => Ok(extern_addr(p, symbol)),
         Storage::Frame { offset } => Ok(Addr::Frame(*offset)),
         // The result's place, through the hidden address in the first
         // argument slot, as an `out` parameter's object (ACL_$DEFAULT_ACL

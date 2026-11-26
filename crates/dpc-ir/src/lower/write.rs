@@ -25,7 +25,7 @@
 //! arrays 0), the reference's 13 for a single (p. 4-218; Uncertain).
 //! For a character array `width` is the array's length and `digits` the
 //! field width.  The file is `PAS_$OUTPUT`, the run time's standard
-//! output.
+//! output (`PAS_$INPUT` for `read`), through its cell in a program.
 
 use super::*;
 
@@ -42,13 +42,6 @@ const KIND_UNSIGNED32: u16 = 9;
 /// dpc's: a 64-bit integer (`integer64`, an 8-byte pointer).
 const KIND_INTEGER64: u16 = 11;
 const KIND_VARYING: u16 = 10;
-
-fn output() -> Addr {
-    Addr::Symbol {
-        name: "PAS_$OUTPUT".into(),
-        offset: 0,
-    }
-}
 
 /// A field width or digits: `None` for [`dpc_sema::NO_FIELD`].
 fn field(e: &SExpr) -> Option<&SExpr> {
@@ -115,6 +108,182 @@ fn item(p: &Program, v: &SExpr) -> Res<Arg> {
     })
 }
 
+/// One item's format ([`format`]): the format word, the `width` and
+/// `digits` arguments, the enumeration's names, and how many of the
+/// arguments after the item the call passes ([`call`]).
+struct Format {
+    fmt: u16,
+    width: Arg,
+    digits: Arg,
+    names: Option<Vec<u8>>,
+    /// The arguments after the item that the run time reads for this
+    /// item: 0 (none), 1 (`width`), 2 (`width`, `digits`) or 3 (and
+    /// `names`).
+    used: usize,
+}
+
+/// The format of the item `v` of type `ty`, with its field width `w` and
+/// digits `d` (`None` for a `read` item and an absent field).
+fn format(p: &Program, v: &SExpr, w: Option<&SExpr>, d: Option<&SExpr>) -> Res<Format> {
+    let ty = p.types.canon(v.ty);
+    let size = p.types.size(ty);
+    let size_code = match size {
+        1 => 1u16,
+        2 => 2,
+        _ => 3,
+    };
+    let mut names = None;
+    let (default, kind, mut width_arg, mut digits_arg) = if let Some(n) = p.types.char_array_len(ty)
+    {
+        // A character array: `width` its length, `digits` the field.
+        let n = Expr::Const {
+            value: n as i64,
+            ty: Scalar::signed(Width::Word),
+        };
+        (0u16, KIND_CHARS, Arg::Value { value: n, slot: 2 }, word(p, w)?)
+    } else if let TypeKind::StringLit { len } = p.types.kind(ty) {
+        let n = Expr::Const {
+            value: *len as i64,
+            ty: Scalar::signed(Width::Word),
+        };
+        (0, KIND_CHARS, Arg::Value { value: n, slot: 2 }, word(p, w)?)
+    } else {
+        let (default, kind) = match p.types.kind(ty) {
+            TypeKind::Varying { .. } => (0, KIND_VARYING),
+            TypeKind::Real { size: 4 } => (13, KIND_REAL),
+            TypeKind::Real { .. } => (24, KIND_DOUBLE),
+            TypeKind::Boolean => (15, KIND_BOOLEAN),
+            TypeKind::Char => (1, KIND_CHAR),
+            TypeKind::Enum { consts } => {
+                names = Some(names_table(consts));
+                (15, KIND_ENUM)
+            }
+            _ if p.types.is_char(ty) => (1, KIND_CHAR),
+            _ if matches!(p.types.kind(ty), TypeKind::Subrange { .. })
+                && p
+                    .types
+                    .ordinal_base(ty)
+                    .is_some_and(|b| matches!(p.types.kind(b), TypeKind::Enum { .. })) =>
+            {
+                let b = p.types.ordinal_base(ty).unwrap();
+                if let TypeKind::Enum { consts } = p.types.kind(b) {
+                    names = Some(names_table(consts));
+                }
+                (15, KIND_ENUM)
+            }
+            // A pointer: as an integer32 (reported: 0x0A31); one of 8
+            // bytes as an integer64.
+            _ if p.types.is_pointer(ty) && size == 8 => (10, KIND_INTEGER64),
+            _ if p.types.is_pointer(ty) => (10, KIND_INTEGER32),
+            _ if p.types.is_integer(ty) => {
+                let unsigned = sign_of(&p.types, ty) == Sign::Unsigned;
+                let kind = match (size, unsigned) {
+                    (8, _) => KIND_INTEGER64,
+                    (4, false) => KIND_INTEGER32,
+                    (4, true) => KIND_UNSIGNED32,
+                    (_, false) => KIND_INTEGER,
+                    (_, true) => KIND_UNSIGNED,
+                };
+                (10, kind)
+            }
+            _ => return Err(unsupported(v.span, "reading or writing a value of this type is")),
+        };
+        (default, kind, word(p, w)?, word(p, d)?)
+    };
+    let form = match (w, d) {
+        (None, _) => 0u16,
+        (Some(_), None) => 1,
+        (Some(_), Some(_)) => 2,
+    };
+    // A character array's field is its `digits`: form 1 when given.
+    if kind == KIND_CHARS {
+        digits_arg = word(p, w)?;
+    }
+    if matches!(kind, KIND_CHARS | KIND_VARYING) && w.is_none() {
+        digits_arg = word(p, None)?;
+    }
+    if kind == KIND_VARYING {
+        width_arg = word(p, w)?;
+    }
+    // The pushes stop at the last argument the run time reads for the
+    // item (reported: SR10.2 /com/help, a string `move.w #len; pea;
+    // move.l (-4,A5),-(SP); move.w #3,-(SP)`, 12 bytes, a char `subq.l
+    // #2,SP; pea; move.l; move.w #$0102`; domain-c's scan of Rev 8.89,
+    // bead domain-pascal-j714: an integer without a width `pea; move.l;
+    // move.w #$0A31` at cc.m68k 0xBD47A; owner 2026-11-26 lifted this
+    // form).
+    let used = if names.is_some() {
+        3
+    } else if form == 2 || (kind == KIND_CHARS && w.is_some()) {
+        2
+    } else if form == 1 || kind == KIND_CHARS {
+        1
+    } else {
+        0
+    };
+    Ok(Format {
+        fmt: (default << 8) | (form << 6) | (size_code << 4) | kind,
+        width: width_arg,
+        digits: digits_arg,
+        names,
+        used,
+    })
+}
+
+/// The run time's standard text file `name` (`PAS_$OUTPUT`, `PAS_$INPUT`):
+/// in a program through its cell below the data base, as another unit's
+/// variable (/com/help `move.l (-4,A5),-(SP)` for the output, `(-8,A5)`
+/// for the input; codegen-patterns 4, "Main programs"), else its address.
+fn file(p: &Program, name: &str) -> Arg {
+    Arg::Address {
+        addr: extern_addr(p, name),
+        slot: 4,
+        writable: true,
+    }
+}
+
+/// A call of the run time's PAS_$WRITE or PAS_$READ for one item:
+/// `fmt`, the file, the item, then the arguments [`Format::used`] counts,
+/// a pad word first when they are not a multiple of 4 bytes.
+fn call(p: &Program, routine: &str, f: Format, ty: TypeId, file_arg: Arg, item_arg: Arg) -> Call {
+    let _ = p;
+    let fmt = Arg::Value {
+        value: Expr::Const {
+            value: f.fmt as i64,
+            ty: Scalar::unsigned(Width::Word),
+        },
+        slot: 2,
+    };
+    let names = match f.names {
+        Some(bytes) => Arg::Address {
+            addr: Addr::Const(PoolConst {
+                bytes,
+                key: ty.0,
+                symbol: None,
+                text: None,
+            }),
+            slot: 4,
+            writable: false,
+        },
+        None => Arg::Value {
+            value: Expr::Const {
+                value: 0,
+                ty: Scalar::unsigned(Width::Long),
+            },
+            slot: 4,
+        },
+    };
+    let mut args = vec![fmt, file_arg, item_arg];
+    args.extend([f.width, f.digits, names].into_iter().take(f.used));
+    let bytes: u32 = args.iter().map(|a| a.slot()).sum();
+    Call {
+        callee: Callee::External(routine.into()),
+        args,
+        pad: (4 - bytes % 4) % 4,
+        link: None,
+    }
+}
+
 /// `write(...)` or `writeln(...)`: `args` the items as (value, width,
 /// digits) triples ([`Builtin::Write`]).
 pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Res<Vec<Stmt>> {
@@ -126,134 +295,11 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
     let mut out = Vec::new();
     for t in args.chunks(3) {
         let (v, w, d) = (&t[0], field(&t[1]), field(&t[2]));
+        let f = format(p, v, w, d)?;
         let ty = p.types.canon(v.ty);
-        let size = p.types.size(ty);
-        let size_code = match size {
-            1 => 1u16,
-            2 => 2,
-            _ => 3,
-        };
-        let mut names = None;
-        let (default, kind, mut width_arg, mut digits_arg) = if let Some(n) =
-            p.types.char_array_len(ty)
-        {
-            // A character array: `width` its length, `digits` the field.
-            let n = Expr::Const {
-                value: n as i64,
-                ty: Scalar::signed(Width::Word),
-            };
-            (0u16, KIND_CHARS, Arg::Value { value: n, slot: 2 }, word(p, w)?)
-        } else if let TypeKind::StringLit { len } = p.types.kind(ty) {
-            let n = Expr::Const {
-                value: *len as i64,
-                ty: Scalar::signed(Width::Word),
-            };
-            (0, KIND_CHARS, Arg::Value { value: n, slot: 2 }, word(p, w)?)
-        } else {
-            let (default, kind) = match p.types.kind(ty) {
-                TypeKind::Varying { .. } => (0, KIND_VARYING),
-                TypeKind::Real { size: 4 } => (13, KIND_REAL),
-                TypeKind::Real { .. } => (24, KIND_DOUBLE),
-                TypeKind::Boolean => (15, KIND_BOOLEAN),
-                TypeKind::Char => (1, KIND_CHAR),
-                TypeKind::Enum { consts } => {
-                    names = Some(names_table(consts));
-                    (15, KIND_ENUM)
-                }
-                _ if p.types.is_char(ty) => (1, KIND_CHAR),
-                _ if matches!(p.types.kind(ty), TypeKind::Subrange { .. })
-                    && p
-                        .types
-                        .ordinal_base(ty)
-                        .is_some_and(|b| matches!(p.types.kind(b), TypeKind::Enum { .. })) =>
-                {
-                    let b = p.types.ordinal_base(ty).unwrap();
-                    if let TypeKind::Enum { consts } = p.types.kind(b) {
-                        names = Some(names_table(consts));
-                    }
-                    (15, KIND_ENUM)
-                }
-                // A pointer: as an integer32 (reported: 0x0A31); one of 8
-                // bytes as an integer64.
-                _ if p.types.is_pointer(ty) && size == 8 => (10, KIND_INTEGER64),
-                _ if p.types.is_pointer(ty) => (10, KIND_INTEGER32),
-                _ if p.types.is_integer(ty) => {
-                    let unsigned = sign_of(&p.types, ty) == Sign::Unsigned;
-                    let kind = match (size, unsigned) {
-                        (8, _) => KIND_INTEGER64,
-                        (4, false) => KIND_INTEGER32,
-                        (4, true) => KIND_UNSIGNED32,
-                        (_, false) => KIND_INTEGER,
-                        (_, true) => KIND_UNSIGNED,
-                    };
-                    (10, kind)
-                }
-                _ => return Err(unsupported(v.span, "writing a value of this type is")),
-            };
-            (default, kind, word(p, w)?, word(p, d)?)
-        };
-        let form = match (w, d) {
-            (None, _) => 0u16,
-            (Some(_), None) => 1,
-            (Some(_), Some(_)) => 2,
-        };
-        // A character array's field is its `digits`: form 1 when given.
-        if kind == KIND_CHARS {
-            digits_arg = word(p, w)?;
-        }
-        if matches!(kind, KIND_CHARS | KIND_VARYING) && w.is_none() {
-            digits_arg = word(p, None)?;
-        }
-        if kind == KIND_VARYING {
-            width_arg = word(p, w)?;
-        }
-        let fmt = (default << 8) | (form << 6) | (size_code << 4) | kind;
-        let fmt = Arg::Value {
-            value: Expr::Const {
-                value: fmt as i64,
-                ty: Scalar::unsigned(Width::Word),
-            },
-            slot: 2,
-        };
-        let names = match names {
-            Some(bytes) => Arg::Address {
-                addr: Addr::Const(PoolConst {
-                    bytes,
-                    key: ty.0,
-                    symbol: None,
-                    text: None,
-                }),
-                slot: 4,
-                writable: false,
-            },
-            None => Arg::Value {
-                value: Expr::Const {
-                    value: 0,
-                    ty: Scalar::unsigned(Width::Long),
-                },
-                slot: 4,
-            },
-        };
-        let args = vec![
-            fmt,
-            Arg::Address {
-                addr: output(),
-                slot: 4,
-                writable: true,
-            },
-            item(p, v)?,
-            width_arg,
-            digits_arg,
-            names,
-        ];
+        let c = call(p, "PAS_$WRITE", f, ty, file(p, "PAS_$OUTPUT"), item(p, v)?);
         out.push(Stmt {
-            kind: StmtKind::Call(Call {
-                callee: Callee::External("PAS_$WRITE".into()),
-                args,
-                // 2 + 4 + 4 + 2 + 2 + 4 bytes: a pad word first.
-                pad: 2,
-                link: None,
-            }),
+            kind: StmtKind::Call(c),
             span: st.span,
         });
     }
@@ -261,11 +307,64 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
         out.push(Stmt {
             kind: StmtKind::Call(Call {
                 callee: Callee::External("PAS_$WRITELN".into()),
-                args: vec![Arg::Address {
-                    addr: output(),
-                    slot: 4,
-                    writable: true,
-                }],
+                args: vec![file(p, "PAS_$OUTPUT")],
+                pad: 0,
+                link: None,
+            }),
+            span: st.span,
+        });
+    }
+    Ok(out)
+}
+
+/// `read(...)` or `readln(...)` from the standard input ("Read, Readln",
+/// p. 4-155; owner 2026-11-26, best effort as `write` is, bead
+/// domain-pascal-54tf): a call of the run time's PAS_$READ per item, its
+/// heading (../source lib/ftnlib/pasio.pas) `pas_$read(fmt; var f; var v;
+/// max, digits: integer; in names)`, `max` a character array's or a
+/// varying string's size; then PAS_$READLN for `readln`.  Reported:
+/// SR10.2 /com/help `subq.l #2,SP; pea ch; move.l (-8,A5),-(SP); move.w
+/// #$0102,-(SP); jsr PAS_$READ`, then PAS_$READLN with the file.
+pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Res<Vec<Stmt>> {
+    best_effort(
+        st.span,
+        "`read`/`readln` (calls of the run time's PAS_$READ and PAS_$READLN; no kernel site) is",
+    )?;
+    let mut out = Vec::new();
+    for v in args {
+        if bit_field(p, v)?.is_some() {
+            return Err(unsupported(v.span, "reading into a bit field of a packed record is"));
+        }
+        let mut f = format(p, v, None, None)?;
+        let ty = p.types.canon(v.ty);
+        if let TypeKind::Varying { .. } = p.types.kind(ty) {
+            // Its size as `max` (the run time reads at most that many).
+            let n = p.types.size(ty).saturating_sub(2);
+            f.width = Arg::Value {
+                value: Expr::Const {
+                    value: n as i64,
+                    ty: Scalar::signed(Width::Word),
+                },
+                slot: 2,
+            };
+            f.used = f.used.max(1);
+        }
+        let item_arg = Arg::Address {
+            addr: addr_of(p, v)?,
+            slot: 4,
+            writable: true,
+        };
+        let c = call(p, "PAS_$READ", f, ty, file(p, "PAS_$INPUT"), item_arg);
+        out.push(Stmt {
+            kind: StmtKind::Call(c),
+            span: st.span,
+        });
+    }
+    if newline {
+        out.push(Stmt {
+            kind: StmtKind::Call(Call {
+                callee: Callee::External("PAS_$READLN".into()),
+                args: vec![file(p, "PAS_$INPUT")],
                 pad: 0,
                 link: None,
             }),

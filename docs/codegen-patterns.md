@@ -3450,6 +3450,22 @@ variables.  Each module's static data is a data segment, addressed off
       offsets; whether the 4-byte blocks are an empty such header is a
       lead only.  Three segments have such a block and never load A5
       (TAPE_BOOT 0xE32734, DMA_ 0xE0A328, PEB_UNWIRED 0xE5AD38).
+  - **Text input and output** (best effort, no kernel site; beads
+    domain-pascal-338r, -54tf, -j714; `dpc-ir` `lower/write.rs`).  One
+    call of the run time's PAS_$WRITE or PAS_$READ per item, then
+    PAS_$WRITELN / PAS_$READLN with the file.  The pushes stop at the
+    last argument the run time reads for the item (Reported: SR10.2
+    /com/help, a string `move.w #len; pea; move.l (-4,A5),-(SP); move.w
+    #3,-(SP)`, 12 bytes; a char `subq.l #2,SP; pea; move.l (-4,A5);
+    move.w #$0102`; `read(ch)`: `subq.l #2,SP; pea ch; move.l
+    (-8,A5),-(SP); move.w #$0102,-(SP); jsr PAS_$READ`, then PAS_$READLN;
+    domain-c's Rev 8.89 scan: an integer without a width `pea; move.l;
+    move.w #$0A31`).  In a program the files PAS_$OUTPUT and PAS_$INPUT
+    come from their cells below A5, as other external variables do.
+    **Uncertain:** the format word's size field for chars and character
+    arrays (help: 0 in `$0102` and `3`; Rev 8.89 and `dpc`: 1 and 3,
+    `$0112`, `$0033`); Rev 8.89's reuse of the previous call's left-over
+    word as the pad is not modelled (held).
   - **Main programs** (bead domain-pascal-vq0h; not kernel code, from
     SR10.2's /com, a survey of the binaries' `.text` and section
     headers).  A program is an exported routine whose procedures

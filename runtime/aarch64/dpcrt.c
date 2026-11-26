@@ -17,6 +17,8 @@
      word of dpc-ir's lower/write.rs: high byte the default width, bits
      7..6 the width's form, 5..4 the size, 3..0 the kind (kind 11, a
      64-bit integer, is dpc's own).
+   - PAS_$READ / PAS_$READLN / PAS_$INPUT: `read`/`readln` from the
+     standard input (ref "Read, Readln", p. 4-155).
    - PAS_$NEW / PAS_$DISPOSE: `new` and `dispose` (pp. 4-117, 4-64), the
      headings of ../source lib/ftnlib/new_dispose.pas: `pas_$new(out p:
      univ_ptr; size: linteger); options(val_param)`, `pas_$dispose(in out
@@ -27,9 +29,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The standard output file: dpc passes its address; its contents are not
-   used. */
+/* The standard output and input files: dpc passes their addresses; their
+   contents are not used. */
 char PAS_$OUTPUT[16];
+char PAS_$INPUT[16];
 
 static void pad_out(int n)
 {
@@ -116,6 +119,67 @@ void PAS_$WRITELN(void *f)
 {
     (void)f;
     putchar('\n');
+}
+
+/* `read`/`readln` from the standard input (ref "Read, Readln", p. 4-155;
+   owner 2026-11-26), the heading of ../source lib/ftnlib/pasio.pas
+   (`pas_$read(fmt; var f; var v; max; digits; in names)`): a char (a
+   line end reads as a blank), an integer after blanks and line ends, a
+   character array or varying string to the line's end (at most max, the
+   array padded with blanks).  dpc passes only the arguments an item uses:
+   the others are not read. */
+void PAS_$READ(int16_t fmt16, void *f, void *v, int16_t max, int16_t digits,
+               const void *names)
+{
+    unsigned fmt = (uint16_t)fmt16;
+    int size = (fmt >> 4) & 3, kind = fmt & 15;
+    uint8_t *b = v;
+    int c;
+    (void)f; (void)digits; (void)names;
+    switch (kind) {
+    case 0: case 1: case 8: case 9: case 11: {
+        long x = 0;
+        int neg = 0;
+        do c = getchar(); while (c == ' ' || c == '\t' || c == '\n');
+        if (c == '-' || c == '+') { neg = c == '-'; c = getchar(); }
+        while (c >= '0' && c <= '9') { x = x * 10 + (c - '0'); c = getchar(); }
+        if (c != EOF) ungetc(c, stdin);
+        if (neg) x = -x;
+        if (kind == 11) memcpy(b, &x, 8);
+        else if (kind == 1 || kind == 9) { int32_t y = (int32_t)x; memcpy(b, &y, 4); }
+        else if (size == 1) b[0] = (uint8_t)x;
+        else { int16_t y = (int16_t)x; memcpy(b, &y, 2); }
+        break;
+    }
+    case 2:
+        c = getchar();
+        if (c == '\n') { ungetc(c, stdin); c = ' '; }
+        if (c == EOF) c = ' ';
+        b[0] = (uint8_t)c;
+        break;
+    case 3: case 10: {
+        int n = 0;
+        uint8_t *d = kind == 3 ? b : b + 2;
+        while (n < max && (c = getchar()) != EOF) {
+            if (c == '\n') { ungetc(c, stdin); break; }
+            d[n++] = (uint8_t)c;
+        }
+        if (kind == 3) memset(d + n, ' ', (size_t)(max - n));
+        else { int16_t y = (int16_t)n; memcpy(b, &y, 2); }
+        break;
+    }
+    default:
+        fprintf(stderr, "PAS_$READ: kind %d not supported\n", kind);
+        abort();
+    }
+}
+
+void PAS_$READLN(void *f)
+{
+    int c;
+    (void)f;
+    while ((c = getchar()) != EOF && c != '\n')
+        ;
 }
 
 void PAS_$NEW(void **p, int32_t size)

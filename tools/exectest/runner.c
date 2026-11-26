@@ -228,6 +228,8 @@ static struct stub stubs[] = {
     { "FPP_$" },          /* the floating point interpreter (below) */
     { "PAS_$WRITE" },     /* the Pascal run time's WRITE (below) */
     { "PAS_$WRITELN" },   /* its WRITELN */
+    { "PAS_$READ" },      /* its READ (below) */
+    { "PAS_$READLN" },    /* its READLN */
     { "EXEC_$COUNTER" },  /* data, not a routine: a word "device register";
                              each read.w returns the next value, a write.w
                              sets it */
@@ -420,6 +422,56 @@ static void run_pas_write(void)
     (void)names;
 }
 
+/* PAS_$READ and PAS_$READLN: the Pascal run time's text input from the
+   standard input, as far as dpc's read and readln use it (owner
+   2026-11-26, bead domain-pascal-54tf; heading from ../source
+   lib/ftnlib/pasio.pas: pas_$read(fmt: word; var f; var v; max, digits:
+   word; in names), val_param): a char (a line end reads as a blank), an
+   integer of 1, 2 or 4 bytes after blanks and line ends, a character
+   array or varying string to the line's end (at most max, the array
+   padded with blanks).  READLN skips past the next line end. */
+static void run_pas_read(void)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    uint32_t fmt = rd16(sp + 4), v = rd32(sp + 10);
+    int max = (int16_t)rd16(sp + 14);
+    int size = (fmt >> 4) & 3, kind = fmt & 15;
+    int c;
+    switch (kind) {
+    case 0: case 1: case 8: case 9: {
+        long x = 0;
+        int neg = 0;
+        do c = getchar(); while (c == ' ' || c == '\t' || c == '\n');
+        if (c == '-' || c == '+') { neg = c == '-'; c = getchar(); }
+        while (c >= '0' && c <= '9') { x = x * 10 + (c - '0'); c = getchar(); }
+        if (c != EOF) ungetc(c, stdin);
+        if (neg) x = -x;
+        if (kind == 1 || kind == 9) wr32(v, (uint32_t)x);
+        else if (size == 1) wr8(v, (uint32_t)x);
+        else wr16(v, (uint32_t)x);
+        break;
+    }
+    case 2:
+        c = getchar();
+        if (c == '\n') { ungetc(c, stdin); c = ' '; }
+        if (c == EOF) c = ' ';
+        wr8(v, (uint32_t)c);
+        break;
+    case 3: case 10: {
+        int n = 0;
+        uint32_t d = kind == 3 ? v : v + 2;
+        while (n < max && (c = getchar()) != EOF) {
+            if (c == '\n') { ungetc(c, stdin); break; }
+            wr8(d + n++, (uint32_t)c);
+        }
+        if (kind == 3) for (int i = n; i < max; i++) wr8(d + i, ' ');
+        else wr16(v, (uint32_t)n);
+        break;
+    }
+    default: fail("PAS_$READ: kind %d", kind);
+    }
+}
+
 /* Run stub `s' with SP pointing at the return address; then return. */
 static void run_stub(struct stub *s)
 {
@@ -427,10 +479,13 @@ static void run_stub(struct stub *s)
         run_fpp();
         return;
     }
-    if (!strcmp(s->name, "PAS_$WRITE") || !strcmp(s->name, "PAS_$WRITELN")) {
+    if (!strcmp(s->name, "PAS_$WRITE") || !strcmp(s->name, "PAS_$WRITELN")
+        || !strcmp(s->name, "PAS_$READ") || !strcmp(s->name, "PAS_$READLN")) {
         uint32_t sp = reg(M68K_REG_A7);
         if (!strcmp(s->name, "PAS_$WRITE")) run_pas_write();
-        else putchar('\n');
+        else if (!strcmp(s->name, "PAS_$WRITELN")) putchar('\n');
+        else if (!strcmp(s->name, "PAS_$READ")) run_pas_read();
+        else { int c; while ((c = getchar()) != EOF && c != '\n') ; }
         setreg(M68K_REG_D0, garbage());
         setreg(M68K_REG_D1, garbage());
         setreg(M68K_REG_A0, garbage());

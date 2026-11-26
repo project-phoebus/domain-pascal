@@ -13,6 +13,8 @@ directives (tests/exec/README.md):
                                      number; e.g. a best-effort warning,
                                      so the test runs the best-effort path)
     xfail: REASON                    a known miscompile: must fail
+    input: TEXT                      the standard input (`\n' a line end;
+                                     several input: lines are joined)
     expect:                          the rest of the comment, one line each,
                                      is the expected output
 
@@ -75,6 +77,7 @@ class TestSpec:
         self.xfail = None
         self.expect = []
         self.warns = []
+        self.input = None      # the standard input (input:), or None
 
 
 class SpecError(Exception):
@@ -103,7 +106,7 @@ def parse_spec(path, text=None):
     while i < len(lines):
         s = lines[i].strip()
         i += 1
-        m = re.match(r'(call|link|dpc|warns|xfail|expect):\s*(.*)$', s)
+        m = re.match(r'(call|link|dpc|warns|xfail|input|expect):\s*(.*)$', s)
         if not m:
             continue
         key, rest = m.group(1), m.group(2)
@@ -136,6 +139,9 @@ def parse_spec(path, text=None):
             if not rest:
                 raise SpecError('%s: empty warns:' % path)
             spec.warns.append(rest)
+        elif key == 'input':
+            # The standard input, `\n' for a line end (read, readln).
+            spec.input = (spec.input or '') + rest.replace('\\n', '\n')
         elif key == 'xfail':
             spec.xfail = rest or 'xfail'
         elif key == 'expect':
@@ -304,7 +310,8 @@ def run_test(spec, runner, trace=False):
     if trace:
         cmd.append('--trace')
     for name, addr in sorted(syms.items()):
-        if name.startswith('EXEC_$') or name in ('FPP_$', 'PAS_$WRITE', 'PAS_$WRITELN'):
+        if name.startswith('EXEC_$') or name in ('FPP_$', 'PAS_$WRITE', 'PAS_$WRITELN',
+                                                 'PAS_$READ', 'PAS_$READLN'):
             cmd += ['--stub', '%s=%s' % (name, hex(addr))]
     for name, args, kind in spec.calls:
         if name not in syms:
@@ -313,7 +320,7 @@ def run_test(spec, runner, trace=False):
         if kind:
             c += ['->', kind]
         cmd += ['--call', ' '.join(c)]
-    p = run(cmd, timeout=60)
+    p = run(cmd, timeout=60, input=spec.input)
     out = [l.strip() for l in p.stdout.splitlines() if l.strip()]
     detail = p.stderr if trace else ''
     if p.returncode not in (0, 1):

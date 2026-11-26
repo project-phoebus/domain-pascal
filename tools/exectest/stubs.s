@@ -23,6 +23,13 @@ PAS_$WRITE:
 	.globl	PAS_$WRITELN
 PAS_$WRITELN:
 	illegal
+| The Pascal run time's READ and READLN (runner.c, run_pas_read).
+	.globl	PAS_$READ
+PAS_$READ:
+	illegal
+	.globl	PAS_$READLN
+PAS_$READLN:
+	illegal
 
 | The Pascal run time's non-local goto, pas_$nlg2 (../source
 | lib/pmlib/pas_$nlg.s, SR10.2 0xFC6E), reduced to what the tests need:
@@ -49,6 +56,10 @@ PAS_$NLG2:
 | The standard output file variable (its address passed; not read).
 	.globl	PAS_$OUTPUT
 PAS_$OUTPUT:
+	.short	0
+| The standard input file variable (its address passed; not read).
+	.globl	PAS_$INPUT
+PAS_$INPUT:
 	.short	0
 	.globl	EXEC_$COUNTER
 EXEC_$COUNTER:

@@ -592,6 +592,11 @@ pub enum Builtin {
     /// absent width or digits the constant [`NO_FIELD`].  A procedure.
     Write,
     Writeln,
+    /// `read(...)` / `readln(...)` ("Read, Readln", p. 4-155) from the
+    /// standard input: the items, variables.  A procedure (owner,
+    /// 2026-11-26: best effort as `write` is; bead domain-pascal-54tf).
+    Read,
+    Readln,
     /// `new(p)` ("New", p. 4-117): allocate `p^`, the run time's
     /// `pas_$new(p, size)`.  A procedure.
     New,

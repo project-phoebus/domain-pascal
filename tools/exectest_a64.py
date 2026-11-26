@@ -159,7 +159,7 @@ def run_test(spec, runtime):
     if p.returncode:
         return exectest.Result(False, [], 'link failed:\n' + p.stderr)
     try:
-        p = exectest.run([exe], timeout=60)
+        p = exectest.run([exe], timeout=60, input=spec.input)
     except subprocess.TimeoutExpired:
         return exectest.Result(False, [], 'timed out', ran=True)
     out = [l.strip() for l in p.stdout.splitlines() if l.strip()]
