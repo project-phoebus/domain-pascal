@@ -1,10 +1,10 @@
 { Execution test on aarch64 only (tools/exectest_a64.py runs
-  tests/exec-a64/; docs/aarch64.md, "integer64 and PointerInt"): dpc's
-  integer64 and include/pointerint.ins.pas's PointerInt.  Constants
+  tests/exec-a64/; docs/aarch64.md, "integer64 and PtrInt"): dpc's
+  integer64 and include/ptrint.ins.pas's PtrInt.  Constants
   beyond 32 bits are integer64s; integer32 and integer operands widen to
   64 bits; `div' truncates and `mod' takes the dividend's sign (p. 4-65,
   p. 4-115), at 64 bits; shifts and bit operators work on all 64 bits;
-  comparisons are signed; a pointer goes to PointerInt and back intact;
+  comparisons are signed; a pointer goes to PtrInt and back intact;
   an integer64 is passed by value under val_param and returned in x0.
   call: I64_$RUN
   expect:
@@ -32,7 +32,7 @@
 }
 module i64;
 %include 'exec.ins.pas';
-%include 'pointerint.ins.pas';
+%include 'ptrint.ins.pas';
 
 const
   big = 4294967296;
@@ -46,7 +46,7 @@ var
   x: integer32;
   p: ^integer32;
   q: ^integer32;
-  pi: PointerInt;
+  pi: PtrInt;
 
 function triple(x: integer64): integer64; options(val_param);
 begin
@@ -96,10 +96,10 @@ begin
   writeln(a < b);
   x := 42;
   p := addr(x);
-  pi := PointerInt(p);
+  pi := PtrInt(p);
   q := univ_ptr(pi);
   writeln(q^:1);
-  writeln(pi = PointerInt(addr(x)));
+  writeln(pi = PtrInt(addr(x)));
   a := 7;
   l := a;
   writeln(l:1);

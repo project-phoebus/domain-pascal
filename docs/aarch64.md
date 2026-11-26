@@ -72,7 +72,7 @@ m68k.  `status_$t`'s `all` against `fail`/`subsys`/`modc`/`code` is the
 important case: on aarch64 `code` is the high half of `all`, not the low
 one.  tests/exec/record_results.pas shows it.
 
-## integer64 and PointerInt
+## integer64 and PtrInt
 
 Owner, 2026-11-12: a portable way to keep an address in an integer.
 
@@ -94,11 +94,13 @@ Owner, 2026-11-12: a portable way to keep an address in an integer.
     function returns it in x0.
   - `write` prints it (format kind 11, dpc's own, read by the aarch64 run
     time only).
-- **`PointerInt`** is declared in dpc's include file
-  `include/pointerint.ins.pas`: `integer32` under `%if _ISP__M68K`,
+- **`PtrInt`** (named `PointerInt` until the owner renamed it,
+  2026-11-26; no alias kept: nothing outside this repository spelled
+  it) is declared in dpc's include file
+  `include/ptrint.ins.pas`: `integer32` under `%if _ISP__M68K`,
   `integer64` otherwise.  A type transfer between it and a pointer is
   always of equal sizes.  Use it with `-I include` and `%include
-  'pointerint.ins.pas'`.
+  'ptrint.ins.pas'`.
 
 Test: `tests/exec-a64/integer64.pas` (aarch64 only).
 
@@ -191,6 +193,6 @@ paths.
 - **Pointers and `integer32`.**  Kernel and Apollo code moves addresses
   through `integer32` (`integer32(p)`, `ptr_t(i)`); the type transfer
   needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64.  Such
-  code needs `PointerInt` instead (above).
+  code needs `PtrInt` instead (above).
 - `read`/`readln` (bead domain-pascal-54tf).
 - Reals (bead domain-pascal-s6tc).

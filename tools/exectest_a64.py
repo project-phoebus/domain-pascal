@@ -39,7 +39,7 @@ ROOT = exectest.ROOT
 TESTDIR = exectest.TESTDIR
 # Tests of aarch64 only (dpc's integer64, which the m68k refuses).
 A64DIR = os.path.join(ROOT, 'tests', 'exec-a64')
-# dpc's own include files (include/pointerint.ins.pas).
+# dpc's own include files (include/ptrint.ins.pas).
 INCDIR = os.path.join(ROOT, 'include')
 WORK = os.path.join(ROOT, 'tmp', 'exectest_a64')
 DPC = exectest.DPC

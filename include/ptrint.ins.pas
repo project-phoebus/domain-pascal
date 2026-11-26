@@ -1,7 +1,7 @@
-{ include/pointerint.ins.pas - PointerInt, a signed integer the size of a
+{ include/ptrint.ins.pas - PtrInt, a signed integer the size of a
   pointer: a portable spelling for code that keeps an address in an
   integer (owner, 2026-11-12; docs/aarch64.md, "integer64 and
-  PointerInt").  A type transfer between it and any pointer type is
+  PtrInt").  A type transfer between it and any pointer type is
   always of equal sizes (ref "Type Transfer Functions", p. 4-197).
 
   integer32 on the m68k, whose pointers are 4 bytes; dpc's integer64 (a
@@ -11,8 +11,8 @@
 
 %if _ISP__M68K %then
 type
-  PointerInt = integer32;
+  PtrInt = integer32;
 %else
 type
-  PointerInt = integer64;
+  PtrInt = integer64;
 %endif
