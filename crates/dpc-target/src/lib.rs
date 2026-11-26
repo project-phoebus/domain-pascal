@@ -7,6 +7,11 @@
 //! and decides which parameters travel by value (crate `dpc-sema`).
 
 /// What the rest of the compiler may ask about a target.
+/// The first pseudo frame offset of a real value parameter that arrives
+/// in a floating point register ([`Target::fp_arg_registers`]): its home,
+/// 8 bytes apart downward, which the backend places in its frame.
+pub const FP_ARG_HOME_BASE: i32 = -0x3000_0000;
+
 pub trait Target {
     /// Short name, e.g. `"m68k"`.
     fn name(&self) -> &'static str;
@@ -50,6 +55,14 @@ pub trait Target {
     /// argument one slot.
     fn packed_stack_args(&self) -> Option<usize> {
         None
+    }
+
+    /// How many floating point argument registers a real value
+    /// parameter may take, counted apart from the other arguments (Apple's
+    /// arm64 convention: v0-v7; bead domain-pascal-s6tc).  0 (the default,
+    /// the m68k): a real travels like any other argument.
+    fn fp_arg_registers(&self) -> usize {
+        0
     }
 
     /// Whether a word or longword may be referenced at an odd address.

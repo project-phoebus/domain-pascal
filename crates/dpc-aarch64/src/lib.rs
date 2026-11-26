@@ -45,6 +45,12 @@ impl Target for Aarch64 {
         Some(8)
     }
 
+    /// Apple's arm64 convention: a real value argument in v0-v7, counted
+    /// apart from the integer and pointer arguments' x0-x7.
+    fn fp_arg_registers(&self) -> usize {
+        8
+    }
+
     /// Argument 1's slot is right above the frame record (saved x29, x30):
     /// the callee stores its register arguments there on entry
     /// (docs/aarch64.md, "Frames").

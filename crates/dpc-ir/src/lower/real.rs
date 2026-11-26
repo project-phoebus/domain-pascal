@@ -304,6 +304,19 @@ fn load(p: &Program, s: &mut Seq, e: &SExpr, want: Prec) -> Res<()> {
             s.convert(q, want);
             Ok(())
         }
+        // A double function's result (aarch64, in d0, read back into x0;
+        // `dpc-sema` `result_reg`): stored into a frame temporary as the
+        // argument is formed, then loaded from there (`dload_a`).
+        ExprKind::Call(_) if q == Prec::D && p.fp_args => {
+            s.args.push(Arg::Temp {
+                value: value_of(p, e)?,
+                offset: 0,
+                slot: p.pointer_size,
+            });
+            s.op(op::D_LOAD_A);
+            s.convert(q, want);
+            Ok(())
+        }
         _ => Err(unsupported(e.span, "this real expression is")),
     }
 }
@@ -480,39 +493,49 @@ pub(super) fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr
 /// `f := value` in a function whose result is a single (in D0, its bits:
 /// `dpc_sema::conv::result_reg`): a constant's bits, a single variable's
 /// longword, or the value computed into a frame temporary first.
-pub(super) fn result(p: &Program, st: &SStmt, value: &SExpr) -> Res<Vec<Stmt>> {
+pub(super) fn result(p: &Program, st: &SStmt, value: &SExpr, q: Prec) -> Res<Vec<Stmt>> {
     best_effort(
         st.span,
         "a function result of type real (in D0, its bits; no kernel site) is",
     )?;
-    let long = Scalar::unsigned(Width::Long);
+    // A single's bits in a longword; a double's in a quadword (aarch64
+    // only, `dpc-sema` `result_reg`: the backend moves it to d0).
+    let ty = match q {
+        Prec::S => Scalar::unsigned(Width::Long),
+        Prec::D => Scalar::unsigned(Width::Quad),
+    };
     let set = |e: Expr| Stmt {
         kind: StmtKind::SetResult(e),
         span: st.span,
     };
     if let Some(v) = number(value) {
-        return Ok(vec![set(Expr::Const {
-            value: (v as f32).to_bits() as i64,
-            ty: long,
-        })]);
+        let bits = match q {
+            Prec::S => (v as f32).to_bits() as i64,
+            Prec::D => v.to_bits() as i64,
+        };
+        return Ok(vec![set(Expr::Const { value: bits, ty })]);
     }
-    if real_var(p, value, Prec::S) {
+    if real_var(p, value, q) {
         return Ok(vec![set(Expr::Load {
             addr: addr_of(p, value)?,
-            ty: long,
+            ty,
         })]);
     }
     let mut s = Seq::new();
-    let t = temp(p, &mut s, value, Prec::S)?;
+    let t = temp(p, &mut s, value, q)?;
     // The temporary's store ends the sequence: a `ret` word after it.
     let last = s.words.len() - 2;
-    s.words[last..].copy_from_slice(&op::S_STORE_RET.to_be_bytes());
+    let ret = match q {
+        Prec::S => op::S_STORE_RET,
+        Prec::D => op::D_STORE_RET,
+    };
+    s.words[last..].copy_from_slice(&ret.to_be_bytes());
     Ok(vec![
         Stmt {
             kind: StmtKind::Call(s.call()),
             span: st.span,
         },
-        set(Expr::Load { addr: t, ty: long }),
+        set(Expr::Load { addr: t, ty }),
     ])
 }
 

@@ -76,6 +76,9 @@ pub struct Program {
     /// A5-8 and A5-4).  The kernel's modules use absolute addresses, so it
     /// is off by default.
     pub module_extern_cells: bool,
+    /// [`dpc_target::Target::fp_arg_registers`] is not 0: the target
+    /// passes and returns reals in floating point registers.
+    pub fp_args: bool,
 }
 
 impl Program {
@@ -290,6 +293,11 @@ pub struct Param {
     /// [`ParamConv::local_copy`] is set.  Body references to the parameter
     /// mean the copy.
     pub copy_offset: Option<i32>,
+    /// The floating point argument register a real value parameter
+    /// arrives in ([`dpc_target::Target::fp_arg_registers`]); its
+    /// `value_offset` is then a pseudo offset from
+    /// [`dpc_target::FP_ARG_HOME_BASE`].  `None` for every other parameter.
+    pub fp_reg: Option<u8>,
 }
 
 impl Param {

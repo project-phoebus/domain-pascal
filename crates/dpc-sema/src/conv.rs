@@ -132,7 +132,13 @@ pub fn param_conv(
     // 8-byte pointer (aarch64, docs/aarch64.md) keeps that convention, and
     // so does an integer of a pointer's size (dpc's integer64 there).
     let pointer_sized = (types.is_pointer(ty) || types.is_integer(ty)) && size == target.pointer_size();
-    let small_enough = (size <= target.val_param_max_size() || pointer_sized) && !char_array;
+    // A real, on a target that passes reals in floating point registers
+    // (aarch64, Apple's convention: a double as well as a single), goes by
+    // value too, so that it reaches C there (bead domain-pascal-s6tc).
+    let fp_real =
+        target.fp_arg_registers() > 0 && matches!(types.kind(types.canon(ty)), TypeKind::Real { .. });
+    let small_enough =
+        (size <= target.val_param_max_size() || pointer_sized || fp_real) && !char_array;
     // UNIV "Cancels the effect of val_param and internal" (Table 5-1).
     let by_value = !univ && ((small_by_value && small_enough) || (c_param && is_record));
     if by_value {
@@ -243,6 +249,14 @@ pub fn result_reg(
     // `move.l D0,(-32,A6)`; bead domain-pascal-338r, gap 19).  A double:
     // not known.
     if matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 4 }) && !opts.a0_return {
+        return Ok(ResultReg::Data);
+    }
+    // A double, on a target that returns reals in a floating point
+    // register (aarch64, Apple's convention: d0; bead domain-pascal-s6tc).
+    if matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 8 })
+        && target.fp_arg_registers() > 0
+        && !opts.a0_return
+    {
         return Ok(ResultReg::Data);
     }
     // A set of one word or one longword: in D0, sized to the type, like

@@ -141,6 +141,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             overlays,
             outside_internal_calls,
             nosave_callees,
+            real_sigs: real_sigs(program),
             extern_cells,
             extern_cells_section: program.data_section.clone(),
         })
@@ -2041,6 +2042,15 @@ fn lower_routine_in_context(
         // Listed once every routine is lowered (`set_body_statics`).
         body_statics: Vec::new(),
         in_program: p.is_program,
+        fp_params: r
+            .params
+            .iter()
+            .filter_map(|prm| {
+                prm.fp_reg
+                    .map(|k| (prm.value_offset, k, p.types.size(prm.ty)))
+            })
+            .collect(),
+        real_result: real_result(p, r),
         param_copies,
         with_temps,
         nonlocal_labels: Vec::new(),
@@ -2048,6 +2058,45 @@ fn lower_routine_in_context(
         body,
         span: r.span,
     })
+}
+
+/// A real function result's size when the target returns it in a
+/// floating point register ([`Function::real_result`]): on a target with
+/// floating point argument registers, a `real` or `double` result in the
+/// data register.
+fn real_result(p: &Program, r: &Routine) -> Option<u32> {
+    let res = r.result.as_ref()?;
+    if !p.fp_args || !matches!(res.reg, dpc_sema::conv::ResultReg::Data) {
+        return None;
+    }
+    matches!(p.types.kind(p.types.canon(res.ty)), TypeKind::Real { .. })
+        .then(|| p.types.size(res.ty))
+}
+
+/// [`Module::real_sigs`]: every routine of the program whose calls pass
+/// or return a real in a floating point register.
+fn real_sigs(p: &Program) -> Vec<crate::RealSig> {
+    let mut out = Vec::new();
+    for r in &p.routines {
+        let hidden = r
+            .result
+            .as_ref()
+            .is_some_and(|res| matches!(res.reg, dpc_sema::conv::ResultReg::Hidden));
+        let mut args: Vec<Option<u32>> = Vec::new();
+        if hidden {
+            args.push(None);
+        }
+        args.extend(r.params.iter().map(|prm| prm.fp_reg.map(|_| p.types.size(prm.ty))));
+        let result = real_result(p, r);
+        if result.is_some() || args.iter().any(|a| a.is_some()) {
+            out.push(crate::RealSig {
+                symbol: r.symbol.clone(),
+                args,
+                result,
+            });
+        }
+    }
+    out
 }
 
 /// Turn every call in `body` of a routine of this unit in another code
@@ -4481,8 +4530,8 @@ impl Cx<'_> {
         for s in &flat {
             match &s.kind {
                 SStmtKind::Assign { target, value } if matches!(target.kind, ExprKind::Result { routine, uplevel: 0 } if routine == self.id) => {
-                    if real::prec_of(p, target.ty) == Some(real::Prec::S) {
-                        out.extend(real::result(p, s, value)?);
+                    if let Some(q) = real::prec_of(p, target.ty).filter(|&q| q == real::Prec::S || p.fp_args) {
+                        out.extend(real::result(p, s, value, q)?);
                     } else if is_hidden_result(self.r) {
                         out.push(hidden_result_assignment(p, self.r, s, value)?);
                         self.hidden_assigned.set(true);
@@ -8654,6 +8703,19 @@ fn const_of(v: &ConstValue, ty: Scalar, span: Span) -> Res<Expr> {
                 ),
             ))
         }
+        // A real constant as a value (a real value parameter on a target
+        // that passes reals by value, aarch64): its bits, a single's in 4
+        // bytes, a double's in 8 (bead domain-pascal-s6tc).
+        ConstValue::Real(r) => match ty.bytes() {
+            4 => (f64::from_bits(*r) as f32).to_bits() as i64,
+            8 => *r as i64,
+            n => {
+                return Err(unsupported(
+                    span,
+                    format!("a real constant as a {n}-byte scalar value is"),
+                ))
+            }
+        },
         _ => v.ordinal().expect("an ordinal constant"),
     };
     Ok(Expr::Const { value, ty })
@@ -10560,8 +10622,15 @@ fn min_max(p: &Program, e: &SExpr, b: Builtin, x: &SExpr, y: &SExpr) -> Res<Expr
 /// docs/aarch64.md) and dpc's `integer64`.
 pub(crate) fn width_of_type(types: &TypeTable, ty: TypeId) -> Option<Width> {
     let size = types.size(ty);
+    // A double too on a target with 8-byte registers (its pointers are
+    // 8 bytes: aarch64), whose real results and value parameters carry a
+    // double's bits in one register (bead domain-pascal-s6tc); the m68k
+    // keeps doubles in memory.
+    let wide_real = matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 8 })
+        && crate::pointer_type().width == Width::Quad;
     Width::of_size(size).or_else(|| {
-        (size == 8 && (types.is_pointer(ty) || types.is_integer(ty))).then_some(Width::Quad)
+        (size == 8 && (types.is_pointer(ty) || types.is_integer(ty) || wide_real))
+            .then_some(Width::Quad)
     })
 }
 

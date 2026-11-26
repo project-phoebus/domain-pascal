@@ -169,9 +169,19 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   integer (`fcvtzs`) or a compare's sign (-1, 0, 1) in w0; `**`, `exp`,
   `ln`, `sin`, `cos`, `arctan` call libm (`powf`/`pow`, ...), both
   accumulators kept on the stack around the call.  Semantics as the m68k
-  exec runner's emulation.  A real function result and a real value
-  parameter still travel in integer registers (their bits), not Apple's
-  floating point registers: Pascal to Pascal only, for now.
+  exec runner's emulation.
+- **Reals at calls** (Apple's convention): a real value parameter (a
+  single, or a double: reals go by value under `val_param` on this
+  target, as pointers do) takes v0-v7, counted apart from the integer
+  arguments' x0-x7 (`Target::fp_arg_registers`; dpc-sema's layout); the
+  callee stores it at entry to a home the backend places
+  (`Function::fp_params`).  A real result comes back in s0/d0
+  (`Function::real_result`; a double result is a register result here,
+  `result_reg`); callers learn a routine's real arguments and result
+  from `Module::real_sigs` (a call through a routine pointer passes
+  none).  Inside the code a real is its bits in an integer register (a
+  double's in an x register, `Width::Quad`).  tests/exec-a64/fp_args.pas
+  calls a C routine with two doubles, a single and an integer.
 
 - **Non-local `goto`** (ref p. 4-97): the nested routine calls the run
   time's `PAS_$NLG2(frame, label)` as on the m68k; on aarch64 it sets
@@ -222,5 +232,3 @@ paths.
   needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64.  Such
   code needs `PtrInt` instead (above).
 - `read`/`readln` (bead domain-pascal-54tf).
-- Reals in Apple's floating point argument and result registers, for C
-  interoperation (bead domain-pascal-s6tc).

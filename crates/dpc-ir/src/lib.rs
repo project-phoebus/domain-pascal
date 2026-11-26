@@ -100,6 +100,22 @@ pub struct Module {
     /// from the base of data section [`Self::extern_cells_section`].
     pub extern_cells: Vec<String>,
     pub extern_cells_section: String,
+    /// The routines (of this unit, and declared `extern`) a call of which
+    /// passes a real in a floating point register or returns one there
+    /// ([`RealSig`]); empty on a target without them.
+    pub real_sigs: Vec<RealSig>,
+}
+
+/// How a call of `symbol` passes and returns reals in floating point
+/// registers (aarch64, Apple's convention): `args[k]` the size (4 or 8)
+/// of argument k when it is a real in a floating point register, in the
+/// order of [`Call::args`] (a hidden result address first); `result`
+/// the real result's size.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RealSig {
+    pub symbol: String,
+    pub args: Vec<Option<u32>>,
+    pub result: Option<u32>,
 }
 
 /// A unit's static data area in one data section: one block, reached as
@@ -296,6 +312,15 @@ pub struct Function {
     /// merging program merges word constants off A5, /com/login 0x856A,
     /// where the kernel's modules never do).
     pub in_program: bool,
+    /// The real value parameters that arrive in floating point registers
+    /// (`dpc_target::Target::fp_arg_registers`; aarch64): each one's pseudo
+    /// home ([`dpc_target::FP_ARG_HOME_BASE`] down, its `Addr::Frame`
+    /// everywhere in the body), register number and size (4 or 8).  The
+    /// backend places the homes and stores the registers at entry.
+    pub fp_params: Vec<(i32, u8, u32)>,
+    /// A real function result's size (4 or 8) when the target returns it
+    /// in a floating point register (aarch64: s0/d0); `None` otherwise.
+    pub real_result: Option<u32>,
     /// The value parameters passed by address that the routine copies into
     /// its frame on entry (ref 5.2 Table 5-1, p. 5-5, "no mode", default
     /// convention: "Creates local copies of arguments and makes direct

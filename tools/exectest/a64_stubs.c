@@ -72,3 +72,11 @@ void EXEC_$LOG12(int32_t a, int16_t b, uint8_t c, int32_t d, int16_t e, uint8_t 
 {
     printf("%d %d %u %d %d %u %d %d %u %d %u %d\n", a, b, c, d, e, f, g, h, i, j, k, l);
 }
+
+/* Reals by value in floating point registers, mixed with an integer, and
+   a real result (Apple's arm64 convention; tests/exec-a64/fp_args.pas,
+   bead domain-pascal-s6tc). */
+double EXEC_$FMIX(double a, float b, int32_t c, double d)
+{
+    return a * b + c + d;
+}

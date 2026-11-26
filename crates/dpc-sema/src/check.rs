@@ -667,6 +667,7 @@ impl<'t> Checker<'t> {
             big_endian: self.target.big_endian(),
             extern_cells: self.target.program_extern_cells(),
             module_extern_cells: false,
+            fp_args: self.target.fp_arg_registers() > 0,
             code_section: self.code_section,
             data_section: self.data_section,
             types,
@@ -2923,20 +2924,41 @@ impl<'t> Checker<'t> {
         });
         let mut stack_off = 0i32;
         let ptr = self.target.pointer_size() as i32;
-        let mut place = |index: usize, natural: i32, offset: &mut i32, slot: u32| -> i32 {
+        // Under Apple's convention the integer and the floating point
+        // arguments take their registers in order apart
+        // (`Target::fp_arg_registers`); an argument whose class has no
+        // register left goes to the stack.  The integer register arguments'
+        // homes are at the first argument offset, 8 bytes each by integer
+        // index; a floating point one's is a pseudo offset the backend
+        // places ([`dpc_target::FP_ARG_HOME_BASE`]).
+        let fp_regs = self.target.fp_arg_registers();
+        let (mut int_idx, mut fp_idx) = (0usize, 0usize);
+        let first = self.target.first_arg_offset();
+        let mut place = |fp: bool, natural: i32, offset: &mut i32, slot: u32| -> (i32, Option<u8>) {
             match (packed, stack_base) {
-                (Some(n), Some(base)) if index >= n => {
+                (Some(n), Some(base)) => {
+                    if fp && fp_idx < fp_regs {
+                        let k = fp_idx;
+                        fp_idx += 1;
+                        return (dpc_target::FP_ARG_HOME_BASE - 8 * k as i32, Some(k as u8));
+                    }
+                    if !fp && int_idx < n {
+                        let at = first + 8 * int_idx as i32;
+                        int_idx += 1;
+                        *offset = (*offset).max(at + 8);
+                        return (at, None);
+                    }
                     let a = natural.clamp(1, 8);
                     stack_off = (stack_off + a - 1) / a * a;
                     let at = base + stack_off;
                     stack_off += natural.max(1);
                     *offset = base + (stack_off + 7) / 8 * 8;
-                    at
+                    (at, None)
                 }
                 _ => {
                     let at = *offset;
                     *offset = offset.saturating_add(slot as i32);
-                    at
+                    (at, None)
                 }
             }
         };
@@ -2970,13 +2992,11 @@ impl<'t> Checker<'t> {
                         } else {
                             0
                         };
-                        let slot_offset =
-                            place(params.len(), natural, &mut offset, c.slot_size.min(MAX_OBJECT_SIZE));
-                        let value_offset = if packed.is_some_and(|n| params.len() >= n) {
-                            slot_offset
-                        } else {
-                            slot_offset + in_slot
-                        };
+                        let fp = c.passing == Passing::ByValue
+                            && matches!(self.types.kind(self.types.canon(t)), TypeKind::Real { .. });
+                        let (slot_offset, fp_reg) =
+                            place(fp, natural, &mut offset, c.slot_size.min(MAX_OBJECT_SIZE));
+                        let value_offset = if packed.is_some() { slot_offset } else { slot_offset + in_slot };
                         let var = self.add_var(Var {
                             name: n.name.clone(),
                             ty: t,
@@ -2997,6 +3017,7 @@ impl<'t> Checker<'t> {
                             slot_offset,
                             value_offset,
                             copy_offset: None,
+                            fp_reg,
                         });
                     }
                 }
@@ -3017,7 +3038,7 @@ impl<'t> Checker<'t> {
                         span: n.span,
                     });
                     self.routine_params.insert(var);
-                    let at = place(params.len(), ptr, &mut offset, c.slot_size);
+                    let (at, _) = place(false, ptr, &mut offset, c.slot_size);
                     params.push(Param {
                         name: n.name.clone(),
                         var,
@@ -3028,6 +3049,7 @@ impl<'t> Checker<'t> {
                         slot_offset: at,
                         value_offset: at,
                         copy_offset: None,
+                        fp_reg: None,
                     });
                 }
             }
