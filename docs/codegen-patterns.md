@@ -11098,7 +11098,10 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
 ../source findings 935, 440; golden `m68020/long_for`).  **Best effort
 (not byte-identical)**:
 - the run-time guard is `to - from` (`from - to` for `downto`) into the
-  count, then `blt` (`bcs` for an unsigned index; `tst; bmi` from a signed
+  count, then `blt` (in a program's routines `tst; bmi`, Reported by
+  ../source: SR10.2 /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;
+  bmi.s`, edsd, mtvol, dmtvol, uctnode; no kernel site known) (`bcs`
+  for an unsigned index; `tst; bmi` from a signed
   0; none from an unsigned 0).  The image tests a `linteger` bound from 1
   with `beq` before `move.l; subq.l #1,Dc` (MST_$WIRE_AREA 0xE44BDC,
   MMAP_$TRIM_WSL 0xE0C7AE);

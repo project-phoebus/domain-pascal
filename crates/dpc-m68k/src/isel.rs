@@ -11167,7 +11167,20 @@ impl Selector {
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
                 let signed = for_domain(l.index.ty, &l.from, &l.to).is_signed();
-                self.jump(if signed { Cond::Lt } else { Cond::Cs }, exit);
+                if signed && self.in_program {
+                    // A program's: `tst.w` of the count and `bmi`
+                    // (Reported by ../source: SR10.2 /com/help append_hlp
+                    // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`; edsd, mtvol,
+                    // dmtvol, uctnode).  No kernel site is known: `blt`
+                    // there stays best effort (codegen-patterns 7.4).
+                    self.out.push(Insn::Tst {
+                        size: Size::W,
+                        dst: Ea::Reg(Reg::D(t)),
+                    });
+                    self.jump(Cond::Mi, exit);
+                } else {
+                    self.jump(if signed { Cond::Lt } else { Cond::Cs }, exit);
+                }
                 let c = self.alloc_d()?;
                 setup.push(self.out.len());
                 self.out.push(Insn::Move {
@@ -11519,6 +11532,16 @@ impl Selector {
                     imm: imm(k, dw),
                     dst,
                 }),
+                // A program's `to - from`: `tst` of the count and `bmi`
+                // (Reported by ../source: SR10.2 /com/help append_hlp
+                // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`; edsd, mtvol,
+                // dmtvol, uctnode).  No kernel site is known: `blt` there
+                // stays best effort (codegen-patterns 7.4).
+                None if dsigned && s.in_program => {
+                    s.out.push(Insn::Tst { size: dz, dst });
+                    s.jump(Cond::Mi, exit);
+                    return;
+                }
                 None => {}
             }
             // From 1, as from 0 or 1 in the word form ([`Self::for_`]):
