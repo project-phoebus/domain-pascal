@@ -522,24 +522,49 @@ fn select_in_context(
     if !cands.is_empty() {
         let all = statics::hold(f, &cands);
         let held: Vec<i32> = register_locals(&all).iter().map(|&(o, _)| o).collect();
-        let keep: Vec<usize> = cands
-            .iter()
-            .zip(&all.body_statics.iter().filter_map(|b| b.local).collect::<Vec<_>>())
-            .filter(|&(&k, l)| held.contains(l) || statics::index_only(f, &f.body_statics[k]))
-            .map(|(&k, _)| k)
-            .collect();
-        let g = statics::hold(f, &keep);
-        // Every variable held must be a register local of the body as
-        // selected (the read-backs dropped as dead do not change that).
-        let taken = register_locals(&g);
-        let consistent = f
-            .body_statics
-            .iter()
-            .zip(&g.body_statics)
-            .filter(|(b, _)| !statics::index_only(f, b))
-            .filter_map(|(_, b)| b.local)
-            .all(|l| taken.iter().any(|&(o, _)| o == l));
-        if !keep.is_empty() && consistent {
+        // Pointer variables the address-register rules take (12.5: loop
+        // pointers, pointers assigned from calls), not passed by address
+        // (read back into an address register: not modelled).  Reported:
+        // /com/fst's `df` in A2, assigned from `pbu_$get_ptr`.
+        let mut taken = held.clone();
+        let mut ptrs = loop_pointer_locals(&all, &taken);
+        taken.extend(ptrs.iter().copied());
+        ptrs.extend(call_pointer_locals(&all, &taken));
+        let locals: Vec<i32> = all.body_statics.iter().filter_map(|b| b.local).collect();
+        let pick = |with_ptrs: bool| -> Vec<usize> {
+            cands
+                .iter()
+                .zip(&locals)
+                .filter(|&(&k, l)| {
+                    let b = &f.body_statics[k];
+                    held.contains(l)
+                        || statics::index_only(f, b)
+                        || (with_ptrs
+                            && b.ty.pointer
+                            && ptrs.contains(l)
+                            && !statics::passed_by_address(f, b.home))
+                })
+                .map(|(&k, _)| k)
+                .collect()
+        };
+        let (with, without) = (pick(true), pick(false));
+        let tries = if with == without { vec![with] } else { vec![with, without] };
+        for keep in tries {
+            let g = statics::hold(f, &keep);
+            // Every data variable held must be a register local of the
+            // body as selected (the read-backs dropped as dead do not
+            // change that); the others are checked where selected.
+            let taken = register_locals(&g);
+            let consistent = f
+                .body_statics
+                .iter()
+                .zip(&g.body_statics)
+                .filter(|(b, _)| !statics::index_only(f, b) && !b.ty.pointer)
+                .filter_map(|(_, b)| b.local)
+                .all(|l| taken.iter().any(|&(o, _)| o == l));
+            if keep.is_empty() || !consistent {
+                continue;
+            }
             let saved = dpc_syntax::diag::take_best_effort();
             let got = select_plain(&g, sched, overlays, merge, cpu);
             crate::regs::set_entry_live(Vec::new());
@@ -1360,6 +1385,26 @@ fn select_body_once(
         let free = free_pointer_locals(f, &taken);
         s.free_ptrs = free.clone();
         s.ptr_locals.extend(free.into_iter().map(|o| (o, None)));
+    }
+    // Every program variable held ([`statics`]) is in a register: a web,
+    // a pointer local, A0, or a `for` loop's index; else the body is
+    // selected with fewer of them ([`select_in_context`]).
+    for b in &f.body_statics {
+        let Some(l) = b.local else { continue };
+        let mut index = false;
+        dpc_ir::visit_stmts(&f.body, &mut |st| {
+            index |= matches!(&st.kind, StmtKind::For(fl) if fl.home.is_none() && fl.index.offset == l);
+        });
+        let resident = s.webs.iter().any(|&(o, _)| o == l)
+            || s.ptr_locals.iter().any(|&(o, _)| o == l)
+            || s.a0_locals.contains(&l)
+            || index;
+        if !resident || s.parked.iter().any(|p| p.off == l) {
+            return Err(unsupported(
+                f.span,
+                "internal: a program variable held in a register has none",
+            ));
+        }
     }
     s.entry_tail = s.out.len().checked_sub(1);
     let body = s.seq(f, &f.body, Tail::END);

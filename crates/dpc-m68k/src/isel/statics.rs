@@ -211,6 +211,20 @@ pub(super) fn written_by_call(f: &Function, home: i32) -> bool {
     found
 }
 
+/// Whether some call takes the address of the variable at `home`.
+pub(super) fn passed_by_address(f: &Function, home: i32) -> bool {
+    let mut found = false;
+    walk(&f.body, &mut |n| {
+        if let Node::Call(c) = n {
+            found |= c
+                .args
+                .iter()
+                .any(|a| matches!(a, Arg::Address { addr: Addr::Static(o), .. } if *o == home));
+        }
+    });
+    found
+}
+
 /// Whether the body assigns the variable at `home` as a whole.
 fn assigned(f: &Function, home: i32) -> bool {
     let mut found = false;
