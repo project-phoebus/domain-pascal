@@ -153,10 +153,23 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   so an overlapping copy gives what it gives on the m68k.  A string
   constant assigned to an array of char is blank-padded (ref p. 4-204).
 
+- **Reals** (owner 2026-11-26, bead domain-pascal-s6tc): the IR
+  expresses real arithmetic as calls of the m68k's floating point
+  interpreter (`Callee::Fpp`: operation words, operands in use order).
+  The aarch64 emitter translates each word into the floating point
+  registers: SA (the single accumulator) in s16, DA (the double) in
+  d17, an operand in s18/d18; `_i` constants from the words (big-endian
+  there), memory operands native singles and doubles; a conversion to an
+  integer (`fcvtzs`) or a compare's sign (-1, 0, 1) in w0; `**`, `exp`,
+  `ln`, `sin`, `cos`, `arctan` call libm (`powf`/`pow`, ...), both
+  accumulators kept on the stack around the call.  Semantics as the m68k
+  exec runner's emulation.  A real function result and a real value
+  parameter still travel in integer registers (their bits), not Apple's
+  floating point registers: Pascal to Pascal only, for now.
+
 Refused on aarch64: `disable`, `enable`, `set_sr` (supervisor
-instructions, ref Appendix E); real arithmetic (the IR names the m68k's
-floating point interpreter; bead domain-pascal-s6tc); a call of an
-`internal` routine of another unit.
+instructions, ref Appendix E); a call of an `internal` routine of
+another unit.
 
 ## Run time (`runtime/aarch64/dpcrt.c`)
 
@@ -174,7 +187,7 @@ the C stubs `tools/exectest/a64_stubs.c`, and the run time.
 - `skip`: the tests that do not apply (the m68k runner's device register
   `exec_$counter`, `disable`/`enable`, type transfers between a pointer
   and `integer32`);
-- `xfail`: reals;
+- `xfail`: none (reals pass since 2026-11-26);
 - `expect`: the tests whose output differs by design, with the aarch64
   output in `tests/exec/aarch64/NAME.expect`.  Most are memory dumps of
   words; each was checked to hold the m68k expectation's bytes on every
@@ -195,4 +208,5 @@ paths.
   needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64.  Such
   code needs `PtrInt` instead (above).
 - `read`/`readln` (bead domain-pascal-54tf).
-- Reals (bead domain-pascal-s6tc).
+- Reals in Apple's floating point argument and result registers, for C
+  interoperation (bead domain-pascal-s6tc).

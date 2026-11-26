@@ -45,8 +45,6 @@ volatile skip exec_$counter is the m68k runner's device register
 # Supervisor instructions (ref Appendix E) have no user-mode meaning.
 ptr_a0 skip disable/enable (ref Appendix E)
 
-# Real arithmetic: bead domain-pascal-s6tc.
-reals xfail real arithmetic on aarch64 (bead domain-pascal-s6tc)
 
 # A type transfer between a pointer (8 bytes on aarch64) and integer32 (4)
 # is refused: ref "Type Transfer Functions", p. 4-197, wants equal sizes.

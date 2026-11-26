@@ -1246,6 +1246,15 @@ impl<'a> FnGen<'a> {
         for i in (0..n).rev() {
             regs[i] = self.arg(&c.args[i])?;
         }
+        if let Callee::Fpp { words, .. } = &c.callee {
+            // The m68k's floating point interpreter's words, done in the
+            // floating point registers ([`Self::fpp`]).
+            let r = self.fpp(words, &regs);
+            for r in regs {
+                self.pop(r);
+            }
+            return r;
+        }
         let ptr = match &c.callee {
             Callee::Pointer(e) => Some(self.expr(e)?),
             _ => None,
@@ -1286,12 +1295,7 @@ impl<'a> FnGen<'a> {
                 self.e(format!("bl\t{}", sym(s)))
             }
             Callee::Pointer(_) => self.e(format!("blr\t{}", ptr.unwrap().x())),
-            Callee::Fpp { .. } => {
-                return Err(unsupported(
-                    self.span,
-                    "real arithmetic (the m68k's floating point interpreter) is",
-                ))
-            }
+            Callee::Fpp { .. } => unreachable!("taken above"),
         }
         if stack > 0 {
             self.e(format!("add\tsp, sp, #{stack}"));
@@ -1303,6 +1307,250 @@ impl<'a> FnGen<'a> {
             self.pop(r);
         }
         Ok(())
+    }
+
+    /// Real arithmetic: the operation words of a call of the m68k's
+    /// floating point interpreter ([`Callee::Fpp`]; `dpc-ir`'s
+    /// `lower/real.rs`), each done in the floating point registers: SA (the
+    /// single accumulator) in s16, DA (the double) in d17, an operand in
+    /// s18/d18.  The operands are `regs`, in use order: a real's address
+    /// (`_a` words, a native little-endian single or double) or a value
+    /// (`_v`: an integer, or a single's bits); `_i` words' constants
+    /// follow in `words`, big-endian as the m68k reads them.  A `ret` word
+    /// ends the sequence; a conversion to an integer or a compare leaves
+    /// its result in w0, as the interpreter leaves it in D0 (the sign of
+    /// the compare: -1, 0 or 1).  The library functions are libm's, both
+    /// accumulators kept on the stack around the call.  Semantics as the
+    /// m68k exec runner's emulation (tools/exectest/runner.c, run_fpp);
+    /// owner 2026-11-26, bead domain-pascal-s6tc.
+    fn fpp(&mut self, words: &[u8], regs: &[R]) -> Res<()> {
+        let mut pc = 0usize;
+        let mut next = 0usize;
+        let mut operand = |me: &Self| -> Res<R> {
+            let r = regs.get(next).copied().ok_or_else(|| {
+                Diagnostic::error(me.span, "internal: a floating point word without its operand")
+            });
+            next += 1;
+            r
+        };
+        let take = |pc: &mut usize, n: usize| -> u64 {
+            let mut v = 0u64;
+            for k in 0..n {
+                v = (v << 8) | u64::from(*words.get(*pc + k).unwrap_or(&0));
+            }
+            *pc += n;
+            v
+        };
+        loop {
+            if pc + 2 > words.len() {
+                return Err(Diagnostic::error(
+                    self.span,
+                    "internal: floating point words without a final operation",
+                ));
+            }
+            let w = take(&mut pc, 2) as u16;
+            // A single operand from memory or inline, into s18; a double's
+            // into d18.
+            macro_rules! s_mem {
+                () => {{
+                    let r = operand(self)?;
+                    self.e(format!("ldr\ts18, [{}]", r.x()));
+                }};
+            }
+            macro_rules! s_inl {
+                () => {{
+                    let b = take(&mut pc, 4);
+                    self.mov_imm("w9", b as i64, false);
+                    self.e("fmov\ts18, w9");
+                }};
+            }
+            macro_rules! d_mem {
+                () => {{
+                    let r = operand(self)?;
+                    self.e(format!("ldr\td18, [{}]", r.x()));
+                }};
+            }
+            macro_rules! d_inl {
+                () => {{
+                    let b = take(&mut pc, 8);
+                    self.mov_imm("x9", b as i64, true);
+                    self.e("fmov\td18, x9");
+                }};
+            }
+            let lib = |me: &mut Self, f: &str, double: bool, two: bool| {
+                me.e("stp\td16, d17, [sp, #-16]!");
+                if double {
+                    me.e("fmov\td0, d17");
+                    if two {
+                        me.e("fmov\td1, d18");
+                    }
+                } else {
+                    me.e("fmov\ts0, s16");
+                    if two {
+                        me.e("fmov\ts1, s18");
+                    }
+                }
+                me.e(format!("bl\t_{f}"));
+                me.e("ldp\td16, d17, [sp], #16");
+                me.e(if double { "fmov\td17, d0" } else { "fmov\ts16, s0" });
+            };
+            let sign = |me: &mut Self| {
+                me.e("cset\tw0, gt");
+                me.e("csinv\tw0, w0, wzr, ge");
+            };
+            match w {
+                0xFF8A => {
+                    let r = operand(self)?;
+                    self.e(format!("ldr\ts16, [{}]", r.x()));
+                }
+                0xFF6A => {
+                    let r = operand(self)?;
+                    self.e(format!("fmov\ts16, {}", r.w()));
+                }
+                0xFFD0 | 0xFF3E => {
+                    let r = operand(self)?;
+                    self.e(format!("str\ts16, [{}]", r.x()));
+                    if w == 0xFF3E {
+                        return Ok(());
+                    }
+                }
+                0x005C => {
+                    let r = operand(self)?;
+                    self.e(format!("scvtf\ts16, {}", r.w()));
+                }
+                0x0068 => {
+                    self.e("fcvtzs\tw0, s16");
+                    return Ok(());
+                }
+                0x006C | 0x00C8 => {
+                    // Negated, a zero kept positive (as the interpreter).
+                    let l = self.new_label();
+                    self.e("fcmp\ts16, #0.0");
+                    self.e(format!("b.eq\t{l}"));
+                    self.e("fneg\ts16, s16");
+                    self.label(&l);
+                }
+                0x0070 => self.e("fabs\ts16, s16"),
+                0x0154 => self.e("frinta\ts16, s16"),
+                0x0004 | 0x0008 | 0x0010 | 0x0014 | 0x0028 | 0x002C | 0x0034 | 0x0038 => {
+                    if matches!(w, 0x0008 | 0x0014 | 0x002C | 0x0038) {
+                        s_inl!();
+                    } else {
+                        s_mem!();
+                    }
+                    let op = match w {
+                        0x0004 | 0x0008 => "fadd",
+                        0x0010 | 0x0014 => "fsub",
+                        0x0028 | 0x002C => "fmul",
+                        _ => "fdiv",
+                    };
+                    self.e(format!("{op}\ts16, s16, s18"));
+                }
+                0x004C | 0x0050 => {
+                    if w == 0x004C {
+                        s_mem!();
+                    } else {
+                        s_inl!();
+                    }
+                    self.e("fcmp\ts16, s18");
+                    sign(self);
+                    return Ok(());
+                }
+                0x0074 => {
+                    let r = operand(self)?;
+                    self.e(format!("ldr\td17, [{}]", r.x()));
+                }
+                0x0078 => {
+                    d_inl!();
+                    self.e("fmov\td17, d18");
+                }
+                0x007C | 0x0080 => {
+                    let r = operand(self)?;
+                    self.e(format!("str\td17, [{}]", r.x()));
+                    if w == 0x0080 {
+                        return Ok(());
+                    }
+                }
+                0x0084 | 0x0088 | 0x008C | 0x0090 | 0x009C | 0x00A0 | 0x00A4 | 0x00A8 => {
+                    if matches!(w, 0x0088 | 0x0090 | 0x00A0 | 0x00A8) {
+                        d_inl!();
+                    } else {
+                        d_mem!();
+                    }
+                    let op = match w {
+                        0x0084 | 0x0088 => "fadd",
+                        0x008C | 0x0090 => "fsub",
+                        0x009C | 0x00A0 => "fmul",
+                        _ => "fdiv",
+                    };
+                    self.e(format!("{op}\td17, d17, d18"));
+                }
+                0x0098 => {
+                    d_inl!();
+                    self.e("fsub\td17, d18, d17");
+                }
+                0x00B4 | 0x00B8 => {
+                    if w == 0x00B4 {
+                        d_mem!();
+                    } else {
+                        d_inl!();
+                    }
+                    self.e("fcmp\td17, d18");
+                    sign(self);
+                    return Ok(());
+                }
+                0x00C4 => {
+                    let r = operand(self)?;
+                    self.e(format!("scvtf\td17, {}", r.w()));
+                }
+                0x00D0 => {
+                    self.e("fcvtzs\tw0, d17");
+                    return Ok(());
+                }
+                0x00D4 => self.e("fcvt\ts16, d17"),
+                0x00D8 => self.e("fcvt\td17, s16"),
+                0x015C => self.e("frinta\td17, d17"),
+                0x0180 => {
+                    d_mem!();
+                    self.e("fcmp\td17, d18");
+                    self.e("fcsel\td17, d17, d18, gt");
+                }
+                0x012C | 0x0134 => {
+                    if w == 0x012C {
+                        s_mem!();
+                    } else {
+                        s_inl!();
+                    }
+                    lib(self, "powf", false, true);
+                }
+                0x0148 | 0x014C => {
+                    if w == 0x0148 {
+                        d_mem!();
+                    } else {
+                        d_inl!();
+                    }
+                    lib(self, "pow", true, true);
+                }
+                0x00DC => self.e("fsqrt\ts16, s16"),
+                0x00E0 => self.e("fsqrt\td17, d17"),
+                0x00E4 => lib(self, "expf", false, false),
+                0x00E8 => lib(self, "exp", true, false),
+                0x00EC => lib(self, "logf", false, false),
+                0x00F0 => lib(self, "log", true, false),
+                0x00F4 => lib(self, "sinf", false, false),
+                0x00F8 => lib(self, "sin", true, false),
+                0x00FC => lib(self, "cosf", false, false),
+                0x0100 => lib(self, "cos", true, false),
+                0x010C => lib(self, "atanf", false, false),
+                0x0110 => lib(self, "atan", true, false),
+                _ => {
+                    return Err(unsupported(
+                        self.span,
+                        format!("the floating point operation word 0x{w:04X} on aarch64 is"),
+                    ))
+                }
+            }
+        }
     }
 
     /// Evaluate one argument into a new register: the value, or the
@@ -1329,7 +1577,15 @@ impl<'a> FnGen<'a> {
             }
             Arg::Call { call, .. } => {
                 self.call(call)?;
-                let Some(Arg::Address { addr, .. }) = call.args.first() else {
+                // The temporary: a hidden result's is the call's first
+                // argument; a real computed for a parameter (`dpc-ir`'s
+                // `real::arg`) is stored to its last, the `store_ret`
+                // word's operand.
+                let temp = match call.callee {
+                    Callee::Fpp { .. } => call.args.last(),
+                    _ => call.args.first(),
+                };
+                let Some(Arg::Address { addr, .. }) = temp else {
                     return Err(Diagnostic::error(
                         self.span,
                         "internal: a hidden-result call without its temporary",
