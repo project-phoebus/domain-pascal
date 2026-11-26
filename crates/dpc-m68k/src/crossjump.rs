@@ -148,9 +148,28 @@ fn merge_one(out: &mut Vec<Insn>, cpu: Cpu, emptied: &mut Vec<u32>) -> bool {
             _ => None,
         })
         .collect();
-    // Each join label's predecessors, in textual order: the index of a
-    // forward `bra` to it, or of the label itself for the arm falling
-    // through (`true`).
+    // Labels next to each other are one join: the end of an `else if`
+    // chain, each nested `if` ending there with a label of its own, is
+    // reached from arms at every level (Reported by ../source: SR10.2
+    // /com/obty's decode_type_uid shares one copy-and-fill tail among the
+    // names of a length, its body every error tail; also date,
+    // cvt_rec_uasc, sigp, help, fpat, lvolfs; the kernel's PARITY_$CHK_IO
+    // 0xE0B1A4 `bne.s` into the outer `else` part's `clr.w D0`, above).
+    // Each label maps to the first of its run.
+    let mut canon: HashMap<u32, u32> = HashMap::new();
+    let mut run: Option<u32> = None;
+    for i in out.iter() {
+        match i {
+            Insn::Label(l) => {
+                let first = *run.get_or_insert(*l);
+                canon.insert(*l, first);
+            }
+            _ => run = None,
+        }
+    }
+    // Each join's predecessors, in textual order: the index of a forward
+    // `bra` to one of its labels, or of its first label for the arm
+    // falling through (`true`).
     let mut preds: HashMap<u32, Vec<(usize, bool)>> = HashMap::new();
     let mut order: Vec<u32> = Vec::new();
     for (k, i) in out.iter().enumerate() {
@@ -159,8 +178,14 @@ fn merge_one(out: &mut Vec<Insn>, cpu: Cpu, emptied: &mut Vec<u32>) -> bool {
                 cond: Cond::T,
                 label,
                 ..
-            } if at.get(label).is_some_and(|&p| p > k) => (*label, false),
-            Insn::Label(l) if k > 0 && !terminator(&out[k - 1]) => (*l, true),
+            } if at.get(label).is_some_and(|&p| p > k) => (canon[label], false),
+            Insn::Label(l)
+                if k > 0
+                    && !terminator(&out[k - 1])
+                    && !matches!(out[k - 1], Insn::Label(_)) =>
+            {
+                (*l, true)
+            }
             _ => continue,
         };
         if !preds.contains_key(&l) {

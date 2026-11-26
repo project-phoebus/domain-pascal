@@ -46,13 +46,12 @@ movea.l (0xc,%fp),%a1
 tst.w (%a1)
 bne.s 1f
 movea.l #ACL_$FNDWRX,%a1
-move.l (%a1)+,(%a0)
-move.l (%a1)+,(4,%a0)
-bra.s 2f
+bra.s 4f
 1:
 cmpi.w #3,(%a1)
 bne.s 3f
 movea.l #UID_$NIL,%a1
+4:
 move.l (%a1)+,(%a0)
 move.l (%a1)+,(4,%a0)
 3:

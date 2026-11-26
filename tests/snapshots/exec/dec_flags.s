@@ -118,8 +118,7 @@ tst.w (%a5)
 ble.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
-jsr (EXEC_$LOGV_W).l
-bra.s 2f
+bra.s 5f
 1:
 bne.s 3f
 subq.l #2,%sp
@@ -146,8 +145,7 @@ tst.w (%a5)
 bne.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
-jsr (EXEC_$LOGV_W).l
-bra.s 2f
+bra.s 5f
 1:
 ble.s 3f
 subq.l #2,%sp

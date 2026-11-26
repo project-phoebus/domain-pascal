@@ -1367,7 +1367,7 @@ STUB	rip/rip_rtwired.pas	rip_$send
 STUB	rip/rip_rtwired.pas	rip_$broadcast
 OK	rip/rip_rtwired.pas	rip_$halt_router
 OK	rip/rip_unwired.pas	rip_$packet_length
-MISMATCH	rip/rip_unwired.pas	rip_$send_updates
+OK	rip/rip_unwired.pas	rip_$send_updates
 STUB	rip/rip_unwired.pas	rip_$server
 STUB	rip/rip_unwired.pas	rip_$table_d
 STUB	rip/rip_unwired.pas	rip_$table

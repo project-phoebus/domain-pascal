@@ -66,8 +66,7 @@ cmpi.l #0x3e8,%d0
 ble.s 10b
 movea.l %a1,%a0
 clr.l %d0
-clr.w %d1
-bra.s 14f
+bra.s 17f
 .balignw 4,0x2048
 13:
 move.b %d1,(%a0)
@@ -78,6 +77,7 @@ addq.w #1,%d1
 movea.l %d2,%a0
 cmpi.w #0xfb,%d1
 bne.s 16f
+17:
 clr.w %d1
 16:
 14:

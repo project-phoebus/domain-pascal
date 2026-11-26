@@ -75,11 +75,11 @@ btst %d6,(%a0)
 beq.s 16f
 cmp.w (0x68,%a5),%d3
 beq.s 18f
-addq.w #1,(0x50,%a5)
-bra.s 18f
+bra.s 66f
 16:
 cmp.w (0x68,%a5),%d3
 bne.s 19f
+66:
 addq.w #1,(0x50,%a5)
 19:
 18:
@@ -174,11 +174,11 @@ btst %d6,(%a0)
 bne.s 37f
 cmp.w (0x68,%a5),%d3
 beq.s 39f
-addq.w #1,(0x50,%a5)
-bra.s 39f
+bra.s 67f
 37:
 cmp.w (0x68,%a5),%d3
 bne.s 40f
+67:
 addq.w #1,(0x50,%a5)
 40:
 39:
@@ -250,11 +250,11 @@ btst %d6,(%a0)
 beq.s 52f
 cmp.w (0x68,%a5),%d3
 ble.s 54f
-addq.w #1,(0x50,%a5)
-bra.s 54f
+bra.s 68f
 52:
 cmp.w (0x68,%a5),%d3
 bgt.s 55f
+68:
 addq.w #1,(0x50,%a5)
 55:
 54:
@@ -299,11 +299,11 @@ btst %d6,(%a0)
 beq.s 62f
 cmp.w (0x68,%a5),%d3
 bgt.s 64f
-addq.w #1,(0x50,%a5)
-bra.s 64f
+bra.s 69f
 62:
 cmp.w (0x68,%a5),%d3
 ble.s 65f
+69:
 addq.w #1,(0x50,%a5)
 65:
 64:

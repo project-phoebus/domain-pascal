@@ -9316,6 +9316,19 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `control/cross_jump`, `m68020/cross_jump`; tests
   `if_parts_share_the_pop`, `case_arms_share_the_pop`; srcsurvey:
   MST_$FIND and PMAP_$PURGE_WS became byte-identical with it.
+  *One join for adjacent labels* (2026-11-26): the end of an `else if`
+  chain, where each nested `if` ends with a label of its own, is one
+  join reached from arms at every level: PARITY_$CHK_IO 0xE0B194 `beq.s`
+  and 0xE0B1A4 `bne.s` both to the shared `clr.w D0` at 0xE0B1AA, the
+  arms of three levels (golden `results/result_variable`'s `chk_io` now
+  has that shape); SR10.2 /com (Reported by ../source): obty's error
+  tails and decode_type_name's UID stores, date, cvt_rec_uasc, sigp,
+  help, fpat, lvolfs.  srcsurvey: RIP_$SEND_UPDATES became
+  byte-identical; /com 12 routines up (obty's body 0.919 to 0.950,
+  DECODE_TYPE_NAME 0.899 to 0.958, date 0.889 to 0.927), 7 slightly
+  down (at most 0.009).  Not yet: tails that hold a loop (decode_type_
+  uid's shared copy-and-fill loops), which the straight-line rule
+  leaves apart.
 - **Constants for reaching definitions (Verified at the SAU3 sites;
   implemented as a per-unit option, bead domain-pascal-pvy8).**  Ref
   6.4.24 (p. 6-28) lists for `-opt 2` "Substitutes constants for

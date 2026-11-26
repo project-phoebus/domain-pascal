@@ -258,9 +258,7 @@ move.w %d0,%d2
 lsl.w #2,%d2
 lea (8,%a5,%d2.w),%a0
 cmp.l (%a0),%d1
-bne.s 2f
-movea.l %a0,%a1
-bra.s 3f
+beq.s 6f
 2:
 1:
 cmpi.l #0x63,%d1
@@ -272,6 +270,7 @@ lea (0x14,%a5),%a0
 move.l %a0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$ID_P).l
+6:
 movea.l %a0,%a1
 5:
 3:

@@ -21,6 +21,7 @@ ble.s 4f
 clr.w %d2
 move.b (-1,%a0,%d1.w),%d2
 subi.w #0x20,%d2
+11:
 move.b %d2,(-0x11,%fp,%d1.w)
 bra.s 6f
 4:
@@ -37,8 +38,7 @@ ble.s 7f
 clr.w %d2
 move.b (-1,%a0,%d1.w),%d2
 addi.w #0x20,%d2
-move.b %d2,(-0x11,%fp,%d1.w)
-bra.s 9f
+bra.s 11b
 7:
 move.b (-1,%a0,%d1.w),(-0x11,%fp,%d1.w)
 9:

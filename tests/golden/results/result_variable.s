@@ -51,9 +51,7 @@ lea (.Ldata).l,%a5
 move.l (8,%fp),%d1
 move.l (0xc,%fp),%d0
 tst.b (0xc,%a5)
-bmi.s 1f
-clr.w %d0
-bra.s 2f
+bpl.s 5f
 1:
 cmp.l (8,%a5),%d1
 bne.s 3f
