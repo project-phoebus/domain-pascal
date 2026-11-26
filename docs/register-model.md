@@ -356,6 +356,7 @@ allocator placed differently (NET_IO_$CLEANUP_NIL).
 | Parameters loaded at entry vs. reloaded | 12.2 | parameter values and addresses as candidates (survey: "no rule fitted") |
 | Holds through calls | 12.4 R4 | live ranges longer than liveness: allocation granularity |
 | Value-parameter copies held | 1.2 | candidates |
+| A program's own variables held in registers (`isel::statics`, bead domain-pascal-2w9l) | 12.5, "A program's own variables" | candidates; a call taking the address stores and reloads the home |
 
 ### Step 4 begun (2026-11-05): what the image's extra registers hold
 

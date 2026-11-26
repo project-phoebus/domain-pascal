@@ -37,7 +37,9 @@ mod lower;
 #[cfg(test)]
 mod tests;
 
-pub use lower::{lower, lower_each, lower_with, nonlocal_label_symbol, WITH_TEMP_BASE};
+pub use lower::{
+    lower, lower_each, lower_with, nonlocal_label_symbol, stmt_calls_mut, WITH_TEMP_BASE,
+};
 
 use dpc_syntax::Span;
 
@@ -285,6 +287,10 @@ pub struct Function {
     /// [`Self::scalar_locals`] (its `(-0x50,A6)`, `(-0x50,A4)` in
     /// 0xE1360C, is only addressed in memory).
     pub uplevel_refs: Vec<(i32, u32)>,
+    /// For a program's action part only: the program's own variables
+    /// that a backend may hold in registers across the body as it holds
+    /// locals ([`BodyStatic`]); empty for every other routine.
+    pub body_statics: Vec<BodyStatic>,
     /// The value parameters passed by address that the routine copies into
     /// its frame on entry (ref 5.2 Table 5-1, p. 5-5, "no mode", default
     /// convention: "Creates local copies of arguments and makes direct
@@ -400,6 +406,32 @@ pub struct DataBaseOptions {
     /// 0xE70DD6, REM_NAME_$REGISTER_SERVER 0xE4A4AE).
     pub absolute: Vec<String>,
 }
+
+/// A variable of a program's own data ([`Addr::Static`]) that only the
+/// program's action part references: a variable of 1, 2 or 4 bytes of an
+/// ordinal, set or pointer type, declared at the program's level in its
+/// default data section, not `define`d, not volatile, and named by no
+/// other routine of the unit (ref 2.4: a nested routine reaches it too).
+/// Apollo's compiler holds such a variable in a register across the
+/// action part, its home in the data block written only for a call that
+/// takes its address (Reported, SR10.2 /com: dlf 0x81F8, crf, catf, fst;
+/// bead domain-pascal-2w9l).  The lowering lists the candidates; the
+/// backend decides which it holds ([`Self::local`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyStatic {
+    /// The variable's offset in the data block (`Addr::Static(home)`).
+    pub home: i32,
+    pub ty: Scalar,
+    /// Set by a backend that holds the variable as a register local: the
+    /// pseudo frame offset (from [`BODY_STATIC_BASE`] down, outside any
+    /// frame) that stands for it in the body.  `None` from the lowering.
+    pub local: Option<i32>,
+}
+
+/// The first pseudo frame offset a backend gives a held [`BodyStatic`]
+/// (8 bytes apart, downward): outside any frame, between the `with`
+/// temporaries' (`WITH_TEMP_BASE`) and the result temporaries'.
+pub const BODY_STATIC_BASE: i32 = -0x5000_0000;
 
 /// A parameter passed by value: where its value is in the frame and its
 /// IR type.

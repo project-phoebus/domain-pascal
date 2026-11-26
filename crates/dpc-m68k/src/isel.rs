@@ -38,6 +38,7 @@ use crate::sched::Schedule;
 use crate::Cpu;
 
 mod merge;
+mod statics;
 mod with_bias;
 
 /// The register a nested routine's static link is passed in
@@ -506,6 +507,44 @@ pub fn select_in_unit(
 }
 
 fn select_in_context(
+    f: &Function,
+    sched: Schedule,
+    overlays: &Overlays,
+    merge: bool,
+    cpu: Cpu,
+) -> Result<Vec<Insn>, Diagnostic> {
+    // A program's own variables that the action part holds in registers
+    // ([`statics`]; bead domain-pascal-2w9l): those of the candidates the
+    // allocation of locals takes ([`register_locals`]).  Where that body
+    // cannot be selected (registers run out, a form refused), it is
+    // selected with them in the block, as before.
+    let cands = statics::candidates(f);
+    if !cands.is_empty() {
+        let all = statics::hold(f, &cands);
+        let held: Vec<i32> = register_locals(&all).iter().map(|&(o, _)| o).collect();
+        let keep: Vec<usize> = cands
+            .iter()
+            .zip(&all.body_statics.iter().filter_map(|b| b.local).collect::<Vec<_>>())
+            .filter(|&(_, l)| held.contains(l))
+            .map(|(&k, _)| k)
+            .collect();
+        if !keep.is_empty() {
+            let g = statics::hold(f, &keep);
+            let saved = dpc_syntax::diag::take_best_effort();
+            let got = select_plain(&g, sched, overlays, merge, cpu);
+            if got.is_err() {
+                dpc_syntax::diag::take_best_effort();
+            }
+            dpc_syntax::diag::restore_best_effort(saved);
+            if got.is_ok() {
+                return got;
+            }
+        }
+    }
+    select_plain(f, sched, overlays, merge, cpu)
+}
+
+fn select_plain(
     f: &Function,
     sched: Schedule,
     overlays: &Overlays,
@@ -1029,6 +1068,11 @@ fn select_body_with(
             cpu,
         )?;
         match got {
+            // A program variable held in a register has its value from the
+            // block, not 0 ([`statics`]): selected in the block instead.
+            Selected::Predefine(o) if o.iter().any(|&x| statics::held_at(f, x).is_some()) => {
+                return Err(unsupported(f.span, UNASSIGNED_LOCAL))
+            }
             Selected::Predefine(o) if o.iter().any(|x| !predef.contains(x)) => predef.extend(o),
             Selected::Predefine(_) => return Err(unsupported(f.span, UNASSIGNED_LOCAL)),
             got => return Ok(got),
@@ -1247,6 +1291,16 @@ fn select_body_once(
                 // ([`Selected::Predefine`]).
                 s.out.push(Insn::Moveq { value: 0, dst: d });
             }
+        }
+    }
+    for b in &f.body_statics {
+        let Some(l) = b.local else { continue };
+        if s.webs.iter().any(|&(o, _)| o == l) {
+            let mut assigned = false;
+            dpc_ir::visit_stmts(&f.body, &mut |st| {
+                assigned |= matches!(&st.kind, StmtKind::Store { addr: Addr::Frame(o), .. } if *o == l);
+            });
+            s.held_statics.push((b.home, l, size_of(b.ty.width), assigned));
         }
     }
     s.ptr_locals = loop_pointer_locals(f, &s.reg_locals)
@@ -1659,6 +1713,13 @@ fn select_body_once(
     // $INQUIRE's image reads a frame word nothing clears, 0xE6713C).
     let mut unassigned = Vec::new();
     for &(o, d) in &s.webs {
+        // A program variable held in a register has a value on every path
+        // to each read ([`statics::candidates`]); read first in the code
+        // only where a loop's test comes after its body (dlf's `name_len`,
+        // read back after the `while` test's call).
+        if statics::held_at(f, o).is_some() {
+            continue;
+        }
         let r = Reg::D(d);
         let first = s.out.iter().find_map(|i| {
             let a = crate::regs::access(i);
@@ -4731,6 +4792,20 @@ fn register_locals(f: &Function) -> Vec<(i32, bool)> {
     uses.locals
         .iter()
         .filter(|l| {
+            // A program's own variable ([`statics`]): the same rule, its
+            // address passed to a call counting as an argument pushed (so
+            // one read only that way stays in the block: /com/dlf's
+            // `flag_count`, `name_len32`) and, for a parameter the call
+            // may write, as an assignment (dlf's `name_len`, read back
+            // after `cl_$get_name`).  Always a web.
+            if let Some(b) = statics::held_at(f, l.offset) {
+                let defined = !l.stores.is_empty() || statics::written_by_call(f, b.home);
+                return !l.other
+                    && !l.deref
+                    && !l.for_index
+                    && defined
+                    && l.loads.iter().any(|r| !r.whole);
+            }
             // Every read pushes it as an argument (and there is one).
             let only_pushed = l.loads.iter().all(|r| r.whole) && !l.loads.is_empty();
             !l.other
@@ -4742,7 +4817,7 @@ fn register_locals(f: &Function) -> Vec<(i32, bool)> {
         .map(|l| {
             let narrow = matches!(l.stores[..], [s] if !s.at.nested && !s.konst
                 && l.loads.iter().all(|r| r.at.top > s.at.top));
-            (l.offset, !narrow)
+            (l.offset, !narrow || statics::held_at(f, l.offset).is_some())
         })
         .collect()
 }
@@ -8608,6 +8683,10 @@ pub struct Selector {
     /// variable in the whole body; every assignment writes it
     /// ([`Selector::store_web`]).
     webs: Vec<(i32, RegNo)>,
+    /// The program variables held in registers ([`statics`]): home in
+    /// the block, pseudo local, size, and whether the body assigns it (a
+    /// call taking its address then stores the register first).
+    held_statics: Vec<(i32, i32, Size, bool)>,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9088,6 +9167,7 @@ impl Selector {
             pinned: Vec::new(),
             reg_locals: Vec::new(),
             webs: Vec::new(),
+            held_statics: Vec::new(),
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -17054,6 +17134,7 @@ impl Selector {
             pinned: _,
             reg_locals: _,
             webs: _,
+            held_statics: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -17785,6 +17866,42 @@ impl Selector {
         // 0xE335A6, MSG_$FREE_ASID 0xE74E5C, 0xE65472, 0xE6549A); the
         // register is not reloaded after the call.  No site has a pad, a
         // function call among the arguments, or the index passed twice.
+        // A program variable held in a register ([`statics`]) whose
+        // address the call takes: the register stored to its home in the
+        // block before the pushes when the body assigns the variable
+        // (/com/dlf 0x8412 `move.w D5,(0x80a,A5)` before `cl_$get_name`'s
+        // four pushes, 0x8462 `move.w D6,(0x808,A5)` before `pea
+        // (0x808,A5)`), read back after the call (below) when the
+        // parameter may be written.
+        let held: Vec<(i32, Size, RegNo, bool, bool)> = c
+            .args
+            .iter()
+            .filter_map(|a| match a {
+                Arg::Address {
+                    addr: Addr::Static(h),
+                    writable,
+                    ..
+                } => self
+                    .held_statics
+                    .iter()
+                    .find(|x| x.0 == *h)
+                    .and_then(|&(h, l, size, asg)| {
+                        let d = self.webs.iter().find(|&&(o, _)| o == l)?.1;
+                        Some((h, size, d, asg, *writable))
+                    }),
+                _ => None,
+            })
+            .collect();
+        for &(h, size, d, assigned, _) in &held {
+            if assigned {
+                let dst = self.ea_of(&Addr::Static(h))?;
+                self.out.push(Insn::Move {
+                    size,
+                    src: Ea::Reg(Reg::D(d)),
+                    dst,
+                });
+            }
+        }
         let mut stored: Vec<i32> = Vec::new();
         for a in &c.args {
             if let Arg::Address {
@@ -18143,6 +18260,19 @@ impl Selector {
                     dst: SP,
                 }
             });
+        }
+        // The held variables a writable parameter took, read back from the
+        // block (/com/dlf 0x8430 `move.w (0x810,A5),D4` after the pop of
+        // `cl_$get_name`'s arguments; above).
+        for &(h, size, d, _, writable) in &held {
+            if writable {
+                let src = self.ea_of(&Addr::Static(h))?;
+                self.out.push(Insn::Move {
+                    size,
+                    src,
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+            }
         }
         Ok(())
     }
@@ -29546,6 +29676,7 @@ mod tests {
             scalar_locals: Vec::new(),
             nesting: None,
             uplevel_refs: Vec::new(),
+            body_statics: Vec::new(),
             param_copies: Vec::new(),
             with_temps: Vec::new(),
             nonlocal_labels: Vec::new(),

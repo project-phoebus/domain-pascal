@@ -6558,3 +6558,24 @@ fn packed_boolean_elements() {
         StmtKind::StoreBitElem { value: true, .. }
     ));
 }
+
+/// A program's own variables that only its body names are listed for the
+/// backend to hold in registers (bead domain-pascal-2w9l): not one a
+/// procedure names, not a `define`d one, not a record.
+#[test]
+fn body_statics_of_a_program() {
+    let m = lower_src(
+        "program p;
+         type pr = record a, b: integer; end;
+         var a: integer; b: boolean; c: integer32; d: define integer; r: pr;
+         procedure q; begin c := 1; end;
+         begin a := 1; b := true; c := 2; d := 3; r.a := 4; q; end.",
+    )
+    .unwrap();
+    let body = m.functions.iter().find(|f| f.symbol == "P").unwrap();
+    let homes: Vec<i32> = body.body_statics.iter().map(|b| b.home).collect();
+    assert_eq!(homes, vec![0, 2]);
+    assert!(body.body_statics.iter().all(|b| b.local.is_none()));
+    let q = m.functions.iter().find(|f| f.symbol == "Q").unwrap();
+    assert!(q.body_statics.is_empty());
+}

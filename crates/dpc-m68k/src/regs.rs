@@ -920,7 +920,20 @@ pub(crate) fn allocate_blame(
         }
         for &u in &acc.uses {
             if is_virtual(u) && !order.contains(&u) {
-                return Err((format!("internal: {u} used before it is defined"), None));
+                // Read before its first definition in the code but defined
+                // on every path to the read: a loop whose test, laid out
+                // after the body, defines it (a program variable read back
+                // after the `while` test's call, `isel::statics`).  Not
+                // live at entry, so ordered here.
+                let at_entry = insns.first().is_some_and(|i0| {
+                    let a0 = access(i0);
+                    a0.uses.contains(&u)
+                        || (live_out[0].contains(&RegKey(u)) && !a0.defs.contains(&u))
+                });
+                if at_entry {
+                    return Err((format!("internal: {u} used before it is defined"), None));
+                }
+                order.push(u);
             }
         }
     }

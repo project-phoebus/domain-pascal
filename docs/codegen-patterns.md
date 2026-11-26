@@ -16304,6 +16304,53 @@ index that is addressed is refused (`dpc-ir` `check_for_indices`).  So
 such a local is read from its slot after the call (driver test
 `local_passed_to_var_is_reread`).  For parameters see 12.2.
 
+**A program's own variables (Reported from SR10.2 /com, checked on dlf;
+implemented; bead domain-pascal-2w9l).**  A program's action part holds
+the variables of the program's data block that only it names (no
+procedure of the program reaches them, ref 2.4) as it holds locals: the
+rule above, with a call that takes the variable's address counting as an
+argument pushed and, for a parameter the call may write, as an
+assignment.  The home stays allocated in the block (the image's data
+size counts it).  /com/dlf's body 0x81F8 (../source com/dlf/dlf.pas):
+`list` D2, `abort` D3 (`clr.b D2; move.b D2,D3`, 0x8278), `name_len` D4,
+`kind` D5, `sev` D6 (`clr.w D6; move.w D6,D5`, 0x8382), `this_sev` D0 (no
+call while it is live).
+- *Stored before a call that takes the address*, when the body assigns
+  the variable: 0x8412 `move.w D5,(0x80a,A5)` before the four pushes of
+  `cl_$get_name(kind, ...)` (the loop's test, so each time round);
+  0x8462 `move.w D6,(0x808,A5); pea (0x808,A5)` for `pgm_$set_severity`.
+  `name_len`, which the body never assigns, is never stored.
+- *Read back after the call* when the parameter may be written:
+  0x8430 `move.w (0x810,A5),D4` after the pop of `cl_$get_name`'s
+  arguments (`name_len` is its `out` parameter), before the test of its
+  result; not for an `in` parameter (`kind` stays in D5).
+- *Kept in the block* when every read is such a call's argument, as a
+  local read only as pushed arguments stays in its slot: `flag_count`
+  (`cl_$get_flag`'s), `force`, `when_unlocked` (assigned from calls, then
+  passed by address), `name_len32` (assigned, then passed).
+- In /com/crd a variable that the nested `ck` reads (`abort`) stays in
+  memory while `open`, which `ck` does not read, is in D2 (source's
+  report).
+- Not seen, so kept in memory by `dpc`: a `define`d program variable (none
+  in /com), one read before the body gives it a value on some path (its
+  initial value would have to be loaded), and every candidate of a body
+  with labels.  Whether a variable assigned since its last store is stored
+  again for a second call, and whether an `out` parameter is stored
+  first, is not distinguished (dpc stores before every such call once the
+  body assigns it anywhere).
+- *Register numbers:* dlf's order (D2 `list`, D3 `abort`, D4 `name_len`,
+  D5 `kind`, D6 `sev`) is neither declaration nor first-use order; `dpc`
+  gives D4 to `sev` and D6 to `name_len` (12.4 R1a, colouring order
+  open).
+
+Measured over ../source's 30 /com programs (`tools/coff_compare.py`, its
+sources as of 2026-11-26): 22 routines closer to the image, 3 a little
+further (ACL, CHANGE_NAME, MOUNT_VOLUME), mean similarity 0.864 to 0.876;
+DELETE_FILE 0.866 to 0.920, CREATE_FILE 0.920 to 0.957, LOCK_OBJECT 0.949
+to 0.991.  Sources written with stand-ins for this (fst's `unit_w`,
+`len_w`, `argn_w`, `c_w`: the home as a variable of its own) gain only
+once rewritten.
+
 ### 12.6 Best-effort forms of the link test's refusals (bead domain-pascal-uaq7)
 
 Each is a warning `best effort (not byte-identical): ...` (a refusal

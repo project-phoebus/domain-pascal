@@ -1662,6 +1662,7 @@ mod tests {
             scalar_locals: Vec::new(),
             nesting: None,
             uplevel_refs: Vec::new(),
+            body_statics: Vec::new(),
             param_copies: Vec::new(),
             with_temps: Vec::new(),
             nonlocal_labels: Vec::new(),

@@ -114,6 +114,21 @@ pub fn take_best_effort() -> Vec<Diagnostic> {
     BEST_EFFORT.with(|b| std::mem::take(&mut *b.borrow_mut()))
 }
 
+/// Put `earlier` (from [`take_best_effort`]) back in front of the
+/// warnings recorded since: for a caller that tries a selection and
+/// discards it, taking its warnings first.
+pub fn restore_best_effort(earlier: Vec<Diagnostic>) {
+    BEST_EFFORT.with(|b| {
+        let mut b = b.borrow_mut();
+        let later = std::mem::replace(&mut *b, earlier);
+        for w in later {
+            if !b.contains(&w) {
+                b.push(w);
+            }
+        }
+    });
+}
+
 /// A message, optionally tied to a source location.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {

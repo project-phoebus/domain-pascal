@@ -104,6 +104,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             init: Vec::new(),
         });
     }
+    set_body_statics(program, &mut functions);
     let abnormal: std::collections::HashSet<String> = program
         .routines
         .iter()
@@ -1208,10 +1209,41 @@ fn set_static_links(fs: &mut [Function]) -> Result<(), Vec<Diagnostic>> {
 /// block copy its length, an address taken or an indexed array 1 byte at
 /// the object's start.
 fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
-    fn addr(a: &Addr, size: u32, out: &mut Vec<(i32, u32)>) {
+    let pick = |a: &Addr| match a {
+        Addr::Enclosing(o) => Some(*o),
+        _ => None,
+    };
+    stmt_objects(s, &mut Sink { pick: &pick, out });
+}
+
+/// The data-block objects that `s` reaches ([`Addr::Static`]), as
+/// [`stmt_enclosing`] gives the enclosing frame's.
+fn stmt_statics(s: &Stmt, out: &mut Vec<(i32, u32)>) {
+    let pick = |a: &Addr| match a {
+        Addr::Static(o) => Some(*o),
+        _ => None,
+    };
+    stmt_objects(s, &mut Sink { pick: &pick, out });
+}
+
+/// Where [`stmt_objects`] collects: the objects whose addresses `pick`
+/// accepts (giving their offset), into `out`.
+struct Sink<'a> {
+    pick: &'a dyn Fn(&Addr) -> Option<i32>,
+    out: &'a mut Vec<(i32, u32)>,
+}
+
+/// The objects `s` reaches, as (offset, size): a scalar access its width,
+/// a block copy its length, an address taken or an indexed array 1 byte
+/// at the object's start.
+fn stmt_objects(s: &Stmt, out: &mut Sink) {
+    fn addr(a: &Addr, size: u32, out: &mut Sink) {
+        if let Some(o) = (out.pick)(a) {
+            out.out.push((o, size));
+        }
         match a {
-            Addr::Enclosing(o) => out.push((*o, size)),
-            Addr::Frame(_)
+            Addr::Enclosing(_)
+            | Addr::Frame(_)
             | Addr::Static(_)
             | Addr::OtherStatic { .. }
             | Addr::Symbol { .. }
@@ -1224,7 +1256,7 @@ fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
             }
         }
     }
-    fn expr(e: &Expr, out: &mut Vec<(i32, u32)>) {
+    fn expr(e: &Expr, out: &mut Sink) {
         match e {
             Expr::Const { .. } => {}
             Expr::Load { addr: a, ty } => addr(a, ty.bytes(), out),
@@ -1263,7 +1295,7 @@ fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
             Expr::Test(c) => cond(c, out),
         }
     }
-    fn call(c: &Call, out: &mut Vec<(i32, u32)>) {
+    fn call(c: &Call, out: &mut Sink) {
         for a in &c.args {
             match a {
                 Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, out),
@@ -1275,7 +1307,7 @@ fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
             expr(x, out);
         }
     }
-    fn cond(c: &Cond, out: &mut Vec<(i32, u32)>) {
+    fn cond(c: &Cond, out: &mut Sink) {
         match c {
             Cond::Compare { lhs, rhs, .. } => {
                 expr(lhs, out);
@@ -1354,12 +1386,12 @@ fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
         } => {
             cond(c, out);
             for st in then_.iter().chain(else_) {
-                stmt_enclosing(st, out);
+                stmt_objects(st, out);
             }
         }
         StmtKind::Repeat { body, until } => {
             for st in body {
-                stmt_enclosing(st, out);
+                stmt_objects(st, out);
             }
             if let Some(u) = until {
                 cond(u, out);
@@ -1368,7 +1400,7 @@ fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
         StmtKind::While { cond: c, body } => {
             cond(c, out);
             for st in body {
-                stmt_enclosing(st, out);
+                stmt_objects(st, out);
             }
         }
         StmtKind::For(l) => {
@@ -1378,7 +1410,7 @@ fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
             expr(&l.from, out);
             expr(&l.to, out);
             for st in &l.body {
-                stmt_enclosing(st, out);
+                stmt_objects(st, out);
             }
         }
         StmtKind::Case {
@@ -1392,7 +1424,7 @@ fn stmt_enclosing(s: &Stmt, out: &mut Vec<(i32, u32)>) {
                 .flat_map(|a| &a.body)
                 .chain(otherwise.iter().flatten())
             {
-                stmt_enclosing(st, out);
+                stmt_objects(st, out);
             }
         }
         StmtKind::Return
@@ -1414,7 +1446,7 @@ fn overlaps(objs: &[(i32, u32)], o: i32, size: u32) -> bool {
 
 /// Apply `f` to every call of `s`, statement calls and function calls in
 /// expressions (the mutable twin of [`stmt_calls`]).
-fn stmt_calls_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Call)) {
+pub fn stmt_calls_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Call)) {
     fn addr(a: &mut Addr, f: &mut dyn FnMut(&mut Call)) {
         match a {
             Addr::Frame(_)
@@ -2006,6 +2038,8 @@ fn lower_routine_in_context(
             link: StaticLink::CallerFrame,
         }),
         uplevel_refs: uplevel.to_vec(),
+        // Listed once every routine is lowered (`set_body_statics`).
+        body_statics: Vec::new(),
         param_copies,
         with_temps,
         nonlocal_labels: Vec::new(),
@@ -2681,40 +2715,96 @@ fn scalar_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<ValueP
             let dpc_sema::Storage::Frame { offset } = var.storage else {
                 return None;
             };
-            let width = width_of_type(&p.types, var.ty)?;
-            let mut t = var.ty;
-            while let dpc_sema::types::TypeKind::Subrange { base, .. } = p.types.kind(t) {
-                t = *base;
-            }
-            use dpc_sema::types::TypeKind as K;
-            let scalar = matches!(
-                p.types.kind(t),
-                K::Integer16
-                    | K::Integer32
-                    | K::Integer64
-                    | K::Boolean
-                    | K::Char
-                    | K::Enum { .. }
-                    | K::Set { .. }
-                    | K::Pointer { .. }
-                    | K::UnivPtr
-                    | K::RoutinePointer(_)
-            );
-            if !scalar || overlaps(uplevel, offset, width.bytes()) {
+            let ty = register_scalar(p, var.ty)?;
+            if overlaps(uplevel, offset, ty.bytes()) {
                 return None;
             }
-            // A volatile local is referenced in its frame slot as written
-            // (ref 3.15.1, p. 3-56: `i: [volatile] integer`), never held
-            // in a register.
-            if p.types.has_volatile_part(var.ty) {
-                return None;
-            }
-            Some(ValueParam {
-                offset,
-                ty: scalar_of_type(&p.types, var.ty, width),
-            })
+            Some(ValueParam { offset, ty })
         })
         .collect()
+}
+
+/// The IR type of a variable of type `ty` that a backend may hold in a
+/// register ([`scalar_locals`], [`set_body_statics`]): 1, 2 or 4 bytes
+/// (8 for `integer64`) of an ordinal, set or pointer type, not volatile.
+/// A volatile variable is referenced in memory as written (ref 3.15.1,
+/// p. 3-56: `i: [volatile] integer`), never held in a register.
+fn register_scalar(p: &Program, ty: TypeId) -> Option<Scalar> {
+    let width = width_of_type(&p.types, ty)?;
+    let mut t = ty;
+    while let dpc_sema::types::TypeKind::Subrange { base, .. } = p.types.kind(t) {
+        t = *base;
+    }
+    use dpc_sema::types::TypeKind as K;
+    let scalar = matches!(
+        p.types.kind(t),
+        K::Integer16
+            | K::Integer32
+            | K::Integer64
+            | K::Boolean
+            | K::Char
+            | K::Enum { .. }
+            | K::Set { .. }
+            | K::Pointer { .. }
+            | K::UnivPtr
+            | K::RoutinePointer(_)
+    );
+    (scalar && !p.types.has_volatile_part(ty)).then(|| scalar_of_type(&p.types, ty, width))
+}
+
+/// List [`Function::body_statics`] for a program's action part: the
+/// program's own variables ([`BodyStatic`]) that no other routine of the
+/// unit names.  A variable declared at the program's level in its default
+/// data section, not `define`d (another unit may name an exported one;
+/// no `define`d program variable is seen in /com, so whether Apollo held
+/// one is not known: kept in memory), of [`register_scalar`]'s types.
+fn set_body_statics(p: &Program, functions: &mut [Function]) {
+    let Some(main) = p.main else {
+        return;
+    };
+    let sym = p.routine(main).symbol.clone();
+    let mut elsewhere = Vec::new();
+    for f in functions.iter().filter(|f| f.symbol != sym) {
+        for st in &f.body {
+            stmt_statics(st, &mut elsewhere);
+        }
+    }
+    let Some(f) = functions.iter_mut().find(|f| f.symbol == sym) else {
+        return;
+    };
+    if f.data_section != p.data_section {
+        return;
+    }
+    for &v in &p.unit_vars {
+        let var = p.var(v);
+        let Storage::Static {
+            global: false,
+            section,
+            offset,
+            ..
+        } = &var.storage
+        else {
+            continue;
+        };
+        if *section != p.data_section || is_overlay(p, section) {
+            continue;
+        }
+        let (Some(ty), Ok(home)) = (register_scalar(p, var.ty), i32::try_from(*offset)) else {
+            continue;
+        };
+        let n = ty.bytes() as i32;
+        if elsewhere
+            .iter()
+            .any(|&(o, size)| o < home + n && home < o + size.max(1) as i32)
+        {
+            continue;
+        }
+        f.body_statics.push(crate::BodyStatic {
+            home,
+            ty,
+            local: None,
+        });
+    }
 }
 
 /// The value parameters the callee copies on entry, in parameter order
