@@ -6466,6 +6466,26 @@ fn for_domain(index: Scalar, from: &Expr, to: &Expr) -> Scalar {
             index
         };
     }
+    // A signed word index with a wider unsigned run-time bound, the other
+    // bound a non-negative constant: the index's word, unsigned, the
+    // bound's low word (Reported by ../source: SR10.2 /com/lst's
+    // averages, `for nest := 0 to max_lev`, nest an integer and max_lev a
+    // `linteger`: max_lev's low word moved to D7, a word `dbf`, no empty
+    // test).
+    // Only a variable's value (a computed bound, `a - 65536`, may hold a
+    // value its unsigned type does not: tests/exec/for_ubound.pas's bigc).
+    if index.width == Width::Word
+        && index.is_signed()
+        && !bounds.is_empty()
+        && bounds.iter().all(|t| !t.is_signed() && !t.pointer)
+        && [from, to].into_iter().all(|e| match e {
+            Expr::Const { value, .. } => *value >= 0,
+            Expr::Load { .. } => true,
+            _ => false,
+        })
+    {
+        return Scalar::unsigned(Width::Word);
+    }
     if !any_signed {
         return Scalar {
             width,
@@ -10668,6 +10688,32 @@ impl Selector {
     /// whose initial value is the count's (0xE6A8BC `moveq #19,D2; move.w
     /// D2,D1`: the constant is copied, not reloaded).
     fn for_(&mut self, f: &Function, l: &ForLoop, after: bool) -> Res<()> {
+        // A run-time bound wider than the loop's domain ([`for_domain`]: a
+        // word index's unsigned longword bound): its low word, narrowed as
+        // an assignment narrows (/com/lst `for nest := 0 to max_lev`).
+        let dom = for_domain(l.index.ty, &l.from, &l.to);
+        let narrow = |e: &Expr| -> Option<Expr> {
+            (!matches!(e, Expr::Const { .. }) && e.ty().width.bytes() > dom.width.bytes()).then(|| {
+                Expr::Convert {
+                    value: Box::new(e.clone()),
+                    ty: Scalar {
+                        width: dom.width,
+                        ..e.ty()
+                    },
+                    in_place: false,
+                }
+            })
+        };
+        if dom.width.bytes() < 4 && (narrow(&l.from).is_some() || narrow(&l.to).is_some()) {
+            let mut m = l.clone();
+            if let Some(x) = narrow(&l.from) {
+                m.from = x;
+            }
+            if let Some(x) = narrow(&l.to) {
+                m.to = x;
+            }
+            return self.for_(f, &m, after);
+        }
         if for_wide_loop(l) {
             if l.index.ty.width == Width::Word && l.home.is_none() && !l.index.ty.is_signed() {
                 best_effort(
@@ -11441,7 +11487,20 @@ impl Selector {
                 }),
                 None => {}
             }
-            s.jump(if dsigned { Cond::Lt } else { Cond::Cs }, exit);
+            // From 1, as from 0 or 1 in the word form ([`Self::for_`]):
+            // `bmi` (Reported by ../source: SR10.2 /com/lst's zero 0x822A
+            // `subq.l #1,D2; bmi.s`, `for i := 1 to n div 2` with an
+            // integer32 index).
+            s.jump(
+                if !dsigned {
+                    Cond::Cs
+                } else if k == Some(1) {
+                    Cond::Mi
+                } else {
+                    Cond::Lt
+                },
+                exit,
+            );
         };
         // An index read after the loop, from a constant to a run-time
         // bound: set before the guard, as [`Self::for_`] sets it (best

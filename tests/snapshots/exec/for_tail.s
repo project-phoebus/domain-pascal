@@ -158,7 +158,7 @@ move.w (8,%fp),%d0
 move.w %d0,%d2
 move.w %d2,%d3
 subq.w #1,%d3
-blt.s 1f
+bmi.s 1f
 .balignw 4,0x2048
 2:
 subq.l #2,%sp
@@ -482,7 +482,7 @@ jsr (EXEC_$ID_L).l
 addq.w #4,%sp
 move.l %d0,%d1
 subq.l #1,%d1
-blt.s 4f
+bmi.s 4f
 .balignw 4,0x2048
 5:
 addq.l #1,%d2
@@ -803,7 +803,7 @@ dbf %d1,1b
 move.w %d0,%d1
 move.w %d1,%d0
 subq.w #1,%d0
-blt.s 2f
+bmi.s 2f
 .balignw 4,0x2048
 3:
 move.w %d1,%d2

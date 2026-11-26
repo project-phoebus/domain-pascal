@@ -58,7 +58,7 @@ clr.l %d0
 move.w %d2,%d0
 subq.l #1,%d0
 subq.l #1,%d0
-blt.s 13f
+bmi.s 13f
 .balignw 4,0x2048
 14:
 addq.l #1,(%a5)

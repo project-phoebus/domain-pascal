@@ -136,7 +136,7 @@ movem.l %d2/%a2,-(%sp)
 movea.l (%fp),%a2
 move.w (8,%a2),%d2
 subq.w #1,%d2
-blt.s 1f
+bmi.s 1f
 move.w #1,(-2,%a2)
 .balignw 4,0x2048
 2:
@@ -358,13 +358,13 @@ movem.l %d2-%d3/%a2,-(%sp)
 movea.l (%fp),%a2
 move.w (8,%a2),%d2
 subq.w #1,%d2
-blt.s 1f
+bmi.s 1f
 move.w #1,(-2,%a2)
 .balignw 4,0x2048
 2:
 move.w (0xa,%a2),%d3
 subq.w #1,%d3
-blt.s 4f
+bmi.s 4f
 move.w #1,(-4,%a2)
 .balignw 4,0x2048
 5:

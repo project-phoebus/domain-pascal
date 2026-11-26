@@ -111,7 +111,7 @@ move.l (8,%fp),%d2
 clr.l (%a5)
 move.l %d2,%d0
 subq.l #1,%d0
-blt.s 1f
+bmi.s 1f
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -288,7 +288,7 @@ moveq #3,%d0
 move.l %d0,(0x10,%a5)
 clr.l (%a5)
 subq.l #1,%d0
-blt.s 1f
+bmi.s 1f
 .balignw 4,0x2048
 2:
 addq.l #1,(0x10,%a5)
@@ -654,7 +654,7 @@ addq.w #4,%sp
 clr.l (%a5)
 move.l %d2,%d0
 subq.l #1,%d0
-blt.s 4f
+bmi.s 4f
 .balignw 4,0x2048
 5:
 addq.l #1,(%a5)

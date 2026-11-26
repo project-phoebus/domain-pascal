@@ -365,7 +365,7 @@ clr.l %d0
 move.w %d2,%d0
 subi.l #0x9c3f,%d0
 subq.l #1,%d0
-blt.s 1f
+bmi.s 1f
 .balignw 4,0x2048
 2:
 addq.l #1,(4,%a5)
@@ -382,7 +382,7 @@ clr.l %d0
 move.w %d2,%d0
 subi.l #0xffff,%d0
 subq.l #1,%d0
-blt.s 4f
+bmi.s 4f
 .balignw 4,0x2048
 5:
 addq.l #1,(4,%a5)
@@ -579,7 +579,7 @@ move.l %d0,-(%sp)
 jsr (M$MIS$LLW).l
 addq.w #8,%sp
 subq.l #1,%d0
-blt.s 1f
+bmi.s 1f
 .balignw 4,0x2048
 2:
 addq.l #1,(4,%a5)
