@@ -8822,7 +8822,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `move.l D0,(4,A2); bne.s`; 0xE0AF58 `move.b D1,(A5); bpl.s`), `tst` of
   the memory 10 times (0xE02806 `move.w D0,(0x412,A0); tst.w
   (0x412,A0)`; 0xE19C7A `move.l D0,(88,A5); tst.l (88,A5)`), of the
-  register 3 times: no rule seen.  Of an address register: section 3,
+  register 3 times: no rule seen.  In a program's routines (SR10.2
+  /com) memory right after a `move` into it is not tested again:
+  `beq`/`bne`/`bmi`/`bpl` on the move's flags (Reported by ../source:
+  uctnode find_server, rd_info, rd_dir_c_ent, mk_uid `move.l
+  (14,A0),(A3); bne`; implemented for programs, /com 5 routines up and
+  tctl HEX_ERR identical, none down).  Of an address register: section 3,
   "Pointer locals".  A `move` sets N and Z from the value moved, at its
   size, and clears V and C, as `tst` of that value does, so the branch
   tests the same relation whatever it is.  The survey's branches are

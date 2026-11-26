@@ -13299,6 +13299,22 @@ impl Selector {
                 return Ok(());
             }
         }
+        // In a program, memory right after a `move` into it, of the test's
+        // size: `beq`/`bne`/`bmi`/`bpl` on the move's flags (Reported by
+        // ../source: SR10.2 /com/uctnode find_server, rd_info,
+        // rd_dir_c_ent, mk_uid `move.l (14,A0),(A3); bne`, a reply's
+        // status into the status parameter).  Kernel modules test the
+        // memory again or not by a rule not known (above).
+        if self.in_program
+            && !matches!(ea, Ea::Reg(_))
+            && matches!(cc, Cond::Eq | Cond::Ne | Cond::Mi | Cond::Pl)
+        {
+            if let Some(Insn::Move { size: s, dst, .. }) = self.out.last() {
+                if *dst == ea && *s == size {
+                    return Ok(());
+                }
+            }
+        }
         // The parameter the last data-register entry load loaded, tested
         // right after the entry loads: the branch uses the load's flags.
         // In compiled code every `move.<s> (d,A6),Dn` (d >= 8) made before
