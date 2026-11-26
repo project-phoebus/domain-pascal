@@ -4099,7 +4099,11 @@ model run against the bit model of Figure 3-6).
   0xE67694, AST_$DISMOUNT 0xE069F8 `or.w D3,(1056,A5)`), `not Dn; and
   Dn,<mem>` for `s := s - [k]` (×11; DBUF_$INVALIDATE 0xE3AA92 `not.w D0;
   and.w D0,(2332,A5)`, TTY_$K_SET_INPUT_FLAG 0xE676A0), a push as an
-  argument (×3, DISK_$FORMAT 0xE3D4E6 `move.w D1,-(SP)`), other uses
+  argument (×3, DISK_$FORMAT 0xE3D4E6 `move.w D1,-(SP)`), a store into
+  an argument's frame temporary when the set parameter is passed by
+  address (Reported, not the kernel: SR10.2 /com/subs 0x858A `clr.l D0;
+  bset D3,D0; move.l D0,(-8,A6); pea (-8,A6)`; the constructor takes the
+  parameter's type, exec test `set_arg_by_address`), other uses
   (×15, combined with other values: BAT_$FREE 0xE3B698 `bset D5,D1; or.l
   D2,D1`).  So a member above the set's bits is taken mod 32: of a word
   set, members 16..31 are lost when the word is used, 32 and above wrap

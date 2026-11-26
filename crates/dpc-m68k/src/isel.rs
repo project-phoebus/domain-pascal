@@ -16571,7 +16571,10 @@ impl Selector {
         if self.set_update(addr, value)? {
             return Ok(());
         }
-        if let Expr::SetOf { .. } = value {
+        // Not an argument's frame temporary: /com/subs 0x858A builds `[k]`
+        // in D0 and stores it (`clr.l D0; bset D3,D0; move.l D0,(-8,A6);
+        // pea (-8,A6)`), as [`Self::store`] does.
+        if let (Expr::SetOf { .. }, false) = (value, self.in_temp) {
             // AST_$GET_SEG_MAP 0xE06E44..0xE06E54 builds `[k]` in the set's
             // memory: `clr.l (-124,A6)`, the byte offset guarded by `bcs`,
             // `bset D0,(0,A1,D5.w)` (also FILE_$GET_SEG_MAP 0xE740CE,

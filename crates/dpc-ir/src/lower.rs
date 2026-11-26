@@ -12443,6 +12443,25 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     // address is passed (codegen-patterns 1.5, TONE_$ENABLE
                     // 0xE1ACFC); the offset is assigned once the body is
                     // lowered (`assign_temps`).
+                    // A set expression of register size takes the
+                    // parameter's type, as by value ([`set_value`]): a
+                    // constructor's own type is sized by its members
+                    // (`[k]` of a run-time `k` is a `set of 0..1023`).
+                    // Reported, not the kernel: SR10.2 /com/subs 0x858A
+                    // `clr.l D0; bset D3,D0; move.l D0,(-8,A6); pea
+                    // (-8,A6)` for `cl_$set_options([opt])`, an `in set of
+                    // 0..31`.
+                    if !univ && is_set(p, prm_ty) {
+                        if let Some(width) = width_of_type(&p.types, prm_ty) {
+                            let ty = scalar_of_type(&p.types, prm_ty, width);
+                            args.push(Arg::Temp {
+                                value: set_value(p, &a.expr, ty)?,
+                                offset: 0,
+                                slot,
+                            });
+                            continue;
+                        }
+                    }
                     // An integer expression to a larger `univ` parameter
                     // of no scalar size: a temporary of the expression's
                     // own size (NETLOG_$SEND_PAGE 0xE71D2E..0xE71D44
