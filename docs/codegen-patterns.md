@@ -16811,6 +16811,14 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
     41 of the 118 pairs apart contain a `clr` or `st` and so are not
     `device` stores, 76 cannot be classed; docs/opt-levels.md section
     1).  What sets the per-unit merging of constants stays Uncertain.
+  - **A program's data merges** (Reported by ../source, SR10.2 /com;
+    implemented under `--merge-constant-stores`, bead domain-pascal-h6ia):
+    two ascending word constants off A5, which no kernel unit merges
+    (NETLOG_$CNTL 0xE719A4, SMD 0xE6D824), are one longword in a program:
+    /com/login 0x856A `move.l #1,(0x450,A5)`, ensubs 0x826C `move.l
+    #1,(0x100,A5)` (then `move.w #2,(0x104,A5)` for a third word), cpl
+    0x84BE `moveq #-1,D0; move.l D0,(0x13E0,A5)` (Rev 8.6(12)); none apart
+    in /com that ../source knows.  Exec test `program_merge_a5`.
   - **Survey** (`tools/storesurvey.py merge [-v]`): in the 1635 compiled
     routines of `tools/regalloc.py`, 420 pairs of stores made one after
     the other (only register set-up between them: no store, call, branch

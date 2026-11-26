@@ -574,9 +574,10 @@ impl<'f> Ctx<'f> {
     ///   (PROC2_$INIT pushes &min_pri, &max_pri).  A record's words at 2
     ///   mod 4, and a local next to another kind of frame object, are not
     ///   seen: refused;
-    /// - off A5: apart (SMD 0xE6D824 `clr.w (204,A5); clr.w (206,A5)`,
-    ///   0xE6D830, in the routine that merges through a pointer at
-    ///   0xE6D80E; no merge off A5 anywhere);
+    /// - off A5: apart in a module (SMD 0xE6D824 `clr.w (204,A5); clr.w
+    ///   (206,A5)`, 0xE6D830, in the routine that merges through a pointer
+    ///   at 0xE6D80E; no merge off A5 in the kernel), merged in a program
+    ///   (/com/login, ensubs, cpl; Reported; below);
     /// - absolute, in the enclosing frame, or volatile: no pair in a
     ///   merging unit: refused.
     ///
@@ -630,6 +631,13 @@ impl<'f> Ctx<'f> {
                     refuse("of a record or array local in the frame at 2 mod 4")
                 }
             }
+            // A program's data merges (Reported by ../source, SR10.2
+            // /com: login 0x856A `move.l #1,(0x450,A5)` for `streams.input
+            // := 0; streams.output := 1`, ensubs 0x826C `move.l
+            // #1,(0x100,A5)` then `move.w #2,(0x104,A5)`, cpl 0x84BE
+            // `moveq #-1,D0; move.l D0,(0x13E0,A5)`; none apart); a
+            // module's does not (NETLOG_$CNTL 0xE719A4, SMD 0xE6D824).
+            Some(Base::Static) if self.f.in_program => Ok(Decision::Merge),
             Some(Base::Static) => Ok(Decision::Apart),
             Some(Base::Symbol) => refuse("of another unit's object, ascending"),
             Some(Base::Enclosing) => refuse("of the enclosing routine's frame"),

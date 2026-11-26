@@ -2040,6 +2040,7 @@ fn lower_routine_in_context(
         uplevel_refs: uplevel.to_vec(),
         // Listed once every routine is lowered (`set_body_statics`).
         body_statics: Vec::new(),
+        in_program: p.is_program,
         param_copies,
         with_temps,
         nonlocal_labels: Vec::new(),

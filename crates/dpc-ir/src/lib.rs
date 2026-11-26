@@ -291,6 +291,11 @@ pub struct Function {
     /// that a backend may hold in registers across the body as it holds
     /// locals ([`BodyStatic`]); empty for every other routine.
     pub body_statics: Vec<BodyStatic>,
+    /// A routine of a `program` (ref 7.1), not of a module: its
+    /// [`Addr::Static`] data is the program's (codegen-patterns 13: a
+    /// merging program merges word constants off A5, /com/login 0x856A,
+    /// where the kernel's modules never do).
+    pub in_program: bool,
     /// The value parameters passed by address that the routine copies into
     /// its frame on entry (ref 5.2 Table 5-1, p. 5-5, "no mode", default
     /// convention: "Creates local copies of arguments and makes direct

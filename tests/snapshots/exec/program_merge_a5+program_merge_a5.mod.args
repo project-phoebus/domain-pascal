@@ -1,0 +1,1 @@
+tests/exec/program_merge_a5.mod.pas -I tests/exec --merge-constant-stores
