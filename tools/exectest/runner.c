@@ -226,6 +226,9 @@ static struct stub stubs[] = {
     { "EXEC_$NOSAVE_W" }, /* (v: integer); val_param: prints the value */
     { "EXEC_$NOSAVE_ID_L" }, /* (in v: integer32): integer32 */
     { "FPP_$" },          /* the floating point interpreter (below) */
+    { "FPP_$ESLA" },      /* its entries that first load SA from an address, */
+    { "FPP_$ESLV" },      /* a value on the stack */
+    { "FPP_$ESLC" },      /* or the longword after the jsr */
     { "PAS_$WRITE" },     /* the Pascal run time's WRITE (below) */
     { "PAS_$WRITELN" },   /* its WRITELN */
     { "PAS_$READ" },      /* its READ (below) */
@@ -263,21 +266,41 @@ static int32_t fix32(double v)
 }
 static int32_t sign_of(double a, double b) { return a < b ? -1 : a > b ? 1 : 0; }
 
-static void run_fpp(void)
+static void run_fpp(const char *entry)
 {
     uint32_t sp = reg(M68K_REG_A7);
     uint32_t pc = rd32(sp), osp = sp + 4;
     float sa = 0;
     double da = 0;
     uint32_t d0 = garbage();
+    int cc = 0;     /* a compare or test: the condition codes from D0 */
 #define POP() (osp += 4, rd32(osp - 4))
 #define INL4() (pc += 4, rd32(pc - 4))
 #define INL8() (pc += 8, rd_d(pc - 8))
+    /* fpp_$esla, fpp_$eslv, fpp_$eslc: sload_a, sload_v, sload_i first */
+    if (!strcmp(entry, "FPP_$ESLA")) sa = bits_f(rd32(POP()));
+    else if (!strcmp(entry, "FPP_$ESLV")) sa = bits_f(POP());
+    else if (!strcmp(entry, "FPP_$ESLC")) sa = bits_f(INL4());
     for (;;) {
         uint32_t w = rd16(pc);
         pc += 2;
         switch (w) {
         case 0xFF8A: sa = bits_f(rd32(POP())); continue;           /* sload_a */
+        case 0xFFAA: sa = bits_f(INL4()); continue;                /* sload_i */
+        case 0xFF34: d0 = sa < 0 ? 0xFFFF0000u : sa > 0 ? 1 : 0; cc = 1; break; /* stest */
+        case 0x01D4: sa = (float)POP(); continue;                  /* sfltu32_v */
+        case 0x0000: sa = sa + bits_f(POP()); continue;            /* sadd_v */
+        case 0x000C: sa = sa - bits_f(POP()); continue;            /* ssub_v */
+        case 0x0018: sa = bits_f(POP()) - sa; continue;            /* srsub_v */
+        case 0x001C: sa = bits_f(rd32(POP())) - sa; continue;      /* srsub_a */
+        case 0x0020: sa = bits_f(INL4()) - sa; continue;           /* srsub_i */
+        case 0x0024: sa = sa * bits_f(POP()); continue;            /* smul_v */
+        case 0x0030: sa = sa / bits_f(POP()); continue;            /* sdiv_v */
+        case 0x003C: sa = bits_f(POP()) / sa; continue;            /* srdiv_v */
+        case 0x0040: sa = bits_f(rd32(POP())) / sa; continue;      /* srdiv_a */
+        case 0x0044: sa = bits_f(INL4()) / sa; continue;           /* srdiv_i */
+        case 0x0048: d0 = (uint32_t)sign_of(sa, bits_f(POP())); cc = 1; break; /* scmp_v */
+        case 0x0130: sa = powf(sa, bits_f(POP())); continue;       /* spow_v */
         case 0xFF6A: sa = bits_f(POP()); continue;                 /* sload_v */
         case 0xFFD0: wr32(POP(), f_bits(sa)); continue;            /* sstore_a */
         case 0xFF3E: wr32(POP(), f_bits(sa)); break;               /* sstore_a_ret */
@@ -294,8 +317,8 @@ static void run_fpp(void)
         case 0x002C: sa = sa * bits_f(INL4()); continue;           /* smul_i */
         case 0x0034: sa = sa / bits_f(rd32(POP())); continue;      /* sdiv_a */
         case 0x0038: sa = sa / bits_f(INL4()); continue;           /* sdiv_i */
-        case 0x004C: d0 = (uint32_t)sign_of(sa, bits_f(rd32(POP()))); break; /* scmp_a */
-        case 0x0050: d0 = (uint32_t)sign_of(sa, bits_f(INL4())); break;      /* scmp_i */
+        case 0x004C: d0 = (uint32_t)sign_of(sa, bits_f(rd32(POP()))); cc = 1; break; /* scmp_a */
+        case 0x0050: d0 = (uint32_t)sign_of(sa, bits_f(INL4())); cc = 1; break;      /* scmp_i */
         case 0x0074: da = rd_d(POP()); continue;                   /* dload_a */
         case 0x0078: da = INL8(); continue;                        /* dload_i */
         case 0x007C: wr_d(POP(), da); continue;                    /* dstore_a */
@@ -309,8 +332,8 @@ static void run_fpp(void)
         case 0x00A0: da = da * INL8(); continue;                   /* dmul_i */
         case 0x00A4: da = da / rd_d(POP()); continue;              /* ddiv_a */
         case 0x00A8: da = da / INL8(); continue;                   /* ddiv_i */
-        case 0x00B4: d0 = (uint32_t)sign_of(da, rd_d(POP())); break; /* dcmp_a */
-        case 0x00B8: d0 = (uint32_t)sign_of(da, INL8()); break;      /* dcmp_i */
+        case 0x00B4: d0 = (uint32_t)sign_of(da, rd_d(POP())); cc = 1; break; /* dcmp_a */
+        case 0x00B8: d0 = (uint32_t)sign_of(da, INL8()); cc = 1; break;      /* dcmp_i */
         case 0x00C4: da = (double)(int32_t)POP(); continue;        /* dflt32_v */
         case 0x00D0: d0 = (uint32_t)fix32(da); break;              /* dfix32 */
         case 0x00D4: sa = (float)da; continue;                     /* dtos */
@@ -349,7 +372,14 @@ static void run_fpp(void)
     for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++)
         setreg(junk[i], garbage());
     setreg(M68K_REG_D0, d0);
-    setreg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xff00u) | (garbage() & 0x1f));
+    /* A compare or test sets the condition codes as D0 (N, Z; V and C
+       clear), which the caller branches on without a `tst' (/com/lst
+       0x92D2); otherwise they are garbage. */
+    if (cc)
+        setreg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xff00u) | (garbage() & 0x10)
+               | ((int32_t)d0 < 0 ? 8 : 0) | (d0 == 0 ? 4 : 0));
+    else
+        setreg(M68K_REG_SR, (reg(M68K_REG_SR) & 0xff00u) | (garbage() & 0x1f));
     setreg(M68K_REG_PC, pc);
     setreg(M68K_REG_A7, osp);
 }
@@ -475,8 +505,8 @@ static void run_pas_read(void)
 /* Run stub `s' with SP pointing at the return address; then return. */
 static void run_stub(struct stub *s)
 {
-    if (!strcmp(s->name, "FPP_$")) {
-        run_fpp();
+    if (!strncmp(s->name, "FPP_$", 5)) {
+        run_fpp(s->name);
         return;
     }
     if (!strcmp(s->name, "PAS_$WRITE") || !strcmp(s->name, "PAS_$WRITELN")

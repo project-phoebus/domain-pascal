@@ -1495,6 +1495,12 @@ impl<'a> FnGen<'a> {
                     self.e("fmov\ts18, w9");
                 }};
             }
+            macro_rules! s_val {
+                () => {{
+                    let r = operand(self)?;
+                    self.e(format!("fmov\ts18, {}", r.w()));
+                }};
+            }
             macro_rules! d_mem {
                 () => {{
                     let r = operand(self)?;
@@ -1537,6 +1543,55 @@ impl<'a> FnGen<'a> {
                 0xFF6A => {
                     let r = operand(self)?;
                     self.e(format!("fmov\ts16, {}", r.w()));
+                }
+                // sload_i: an inline single.
+                0xFFAA => {
+                    s_inl!();
+                    self.e("fmov\ts16, s18");
+                }
+                // stest: the sign of SA in w0 (-1, 0 or 1).
+                0xFF34 => {
+                    self.e("fcmp\ts16, #0.0");
+                    sign(self);
+                    return Ok(());
+                }
+                // sfltu32_v: an unsigned longword converted.
+                0x01D4 => {
+                    let r = operand(self)?;
+                    self.e(format!("ucvtf\ts16, {}", r.w()));
+                }
+                // The `_v` words (a single's bits as a value) and the
+                // reversed words (`x - SA`, `x / SA`) of every form.
+                0x0000 | 0x000C | 0x0024 | 0x0030 | 0x0018 | 0x003C | 0x001C | 0x0020 | 0x0040
+                | 0x0044 => {
+                    match w {
+                        0x001C | 0x0040 => s_mem!(),
+                        0x0020 | 0x0044 => s_inl!(),
+                        _ => s_val!(),
+                    }
+                    let (op, rev) = match w {
+                        0x0000 => ("fadd", false),
+                        0x000C => ("fsub", false),
+                        0x0024 => ("fmul", false),
+                        0x0030 => ("fdiv", false),
+                        0x0018 | 0x001C | 0x0020 => ("fsub", true),
+                        _ => ("fdiv", true),
+                    };
+                    if rev {
+                        self.e(format!("{op}\ts16, s18, s16"));
+                    } else {
+                        self.e(format!("{op}\ts16, s16, s18"));
+                    }
+                }
+                0x0048 => {
+                    s_val!();
+                    self.e("fcmp\ts16, s18");
+                    sign(self);
+                    return Ok(());
+                }
+                0x0130 => {
+                    s_val!();
+                    lib(self, "powf", false, true);
                 }
                 0xFFD0 | 0xFF3E => {
                     let r = operand(self)?;

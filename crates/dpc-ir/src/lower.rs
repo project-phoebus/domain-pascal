@@ -1836,12 +1836,6 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32]) -> u32 {
                     src: Addr::Frame(o),
                     ..
                 } => place(o, placed),
-                // A single function's result read from the temporary a
-                // floating point sequence stored it in (`real::result`).
-                StmtKind::SetResult(Expr::Load {
-                    addr: Addr::Frame(o),
-                    ..
-                }) => place(o, placed),
                 StmtKind::If { then_, else_, .. } => {
                     copies(then_, placed);
                     copies(else_, placed);
@@ -1962,11 +1956,10 @@ fn lower_routine_in_context(
                 }
             }
         };
-    let frame_size = assign_temps(
-        &mut body,
-        with_slots(r.frame_size, elem_temps),
-        &result_temps,
-    );
+    // The floating point temporaries right below the frame's objects,
+    // the calls' temporaries below them ([`real::place_temps`]).
+    let frame = real::place_temps(&mut body, with_slots(r.frame_size, elem_temps));
+    let frame_size = assign_temps(&mut body, frame, &result_temps);
     set_call_sections(p, &r.code_section, &mut body);
     if hidden && r.parent.is_some() {
         let mut up = Vec::new();
@@ -3044,6 +3037,7 @@ fn lower_body(
 ) -> Res<(Vec<Stmt>, Vec<i32>, usize, Vec<u32>)> {
     let block = r.body.as_ref().expect("routine with a body");
     RESULT_TEMPS.with(|t| t.borrow_mut().clear());
+    real::reset_temps();
     let labels = routine_labels(&block.stmts)?;
     let cx = Cx {
         p,
@@ -4528,10 +4522,19 @@ impl Cx<'_> {
         flatten(stmts, &mut flat);
         let mut out = Vec::new();
         for s in &flat {
+            // The previous statement's floating point temporaries free
+            // ([`real::end_stmt`]).
+            real::end_stmt();
             match &s.kind {
                 SStmtKind::Assign { target, value } if matches!(target.kind, ExprKind::Result { routine, uplevel: 0 } if routine == self.id) => {
                     if let Some(q) = real::prec_of(p, target.ty).filter(|&q| q == real::Prec::S || p.fp_args) {
-                        out.extend(real::result(p, s, value, q)?);
+                        let home = self.r.result.as_ref().and_then(|res| res.var).and_then(|v| {
+                            match p.var(v).storage {
+                                dpc_sema::Storage::Frame { offset } => Some(offset),
+                                _ => None,
+                            }
+                        });
+                        out.extend(real::result(p, s, value, q, home)?);
                     } else if is_hidden_result(self.r) {
                         out.push(hidden_result_assignment(p, self.r, s, value)?);
                         self.hidden_assigned.set(true);

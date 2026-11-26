@@ -12338,52 +12338,91 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
 
 ---
 
-### 8.9 Real arithmetic (best effort; no kernel site; bead domain-pascal-338r)
+### 8.9 Real arithmetic (no kernel site; single precision from the SR10.2 /com programs, bead domain-pascal-m1i5; the rest best effort, bead domain-pascal-338r)
 
-The kernel has no real arithmetic; the DOMAIN C compiler (Pascal Rev
-8.89) compiles it, with the default `-cpu`, as calls of the Pascal run
-time's software floating point interpreter, syslib's fpp.asm (decoded by
-../source: evidence/lib/syslib/fpp.codegen.md and fpp_ops.tsv, the
-operation words).  dpc does the same (`dpc-ir` `lower/real.rs`;
-`Callee::Fpp`):
+The kernel has no real arithmetic.  Apollo's compilers, with the default
+`-cpu`, compile it as calls of the Pascal run time's software floating
+point interpreter, syslib's fpp.asm (decoded by ../source:
+evidence/lib/syslib/fpp.codegen.md and fpp_ops.tsv, the operation
+words): the operands pushed last-used first, then `jsr fpp_$` (or an
+entry that first loads SA, the single accumulator: fpp_$esla from an
+address, fpp_$eslv from a value on the stack, fpp_$eslc from the
+longword after the `jsr`), the operation words and inline constants after
+it; the interpreter pops the operands, so the caller pops nothing.  dpc
+does the same (`dpc-ir` `lower/real.rs`, `Callee::Fpp`, the words in
+canonical form with the leading `sload_a`/`sload_v`/`sload_i`; the m68k
+selector folds that word into the entry).
 
-- the operands pushed last-used first (addresses for `_a` words, an
-  integer32 value for `<s|d>flt32_v`, a single function's D0 for
-  `sload_v`), `jsr FPP_$`, the operation words and inline constants
-  after it; the interpreter pops the operands, so the caller pops
-  nothing;
-- an expression loaded into SA (a single) or DA (a double), each binary
-  operation's right operand a variable of that precision (`<op>_a`) or a
-  constant (`<op>_i`), anything else computed first into a frame
-  temporary (`<s|d>store_a`); constants are doubles (`dload_i`), a
-  single where one is stored (`dtos`), as the DOMAIN C compiler's 8-byte
-  inline constants (reported: `round(n * 0.9)`, `0x00C4 0x00A0
-  <double> 0x0154 0x0068`); a double's negation is `drsub_i 0.0`, its
-  `abs` `max(-x, x)` (the table has neither);
-- ends: a store (`<s|d>store_a_ret`), an integer in D0 (`<s|d>fix32`,
-  `trunc`; `<s|d>anint` first for `round`), or a compare's sign in D0
-  (`<s|d>cmp_<a|i>`, then `tst.l D0` and the branch); a constant is
-  stored as its bits (`move.l #0x3F800000` for a single 1.0, as ra_utils,
-  reported);
-- the interpreter writes D0-D5, A0, A1: the caller saves D2-D5 around
-  the call, before the pushes (`movem.l D2-D5,-(SP)`; after the words
-  `movem.l (SP),D2-D5; lea (16,SP),SP`), as "compiled code saves D2-D5
-  around its FPP calls" (fpp.codegen.md); the form of that save in the
-  image is not surveyed;
-- a single function's result is its bits in D0 (dbl_to_real, reported:
-  cc.m68k 0x0ACDC2); a double's is refused; a real passed by address to
-  a real parameter that is not a variable of its precision (an
-  expression, an integer, the other precision) goes through a frame
-  temporary (token.pas, reported: `FPP_$ESLV` into a temporary for an
-  `in double`);
-- `**` (spow/dpow), `sqrt`, `sin`, `cos`, `exp`, `ln`, `arctan`, real
-  `abs`/`sqr`; integer `**` integer is refused.  The real functions'
-  result is a double for a double argument, else a single (Uncertain:
-  the reference says "a real value").
+**Single precision (`real`): Verified** against the SR10.2 /com binaries
+that call the interpreter (they import fpp_$, fpp_$esla, fpp_$eslv
+through `.aptv` or `.rwdi` cells): the Pascal programs lst
+(`com/lst/lst.pas`), lvolfs (`com/lvolfs/lvolfs.pas`), db's unit
+vol_subs.pas (vol_$validate_vtoc 0x24080) and prf's unit prf_dia.pas
+(update_screen 0xA78C and nine `set_*` routines), with the FORTRAN
+programs dcalc, ed, fmt, fserr and macro for the shared back end
+(`tools/fppsurvey.py`, a disassembler of a COFF binary's routines
+that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
+/com program imports fpp_$eslc.
 
-Every form is refused under `--strict`.  The execution test `reals`
-runs the words on an interpreter of the runner's own
-(`tools/exectest/runner.c`, `run_fpp`, the host's IEEE arithmetic).
+| Rule | Image |
+|---|---|
+| A single variable operand is pushed by value (`move.l v,-(SP)`) and taken by the `_v` word | /com/lst 0x8946 `sadd_v`, 0x91FC `smul_v`, 0x92E6 `sdiv_v`; /com/db 0x24530 `srdiv_v` |
+| A frame temporary is pushed by address (`pea`) and taken by the `_a` word | /com/lst 0x89AA `sdiv_a`; /com/lvolfs 0x88F0 |
+| A real constant is inline, a 4-byte single (`_i`): with a single, a real constant is a single (ref 3.3.3, p. 3-7, `dpc-sema`) | /com/lvolfs 0x88EA `smul_i 0x42C80000` (100.0); /com/db 0x24608 |
+| The first load of a sequence is folded into the entry: a variable `fpp_$eslv`, a temporary `fpp_$esla` | /com/lst 0x92CA, 0x938E; /com/lvolfs 0x88E4; /com/lst 0x91F6 |
+| An integer is pushed by value as a longword and converted: `sfltu32_v` when unsigned (`linteger`, a sum or product of such, `dpc-ir` `unsigned_operand`), else `sflt32_v` | /com/lst 0x8944 (`nfiles * nfiles`), 0x93D6 (`max_lev + 1`); /com/db 0x24512; /com/lvolfs 0x8210 and /com/prf 0xCAEA (integer32) |
+| An integer computed with a call (an M$ARITH product) as the first operand is computed before the pushes and pushed last from D0 | /com/lst 0x892A..0x893C |
+| A value pushed right after the same one: `move.l (SP),-(SP)` | /com/lst 0x91F0 (`cur[1] * cur[1]`), 0x921E, 0x924C, 0x927A, 0x92A8 |
+| `l op r`: a variable or constant `r` is `op`'s operand after `l` is loaded | /com/lst 0x92E0 (`cur[3] / cur[1]`), 0x9394 (`tot[k] + cur[k]`) |
+| A computed `r` with a variable `l`: `r` loaded, `l` by the reversed word (`srsub`, `srdiv`; `sadd`, `smul` themselves) | /com/lst 0x8946 (`sq + n * n`: `sfltu32_v; sadd_v`), 0x9200 `srsub_v`; /com/db 0x24530 `srdiv_v` |
+| Two computed operands: `r` into a temporary (`sstore_a`), then `l`, then `op_a` of it | /com/lst 0x89A4..0x89AA (`fstore / nfiles`) |
+| An integer quotient `i / j` is a single (`dpc-sema`) | /com/lst 0x899E; /com/db 0x2452C |
+| A function's result is stored into a temporary before the sequence (`move.l D0,(d,A6)`), in the order the operands are evaluated (the right operand's first when both are computed), and loaded from it | /com/lvolfs 0x88C0..0x88E4 (`float(free_sum) * 100.0 / float(total_sum)`: total_sum's call first, -8, then free_sum's, -12) |
+| An assignment computes into a temporary (`sstore_a_ret`) and copies it with `move.l`; a constant is stored as its bits (`clr.l` for 0.0) | /com/lst 0x894A, 0x89AE, 0x9162, 0x8916; /com/lvolfs 0x88F4; /com/db 0x24516; /com/prf 0xCAEE |
+| A single function's result: the temporary, then the result's frame home, then D0 | /com/lvolfs `float` 0x8212..0x821A |
+| Temporaries: 4-byte frame slots right below the frame's other objects (and `with` element slots), allocated as the sequence uses them, the result's last; freed at the end of the statement in that order, the last freed reused first | /com/lst fu_$list_tree `link #-204`, the locals to -194, -200 and -204 alternating from 0x893E to 0x8B1A; /com/lvolfs's body -8, -12, -16 below a word at -2 |
+| A relation against 0.0: `stest`, the condition codes branched on with no `tst` | /com/lst 0x92CA `eslv; stest; ble` (`cur[1] > 0.0`); FORTRAN's /com/dcalc 0x8604..0x860E `dcmp_a; bne` |
+| `round(x)`: `sanint; sfix32`, D0 used | /com/prf 0xAAC0 |
+| `sqrt`: `ssqrt` | /com/lst 0x9204 |
+| A routine that calls the interpreter saves D2-D5 at entry with its other registers (the interpreter writes D0-D5, A0, A1) and holds nothing in D2-D5 across a call; no save around the calls | /com/lvolfs `float` 0x81FC `movem.l D2-D6` (D2-D5 used by nothing else); /com/prf 0xBD9A `movem.l D2-D5/A5` and eight more; /lib/syslib cvfp_$e61 (../source evidence/lib/syslib/lib_$cvfp_io_subs.codegen.md); no value in D2-D5 across any call in lst, vol_$validate_vtoc or prf, the values live across them in D6, D7, A2-A4 |
+
+Not reproduced: the image moves loop-invariant conversions out of loops
+(/com/lst 0x9132 `tree_count` converted once into -8 before the level
+loop, 0x93D0 `max_lev + 1` before the tot loop), an optimisation dpc
+does not do.
+
+**Best effort** (not seen in /com; a warning, refused under
+`--strict`): a constant loaded first (`sload_i`, fpp_$eslc) or as the
+reversed operand of a computed one (`srsub_i`); `**` (`spow_*`);
+negation (`sneg`), `abs` (`sabs`), `sqr` and the functions other than
+`sqrt`; a 16- or 8-bit integer converted (pushed as a longword for
+`sflt32_v`; FORTRAN's /com/fserr 0x8628 pushes a word for `sflt16_v`); a
+compare with anything but 0.0 (`scmp_v`/`_a`/`_i`, the operand-form
+rule, the relation reversed when the operands are); a single variable
+assigned to another (copied with `move.l`); a single function's result
+in a condition or an argument (no statement to store it before: its D0
+pushed for `sload_v`); a real computed for a by-address parameter (into
+a temporary, `Arg::Call`).
+
+**Double precision.**  Seen in /com/prf: `d := s` is `eslv s; stod;
+dstore_a_ret` into an 8-byte temporary, copied with `lea (t,A6),A0;
+move.l (A0)+,d; move.l (A0)+,d+4` (0xA87E..0xA88C, nine sites); `s :=
+d` is `fpp_$` with `dload_a d; dtos; sstore_a_ret` (0xBDD2).  The rest
+is best effort, the DOMAIN C compiler's forms (Pascal Rev 8.89, as
+domain-c reported them): a double variable by address (`dload_a`,
+`d<op>_a`), constants as 8-byte doubles (`dload_i`, `d<op>_i`; an
+integer with a real constant stays double: `round(n * 0.9)`, `0x00C4
+0x00A0 <double> 0x0154 0x0068`), a computed right operand through a
+temporary (`dstore_a`), a double's negation `drsub_i 0.0` and its `abs`
+`max(-x, x)` (the table has neither), compares by `dcmp_a`/`dcmp_i`.  A
+double function's result is refused on the m68k.
+
+The real functions' result is a double for a double argument, else a
+single (Uncertain: the reference says "a real value").  The execution
+tests `reals` and `reals_single` run the words on an interpreter of the
+runner's own (`tools/exectest/runner.c`, `run_fpp`, the host's IEEE
+arithmetic, the entries and the condition codes of the compares); the
+aarch64 backend translates the words (`dpc-aarch64` `emit.rs`, `fpp`).
 
 ### 8.10 `write` and `writeln` (best effort; no kernel site; bead domain-pascal-338r)
 

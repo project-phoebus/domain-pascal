@@ -11,10 +11,13 @@ EXEC_$\n:
 	illegal
 	.endr
 
-| The floating point interpreter (runner.c, run_fpp).
-	.globl	FPP_$
-FPP_$:
+| The floating point interpreter (runner.c, run_fpp) and its entries
+| that load SA first (fpp_$esla, fpp_$eslv, fpp_$eslc).
+	.irp	n,,ESLA,ESLV,ESLC
+	.globl	FPP_$\n
+FPP_$\n:
 	illegal
+	.endr
 
 | The Pascal run time's WRITE and WRITELN (runner.c, run_pas_write).
 	.globl	PAS_$WRITE

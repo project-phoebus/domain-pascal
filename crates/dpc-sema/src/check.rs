@@ -4649,6 +4649,11 @@ impl<'t> Checker<'t> {
         matches!(self.types.kind(self.types.canon(t)), TypeKind::Real { .. })
     }
 
+    /// Whether `t` is a single (`real`, ref 3.3).
+    fn is_single(&self, t: TypeId) -> bool {
+        matches!(self.types.kind(self.types.canon(t)), TypeKind::Real { size: 4 })
+    }
+
     /// An integer or a real.
     fn is_numeric(&self, t: TypeId) -> bool {
         self.is_real(t) || self.types.is_integer(t)
@@ -4741,7 +4746,31 @@ impl<'t> Checker<'t> {
                     && self.is_numeric(l.ty)
                     && self.is_numeric(r.ty) =>
             {
-                let ty = self.real_result(l.ty, r.ty);
+                let real_const = |e: &Expr| matches!(e.value, Some(ConstValue::Real(_)));
+                let ty = if op == BinOp::RealDiv
+                    && self.types.is_integer(l.ty)
+                    && self.types.is_integer(r.ty)
+                {
+                    // An integer quotient is a single: SR10.2 /com/lst
+                    // 0x899E `sfltu32_v; sstore_a; sfltu32_v; sdiv_a`
+                    // (`fstore / nfiles`, two linteger), /com/db
+                    // vol_$validate_vtoc 0x2452C (bead domain-pascal-m1i5;
+                    // the DOMAIN C compiler's Rev 8.89 divides in double).
+                    bi.real
+                } else if (real_const(&r) && self.is_single(l.ty))
+                    || (real_const(&l) && self.is_single(r.ty))
+                {
+                    // Ref 3.3.3, p. 3-7: a real constant is a double, but
+                    // "when you use a real constant in a mathematical
+                    // operation with a single-precision number, Domain
+                    // Pascal automatically rounds the constant to a
+                    // single-precision number": a single (/com/lvolfs
+                    // 0x88EA `smul_i 0x42C80000`, 100.0 inline as a
+                    // single; /com/db 0x24608).
+                    bi.real
+                } else {
+                    self.real_result(l.ty, r.ty)
+                };
                 if let (Some(a), Some(b)) = (
                     l.value.as_ref().and_then(|v| v.number()),
                     r.value.as_ref().and_then(|v| v.number()),

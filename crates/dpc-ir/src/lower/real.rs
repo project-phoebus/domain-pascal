@@ -1,25 +1,77 @@
-//! Real arithmetic (ref 3.3, 4.3), best effort (not byte-identical; bead
-//! domain-pascal-338r, domain-c's gap 7; no kernel site): every real
-//! computation is a call of the Pascal run time's software floating point
-//! interpreter, syslib's fpp.asm of SR10.2 ([`Callee::Fpp`]), as the
-//! DOMAIN C compiler (Pascal Rev 8.89) compiles one: `jsr fpp_$` and the
+//! Real arithmetic (ref 3.3, 4.3; no kernel site): every real computation
+//! is a call of the Pascal run time's software floating point interpreter,
+//! syslib's fpp.asm of SR10.2 ([`Callee::Fpp`]): `jsr fpp_$` and the
 //! operation words after it, the operands pushed before, last-used first
 //! (../source evidence/lib/syslib/fpp.codegen.md, "The interpreter"; the
 //! words of fpp_ops.tsv there).  The interpreter has two accumulators, SA
-//! (a single) and DA (a double).
+//! (a single) and DA (a double).  The words are given here in their
+//! canonical form: a sequence that begins by loading SA (`sload_a`,
+//! `sload_v`, `sload_i`) keeps that word, which the m68k selector folds
+//! into the entries fpp_$esla, fpp_$eslv and fpp_$eslc (`dpc-m68k`'s
+//! `isel.rs`, `call`).
 //!
-//! An expression is loaded into the accumulator of its precision; a
-//! binary operation's right operand is a real variable of that precision
-//! (`<op>_a`, its address pushed) or a constant (`<op>_i`, inline);
-//! anything else is computed first into a frame temporary (`<s|d>store_a`)
-//! and taken from there.  Constants are doubles (`dload_i`), converted to
-//! a single where one is wanted (`dtos`), as the DOMAIN C compiler's
-//! 8-byte inline constants are (reported by domain-c: `round(n * 0.9)`'s
-//! `dmul_i`).  The sequence ends with a store (`<s|d>store_a_ret`), a
-//! conversion to an integer (`<s|d>fix32`) or a compare (`<s|d>cmp`),
-//! the last two leaving their result in D0.
+//! **Single precision (`real`): the forms of the SR10.2 /com Pascal
+//! programs** (bead domain-pascal-m1i5; codegen-patterns 8.9, "Real
+//! arithmetic"; the survey of every /com binary importing fpp_$: lst,
+//! lvolfs, db's vol_subs.pas, prf's prf_dia.pas, with the FORTRAN programs
+//! dcalc, ed, fmt, fserr and macro for the shared back end):
+//!
+//! - Operands: a single variable is pushed by value and used with the
+//!   `_v` word (/com/lst 0x8946 `sadd_v`, 0x91FC `smul_v`, 0x9200
+//!   `srsub_v`, 0x92E6 `sdiv_v`; /com/db 0x24530 `srdiv_v`); a frame
+//!   temporary by address with the `_a` word (/com/lst 0x89AA `sdiv_a`,
+//!   /com/lvolfs 0x88F0); a constant inline as a 4-byte single with the
+//!   `_i` word (/com/lvolfs 0x88EA `smul_i 0x42C80000`, /com/db 0x24608).
+//!   An integer is pushed by value and converted, `sfltu32_v` when its
+//!   value is unsigned (a `linteger`, a sum or product of them: /com/lst
+//!   0x8944, 0x93D6; /com/db 0x24512), else `sflt32_v` (/com/lvolfs
+//!   0x8210, /com/prf 0xCAEA).
+//! - Order: in `l op r`, a variable or constant `r` is the operand of
+//!   `op` after `l` is loaded; a computed `r` with a variable or constant
+//!   `l` is loaded first and `l` taken by the reversed word (`srsub`,
+//!   `srdiv`; `sadd`, `smul` as they are: /com/lst 0x8946, 0x9200, /com/db
+//!   0x24530); two computed operands: `r` first into a temporary
+//!   (`sstore_a`), then `l`, then `op_a` of the temporary (/com/lst
+//!   0x89A4..0x89AA).
+//! - A function's result is stored into a temporary before the sequence
+//!   (`move.l D0,(-8,A6)`), the calls in the order of the operands'
+//!   evaluation, and loaded from it (/com/lvolfs 0x88C2..0x88E4: the
+//!   right operand's call first, at -8, the left's at -12).
+//! - An assignment computes into a temporary (`sstore_a_ret`) and copies
+//!   it to the variable with `move.l` (/com/lst 0x894A, 0x89AE, 0x9162;
+//!   /com/lvolfs 0x88F4; /com/db 0x24516; /com/prf 0xCAEE, 0xBDDA); a
+//!   function's result goes from the temporary to the result's frame
+//!   home and from there to D0 (/com/lvolfs 0x8214..0x821A).
+//! - The temporaries are 4-byte frame slots below the frame's other
+//!   objects, allocated as the sequence uses them, the result's last, and
+//!   freed at the end of the statement, the last freed reused first
+//!   (/com/lst fu_$list_tree: -200 and -204 alternating, 0x893E..0x8B1A).
+//! - `x > 0.0` and the other relations against 0.0: `stest`, its
+//!   condition codes branched on (/com/lst 0x92CA `eslv; stest; ble`).
+//! - `round(x)`: `sanint; sfix32` (/com/prf 0xAAC2).
+//! - An integer quotient `i / j` is a single (`dpc-sema`; /com/lst 0x899E);
+//!   a real constant with a single is a single (ref 3.3.3, p. 3-7).
+//!
+//! Not seen in those programs, best effort with a warning: a constant
+//! loaded first (`sload_i`, fpp_$eslc, which no /com program imports), a
+//! constant as the reversed operand, `**`, negation, `abs`, `sqr` and the
+//! functions other than `sqrt`, a 16- or 8-bit integer converted (FORTRAN's
+//! /com/fserr 0x8628 pushes a word for `sflt16_v`; not seen in Pascal),
+//! a compare with anything but 0.0 (`scmp`), a plain copy of one single
+//! variable to another, a single function's result inside a condition or
+//! an argument (no statement to store it before: pushed as a value for
+//! `sload_v`), a real computed for a by-address parameter.
+//!
+//! **Double precision**: `d := s` (`eslv; stod; dstore_a_ret` into an
+//! 8-byte temporary, copied with `lea; move.l (A0)+` twice: /com/prf
+//! 0xA87E..0xA88C) and `s := d` (`dload_a; dtos`, /com/prf 0xBDD2) are
+//! seen; the rest is best effort, the DOMAIN C compiler's forms (Pascal
+//! Rev 8.89, as domain-c reported them): a double variable by address
+//! (`dload_a`, `d<op>_a`), constants as 8-byte doubles (`dload_i`,
+//! `d<op>_i`), a computed right operand through a temporary.
 
 use super::*;
+use std::cell::RefCell;
 
 /// The accumulator a value is in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,9 +84,12 @@ pub(super) enum Prec {
 mod op {
     pub const S_LOAD_A: u16 = 0xFF8A;
     pub const S_LOAD_V: u16 = 0xFF6A;
+    pub const S_LOAD_I: u16 = 0xFFAA;
     pub const S_STORE_A: u16 = 0xFFD0;
     pub const S_STORE_RET: u16 = 0xFF3E;
+    pub const S_TEST: u16 = 0xFF34;
     pub const S_FLT32_V: u16 = 0x005C;
+    pub const S_FLTU32_V: u16 = 0x01D4;
     pub const S_FIX32: u16 = 0x0068;
     pub const S_NEG: u16 = 0x006C;
     pub const S_ABS: u16 = 0x0070;
@@ -51,29 +106,43 @@ mod op {
     pub const STOD: u16 = 0x00D8;
 }
 
-/// `+ - * /` and compare: the `_a` and `_i` words of each precision.
-fn arith_words(op: BinOp, p: Prec) -> Option<(u16, u16)> {
-    Some(match (op, p) {
-        (BinOp::Add, Prec::S) => (0x0004, 0x0008),
-        (BinOp::Sub, Prec::S) => (0x0010, 0x0014),
-        (BinOp::Mul, Prec::S) => (0x0028, 0x002C),
-        (BinOp::RealDiv, Prec::S) => (0x0034, 0x0038),
-        (BinOp::Add, Prec::D) => (0x0084, 0x0088),
-        (BinOp::Sub, Prec::D) => (0x008C, 0x0090),
-        (BinOp::Mul, Prec::D) => (0x009C, 0x00A0),
-        (BinOp::RealDiv, Prec::D) => (0x00A4, 0x00A8),
-        // `**`: spow_a/spow_i, dpow_a/dpow_i (`exp(x * ln SA)`).
-        (BinOp::Pow, Prec::S) => (0x012C, 0x0134),
-        (BinOp::Pow, Prec::D) => (0x0148, 0x014C),
+/// A single operation's `_v`, `_a` and `_i` words (fpp_ops.tsv).
+fn s_words(op: BinOp) -> Option<[u16; 3]> {
+    Some(match op {
+        BinOp::Add => [0x0000, 0x0004, 0x0008],
+        BinOp::Sub => [0x000C, 0x0010, 0x0014],
+        BinOp::Mul => [0x0024, 0x0028, 0x002C],
+        BinOp::RealDiv => [0x0030, 0x0034, 0x0038],
+        // `**`: spow_v/spow_a/spow_i (`exp(x * ln SA)`).
+        BinOp::Pow => [0x0130, 0x012C, 0x0134],
         _ => return None,
     })
 }
 
-fn cmp_words(p: Prec) -> (u16, u16) {
-    match p {
-        Prec::S => (0x004C, 0x0050),
-        Prec::D => (0x00B4, 0x00B8),
-    }
+/// The words of `op` with its operands exchanged (`x op SA`): `sadd` and
+/// `smul` themselves, `srsub`, `srdiv`.
+fn s_reversed(op: BinOp) -> Option<[u16; 3]> {
+    Some(match op {
+        BinOp::Add | BinOp::Mul => s_words(op)?,
+        BinOp::Sub => [0x0018, 0x001C, 0x0020],
+        BinOp::RealDiv => [0x003C, 0x0040, 0x0044],
+        _ => return None,
+    })
+}
+
+/// scmp_v, scmp_a, scmp_i.
+const S_CMP: [u16; 3] = [0x0048, 0x004C, 0x0050];
+
+/// `+ - * /` and `**` in double: the `_a` and `_i` words.
+fn d_words(op: BinOp) -> Option<(u16, u16)> {
+    Some(match op {
+        BinOp::Add => (0x0084, 0x0088),
+        BinOp::Sub => (0x008C, 0x0090),
+        BinOp::Mul => (0x009C, 0x00A0),
+        BinOp::RealDiv => (0x00A4, 0x00A8),
+        BinOp::Pow => (0x0148, 0x014C),
+        _ => return None,
+    })
 }
 
 /// The precision of a real type, `None` for another type.
@@ -85,28 +154,295 @@ pub(super) fn prec_of(p: &Program, ty: TypeId) -> Option<Prec> {
     }
 }
 
-/// The precision real arithmetic on `a` and `b` is done in: a single when
-/// both are singles or one is a single and the other an integer (as
-/// `dpc-sema`'s `real_result`), else a double.
-fn common(p: &Program, a: TypeId, b: TypeId) -> Prec {
-    match (prec_of(p, a), prec_of(p, b)) {
-        (Some(Prec::S), Some(Prec::S)) | (Some(Prec::S), None) | (None, Some(Prec::S)) => Prec::S,
-        _ => Prec::D,
+/// The precision a compare of `a` and `b` is done in: a single when one
+/// is a single and the other is not a double variable or expression (a
+/// real constant takes the single's precision, ref 3.3.3, p. 3-7), else
+/// a double.
+fn common(p: &Program, a: &SExpr, b: &SExpr) -> Prec {
+    let double = |e: &SExpr| prec_of(p, e.ty) == Some(Prec::D) && number(e).is_none();
+    let single = |e: &SExpr| prec_of(p, e.ty) == Some(Prec::S);
+    if !double(a) && !double(b) && (single(a) || single(b)) {
+        Prec::S
+    } else {
+        Prec::D
     }
 }
 
-/// An interpreter call being formed: its arguments in use order and the
-/// words after the `jsr`.
+// ---- the temporaries ----
+
+/// The pseudo frame offset of the first floating point temporary
+/// ([`place_temps`]): outside any frame, below the result temporaries'.
+const REAL_TEMP_BASE: i32 = -0x7000_0000;
+
+/// The floating point temporaries of the routine being lowered: their
+/// slots (size, distance of the slot's bottom from the pool's top), the
+/// free ones (the last freed last) and those in use by the statement.
+#[derive(Default)]
+struct Pool {
+    slots: Vec<(u32, u32)>,
+    free: Vec<usize>,
+    busy: Vec<usize>,
+    bytes: u32,
+}
+
+thread_local! {
+    static POOL: RefCell<Pool> = RefCell::new(Pool::default());
+}
+
+/// A new routine: no temporaries.
+pub(super) fn reset_temps() {
+    POOL.with(|p| *p.borrow_mut() = Pool::default());
+}
+
+/// The end of a statement: its temporaries freed, in the order they were
+/// taken, so that the last one taken is reused first (/com/lst
+/// fu_$list_tree: `per_file := fstore / nfiles` takes -200 for the
+/// divisor and -204 for the result, the next statement's result is -204,
+/// 0x899E, 0x89D6; and so on alternating to 0x8B1A).
+pub(super) fn end_stmt() {
+    POOL.with(|p| {
+        let mut p = p.borrow_mut();
+        let busy = std::mem::take(&mut p.busy);
+        p.free.extend(busy);
+    });
+}
+
+/// A temporary of `bytes` bytes for the statement being lowered: the free
+/// slot of that size freed last, or a new one below the others.
+fn pool_temp(bytes: u32) -> Addr {
+    POOL.with(|p| {
+        let mut p = p.borrow_mut();
+        let k = match p.free.iter().rposition(|&k| p.slots[k].0 == bytes) {
+            Some(i) => p.free.remove(i),
+            None => {
+                p.bytes += bytes;
+                let at = p.bytes;
+                p.slots.push((bytes, at));
+                p.slots.len() - 1
+            }
+        };
+        p.busy.push(k);
+        Addr::Frame(REAL_TEMP_BASE - k as i32)
+    })
+}
+
+/// Give the floating point temporaries their frame offsets, right below
+/// the frame of `frame` bytes (its locals, result and `with` slots),
+/// longword aligned, and return the frame size with them (`frame` when
+/// there are none).  The image's temporaries lie below the frame's other
+/// objects (/com/lst fu_$list_tree `link #-204`, the locals to -194, the
+/// temporaries at -200 and -204; /com/lvolfs's body, a word at -2, the
+/// temporaries at -8, -12 and -16; /com/lst's body, a `with` element slot
+/// at -4, the temporaries from -8).
+pub(super) fn place_temps(body: &mut [Stmt], frame: u32) -> u32 {
+    let slots = POOL.with(|p| std::mem::take(&mut p.borrow_mut().slots));
+    if slots.is_empty() {
+        return frame;
+    }
+    let top = frame.div_ceil(4) * 4;
+    let total = slots.iter().map(|s| s.1).max().unwrap_or(0);
+    for s in body.iter_mut() {
+        frames_mut(s, &mut |o| {
+            if *o <= REAL_TEMP_BASE && *o > REAL_TEMP_BASE - 0x1000_0000 {
+                let k = (REAL_TEMP_BASE - *o) as usize;
+                *o = -((top + slots[k].1) as i32);
+            }
+        });
+    }
+    top + total
+}
+
+/// Visit every frame offset of `s` and the statements in it.
+fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
+    fn addr(a: &mut Addr, f: &mut dyn FnMut(&mut i32)) {
+        match a {
+            Addr::Frame(o) => f(o),
+            Addr::Enclosing(_)
+            | Addr::Static(_)
+            | Addr::OtherStatic { .. }
+            | Addr::Symbol { .. }
+            | Addr::Const(_) => {}
+            Addr::Volatile { addr: a, .. } => addr(a, f),
+            Addr::Indirect { base, .. } => expr(base, f),
+            Addr::Index { base, index, .. } => {
+                addr(base, f);
+                expr(index, f);
+            }
+        }
+    }
+    fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut i32)) {
+        match e {
+            Expr::Const { .. } => {}
+            Expr::Load { addr: a, .. } | Expr::Bits { addr: a, .. } | Expr::AddrOf(a) => addr(a, f),
+            Expr::SetMember { elem, set, .. } => {
+                expr(elem, f);
+                expr(set, f);
+            }
+            Expr::SetMemberAt { elem, set: a, .. }
+            | Expr::BitElem {
+                index: elem,
+                array: a,
+                ..
+            } => {
+                expr(elem, f);
+                addr(a, f);
+            }
+            Expr::Binary { lhs, rhs, .. } | Expr::SetOp { lhs, rhs, .. } => {
+                expr(lhs, f);
+                expr(rhs, f);
+            }
+            Expr::Unary { operand: x, .. }
+            | Expr::Convert { value: x, .. }
+            | Expr::SetSr(x)
+            | Expr::SetOf { elem: x, .. } => expr(x, f),
+            Expr::Call { call: c, .. } => call(c, f),
+            Expr::Test(c) => cond(c, f),
+        }
+    }
+    fn call(c: &mut Call, f: &mut dyn FnMut(&mut i32)) {
+        for a in &mut c.args {
+            match a {
+                Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, f),
+                Arg::Address { addr: a, .. } => addr(a, f),
+                Arg::Call { call: c, .. } => call(c, f),
+            }
+        }
+        if let Some(x) = c.pointer_mut() {
+            expr(x, f);
+        }
+    }
+    fn cond(c: &mut Cond, f: &mut dyn FnMut(&mut i32)) {
+        match c {
+            Cond::Compare { lhs, rhs, .. } => {
+                expr(lhs, f);
+                expr(rhs, f);
+            }
+            Cond::Test(e) | Cond::Odd(e) => expr(e, f),
+            Cond::Not(x) => cond(x, f),
+            Cond::AndThen(a, b) | Cond::OrElse(a, b) | Cond::And(a, b) | Cond::Or(a, b) => {
+                cond(a, f);
+                cond(b, f);
+            }
+            Cond::Block { lhs, rhs, .. } => {
+                addr(lhs, f);
+                addr(rhs, f);
+            }
+            Cond::SetEmpty { set, .. } => addr(set, f),
+        }
+    }
+    fn body(b: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
+        for s in b {
+            frames_mut(s, f);
+        }
+    }
+    match &mut s.kind {
+        StmtKind::SetResult(e) | StmtKind::Discard(e) => expr(e, f),
+        StmtKind::Store { addr: a, value }
+        | StmtKind::StoreBits { addr: a, value, .. }
+        | StmtKind::StoreBitElem {
+            array: a,
+            index: value,
+            ..
+        }
+        | StmtKind::StoreSetMember {
+            set: a,
+            elem: value,
+            ..
+        } => {
+            addr(a, f);
+            expr(value, f);
+        }
+        StmtKind::StoreSetConst { set: a, .. } => addr(a, f),
+        StmtKind::StoreSetRange { set: a, lo, hi, .. } => {
+            addr(a, f);
+            expr(lo, f);
+            expr(hi, f);
+        }
+        StmtKind::Copy { dst, src, .. } => {
+            addr(dst, f);
+            addr(src, f);
+        }
+        StmtKind::Call(c) => call(c, f),
+        StmtKind::Fill { start, value, .. } => {
+            addr(start, f);
+            expr(value, f);
+        }
+        StmtKind::If {
+            cond: c,
+            then_,
+            else_,
+        } => {
+            cond(c, f);
+            body(then_, f);
+            body(else_, f);
+        }
+        StmtKind::Repeat { body: b, until } => {
+            body(b, f);
+            if let Some(u) = until {
+                cond(u, f);
+            }
+        }
+        StmtKind::While { cond: c, body: b } => {
+            cond(c, f);
+            body(b, f);
+        }
+        StmtKind::For(l) => {
+            if let Some(h) = &mut l.home {
+                addr(h, f);
+            }
+            expr(&mut l.from, f);
+            expr(&mut l.to, f);
+            body(&mut l.body, f);
+        }
+        StmtKind::Case {
+            selector,
+            arms,
+            otherwise,
+        } => {
+            expr(selector, f);
+            for a in arms.iter_mut() {
+                body(&mut a.body, f);
+            }
+            if let Some(o) = otherwise {
+                body(o, f);
+            }
+        }
+        StmtKind::Return
+        | StmtKind::Disable
+        | StmtKind::Enable
+        | StmtKind::Exit
+        | StmtKind::Next
+        | StmtKind::Label(_)
+        | StmtKind::Goto(_) => {}
+    }
+}
+
+// ---- a sequence ----
+
+/// An interpreter call being formed: its arguments in use order, the
+/// words after the `jsr`, the statements that must come before it (the
+/// functions' results stored into temporaries), and the first form used
+/// that the images do not show, if any.
 struct Seq {
     args: Vec<Arg>,
     words: Vec<u8>,
+    pre: Vec<Stmt>,
+    span: Span,
+    /// Whether a function's result may be stored before the sequence (a
+    /// statement; not a condition or an argument).
+    hoist: bool,
+    unseen: Option<&'static str>,
 }
 
 impl Seq {
-    fn new() -> Seq {
+    fn new(span: Span, hoist: bool) -> Seq {
         Seq {
             args: Vec::new(),
             words: Vec::new(),
+            pre: Vec::new(),
+            span,
+            hoist,
+            unseen: None,
         }
     }
 
@@ -129,24 +465,41 @@ impl Seq {
         });
     }
 
-    fn convert(&mut self, from: Prec, to: Prec) {
-        match (from, to) {
-            (Prec::S, Prec::D) => self.op(op::STOD),
-            (Prec::D, Prec::S) => self.op(op::DTOS),
-            _ => {}
-        }
+    fn value(&mut self, value: Expr) {
+        self.args.push(Arg::Value { value, slot: 4 });
     }
 
-    fn call(self) -> Call {
-        Call {
-            callee: Callee::Fpp {
-                entry: "FPP_$".into(),
-                words: self.words,
-            },
-            args: self.args,
-            pad: 0,
-            link: None,
+    /// A form the images do not show: the warning given when the sequence
+    /// is finished.
+    fn unseen(&mut self, what: &'static str) {
+        self.unseen.get_or_insert(what);
+    }
+
+    /// The statements before the call and the call, after the warning of
+    /// an unseen form.
+    fn finish(self) -> Res<(Vec<Stmt>, Call)> {
+        if let Some(what) = self.unseen {
+            best_effort(
+                self.span,
+                format!(
+                    "{what} (real arithmetic through the Pascal run time's floating point \
+                     interpreter, `jsr fpp_$`: a form the SR10.2 /com programs do not show; \
+                     codegen-patterns 8.9) is"
+                ),
+            )?;
         }
+        Ok((
+            self.pre,
+            Call {
+                callee: Callee::Fpp {
+                    entry: "FPP_$".into(),
+                    words: self.words,
+                },
+                args: self.args,
+                pad: 0,
+                link: None,
+            },
+        ))
     }
 }
 
@@ -164,110 +517,188 @@ fn real_var(p: &Program, e: &SExpr, prec: Prec) -> bool {
         && volatile_access(p, e).is_none()
 }
 
+/// A single's longword at `a`.
+fn bits(a: Addr) -> Expr {
+    Expr::Load {
+        addr: a,
+        ty: Scalar::unsigned(Width::Long),
+    }
+}
+
 /// Load `e` into the accumulator of precision `want`.
 fn load(p: &Program, s: &mut Seq, e: &SExpr, want: Prec) -> Res<()> {
+    match want {
+        Prec::S if prec_of(p, e.ty) == Some(Prec::D) && number(e).is_none() => {
+            d_load(p, s, e)?;
+            s.op(op::DTOS);
+            Ok(())
+        }
+        Prec::S => s_load(p, s, e),
+        Prec::D => d_load(p, s, e),
+    }
+}
+
+// ---- single precision ----
+
+/// A single operand that needs no computation: a constant (inline), a
+/// single variable (its value pushed).
+enum Form {
+    I(f64),
+    V(Addr),
+}
+
+fn s_simple(p: &Program, e: &SExpr) -> Res<Option<Form>> {
     if let Some(v) = number(e) {
-        s.op(op::D_LOAD_I);
-        s.imm(Prec::D, v);
-        s.convert(Prec::D, want);
-        return Ok(());
+        return Ok(Some(Form::I(v)));
+    }
+    if real_var(p, e, Prec::S) {
+        return Ok(Some(Form::V(addr_of(p, e)?)));
+    }
+    Ok(None)
+}
+
+/// The operand `f` taken by the `_v` or `_i` word of `w`.
+fn s_operand(s: &mut Seq, f: Form, w: [u16; 3]) {
+    match f {
+        Form::V(a) => {
+            s.value(bits(a));
+            s.op(w[0]);
+        }
+        Form::I(v) => {
+            s.op(w[2]);
+            s.imm(Prec::S, v);
+        }
+    }
+}
+
+/// A single function's result: stored into a temporary before the
+/// sequence (/com/lvolfs 0x88C8 `move.l D0,(-8,A6)`), whose address is
+/// returned; `None` where no statement can come before (a condition, an
+/// argument).
+fn s_hoist(p: &Program, s: &mut Seq, e: &SExpr) -> Res<Option<Addr>> {
+    if !s.hoist {
+        return Ok(None);
+    }
+    let value = value_of(p, e)?;
+    let t = pool_temp(4);
+    s.pre.push(Stmt {
+        kind: StmtKind::Store {
+            addr: t.clone(),
+            value,
+        },
+        span: e.span,
+    });
+    Ok(Some(t))
+}
+
+/// Load `e` (a single, an integer or a constant) into SA.
+fn s_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
+    match s_simple(p, e)? {
+        Some(Form::I(v)) => {
+            s.unseen("a real constant loaded first (`sload_i`, fpp_$eslc)");
+            s.op(op::S_LOAD_I);
+            s.imm(Prec::S, v);
+            return Ok(());
+        }
+        // /com/lst 0x92C6..0x92CA `move.l (40,A5),-(SP); jsr fpp_$eslv`.
+        Some(Form::V(a)) => {
+            s.value(bits(a));
+            s.op(op::S_LOAD_V);
+            return Ok(());
+        }
+        None => {}
     }
     let Some(q) = prec_of(p, e.ty) else {
         if !p.types.is_integer(e.ty) {
             return Err(unsupported(e.span, "this operand of real arithmetic is"));
         }
-        // An integer: its value as an integer32, converted.
-        s.args.push(Arg::Value {
-            value: convert(value_of(p, e)?, Scalar::signed(Width::Long)),
-            slot: 4,
-        });
-        s.op(match want {
-            Prec::S => op::S_FLT32_V,
-            Prec::D => op::D_FLT32_V,
+        // An integer: its value as a longword, converted unsigned
+        // (`sfltu32_v`) when it is unsigned (/com/lst 0x8944, 0x93D6;
+        // /com/db 0x24512), else signed (/com/lvolfs 0x8210, /com/prf
+        // 0xCAEA).
+        let unsigned = unsigned_operand(p, e);
+        let long = p.types.size(e.ty) >= 4;
+        if !long {
+            s.unseen("a 16- or 8-bit integer converted to a real");
+        }
+        let ty = if unsigned {
+            Scalar::unsigned(Width::Long)
+        } else {
+            Scalar::signed(Width::Long)
+        };
+        s.value(convert(value_of(p, e)?, ty));
+        s.op(if unsigned && long {
+            op::S_FLTU32_V
+        } else {
+            op::S_FLT32_V
         });
         return Ok(());
     };
-    if real_var(p, e, q) {
-        s.addr(addr_of(p, e)?, false);
-        s.op(match q {
-            Prec::S => op::S_LOAD_A,
-            Prec::D => op::D_LOAD_A,
-        });
-        s.convert(q, want);
-        return Ok(());
+    if q == Prec::D {
+        return load(p, s, e, Prec::S);
     }
     match &e.kind {
+        ExprKind::Call(_) => {
+            if let Some(t) = s_hoist(p, s, e)? {
+                s.addr(t, false);
+                s.op(op::S_LOAD_A);
+            } else {
+                // Its value pushed (`sload_v`; the DOMAIN C compiler's
+                // dbl_to_real returns its single in D0, reported: cc.m68k
+                // 0x0ACDC2, domain-c's gap 19).
+                s.unseen("a single function's result in a condition or an argument");
+                s.value(value_of(p, e)?);
+                s.op(op::S_LOAD_V);
+            }
+            Ok(())
+        }
+        ExprKind::Binary { op, lhs, rhs } => s_arith(p, s, *op, lhs, rhs),
         ExprKind::Unary {
             op: UnOp::Plus,
             operand,
-        } => load(p, s, operand, want),
+        } => s_load(p, s, operand),
         ExprKind::Unary {
             op: UnOp::Neg,
             operand,
         } => {
-            load(p, s, operand, q)?;
-            match q {
-                Prec::S => s.op(op::S_NEG),
-                // No double negation in the table: `0 - DA`.
-                Prec::D => {
-                    s.op(op::D_RSUB_I);
-                    s.imm(Prec::D, 0.0);
-                }
-            }
-            s.convert(q, want);
+            s.unseen("a negation");
+            s_load(p, s, operand)?;
+            s.op(op::S_NEG);
             Ok(())
         }
-        ExprKind::Binary { op, lhs, rhs } => {
-            arith(p, s, *op, lhs, rhs, q)?;
-            s.convert(q, want);
-            Ok(())
-        }
-        ExprKind::Builtin {
-            builtin: Builtin::Abs,
-            args,
-        } if q == Prec::S => {
-            load(p, s, &args[0], q)?;
-            s.op(op::S_ABS);
-            s.convert(q, want);
-            Ok(())
-        }
-        // No double `abs` in the table: `max(-x, x)`, x through a
-        // temporary (`drsub_i 0.0`, then `dmax_a`).
         ExprKind::Builtin {
             builtin: Builtin::Abs,
             args,
         } => {
-            let t = temp(p, s, &args[0], q)?;
-            load_temp(s, &t, q);
-            s.op(op::D_RSUB_I);
-            s.imm(Prec::D, 0.0);
-            s.addr(t, false);
-            s.op(0x0180);
-            s.convert(q, want);
+            s.unseen("`abs`");
+            s_load(p, s, &args[0])?;
+            s.op(op::S_ABS);
             Ok(())
         }
         ExprKind::Builtin {
             builtin: Builtin::Sqr,
             args,
         } => {
+            s.unseen("`sqr`");
             let x = &args[0];
-            let (mul_a, _) = arith_words(BinOp::Mul, q).expect("a multiply");
-            if real_var(p, x, q) {
-                load(p, s, x, q)?;
-                s.addr(addr_of(p, x)?, false);
-                s.op(mul_a);
-            } else {
-                let t = temp(p, s, x, q)?;
-                load_temp(s, &t, q);
-                s.addr(t, false);
-                s.op(mul_a);
+            match s_simple(p, x)? {
+                Some(f @ Form::V(_)) => {
+                    s_load(p, s, x)?;
+                    s_operand(s, f, s_words(BinOp::Mul).unwrap());
+                }
+                _ => {
+                    let t = s_temp(p, s, x)?;
+                    s.addr(t.clone(), false);
+                    s.op(op::S_LOAD_A);
+                    s.addr(t, false);
+                    s.op(s_words(BinOp::Mul).unwrap()[1]);
+                }
             }
-            s.convert(q, want);
             Ok(())
         }
         // The real functions: the argument loaded, then the function's
-        // word (fpp_ops.tsv: ssqrt/dsqrt, sexp/dexp, slog/dlog, ssin/dsin,
-        // scos/dcos, satan/datan).
+        // word (fpp_ops.tsv: ssqrt, sexp, slog, ssin, scos, satan).
+        // `sqrt`: /com/lst 0x9204.
         ExprKind::Builtin { builtin, args }
             if matches!(
                 builtin,
@@ -279,105 +710,249 @@ fn load(p: &Program, s: &mut Seq, e: &SExpr, want: Prec) -> Res<()> {
                     | Builtin::Arctan
             ) =>
         {
-            load(p, s, &args[0], q)?;
-            let (ws, wd) = match builtin {
-                Builtin::Sqrt => (0x00DC, 0x00E0),
-                Builtin::Exp => (0x00E4, 0x00E8),
-                Builtin::Ln => (0x00EC, 0x00F0),
-                Builtin::Sin => (0x00F4, 0x00F8),
-                Builtin::Cos => (0x00FC, 0x0100),
-                _ => (0x010C, 0x0110),
-            };
-            s.op(if q == Prec::S { ws } else { wd });
-            s.convert(q, want);
+            if *builtin != Builtin::Sqrt {
+                s.unseen("a real function other than `sqrt`");
+            }
+            s_load(p, s, &args[0])?;
+            s.op(match builtin {
+                Builtin::Sqrt => 0x00DC,
+                Builtin::Exp => 0x00E4,
+                Builtin::Ln => 0x00EC,
+                Builtin::Sin => 0x00F4,
+                Builtin::Cos => 0x00FC,
+                _ => 0x010C,
+            });
             Ok(())
         }
-        // A single function's result (in D0): popped as a value
-        // (`sload_v`).  The DOMAIN C compiler's dbl_to_real returns its
-        // single in D0 (reported: cc.m68k 0x0ACDC2; domain-c's gap 19).
-        ExprKind::Call(_) if q == Prec::S => {
-            s.args.push(Arg::Value {
-                value: value_of(p, e)?,
-                slot: 4,
-            });
+        // A volatile single variable: its value pushed.
+        _ if e.is_designator() => {
+            s.unseen("a volatile single variable");
+            s.value(value_of(p, e)?);
             s.op(op::S_LOAD_V);
-            s.convert(q, want);
-            Ok(())
-        }
-        // A double function's result (aarch64, in d0, read back into x0;
-        // `dpc-sema` `result_reg`): stored into a frame temporary as the
-        // argument is formed, then loaded from there (`dload_a`).
-        ExprKind::Call(_) if q == Prec::D && p.fp_args => {
-            s.args.push(Arg::Temp {
-                value: value_of(p, e)?,
-                offset: 0,
-                slot: p.pointer_size,
-            });
-            s.op(op::D_LOAD_A);
-            s.convert(q, want);
             Ok(())
         }
         _ => Err(unsupported(e.span, "this real expression is")),
     }
 }
 
-/// `x` computed into a new frame temporary of precision `q`, its address
-/// returned (`<s|d>store_a`, the address pushed for the store).
-fn temp(p: &Program, s: &mut Seq, x: &SExpr, q: Prec) -> Res<Addr> {
-    load(p, s, x, q)?;
-    let t = new_result_temp(match q {
-        Prec::S => 4,
-        Prec::D => 8,
-    });
+/// `x` (a single, an integer or a constant) computed into a new
+/// temporary, whose address is returned: a function's result stored
+/// before the sequence ([`s_hoist`]), anything else loaded and stored
+/// (`sstore_a`, /com/lst 0x89A6).
+fn s_temp(p: &Program, s: &mut Seq, x: &SExpr) -> Res<Addr> {
+    if matches!(x.kind, ExprKind::Call(_)) && prec_of(p, x.ty) == Some(Prec::S) {
+        if let Some(t) = s_hoist(p, s, x)? {
+            return Ok(t);
+        }
+    }
+    s_load(p, s, x)?;
+    let t = pool_temp(4);
     s.addr(t.clone(), true);
-    s.op(match q {
-        Prec::S => op::S_STORE_A,
-        Prec::D => op::D_STORE_A,
-    });
+    s.op(op::S_STORE_A);
     Ok(t)
 }
 
-/// Load the temporary `t` of precision `q`.
-fn load_temp(s: &mut Seq, t: &Addr, q: Prec) {
-    s.addr(t.clone(), false);
-    s.op(match q {
-        Prec::S => op::S_LOAD_A,
-        Prec::D => op::D_LOAD_A,
-    });
+/// `l op r` in SA (the order above).
+fn s_arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr) -> Res<()> {
+    let Some(w) = s_words(op) else {
+        return Err(unsupported(l.span, "this real operator is"));
+    };
+    if op == BinOp::Pow {
+        s.unseen("`**`");
+    }
+    if let Some(f) = s_simple(p, r)? {
+        s_load(p, s, l)?;
+        s_operand(s, f, w);
+        return Ok(());
+    }
+    if let Some(rw) = s_reversed(op) {
+        if let Some(f) = s_simple(p, l)? {
+            if matches!(f, Form::I(_)) {
+                s.unseen("a constant left operand of a computed right one");
+            }
+            s_load(p, s, r)?;
+            s_operand(s, f, rw);
+            return Ok(());
+        }
+    }
+    let t = s_temp(p, s, r)?;
+    s_load(p, s, l)?;
+    s.addr(t, false);
+    s.op(w[1]);
+    Ok(())
 }
 
-/// `l op r` in the accumulator of precision `q`.
-fn arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr, q: Prec) -> Res<()> {
-    let Some((w_a, w_i)) = arith_words(op, q) else {
+// ---- double precision ----
+
+/// Load `e` into DA (best effort but for a double variable or a single:
+/// the DOMAIN C compiler's forms).
+fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
+    if let Some(v) = number(e) {
+        s.unseen("a double constant");
+        s.op(op::D_LOAD_I);
+        s.imm(Prec::D, v);
+        return Ok(());
+    }
+    let Some(q) = prec_of(p, e.ty) else {
+        if !p.types.is_integer(e.ty) {
+            return Err(unsupported(e.span, "this operand of real arithmetic is"));
+        }
+        s.unseen("an integer converted to a double");
+        s.value(convert(value_of(p, e)?, Scalar::signed(Width::Long)));
+        s.op(op::D_FLT32_V);
+        return Ok(());
+    };
+    // A single widened: /com/prf 0xA87E `eslv; stod`.
+    if q == Prec::S {
+        s_load(p, s, e)?;
+        s.op(op::STOD);
+        return Ok(());
+    }
+    // /com/prf 0xBDD2 `pea (1368,A5); jsr fpp_$; dload_a`.
+    if real_var(p, e, Prec::D) {
+        s.addr(addr_of(p, e)?, false);
+        s.op(op::D_LOAD_A);
+        return Ok(());
+    }
+    s.unseen("double arithmetic");
+    match &e.kind {
+        ExprKind::Unary {
+            op: UnOp::Plus,
+            operand,
+        } => d_load(p, s, operand),
+        // No double negation in the table: `0 - DA`.
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => {
+            d_load(p, s, operand)?;
+            s.op(op::D_RSUB_I);
+            s.imm(Prec::D, 0.0);
+            Ok(())
+        }
+        ExprKind::Binary { op, lhs, rhs } => d_arith(p, s, *op, lhs, rhs),
+        // No double `abs` in the table: `max(-x, x)`, x through a
+        // temporary (`drsub_i 0.0`, then `dmax_a`).
+        ExprKind::Builtin {
+            builtin: Builtin::Abs,
+            args,
+        } => {
+            let t = d_temp(p, s, &args[0])?;
+            s.addr(t.clone(), false);
+            s.op(op::D_LOAD_A);
+            s.op(op::D_RSUB_I);
+            s.imm(Prec::D, 0.0);
+            s.addr(t, false);
+            s.op(0x0180);
+            Ok(())
+        }
+        ExprKind::Builtin {
+            builtin: Builtin::Sqr,
+            args,
+        } => {
+            let x = &args[0];
+            let (mul_a, _) = d_words(BinOp::Mul).expect("a multiply");
+            if real_var(p, x, Prec::D) {
+                d_load(p, s, x)?;
+                s.addr(addr_of(p, x)?, false);
+            } else {
+                let t = d_temp(p, s, x)?;
+                s.addr(t.clone(), false);
+                s.op(op::D_LOAD_A);
+                s.addr(t, false);
+            }
+            s.op(mul_a);
+            Ok(())
+        }
+        ExprKind::Builtin { builtin, args }
+            if matches!(
+                builtin,
+                Builtin::Sqrt
+                    | Builtin::Sin
+                    | Builtin::Cos
+                    | Builtin::Exp
+                    | Builtin::Ln
+                    | Builtin::Arctan
+            ) =>
+        {
+            d_load(p, s, &args[0])?;
+            s.op(match builtin {
+                Builtin::Sqrt => 0x00E0,
+                Builtin::Exp => 0x00E8,
+                Builtin::Ln => 0x00F0,
+                Builtin::Sin => 0x00F8,
+                Builtin::Cos => 0x0100,
+                _ => 0x0110,
+            });
+            Ok(())
+        }
+        // A double function's result (aarch64, in d0, read back into x0;
+        // `dpc-sema` `result_reg`): stored into a frame temporary as the
+        // argument is formed, then loaded from there (`dload_a`).
+        ExprKind::Call(_) if p.fp_args => {
+            s.args.push(Arg::Temp {
+                value: value_of(p, e)?,
+                offset: 0,
+                slot: p.pointer_size,
+            });
+            s.op(op::D_LOAD_A);
+            Ok(())
+        }
+        _ => Err(unsupported(e.span, "this real expression is")),
+    }
+}
+
+/// `x` computed in double into a new temporary, its address returned
+/// (`dstore_a`).
+fn d_temp(p: &Program, s: &mut Seq, x: &SExpr) -> Res<Addr> {
+    d_load(p, s, x)?;
+    let t = pool_temp(8);
+    s.addr(t.clone(), true);
+    s.op(op::D_STORE_A);
+    Ok(t)
+}
+
+/// `l op r` in DA: a double variable or a constant as the right operand,
+/// anything else through a temporary first.
+fn d_arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr) -> Res<()> {
+    let Some((w_a, w_i)) = d_words(op) else {
         return Err(unsupported(l.span, "this real operator is"));
     };
     if let Some(v) = number(r) {
-        load(p, s, l, q)?;
+        d_load(p, s, l)?;
         s.op(w_i);
-        s.imm(q, v);
-    } else if real_var(p, r, q) {
-        load(p, s, l, q)?;
+        s.imm(Prec::D, v);
+    } else if real_var(p, r, Prec::D) {
+        d_load(p, s, l)?;
         s.addr(addr_of(p, r)?, false);
         s.op(w_a);
     } else {
-        let t = temp(p, s, r, q)?;
-        load(p, s, l, q)?;
+        let t = d_temp(p, s, r)?;
+        d_load(p, s, l)?;
         s.addr(t, false);
         s.op(w_a);
     }
     Ok(())
 }
 
+// ---- the uses ----
+
+/// The statements before the sequence and the sequence's call.
+fn stmts(pre: Vec<Stmt>, call: Call, span: Span) -> Vec<Stmt> {
+    let mut out = pre;
+    out.push(Stmt {
+        kind: StmtKind::Call(call),
+        span,
+    });
+    out
+}
+
 /// `target := value` for a real target.
 pub(super) fn assign(p: &Program, st: &SStmt, target: &SExpr, value: &SExpr) -> Res<Vec<Stmt>> {
-    best_effort(
-        st.span,
-        "real arithmetic (the Pascal run time's floating point interpreter, `jsr FPP_$`; no \
-         kernel site) is",
-    )?;
     let q = prec_of(p, target.ty).expect("a real target");
     let dst = addr_of(p, target)?;
-    // A constant: its bits stored (the DOMAIN C compiler's ra_utils, `move.l
+    // A constant: its bits stored (/com/lst 0x8916 `clr.l (-184,A6)` for
+    // `per_file := 0.0`; the DOMAIN C compiler's ra_utils, `move.l
     // #0x3F800000` for a single 1.0, reported).
     if let Some(v) = number(value) {
         let stmts = match q {
@@ -411,29 +986,73 @@ pub(super) fn assign(p: &Program, st: &SStmt, target: &SExpr, value: &SExpr) -> 
             })
             .collect());
     }
-    let mut s = Seq::new();
+    // A variable of the target's precision: copied as its bytes (not
+    // seen).
+    if real_var(p, value, q) {
+        best_effort(
+            st.span,
+            "a real variable assigned to another of its precision (copied; not seen in the \
+             SR10.2 /com programs) is",
+        )?;
+        let src = addr_of(p, value)?;
+        return Ok(vec![Stmt {
+            kind: match q {
+                Prec::S => StmtKind::Store {
+                    addr: dst,
+                    value: bits(src),
+                },
+                Prec::D => StmtKind::Copy {
+                    dst,
+                    src,
+                    bytes: 8,
+                    chars: false,
+                },
+            },
+            span: st.span,
+        }]);
+    }
+    // Computed into a temporary, then copied (/com/lst 0x8948..0x894A
+    // `sstore_a_ret (-200,A6)`, `move.l (-200,A6),(4,A3)`; /com/prf
+    // 0xA882..0xA88C, a double, `dstore_a_ret (-12,A6)`, `lea
+    // (-12,A6),A0; move.l (A0)+,(1368,A5); move.l (A0)+,(1372,A5)`).
+    let mut s = Seq::new(st.span, true);
     load(p, &mut s, value, q)?;
-    s.addr(dst, true);
-    s.op(match q {
-        Prec::S => op::S_STORE_RET,
-        Prec::D => op::D_STORE_RET,
-    });
-    Ok(vec![Stmt {
-        kind: StmtKind::Call(s.call()),
+    let copy = match q {
+        Prec::S => {
+            let t = pool_temp(4);
+            s.addr(t.clone(), true);
+            s.op(op::S_STORE_RET);
+            StmtKind::Store {
+                addr: dst,
+                value: bits(t),
+            }
+        }
+        Prec::D => {
+            let t = pool_temp(8);
+            s.addr(t.clone(), true);
+            s.op(op::D_STORE_RET);
+            StmtKind::Copy {
+                dst,
+                src: t,
+                bytes: 8,
+                chars: false,
+            }
+        }
+    };
+    let (pre, call) = s.finish()?;
+    let mut out = stmts(pre, call, st.span);
+    out.push(Stmt {
+        kind: copy,
         span: st.span,
-    }])
+    });
+    Ok(out)
 }
 
 /// `trunc(x)` or `round(x)`: an integer32 in D0 (`<s|d>fix32`, after
-/// `<s|d>anint` for `round`).
+/// `<s|d>anint` for `round`: /com/prf 0xAAC0 `eslv; sanint; sfix32`).
 pub(super) fn fix(p: &Program, e: &SExpr, x: &SExpr, round: bool) -> Res<Expr> {
-    best_effort(
-        e.span,
-        "real arithmetic (the Pascal run time's floating point interpreter, `jsr FPP_$`; no \
-         kernel site) is",
-    )?;
     let q = prec_of(p, x.ty).unwrap_or(Prec::D);
-    let mut s = Seq::new();
+    let mut s = Seq::new(e.span, false);
     load(p, &mut s, x, q)?;
     if round {
         s.op(match q {
@@ -445,41 +1064,100 @@ pub(super) fn fix(p: &Program, e: &SExpr, x: &SExpr, round: bool) -> Res<Expr> {
         Prec::S => op::S_FIX32,
         Prec::D => op::D_FIX32,
     });
+    let (_, call) = s.finish()?;
     Ok(Expr::Call {
-        call: s.call(),
+        call,
         ty: Scalar::signed(Width::Long),
         reg: ResultClass::Data,
     })
 }
 
-/// `lhs rel rhs` with a real operand: the compare's sign in D0 against 0.
+/// `lhs rel rhs` with a real operand: the interpreter's compare or test,
+/// whose sign in D0 and the condition codes are compared with 0.  Against
+/// 0.0 in single: `stest` (/com/lst 0x92CA..0x92D2 `eslv; stest; ble`
+/// for `if cur[1] > 0.0`).
 pub(super) fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Cond> {
-    best_effort(
-        e.span,
-        "real arithmetic (the Pascal run time's floating point interpreter, `jsr FPP_$`; no \
-         kernel site) is",
-    )?;
-    let q = common(p, lhs.ty, rhs.ty);
-    let (w_a, w_i) = cmp_words(q);
-    let mut s = Seq::new();
-    if let Some(v) = number(rhs) {
-        load(p, &mut s, lhs, q)?;
-        s.op(w_i);
-        s.imm(q, v);
-    } else if real_var(p, rhs, q) {
-        load(p, &mut s, lhs, q)?;
-        s.addr(addr_of(p, rhs)?, false);
-        s.op(w_a);
-    } else {
-        let t = temp(p, &mut s, rhs, q)?;
-        load(p, &mut s, lhs, q)?;
-        s.addr(t, false);
-        s.op(w_a);
+    let q = common(p, lhs, rhs);
+    let mut s = Seq::new(e.span, false);
+    let mut rel = rel;
+    let swap = |r: Rel| match r {
+        Rel::Lt => Rel::Gt,
+        Rel::Gt => Rel::Lt,
+        Rel::Le => Rel::Ge,
+        Rel::Ge => Rel::Le,
+        r => r,
+    };
+    match q {
+        Prec::S if number(rhs) == Some(0.0) => {
+            load(p, &mut s, lhs, Prec::S)?;
+            s.op(op::S_TEST);
+        }
+        Prec::S if number(lhs) == Some(0.0) => {
+            s.unseen("a compare of 0.0 with a single");
+            load(p, &mut s, rhs, Prec::S)?;
+            s.op(op::S_TEST);
+            rel = swap(rel);
+        }
+        Prec::S => {
+            s.unseen("a compare of a single with anything but 0.0 (`scmp`)");
+            if prec_of(p, rhs.ty) != Some(Prec::D) {
+                if let Some(f) = s_simple(p, rhs)? {
+                    load(p, &mut s, lhs, Prec::S)?;
+                    s_operand(&mut s, f, S_CMP);
+                    return Ok(compared(s, rel)?);
+                }
+            }
+            if prec_of(p, lhs.ty) != Some(Prec::D) {
+                if let Some(f) = s_simple(p, lhs)? {
+                    load(p, &mut s, rhs, Prec::S)?;
+                    s_operand(&mut s, f, S_CMP);
+                    return Ok(compared(s, swap(rel))?);
+                }
+            }
+            let t = if prec_of(p, rhs.ty) == Some(Prec::D) {
+                load(p, &mut s, rhs, Prec::S)?;
+                let t = pool_temp(4);
+                s.addr(t.clone(), true);
+                s.op(op::S_STORE_A);
+                t
+            } else {
+                s_temp(p, &mut s, rhs)?
+            };
+            load(p, &mut s, lhs, Prec::S)?;
+            s.addr(t, false);
+            s.op(S_CMP[1]);
+        }
+        Prec::D => {
+            s.unseen("a compare in double (`dcmp`)");
+            if let Some(v) = number(rhs) {
+                load(p, &mut s, lhs, Prec::D)?;
+                s.op(0x00B8);
+                s.imm(Prec::D, v);
+            } else if real_var(p, rhs, Prec::D) {
+                load(p, &mut s, lhs, Prec::D)?;
+                s.addr(addr_of(p, rhs)?, false);
+                s.op(0x00B4);
+            } else {
+                let t = pool_temp(8);
+                load(p, &mut s, rhs, Prec::D)?;
+                s.addr(t.clone(), true);
+                s.op(op::D_STORE_A);
+                load(p, &mut s, lhs, Prec::D)?;
+                s.addr(t, false);
+                s.op(0x00B4);
+            }
+        }
     }
+    compared(s, rel)
+}
+
+/// The condition `sign rel 0` of a finished compare or test sequence.
+fn compared(s: Seq, rel: Rel) -> Res<Cond> {
+    let (_, call) = s.finish()?;
     Ok(Cond::Compare {
         op: rel,
         lhs: Expr::Call {
-            call: s.call(),
+            call,
             ty: Scalar::signed(Width::Long),
             reg: ResultClass::Data,
         },
@@ -492,12 +1170,17 @@ pub(super) fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr
 
 /// `f := value` in a function whose result is a single (in D0, its bits:
 /// `dpc_sema::conv::result_reg`): a constant's bits, a single variable's
-/// longword, or the value computed into a frame temporary first.
-pub(super) fn result(p: &Program, st: &SStmt, value: &SExpr, q: Prec) -> Res<Vec<Stmt>> {
-    best_effort(
-        st.span,
-        "a function result of type real (in D0, its bits; no kernel site) is",
-    )?;
+/// longword, or the value computed into a temporary, copied to the
+/// result's frame home `home` and read from there (/com/lvolfs `float`,
+/// 0x8204..0x821A: `sstore_a_ret (-12,A6)`, `move.l (-12,A6),(-8,A6)`,
+/// `move.l (-8,A6),D0`).
+pub(super) fn result(
+    p: &Program,
+    st: &SStmt,
+    value: &SExpr,
+    q: Prec,
+    home: Option<i32>,
+) -> Res<Vec<Stmt>> {
     // A single's bits in a longword; a double's in a quadword (aarch64
     // only, `dpc-sema` `result_reg`: the backend moves it to d0).
     let ty = match q {
@@ -509,6 +1192,10 @@ pub(super) fn result(p: &Program, st: &SStmt, value: &SExpr, q: Prec) -> Res<Vec
         span: st.span,
     };
     if let Some(v) = number(value) {
+        best_effort(
+            st.span,
+            "a function result of type real set to a constant (its bits in D0; not seen) is",
+        )?;
         let bits = match q {
             Prec::S => (v as f32).to_bits() as i64,
             Prec::D => v.to_bits() as i64,
@@ -516,27 +1203,45 @@ pub(super) fn result(p: &Program, st: &SStmt, value: &SExpr, q: Prec) -> Res<Vec
         return Ok(vec![set(Expr::Const { value: bits, ty })]);
     }
     if real_var(p, value, q) {
+        best_effort(
+            st.span,
+            "a function result of type real set to a variable (its bits in D0; not seen) is",
+        )?;
         return Ok(vec![set(Expr::Load {
             addr: addr_of(p, value)?,
             ty,
         })]);
     }
-    let mut s = Seq::new();
-    let t = temp(p, &mut s, value, q)?;
-    // The temporary's store ends the sequence: a `ret` word after it.
-    let last = s.words.len() - 2;
-    let ret = match q {
+    let mut s = Seq::new(st.span, true);
+    load(p, &mut s, value, q)?;
+    let t = pool_temp(match q {
+        Prec::S => 4,
+        Prec::D => 8,
+    });
+    s.addr(t.clone(), true);
+    s.op(match q {
         Prec::S => op::S_STORE_RET,
         Prec::D => op::D_STORE_RET,
-    };
-    s.words[last..].copy_from_slice(&ret.to_be_bytes());
-    Ok(vec![
-        Stmt {
-            kind: StmtKind::Call(s.call()),
-            span: st.span,
-        },
-        set(Expr::Load { addr: t, ty }),
-    ])
+    });
+    let (pre, call) = s.finish()?;
+    let mut out = stmts(pre, call, st.span);
+    match home {
+        Some(h) if q == Prec::S => {
+            out.push(Stmt {
+                kind: StmtKind::Store {
+                    addr: Addr::Frame(h),
+                    value: bits(t),
+                },
+                span: st.span,
+            });
+            out.push(set(Expr::Load {
+                addr: Addr::Frame(h),
+                ty,
+            }));
+        }
+        _ => out.push(set(Expr::Load { addr: t, ty })),
+    }
+    Ok(out)
 }
 
 /// A real argument passed by address to a real parameter of precision
@@ -545,19 +1250,15 @@ pub(super) fn result(p: &Program, st: &SStmt, value: &SExpr, q: Prec) -> Res<Vec
 /// temporary, whose address is passed ([`Arg::Call`]; the DOMAIN C
 /// compiler widens a single for an `in double` parameter with
 /// `FPP_$ESLV` into a temporary, reported: token.pas 0x073716; domain-c's
-/// gap 6).
+/// gap 6).  Not seen in the SR10.2 /com programs.
 pub(super) fn arg(p: &Program, x: &SExpr, q: Prec) -> Res<Option<Arg>> {
     if real_var(p, x, q) {
         return Ok(None);
     }
-    best_effort(
-        x.span,
-        "real arithmetic (the Pascal run time's floating point interpreter, `jsr FPP_$`; no \
-         kernel site) is",
-    )?;
-    let mut s = Seq::new();
+    let mut s = Seq::new(x.span, false);
+    s.unseen("a real computed for a by-address parameter");
     load(p, &mut s, x, q)?;
-    let t = new_result_temp(match q {
+    let t = pool_temp(match q {
         Prec::S => 4,
         Prec::D => 8,
     });
@@ -566,8 +1267,9 @@ pub(super) fn arg(p: &Program, x: &SExpr, q: Prec) -> Res<Option<Arg>> {
         Prec::S => op::S_STORE_RET,
         Prec::D => op::D_STORE_RET,
     });
+    let (_, call) = s.finish()?;
     Ok(Some(Arg::Call {
-        call: Box::new(s.call()),
+        call: Box::new(call),
         slot: 4,
     }))
 }

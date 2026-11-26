@@ -310,7 +310,8 @@ def run_test(spec, runner, trace=False):
     if trace:
         cmd.append('--trace')
     for name, addr in sorted(syms.items()):
-        if name.startswith('EXEC_$') or name in ('FPP_$', 'PAS_$WRITE', 'PAS_$WRITELN',
+        if name.startswith('EXEC_$') or name in ('FPP_$', 'FPP_$ESLA', 'FPP_$ESLV',
+                                                 'FPP_$ESLC', 'PAS_$WRITE', 'PAS_$WRITELN',
                                                  'PAS_$READ', 'PAS_$READLN'):
             cmd += ['--stub', '%s=%s' % (name, hex(addr))]
     for name, args, kind in spec.calls:

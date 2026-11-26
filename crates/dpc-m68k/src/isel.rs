@@ -273,6 +273,36 @@ fn imm(value: i64, w: Width) -> i64 {
 
 /// The condition code under which `a op b` holds after `cmp b,a` (or
 /// `cmpi #b,a`): signed or unsigned (MC68000 PRM, Table 3-19).
+/// The inline operand bytes after a floating point operation word
+/// (../source evidence/lib/syslib/fpp_ops.tsv, `inline_bytes`).
+fn fpp_inline(w: u16) -> usize {
+    match w {
+        0x0008 | 0x0014 | 0x0020 | 0x002C | 0x0038 | 0x0044 | 0x0050 | 0x011C | 0x0134 | 0x0144
+        | 0x0168 | 0x0174 | 0xFFAA => 4,
+        0x0078 | 0x0088 | 0x0090 | 0x0098 | 0x00A0 | 0x00A8 | 0x00B0 | 0x00B8 | 0x0124 | 0x014C
+        | 0x017C | 0x0184 | 0x018C | 0x0194 | 0x019C | 0x01A4 | 0x01AC | 0x01B4 | 0x01BC
+        | 0x0230 => 8,
+        0x01E0 | 0x01E8 | 0x01F0 | 0x01F8 | 0x0200 | 0x0208 | 0x0210 | 0x024C => 16,
+        _ => 0,
+    }
+}
+
+/// Whether a floating point sequence ends in a compare or a test, which
+/// set the condition codes as D0 (scmp, dcmp, stest: fpp_ops.tsv).
+fn fpp_sets_cc(words: &[u8]) -> bool {
+    let mut i = 0;
+    let mut last = None;
+    while i + 2 <= words.len() {
+        let w = u16::from_be_bytes([words[i], words[i + 1]]);
+        last = Some(w);
+        i += 2 + fpp_inline(w);
+    }
+    matches!(
+        last,
+        Some(0x0048 | 0x004C | 0x0050 | 0x00B4 | 0x00B8 | 0xFF34)
+    )
+}
+
 fn rel_cond(op: Rel, signed: bool) -> Cond {
     match (op, signed) {
         (Rel::Eq, _) => Cond::Eq,
@@ -13525,6 +13555,19 @@ impl Selector {
     /// `cmpi.l` (0xE1216E `cmpi.l #0x500,D7` after the same zero-extended
     /// word sum).  Not explained; `cmpi` is used here.
     fn compare(&mut self, op: Rel, lhs: &Expr, rhs: &Expr) -> Res<Cond> {
+        // A floating point compare or test against 0: the interpreter sets
+        // the condition codes as D0, branched on with no `tst` (/com/lst
+        // 0x92CA..0x92D2 `jsr fpp_$eslv; stest; ble`; FORTRAN's /com/dcalc
+        // 0x8604..0x860E `dcmp_a; bne`, the same back end;
+        // codegen-patterns 8.9).
+        if let (Expr::Call { call: c, .. }, Expr::Const { value: 0, .. }) = (lhs, rhs) {
+            if let Callee::Fpp { words, .. } = &c.callee {
+                if fpp_sets_cc(words) {
+                    self.call_value(c)?;
+                    return Ok(rel_cond(op, true));
+                }
+            }
+        }
         let ty = lhs.ty();
         let size = size_of(ty.width);
         let signed = ty.sign == Sign::Signed;
@@ -18031,15 +18074,11 @@ impl Selector {
         // the allocator (codegen-patterns 12.4 R3), and so may a value the
         // arguments read ([`held_through_calls`]).
         let start = self.out.len();
-        // The floating point interpreter writes D2-D5: the caller saves
-        // them around the call, before the operands' pushes (Apollo's
-        // compiled code "saves D2-D5 around its FPP calls", ../source
-        // evidence/lib/syslib/fpp.codegen.md, "The interpreter"; its form
-        // not surveyed: best effort, bead domain-pascal-338r).
+        // The floating point interpreter writes D2-D5: the routine saves
+        // them at entry, and holds nothing in them across the call
+        // (`regs::fpp_clobbers`, codegen-patterns 8.9).
         if matches!(c.callee, Callee::Fpp { .. }) {
-            self.out.push(Insn::MovemSave {
-                regs: crate::regs::fpp_clobbers(),
-            });
+            self.clobbered = self.clobbered.union(crate::regs::fpp_clobbers());
         }
         // A `for` index passed by address (to a value or `in` parameter,
         // [`Arg::Address::writable`] false): its register stored to the
@@ -18131,6 +18170,36 @@ impl Selector {
                         size: self.for_size(*o),
                         src: Ea::Reg(Reg::D(d)),
                         dst: Ea::Disp(*o, FP),
+                    });
+                }
+            }
+        }
+        // A floating point sequence whose first operand, pushed last, is
+        // an integer computed with a call: computed before the pushes,
+        // and pushed from its register (/com/lst fu_$list_tree
+        // 0x892A..0x893C `jsr m$miu$lll; addq.w #8,SP; pea (-200,A6);
+        // move.l (4,A3),-(SP); move.l D0,-(SP)` for `sq_files + nfiles *
+        // nfiles`; codegen-patterns 8.9).
+        let mut first_reg: Option<Ea> = None;
+        if matches!(c.callee, Callee::Fpp { .. }) && c.args.len() > 1 {
+            if let Some(Arg::Value { value, slot: 4 }) = c.args.first() {
+                if expr_has_call(value)
+                    && !c.args[1..].iter().any(|a| match a {
+                        Arg::Value { value, .. } | Arg::Temp { value, .. } => expr_has_call(value),
+                        Arg::Call { .. } => true,
+                        Arg::Address { addr, .. } => addr_has_call(addr),
+                    })
+                {
+                    let outer = std::mem::replace(&mut self.in_args, true);
+                    let temp = std::mem::replace(&mut self.in_temp, false);
+                    let called = self.called;
+                    let v = self.eval(value);
+                    self.in_args = outer;
+                    self.in_temp = temp;
+                    self.called = called;
+                    first_reg = Some(match v? {
+                        Val::Reg(r) => Ea::Reg(r),
+                        v => Ea::Reg(Reg::D(self.in_tmp(v, value.ty().width)?)),
                     });
                 }
             }
@@ -18282,6 +18351,32 @@ impl Selector {
                     continue;
                 }
             }
+            // A floating point operand pushed by value right after the
+            // same one: `move.l (SP),-(SP)` (/com/lst 0x91EC..0x91F0
+            // `move.l (40,A5),-(SP); move.l (SP),-(SP)` for `cur[1] *
+            // cur[1]`, and four more there; codegen-patterns 8.9).
+            if let (
+                Callee::Fpp { .. },
+                Arg::Value {
+                    value: v @ Expr::Load { addr, .. },
+                    slot: 4,
+                },
+                Some(Arg::Value {
+                    value: prev,
+                    slot: 4,
+                }),
+            ) = (&c.callee, a, c.args.get(k))
+            {
+                if v == prev && !matches!(addr, Addr::Volatile { .. }) {
+                    self.out.push(Insn::Move {
+                        size: Size::L,
+                        src: Ea::Ind(SP),
+                        dst: Ea::PreDec(SP),
+                    });
+                    k -= 1;
+                    continue;
+                }
+            }
             // A byte constant other than 0 and `true` is a word push
             // ([`Self::push`]), so it may merge with a word constant next
             // to it as `false` does; no such pair is in compiled code (the
@@ -18304,6 +18399,13 @@ impl Selector {
                     "a byte constant argument other than `true` and 0 next to a word or byte \
                      constant (merged into one longword push?) is",
                 )?;
+            }
+            if k == 1 {
+                if let Some(src) = first_reg.take() {
+                    self.push_from(Size::L, src);
+                    k -= 1;
+                    continue;
+                }
             }
             self.arg_pushes += 1;
             let pushed = self.push(a);
@@ -18386,9 +18488,25 @@ impl Selector {
             },
             Callee::Pointer(x) => Insn::Jsr(Ea::Ind(self.call_target(c, x)?)),
             // The floating point interpreter: `jsr`, its words after
-            // (below), D0-D5, A0, A1 written (`regs::is_fpp_call`; bead
-            // domain-pascal-338r).
-            Callee::Fpp { entry, .. } => Insn::Jsr(Ea::AbsL(entry.clone(), 0)),
+            // (below), D0-D5, A0, A1 written (`regs::is_fpp_call`).  A
+            // sequence that begins by loading SA enters at fpp_$esla
+            // (`sload_a`), fpp_$eslv (`sload_v`) or fpp_$eslc (`sload_i`,
+            // its single inline right after the `jsr`) instead, the word
+            // dropped (/com/lvolfs 0x88E4 `jsr fpp_$esla` with the words
+            // `smul_i`, `sdiv_a`, `sstore_a_ret`; /com/lst 0x92CA `jsr
+            // fpp_$eslv; stest`; codegen-patterns 8.9).  fpp_$eslc is
+            // imported by no SR10.2 /com program (best effort,
+            // `dpc-ir`'s `real.rs`).
+            Callee::Fpp { entry, words } => {
+                let first = words.get(..2).map(|w| u16::from_be_bytes([w[0], w[1]]));
+                let sym = match first {
+                    Some(0xFF8A) => format!("{entry}ESLA"),
+                    Some(0xFF6A) => format!("{entry}ESLV"),
+                    Some(0xFFAA) => format!("{entry}ESLC"),
+                    _ => entry.clone(),
+                };
+                Insn::Jsr(Ea::AbsL(sym, 0))
+            }
         };
         let fpp = matches!(&c.callee, Callee::Fpp { .. });
         // ref 5.5.8, p. 5-19: an `options(nosave)` callee does not
@@ -18406,22 +18524,17 @@ impl Selector {
         }
         self.out.push(insn);
         if let Callee::Fpp { words, .. } = &c.callee {
+            let folded = matches!(
+                words.get(..2),
+                Some([0xFF, 0x8A]) | Some([0xFF, 0x6A]) | Some([0xFF, 0xAA])
+            );
+            let words = if folded { &words[2..] } else { &words[..] };
             self.out.push(Insn::Words(
                 words
                     .chunks(2)
                     .map(|w| u16::from_be_bytes([w[0], *w.get(1).unwrap_or(&0)]))
                     .collect(),
             ));
-            // D2-D5 back, then the save popped (neither touches the
-            // condition codes or D0).
-            self.out.push(Insn::MovemRestoreInd {
-                regs: crate::regs::fpp_clobbers(),
-                base: SP,
-            });
-            self.out.push(Insn::Lea {
-                src: Ea::Disp(16, SP),
-                dst: SP,
-            });
         }
         self.call_stmts.push((start, self.out.len() - 1, self.span));
         // The block of another data section is loaded again after a call

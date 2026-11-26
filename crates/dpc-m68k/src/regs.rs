@@ -227,6 +227,13 @@ fn is_marith(ea: &Ea) -> bool {
     matches!(ea, Ea::AbsL(s, _) if s.starts_with("M$"))
 }
 
+/// Whether a call to `ea` enters the floating point interpreter
+/// (`dpc_ir::Callee::Fpp`: fpp_$, fpp_$esla, fpp_$eslv, fpp_$eslc), which
+/// writes D0-D5, A0 and A1 ([`fpp_clobbers`]).
+pub fn is_fpp_call(ea: &Ea) -> bool {
+    matches!(ea, Ea::AbsL(s, _) if s.starts_with("FPP_$"))
+}
+
 thread_local! {
     /// The `options(nosave)` routines of the unit being selected
     /// ([`NosaveScope`]).
@@ -278,9 +285,15 @@ pub fn is_nosave_call(ea: &Ea) -> bool {
 /// writes (ref 5.5.8, p. 5-19): D2-D7 and A2-A4.
 /// The callee-saved registers the floating point interpreter writes
 /// (`dpc_ir::Callee::Fpp`; ../source evidence/lib/syslib/fpp.codegen.md,
-/// "The interpreter": SA and DA in D3-D5, D0-D2 scratch): D2-D5, which
-/// the caller saves around the call (`isel.rs`, `call`; bead
-/// domain-pascal-338r), so that the call writes only D0, D1, A0 and A1.
+/// "The interpreter": SA and DA in D3-D5, D0-D2 scratch): D2-D5.  A
+/// routine that calls it saves them at entry with the others it uses, and
+/// holds no value in them across a call (codegen-patterns 8.9: /com/lvolfs
+/// `float` 0x81FC `movem.l D2-D6`, D2-D5 used by nothing else; /com/prf
+/// prf_dia.pas's set_page_w 0xBD9A and eight others `movem.l D2-D5/A5`;
+/// /lib/syslib cvfp_$e61 `movem.l d2-d5/a5`, ../source
+/// evidence/lib/syslib/lib_$cvfp_io_subs.codegen.md; no value held in
+/// D2-D5 across any call in /com/lst, /com/db's vol_$validate_vtoc or
+/// /com/prf, the values live across them in D6, D7 and A2-A4).
 pub fn fpp_clobbers() -> RegSet {
     RegSet::of(&[Reg::D(2), Reg::D(3), Reg::D(4), Reg::D(5)])
 }
@@ -346,6 +359,18 @@ pub fn access(insn: &Insn) -> Access {
             let all: Vec<Reg>;
             let clobbered: &[Reg] = if is_marith(ea) {
                 &[Reg::D(0), Reg::A(0)]
+            } else if is_fpp_call(ea) {
+                // D0-D5, A0, A1 ([`fpp_clobbers`]).
+                &[
+                    Reg::D(0),
+                    Reg::D(1),
+                    Reg::D(2),
+                    Reg::D(3),
+                    Reg::D(4),
+                    Reg::D(5),
+                    Reg::A(0),
+                    Reg::A(1),
+                ]
             } else if is_nosave_call(ea) {
                 // ref 5.5.8, p. 5-19: D0-D7 and A0-A4 ([`is_nosave_call`]).
                 all = ALLOC_D
