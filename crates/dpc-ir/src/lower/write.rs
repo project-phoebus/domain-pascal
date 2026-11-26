@@ -221,6 +221,17 @@ fn format(p: &Program, v: &SExpr, w: Option<&SExpr>, d: Option<&SExpr>) -> Res<F
     } else {
         0
     };
+    // The size field of a char or a character array: 0 in SR10.2 /com
+    // (Reported by ../source: help `move.w #3` for a string, `$0102` for a
+    // char; edsd `$43` and `$0142` with a width); 1 and 3 in the DOMAIN C
+    // compiler's (Pascal Rev 8.89, reported by domain-c: `$33`, `$0112`,
+    // `$73`, `$0152`), under `--rev889-format-words` (owner's
+    // orchestrator, 2026-11-26).
+    let size_code = if matches!(kind, KIND_CHAR | KIND_CHARS) && !p.rev889_format_words {
+        0
+    } else {
+        size_code
+    };
     Ok(Format {
         fmt: (default << 8) | (form << 6) | (size_code << 4) | kind,
         width: width_arg,

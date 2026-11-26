@@ -3462,10 +3462,12 @@ variables.  Each module's static data is a data segment, addressed off
     domain-c's Rev 8.89 scan: an integer without a width `pea; move.l;
     move.w #$0A31`).  In a program the files PAS_$OUTPUT and PAS_$INPUT
     come from their cells below A5, as other external variables do.
-    **Uncertain:** the format word's size field for chars and character
-    arrays (help: 0 in `$0102` and `3`; Rev 8.89 and `dpc`: 1 and 3,
-    `$0112`, `$0033`); Rev 8.89's reuse of the previous call's left-over
-    word as the pad is not modelled (held).
+    The format word's size field for chars and character arrays is 0
+    (help `$0102`, `3`; edsd `$0142`, `$43` with a width); the DOMAIN C
+    compiler's (Pascal Rev 8.89) 1 and 3 (`$0112`, `$33`) under the
+    per-unit `--rev889-format-words` (decided 2026-11-26).  Rev 8.89's
+    reuse of the previous call's left-over word as the pad is not
+    modelled (held).
   - **Main programs** (bead domain-pascal-vq0h; not kernel code, from
     SR10.2's /com, a survey of the binaries' `.text` and section
     headers).  A program is an exported routine whose procedures

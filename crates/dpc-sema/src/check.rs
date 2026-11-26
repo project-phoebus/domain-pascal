@@ -668,6 +668,7 @@ impl<'t> Checker<'t> {
             extern_cells: self.target.program_extern_cells(),
             module_extern_cells: false,
             fp_args: self.target.fp_arg_registers() > 0,
+            rev889_format_words: false,
             code_section: self.code_section,
             data_section: self.data_section,
             types,

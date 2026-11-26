@@ -79,6 +79,11 @@ pub struct Program {
     /// [`dpc_target::Target::fp_arg_registers`] is not 0: the target
     /// passes and returns reals in floating point registers.
     pub fp_args: bool,
+    /// The driver's `--rev889-format-words`: PAS_$WRITE/PAS_$READ format
+    /// words with the size field the DOMAIN C compiler (Pascal Rev 8.89)
+    /// gives chars (1) and character arrays (3); the default is SR10.2
+    /// /com's 0 for both (`dpc-ir` `lower/write.rs`).
+    pub rev889_format_words: bool,
 }
 
 impl Program {
