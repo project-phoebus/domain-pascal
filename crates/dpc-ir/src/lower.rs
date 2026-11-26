@@ -8631,6 +8631,12 @@ fn univ_const_type(
         Ok(p.types.builtins.integer32)
     } else if cs < fs && p.types.is_char(cty) && !fint {
         Ok(cty)
+    } else if cs == 1 && fs == 2 && p.types.is_boolean(cty) {
+        // A boolean for a 2-byte parameter: the word, `true` as -1
+        // (Reported by ../source: SR10.2 /com/tctl passes `true` and
+        // `false` to sio_$control's 2-byte `in val: univ sio_$value_t` as
+        // the cells 0xA722 `ffff` and 0xA724 `0000`).
+        Ok(p.types.builtins.integer16)
     } else if matches!(v, ConstValue::Nil) && cs < fs {
         // `nil` for a larger parameter: a cell of the pointer's own bytes,
         // zeros, as the integer 0 is (Reported by ../source: SR10.2

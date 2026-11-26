@@ -3943,6 +3943,39 @@ end;
     assert_eq!(cells[4].1, cells[0].1);
 }
 
+/// A boolean constant for a 2-byte `univ` parameter: the word, `true` as
+/// -1 (Reported by ../source: SR10.2 /com/tctl's cells 0xA722 `ffff`,
+/// 0xA724 `0000` for sio_$control's 2-byte `in val: univ sio_$value_t`).
+#[test]
+fn univ_boolean_for_a_2_byte_parameter() {
+    let m = lower_src(
+        "module m;
+type v = record case integer of 1: (b: boolean); 2: (i: integer) end;
+procedure q(in a: univ v; in b: univ v); extern;
+procedure p;
+begin
+  q(true, false);
+end;
+",
+    )
+    .unwrap();
+    let StmtKind::Call(c) = &func(&m, "P").body[0].kind else {
+        panic!()
+    };
+    let bytes: Vec<Vec<u8>> = c
+        .args
+        .iter()
+        .map(|a| match a {
+            Arg::Address {
+                addr: Addr::Const(k),
+                ..
+            } => k.bytes.clone(),
+            a => panic!("{a:?}"),
+        })
+        .collect();
+    assert_eq!(bytes, [vec![0xff, 0xff], vec![0, 0]]);
+}
+
 /// An integer constant for a 4-byte non-integer `univ` parameter (bead
 /// domain-pascal-45yc; ref 5.3.3 p. 5-11, 3.2.3 p. 3-5): an integer32
 /// cell, the value sign-extended, big-endian, keyed as integer32 (SAU5
