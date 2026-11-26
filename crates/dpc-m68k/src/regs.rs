@@ -788,6 +788,20 @@ impl Ord for RegKey {
     }
 }
 
+thread_local! {
+    /// Registers that may be live at a routine's entry with no value: the
+    /// program variables held in registers that the body assigns on some
+    /// path before a read but not on every path (`isel::statics`; /com/fst
+    /// holds `unit` in D2 though only the `-u` path assigns it).  Set by
+    /// the selector for the body it allocates ([`set_entry_live`]).
+    static ENTRY_LIVE: std::cell::RefCell<Vec<Reg>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Set [`ENTRY_LIVE`] (an empty list clears it).
+pub(crate) fn set_entry_live(regs: Vec<Reg>) {
+    ENTRY_LIVE.with(|e| *e.borrow_mut() = regs);
+}
+
 /// Assign a physical register to every virtual register of `insns` (see
 /// the module comment), rewrite them, and return the callee-saved
 /// registers the assignment uses.  `exit` is live at the end of the body
@@ -930,7 +944,7 @@ pub(crate) fn allocate_blame(
                     a0.uses.contains(&u)
                         || (live_out[0].contains(&RegKey(u)) && !a0.defs.contains(&u))
                 });
-                if at_entry {
+                if at_entry && !ENTRY_LIVE.with(|e| e.borrow().contains(&u)) {
                     return Err((format!("internal: {u} used before it is defined"), None));
                 }
                 order.push(u);

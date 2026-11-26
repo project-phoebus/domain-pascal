@@ -525,13 +525,24 @@ fn select_in_context(
         let keep: Vec<usize> = cands
             .iter()
             .zip(&all.body_statics.iter().filter_map(|b| b.local).collect::<Vec<_>>())
-            .filter(|&(_, l)| held.contains(l))
+            .filter(|&(&k, l)| held.contains(l) || statics::index_only(f, &f.body_statics[k]))
             .map(|(&k, _)| k)
             .collect();
-        if !keep.is_empty() {
-            let g = statics::hold(f, &keep);
+        let g = statics::hold(f, &keep);
+        // Every variable held must be a register local of the body as
+        // selected (the read-backs dropped as dead do not change that).
+        let taken = register_locals(&g);
+        let consistent = f
+            .body_statics
+            .iter()
+            .zip(&g.body_statics)
+            .filter(|(b, _)| !statics::index_only(f, b))
+            .filter_map(|(_, b)| b.local)
+            .all(|l| taken.iter().any(|&(o, _)| o == l));
+        if !keep.is_empty() && consistent {
             let saved = dpc_syntax::diag::take_best_effort();
             let got = select_plain(&g, sched, overlays, merge, cpu);
+            crate::regs::set_entry_live(Vec::new());
             if got.is_err() {
                 dpc_syntax::diag::take_best_effort();
             }
@@ -1303,6 +1314,13 @@ fn select_body_once(
             s.held_statics.push((b.home, l, size_of(b.ty.width), assigned));
         }
     }
+    crate::regs::set_entry_live(
+        s.webs
+            .iter()
+            .filter(|&&(o, _)| statics::held_at(f, o).is_some())
+            .map(|&(_, d)| Reg::D(d))
+            .collect(),
+    );
     s.ptr_locals = loop_pointer_locals(f, &s.reg_locals)
         .into_iter()
         .map(|o| (o, None))

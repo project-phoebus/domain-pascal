@@ -49,7 +49,11 @@ pub(super) fn candidates(f: &Function) -> Vec<usize> {
     if labels {
         return Vec::new();
     }
-    let shape: Vec<bool> = f.body_statics.iter().map(|b| plain_refs(f, b)).collect();
+    let shape: Vec<bool> = f
+        .body_statics
+        .iter()
+        .map(|b| plain_refs(f, b) || index_only(f, b))
+        .collect();
     let homes: Vec<(i32, bool)> = f
         .body_statics
         .iter()
@@ -102,7 +106,90 @@ pub(super) fn hold(f: &Function, keep: &[usize]) -> Function {
             }
         });
     }
+    // A variable used only as a `for` index ([`index_only`]): the loop's
+    // own index, as a local's ([`dpc_ir::ForLoop::home`] `None`).
+    fn index_loops(body: &mut [Stmt], held: &[(i32, dpc_ir::Scalar)]) {
+        for st in body {
+            match &mut st.kind {
+                StmtKind::For(l) => {
+                    if let Some(Addr::Frame(o)) = l.home {
+                        if let Some(&(_, ty)) = held.iter().find(|&&(x, _)| x == o) {
+                            l.home = None;
+                            l.index = ValueParam { offset: o, ty };
+                        }
+                    }
+                    index_loops(&mut l.body, held);
+                }
+                StmtKind::If { then_, else_, .. } => {
+                    index_loops(then_, held);
+                    index_loops(else_, held);
+                }
+                StmtKind::While { body, .. } | StmtKind::Repeat { body, .. } => {
+                    index_loops(body, held)
+                }
+                StmtKind::Case {
+                    arms, otherwise, ..
+                } => {
+                    for a in arms {
+                        index_loops(&mut a.body, held);
+                    }
+                    if let Some(o) = otherwise {
+                        index_loops(o, held);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let held: Vec<(i32, dpc_ir::Scalar)> = g
+        .body_statics
+        .iter()
+        .filter_map(|b| b.local.map(|l| (l, b.ty)))
+        .collect();
+    index_loops(&mut g.body, &held);
+    drop_dead_reloads(&mut g);
     g
+}
+
+/// Whether `b` is only a `for` loop's index: the home of one or more
+/// loops (ref p. 4-89: an index of another scope is kept in memory,
+/// [`dpc_ir::ForLoop::home`]) and otherwise only read, whole, inside
+/// those loops' bodies.  Apollo holds such a variable as the loop's own
+/// register, as it does a local index (Reported, /com: fst `i` D4 and `j`
+/// D0, rldev `unit` D2, lopstr `strid` D3; ../source's probe g6.pas).
+pub(super) fn index_only(f: &Function, b: &BodyStatic) -> bool {
+    let n = b.ty.bytes() as i32;
+    let covers = |o: i32| b.home <= o && o < b.home + n;
+    let mut total = 0;
+    walk(&f.body, &mut |node| {
+        if let Node::Addr(Addr::Static(o)) = node {
+            if covers(*o) {
+                total += 1;
+            }
+        }
+    });
+    let mut ok = 0;
+    let mut loops = 0;
+    dpc_ir::visit_stmts(&f.body, &mut |st| {
+        if let StmtKind::For(l) = &st.kind {
+            if l.home == Some(Addr::Static(b.home)) && l.index.ty.width == b.ty.width {
+                loops += 1;
+                ok += 1;
+                walk(&l.body, &mut |node| {
+                    if let Node::Expr(Expr::Load {
+                        addr: Addr::Static(o),
+                        ty,
+                    }) = node
+                    {
+                        if *o == b.home && ty.width == b.ty.width {
+                            ok += 1;
+                        }
+                    }
+                });
+            }
+        }
+    });
+    loops > 0 && total == ok
 }
 
 /// The held variable whose pseudo local is at `o`, if any.
@@ -168,8 +255,12 @@ fn plain_refs(f: &Function, b: &BodyStatic) -> bool {
     total > 0 && total == plain
 }
 
-/// Whether each candidate has a value in its register before each read,
-/// statement by statement in execution order.  A bit per candidate.
+/// Whether each candidate is assigned on some path before each read
+/// (Apollo holds /com/fst's `unit`, assigned only on the `-u` path and
+/// read under another test of that option; a read that no assignment
+/// precedes on any path, which may want the variable's initial value, is
+/// not seen held), statement by statement in execution order.  A bit per
+/// candidate.
 struct Flow<'a> {
     /// Each candidate's home and whether the body assigns it (then a call
     /// taking its address stores the register first, which reads it).
@@ -255,12 +346,11 @@ impl Flow<'_> {
             }
             StmtKind::If { cond, then_, else_ } => {
                 let d = self.use_(self.cond(cond), d);
-                self.stmts(then_, d) & self.stmts(else_, d)
+                self.stmts(then_, d) | self.stmts(else_, d)
             }
             StmtKind::While { cond, body } => {
                 let d = self.use_(self.cond(cond), d);
-                self.stmts(body, d);
-                d
+                d | self.stmts(body, d)
             }
             StmtKind::Repeat { body, until } => {
                 let after = self.stmts(body, d);
@@ -274,21 +364,22 @@ impl Flow<'_> {
                     Some(u) => self.use_(self.cond(u), at),
                     None => at,
                 };
-                if jumps {
-                    d
-                } else {
-                    at
-                }
+                at | after
             }
             StmtKind::For(l) => {
                 let d = self.use_(self.expr(&l.from), d);
                 let d = self.use_(self.expr(&l.to), d);
-                if let Some(h) = &l.home {
-                    let x = self.addr(h);
-                    self.use_(x, d);
-                }
-                self.stmts(&l.body, d);
-                d
+                // A held index has its value in the body (the loop's own
+                // register).
+                let inner = match &l.home {
+                    Some(Addr::Static(o)) => d | self.bit(*o),
+                    Some(h) => {
+                        let x = self.addr(h);
+                        self.use_(x, d)
+                    }
+                    None => d,
+                };
+                d | self.stmts(&l.body, inner)
             }
             StmtKind::Case {
                 selector,
@@ -301,7 +392,7 @@ impl Flow<'_> {
                     None => d,
                 };
                 for a in arms {
-                    out &= self.stmts(&a.body, d);
+                    out |= self.stmts(&a.body, d);
                 }
                 out
             }
@@ -322,5 +413,243 @@ impl Flow<'_> {
         let (mut reads, mut writes) = (0, 0);
         super::walk_addr(a, &mut |n| self.node(n, &mut reads, &mut writes));
         (reads, writes)
+    }
+}
+
+/// Clear [`Arg::Address::writable`] on the arguments of the held
+/// variables of `g` ([`hold`]) whose value the body does not read again
+/// before assigning it, so [`super::Selector::call`] does not read the
+/// register back: /com/args reads `arg_len` back into D2 after
+/// `cl_$get_arg` (0x82C6, read by the loop body) but not after the
+/// `cl_$get_flag` before the loop (0x8246), whose value the loop test's
+/// call writes again.  A backward liveness over the statements; `exit`,
+/// `next`, `return` and labels keep every variable live.
+pub(super) fn drop_dead_reloads(g: &mut Function) {
+    let held: Vec<(i32, i32)> = g
+        .body_statics
+        .iter()
+        .filter_map(|b| b.local.map(|l| (b.home, l)))
+        .collect();
+    if held.is_empty() {
+        return;
+    }
+    // The variables the body assigns: a call taking one's address stores
+    // the register first, a read of it ([`super::Selector::call`]).
+    let mut assigned = 0u64;
+    dpc_ir::visit_stmts(&g.body, &mut |st| {
+        if let StmtKind::Store {
+            addr: Addr::Frame(o),
+            ..
+        } = &st.kind
+        {
+            if let Some(k) = held.iter().position(|&(_, l)| l == *o) {
+                assigned |= 1 << k;
+            }
+        }
+    });
+    let mut live = Live {
+        held: &held,
+        assigned,
+        dead: Vec::new(),
+    };
+    live.stmts(&g.body, 0);
+    let dead = live.dead;
+    if dead.is_empty() {
+        return;
+    }
+    for st in &mut g.body {
+        dpc_ir::stmt_calls_mut(st, &mut |c| {
+            let key = c as *const dpc_ir::Call;
+            for a in &mut c.args {
+                if let Arg::Address {
+                    addr: Addr::Static(h),
+                    writable,
+                    ..
+                } = a
+                {
+                    if dead.contains(&(key, *h)) {
+                        *writable = false;
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// The backward liveness of [`drop_dead_reloads`]: a bit per held variable.
+struct Live<'a> {
+    /// Home and pseudo local of each held variable.
+    held: &'a [(i32, i32)],
+    /// The held variables the body assigns.
+    assigned: u64,
+    /// The calls (by address) and homes whose read-back is dead.
+    dead: Vec<(*const dpc_ir::Call, i32)>,
+}
+
+const ALL: u64 = u64::MAX;
+
+/// A call, by address, and the held variables' homes it may write.
+type CallWrites = (*const dpc_ir::Call, Vec<i32>);
+
+impl Live<'_> {
+    fn bit_local(&self, o: i32) -> u64 {
+        self.held
+            .iter()
+            .position(|&(_, l)| l == o)
+            .map_or(0, |k| 1 << k)
+    }
+
+    fn bit_home(&self, o: i32) -> u64 {
+        self.held
+            .iter()
+            .position(|&(h, _)| h == o)
+            .map_or(0, |k| 1 << k)
+    }
+
+    /// What a part of a statement reads (its loads, and the store before
+    /// a call taking an address, which reads the register) and what its
+    /// calls write, with each call (by address) and the homes it may write.
+    fn part(&self, visit: &mut dyn FnMut(&mut dyn FnMut(Node))) -> (u64, u64, Vec<CallWrites>) {
+        let (mut reads, mut writes) = (0, 0);
+        let mut calls: Vec<CallWrites> = Vec::new();
+        visit(&mut |n| match n {
+            Node::Expr(Expr::Load {
+                addr: Addr::Frame(o),
+                ..
+            }) => reads |= self.bit_local(*o),
+            Node::Call(c) => {
+                let mut homes = Vec::new();
+                for a in &c.args {
+                    if let Arg::Address {
+                        addr: Addr::Static(h),
+                        writable,
+                        ..
+                    } = a
+                    {
+                        let k = self.bit_home(*h);
+                        reads |= k & self.assigned;
+                        if *writable && k != 0 {
+                            writes |= k;
+                            homes.push(*h);
+                        }
+                    }
+                }
+                calls.push((c as *const _, homes));
+            }
+            _ => {}
+        });
+        (reads, writes, calls)
+    }
+
+    /// Record the read-backs of `calls` dead where `after` lacks them.
+    fn mark(&mut self, calls: &[CallWrites], after: u64) {
+        for (c, homes) in calls {
+            for &h in homes {
+                if after & self.bit_home(h) == 0 {
+                    self.dead.push((*c, h));
+                }
+            }
+        }
+    }
+
+    fn stmts(&mut self, body: &[Stmt], mut out: u64) -> u64 {
+        for s in body.iter().rev() {
+            out = self.stmt(s, out);
+        }
+        out
+    }
+
+    /// A loop's live-in: `f(head_in)` gives the head's live-in from the
+    /// live-in of the loop's start; iterated to a fixed point.
+    fn fix(&mut self, mut f: impl FnMut(&mut Self, u64) -> u64) -> u64 {
+        let mut x = 0;
+        for _ in 0..66 {
+            let n = f(self, x);
+            if n == x {
+                break;
+            }
+            x = n;
+        }
+        x
+    }
+
+    fn stmt(&mut self, s: &Stmt, out: u64) -> u64 {
+        match &s.kind {
+            StmtKind::Store {
+                addr: Addr::Frame(o),
+                value,
+            } if self.bit_local(*o) != 0 => {
+                let (r, _, calls) = self.part(&mut |v| super::walk_expr(value, v));
+                let after = (out & !self.bit_local(*o)) | r;
+                self.mark(&calls, after);
+                after
+            }
+            StmtKind::If { cond, then_, else_ } => {
+                let t = self.stmts(then_, out);
+                let e = self.stmts(else_, out);
+                let (r, w, calls) = self.part(&mut |v| super::walk_cond(cond, v));
+                self.mark(&calls, t | e | r);
+                ((t | e) & !w) | r
+            }
+            StmtKind::While { cond, body } => {
+                let (r, w, calls) = self.part(&mut |v| super::walk_cond(cond, v));
+                let head = self.fix(|me, head| {
+                    let body_in = me.stmts(body, head);
+                    (((body_in | out) & !w) | r) | head
+                });
+                let body_in = self.stmts(body, head);
+                self.mark(&calls, body_in | out | r);
+                head
+            }
+            StmtKind::Repeat { body, until } => {
+                let (r, w, calls) = match until {
+                    Some(u) => self.part(&mut |v| super::walk_cond(u, v)),
+                    None => (0, 0, Vec::new()),
+                };
+                let start = self.fix(|me, start| {
+                    let until_in = ((out | start) & !w) | r;
+                    me.stmts(body, until_in) | start
+                });
+                self.mark(&calls, out | start | r);
+                let until_in = ((out | start) & !w) | r;
+                self.stmts(body, until_in);
+                start
+            }
+            StmtKind::For(l) => {
+                let start = self.fix(|me, start| me.stmts(&l.body, start | out) | start);
+                let (r, _, calls) = self.part(&mut |v| {
+                    super::walk_expr(&l.from, v);
+                    super::walk_expr(&l.to, v);
+                });
+                self.mark(&calls, start | out | r);
+                start | out | r
+            }
+            StmtKind::Case {
+                selector,
+                arms,
+                otherwise,
+            } => {
+                let mut acc = match otherwise {
+                    Some(o) => self.stmts(o, out),
+                    None => out,
+                };
+                for a in arms {
+                    acc |= self.stmts(&a.body, out);
+                }
+                let (r, w, calls) = self.part(&mut |v| super::walk_expr(selector, v));
+                self.mark(&calls, acc | r);
+                (acc & !w) | r
+            }
+            StmtKind::Exit
+            | StmtKind::Next
+            | StmtKind::Return
+            | StmtKind::Label(_)
+            | StmtKind::Goto(_) => ALL,
+            _ => {
+                let (r, w, calls) = self.part(&mut |v| walk(std::slice::from_ref(s), v));
+                self.mark(&calls, out | r);
+                (out & !w) | r
+            }
+        }
     }
 }

@@ -130,7 +130,7 @@ rts
 .globl BH_A_$UDIVC
 BH_A_$UDIVC:
 link.w %fp,#-4
-movem.l %d2-%d3,-(%sp)
+movem.l %d2-%d4,-(%sp)
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
 clr.l %d0
@@ -142,9 +142,9 @@ move.l %d1,-(%sp)
 move.l %d0,-(%sp)
 jsr (M$DIU$LLL).l
 addq.w #8,%sp
-move.w %d0,(-2,%fp)
+move.w %d0,%d4
 clr.l %d0
-move.w (-2,%fp),%d0
+move.w %d4,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
@@ -157,12 +157,12 @@ move.l %d1,-(%sp)
 move.l %d0,-(%sp)
 jsr (M$OIS$LLL).l
 addq.w #8,%sp
-move.w %d0,(-2,%fp)
+move.w %d0,%d4
 clr.l %d0
-move.w (-2,%fp),%d0
+move.w %d4,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0xc,%fp),%d2-%d3
+movem.l (-0x10,%fp),%d2-%d4
 unlk %fp
 rts
 .globl BH_A_$DIVP
@@ -196,43 +196,42 @@ rts
 .globl BH_A_$UMAX
 BH_A_$UMAX:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
-moveq #0x21,%d1
-cmp.w %d0,%d1
+moveq #0x21,%d2
+cmp.w %d0,%d2
 bhi.s 1f
-move.w %d0,%d1
+move.w %d0,%d2
 1:
-move.w %d1,(-2,%fp)
 clr.l %d0
-move.w %d1,%d0
+move.w %d2,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl BH_A_$UMAX2
 BH_A_$UMAX2:
 link.w %fp,#-4
-move.l %d2,-(%sp)
+movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d0
-move.w %d2,%d1
-cmp.w %d0,%d1
+move.w %d2,%d3
+cmp.w %d0,%d3
 bhi.s 1f
-move.w %d0,%d1
+move.w %d0,%d3
 1:
-move.w %d1,(-2,%fp)
 clr.l %d0
-move.w %d1,%d0
+move.w %d3,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-move.w %d2,%d0
-move.w %d0,(-2,%fp)
+move.w %d2,%d3
 clr.l %d0
-move.w (-2,%fp),%d0
+move.w %d3,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-8,%fp),%d2
+movem.l (-0xc,%fp),%d2-%d3
 unlk %fp
 rts
 .globl BH_A_$ORX

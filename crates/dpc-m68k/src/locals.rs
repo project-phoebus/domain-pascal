@@ -266,16 +266,27 @@ impl Walk<'_> {
             match a {
                 Arg::Value { value, .. } | Arg::Temp { value, .. } => {
                     let mut v = value;
-                    while let Expr::Convert { value: x, .. } = v {
+                    // Pushed as it is, or narrowed (its low bytes read in
+                    // place: MMAP_$FREE_PAGES 0xE0CF2C `move.w (-0x12,A6)`
+                    // of a longword local at -0x14).  Not widened: that
+                    // takes a register (`ext.l`, `clr.l`), and the image
+                    // then holds the variable (/com/args `arg_len` in D2,
+                    // `move.w D2,D0; ext.l D0` for `stream_$put_rec`; on
+                    // the kernel's locals, tools/regalloc_check.py: 3 more
+                    // agree on SAU2 and on SAU9, none fewer).
+                    let mut widened = false;
+                    while let Expr::Convert { value: x, ty, .. } = v {
+                        widened |= x.ty().width.bytes() < ty.width.bytes();
                         v = x;
                     }
-                    self.whole = matches!(
-                        v,
-                        Expr::Load {
-                            addr: Addr::Frame(_),
-                            ..
-                        }
-                    );
+                    self.whole = !widened
+                        && matches!(
+                            v,
+                            Expr::Load {
+                                addr: Addr::Frame(_),
+                                ..
+                            }
+                        );
                     self.expr(v);
                     self.whole = false;
                 }

@@ -16337,13 +16337,28 @@ call while it is live).
 - In /com/crd a variable that the nested `ck` reads (`abort`) stays in
   memory while `open`, which `ck` does not read, is in D2 (source's
   report).
+- *A `for` index* that is only that (read only inside its loops) is the
+  loop's own register, as a local index is (Reported: /com/fst `i` D4,
+  `j` D0, rldev `unit` D2, lopstr `strid` D3; bead domain-pascal-46wh).
+- *Assigned on one path only* before a read, held all the same (Reported:
+  /com/fst's `unit` D2, assigned only for `-u` and read under another test
+  of it); `dpc` keeps in memory a variable that no assignment precedes on
+  any path to a read (its initial value is not seen loaded).
+- *Read back only where read again:* /com/args reads `arg_len` back into
+  D2 after `cl_$get_arg` (0x82C6, the loop body reads it) but not after
+  `cl_$get_flag` (0x8246), whose value the loop's test overwrites; `dpc`
+  drops a read-back that a backward liveness finds dead.
+- *A widened read is a read:* an argument that widens the variable takes a
+  register (`move.w D2,D0; ext.l D0`, /com/args), so it does not count as
+  pushed as it is; for locals too (`crate::locals`): on the kernel's
+  locals (`tools/regalloc_check.py`) 3 more agree on SAU2 and on SAU9,
+  none fewer.  A narrowed one still does (MMAP_$FREE_PAGES 0xE0CF2C
+  pushes a longword local's low word from its slot).
 - Not seen, so kept in memory by `dpc`: a `define`d program variable (none
-  in /com), one read before the body gives it a value on some path (its
-  initial value would have to be loaded), and every candidate of a body
-  with labels.  Whether a variable assigned since its last store is stored
-  again for a second call, and whether an `out` parameter is stored
-  first, is not distinguished (dpc stores before every such call once the
-  body assigns it anywhere).
+  in /com), and every candidate of a body with labels.  Whether a variable
+  assigned since its last store is stored again for a second call, and
+  whether an `out` parameter is stored first, is not distinguished (dpc
+  stores before every such call once the body assigns it anywhere).
 - *Register numbers:* dlf's order (D2 `list`, D3 `abort`, D4 `name_len`,
   D5 `kind`, D6 `sev`) is neither declaration nor first-use order; `dpc`
   gives D4 to `sev` and D6 to `name_len` (12.4 R1a, colouring order

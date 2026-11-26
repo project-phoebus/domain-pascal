@@ -2,10 +2,12 @@
 .globl BE_L_ARGS_$VARS
 BE_L_ARGS_$VARS:
 link.w %fp,#-0xc
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.l (0xa,%fp),%d1
-move.w %d0,(-2,%fp)
+move.w %d0,%d2
 move.l %d1,(-8,%fp)
+move.w %d2,%d0
 ext.l %d0
 move.l %d0,(-0xc,%fp)
 pea (-0xc,%fp)
@@ -13,6 +15,7 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
+move.l (-0x10,%fp),%d2
 unlk %fp
 rts
 .globl BE_L_ARGS_$EXPRS
