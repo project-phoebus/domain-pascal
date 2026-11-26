@@ -233,13 +233,6 @@ fn unsupported_control_flow() {
     let cases: &[(&str, &str)] = &[
         (
             "begin
-  r := 1;
-  if w = 0 then begin r := 0; return end;
-end;",
-            "a `return` at the end of an `if` part that ends the routine",
-        ),
-        (
-            "begin
   return;
   r := 1;
 end;",
@@ -785,17 +778,31 @@ end;
             "1:",
         ]
     );
-    // At the end of the routine it would branch to the next instruction
-    // (or be left out): not known.
-    let e = error(
+    // At the end of the routine the `return` is nothing: the `else` part
+    // is called and the `then` part's branch reaches the epilogue
+    // (Reported by ../source: SR10.2 /com/siotf xmit_eot 0x984E `tst.b
+    // (3090,A5); bpl.s <epilogue>; bsr.w abort`, Apollo's source `if
+    // abort_on_error then abort else return;`).
+    let b = body(
         "procedure t; internal;
 begin
   r := 1;
-  if w <> 0 then return;
+  if b then ext_$p(2) else return;
 end;
 ",
     );
-    assert!(e.contains("a `return` at the end of an `if` part"), "{e}");
+    assert_eq!(
+        b,
+        [
+            "move.w\t#1,(R).l",
+            "tst.b\t(B).l",
+            "bpl.s\t1f",
+            "subq.l\t#2,%sp",
+            "move.w\t#2,-(%sp)",
+            "jsr\t(EXT_$P).l",
+            "1:",
+        ]
+    );
 }
 
 /// A stepped pointer (codegen-patterns 7.4) formed once from a pointer

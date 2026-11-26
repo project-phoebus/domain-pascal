@@ -9853,6 +9853,17 @@ impl Selector {
                     self.fill(start, *count, value)?;
                     self.wrote(start, count * value.ty().bytes());
                 }
+                // An `else return` that ends the routine is no `else`
+                // part: the `then` part runs into the epilogue
+                // (Reported by ../source: SR10.2 /com/siotf xmit_eot
+                // 0x984E `tst.b (3090,A5); bpl.s <epilogue>; bsr.w
+                // abort`, no `bra`).
+                StmtKind::If { cond, then_, else_ }
+                    if next.end
+                        && matches!(&else_[..], [Stmt { kind: StmtKind::Return, .. }]) =>
+                {
+                    self.if_(f, cond, then_, &[], next)?
+                }
                 StmtKind::If { cond, then_, else_ } => self.if_(f, cond, then_, else_, next)?,
                 StmtKind::Repeat { body, until } => {
                     if until.is_none() && !exits_loop(body) && !reached_after_jump(rest) {
@@ -9933,16 +9944,13 @@ impl Selector {
                         best_effort(rest[0].span, "a statement after `return` (not reached) is")?;
                     }
                     if next.end {
-                        // The routine's last statement: the epilogue follows
-                        // anyway.  In a nested sequence that ends the
-                        // routine the original's choice (a `bra` to the
-                        // next instruction, or nothing) is not known.
-                        if !std::ptr::eq(body, f.body.as_slice()) {
-                            return Err(unsupported(
-                                st.span,
-                                "a `return` at the end of an `if` part that ends the routine is",
-                            ));
-                        }
+                        // The routine's last statement, or the end of a
+                        // nested sequence that ends the routine: the
+                        // epilogue follows anyway, nothing is emitted
+                        // (Reported by ../source: SR10.2 /com/siotf
+                        // xmit_eot, Apollo's source `if abort_on_error then
+                        // abort else return;` at 0x984E `tst.b (3090,A5);
+                        // bpl.s <epilogue>; bsr.w abort`).
                     } else {
                         // LOG_$READ's worker 0xE17794: `bra.s` to the
                         // register restore that starts the epilogue
