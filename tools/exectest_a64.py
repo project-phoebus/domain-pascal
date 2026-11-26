@@ -74,9 +74,11 @@ def c_arg(tok, i, pre, post):
     addr, size, val, out = m.groups()
     v = int(val, 0)
     if not addr:
-        # By value: the low bits of an x register (the caller extends a
-        # value of less than 32 bits; the callee reads its own width).
-        return '(int64_t)%d' % v
+        # By value, its C type (Apple's convention: a value of less than
+        # 32 bits extended to 32 in a register; on the stack, past x7, at
+        # its own size and alignment).
+        ctype = {'l': 'int32_t', 'w': 'int16_t', 'b': 'uint8_t'}[size]
+        return '(%s)%d' % (ctype, v)
     ctype = {'l': 'int32_t', 'w': 'int16_t', 'b': 'uint8_t'}[size]
     pre.append('%s cell%s = (%s)%d;' % (ctype, i, ctype, v))
     if out:
@@ -93,8 +95,13 @@ def c_driver(spec):
     body = []
     for k, (name, args, kind) in enumerate(spec.calls):
         cname = 'f_%d' % k
+        def ctype(tok):
+            m = re.match(r'(@?)([lwb]):', tok)
+            if m.group(1):
+                return 'int64_t'
+            return {'l': 'int32_t', 'w': 'int16_t', 'b': 'uint8_t'}[m.group(2)]
         decls.add('extern int64_t %s(%s) __asm__("_%s");' % (
-            cname, ', '.join(['int64_t'] * len(args)) or 'void', name))
+            cname, ', '.join(ctype(a) for a in args) or 'void', name))
         pre, post = [], []
         cargs = [c_arg(a, '%d_%d' % (k, i), pre, post) for i, a in enumerate(args)]
         body.append('{')

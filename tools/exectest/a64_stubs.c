@@ -63,3 +63,12 @@ int32_t EXEC_$NOSAVE_ID_L(const int32_t *v) { return *v; }
    variable here: tests that rely on the counting are skipped
    (tests/exec/aarch64.txt). */
 int16_t EXEC_$COUNTER;
+
+/* Twelve value arguments of mixed sizes, nine past x7 on the stack at
+   their natural size and alignment (Apple's arm64 convention;
+   tests/exec-a64/stack_args.pas, bead domain-pascal-z796). */
+void EXEC_$LOG12(int32_t a, int16_t b, uint8_t c, int32_t d, int16_t e, uint8_t f,
+                 int32_t g, int16_t h, uint8_t i, int16_t j, uint8_t k, int32_t l)
+{
+    printf("%d %d %u %d %d %u %d %d %u %d %u %d\n", a, b, c, d, e, f, g, h, i, j, k, l);
+}

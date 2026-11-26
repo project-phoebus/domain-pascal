@@ -133,10 +133,14 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
 ```
 
 - **Calls**: arguments are evaluated right to left (where the m68k pushes
-  them), then moved to x0-x7; more than 8 go on the stack, 8 bytes each
-  (generic AAPCS64, not Apple's packed stack arguments: a C callee with
-  more than 8 arguments of less than 8 bytes would not match).  A value
-  argument of less than 32 bits is extended to 32, as Apple's ABI asks.
+  them), then moved to x0-x7; past the eighth they follow Apple's arm64
+  convention, each on the stack at its natural size and alignment,
+  packed, the area rounded to 16 (`Target::packed_stack_args`; dpc-sema
+  lays a callee's parameters out the same way; bead domain-pascal-z796).
+  The area is reserved first and each stack argument stored as it is
+  computed.  A value argument of less than 32 bits is extended to 32, as
+  Apple's ABI asks (tests/exec-a64/stack_args.pas: C and Pascal calling
+  each other with twelve small arguments).
 - **Nested routines**: the static link travels in x15 and is kept in a
   frame slot; deeper frames are reached through each routine's link slot
   at x29-8 (`dpc-ir`'s `link_slot`).

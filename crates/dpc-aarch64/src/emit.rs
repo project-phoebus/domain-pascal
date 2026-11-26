@@ -1255,12 +1255,50 @@ impl<'a> FnGen<'a> {
 
     fn call(&mut self, c: &Call) -> Res<()> {
         let n = c.args.len();
+        // Past x0-x7, Apple's arm64 stack arguments: each at its natural
+        // size and alignment, packed (`dpc-sema` lays the callee's
+        // parameters out the same way, `Target::packed_stack_args`; bead
+        // domain-pascal-z796); the area rounded to 16.  It is reserved
+        // first, and each stack argument stored as soon as it is computed,
+        // so that no more than the eight register arguments are held.
+        let fpp = matches!(c.callee, Callee::Fpp { .. });
+        let mut places = Vec::new();
+        let mut off = 0i64;
+        if !fpp {
+            for a in c.args.iter().skip(8) {
+                let size = match a {
+                    Arg::Value { value, .. } => nbytes(value.ty()) as i64,
+                    _ => 8,
+                };
+                off = round(off, size);
+                places.push((off, size));
+                off += size;
+            }
+        }
+        let stack = round(off, 16);
+        if stack > 0 {
+            self.e(format!("sub\tsp, sp, #{stack}"));
+        }
         // Right to left, as the m68k pushes them (an argument's temporary
         // or call is formed where it would be pushed).
         let mut regs = vec![R(0); n];
         for i in (0..n).rev() {
-            regs[i] = self.arg(&c.args[i])?;
+            let r = self.arg(&c.args[i])?;
+            if !fpp && i >= 8 {
+                let (at, size) = places[i - 8];
+                let (op, reg) = match size {
+                    1 => ("strb", r.w()),
+                    2 => ("strh", r.w()),
+                    4 => ("str", r.w()),
+                    _ => ("str", r.x()),
+                };
+                self.e(format!("{op}\t{reg}, [sp, #{at}]"));
+                self.pop(r);
+            } else {
+                regs[i] = r;
+            }
         }
+        regs.truncate(if fpp { n } else { n.min(8) });
         if let Callee::Fpp { words, .. } = &c.callee {
             // The m68k's floating point interpreter's words, done in the
             // floating point registers ([`Self::fpp`]).
@@ -1274,13 +1312,6 @@ impl<'a> FnGen<'a> {
             Callee::Pointer(e) => Some(self.expr(e)?),
             _ => None,
         };
-        let stack = round(8 * n.saturating_sub(8) as i64, 16);
-        if stack > 0 {
-            self.e(format!("sub\tsp, sp, #{stack}"));
-            for (i, r) in regs.iter().enumerate().skip(8) {
-                self.e(format!("str\t{}, [sp, #{}]", r.x(), 8 * (i - 8)));
-            }
-        }
         for (i, r) in regs.iter().enumerate().take(8) {
             self.e(format!("mov\tx{i}, {}", r.x()));
         }

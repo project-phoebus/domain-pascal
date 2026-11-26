@@ -62,7 +62,7 @@ diag	domain_examples/gpr_examples/ctm_mark1.pas	include file `_` not found
 diag	domain_examples/gpr_examples/ctm_mark2.pas	include file `_` not found
 ok	domain_examples/gpr_examples/gpr_dial.pas
 ok	domain_examples/gpr_examples/gpr_pfk.pas
-diag	domain_examples/gpr_examples/gpr_pixel_formats.pas	undefined identifier `_`
+ok	domain_examples/gpr_examples/gpr_pixel_formats.pas
 diag	domain_examples/gpr_examples/intersecting_lines.pas	include file `_` not found
 diag	domain_examples/gpr_examples/my_include_file.pas	include file `_` not found
 diag	domain_examples/gpr_examples/raster_ops_in_blts.pas	include file `_` not found
@@ -77,7 +77,7 @@ ok	domain_examples/streams/sasc/io.pas
 ok	domain_examples/streams/sasc/misc.pas
 ok	domain_examples/streams/sasc/open.pas
 ok	domain_examples/streams/sasc/seek.pas
-diag	domain_examples/streams/scramble/enscramble.pas	undefined identifier `_`
+ok	domain_examples/streams/scramble/enscramble.pas
 diag	domain_examples/streams/scramble/scramble.pas	`_` does not match the routine pointer type routine pointer (ref p. N-N)
 ok	sys/source/bp1/sbp1_example.pas
 diag	sys/source/emt/emt.pas	type transfer needs equal sizes: ...

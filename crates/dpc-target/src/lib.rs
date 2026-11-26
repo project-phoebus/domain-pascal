@@ -43,6 +43,15 @@ pub trait Target {
     /// which refuses `%enable` and `-config` of them (p. 4-48).
     fn predeclared_cond_vars(&self) -> &'static [(&'static str, bool)];
 
+    /// Arguments past the first `n` (those in registers) are laid out on
+    /// the stack at their natural size and alignment, packed, rather than
+    /// one slot each: Apple's arm64 convention (docs/aarch64.md, "Calls";
+    /// bead domain-pascal-z796).  `None` (the default, the m68k): every
+    /// argument one slot.
+    fn packed_stack_args(&self) -> Option<usize> {
+        None
+    }
+
     /// Whether a word or longword may be referenced at an odd address.
     /// The MC68010 traps on one, so a reference to a byte-aligned object
     /// (`aligned(0)`, ref 3.15.6.3) of more than one byte at an address

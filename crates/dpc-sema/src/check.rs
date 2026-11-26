@@ -2914,6 +2914,32 @@ impl<'t> Checker<'t> {
         // argument 1 at the first argument offset, pushed right to left).
         let mut params = Vec::new();
         let mut offset = self.target.first_arg_offset();
+        // Apple's arm64 stack arguments (`Target::packed_stack_args`): past
+        // the register arguments, each at its natural size and alignment
+        // from the first stack slot.
+        let packed = self.target.packed_stack_args();
+        let stack_base = packed.map(|n| {
+            self.target.first_arg_offset() + (n as u32 * self.target.arg_slot_size()) as i32
+        });
+        let mut stack_off = 0i32;
+        let ptr = self.target.pointer_size() as i32;
+        let mut place = |index: usize, natural: i32, offset: &mut i32, slot: u32| -> i32 {
+            match (packed, stack_base) {
+                (Some(n), Some(base)) if index >= n => {
+                    let a = natural.clamp(1, 8);
+                    stack_off = (stack_off + a - 1) / a * a;
+                    let at = base + stack_off;
+                    stack_off += natural.max(1);
+                    *offset = base + (stack_off + 7) / 8 * 8;
+                    at
+                }
+                _ => {
+                    let at = *offset;
+                    *offset = offset.saturating_add(slot as i32);
+                    at
+                }
+            }
+        };
         for p in r.params.iter().flatten() {
             match p {
                 ast::Param::Data {
@@ -2934,10 +2960,22 @@ impl<'t> Checker<'t> {
                             &self.types,
                             self.target,
                         );
-                        let value_offset = if c.passing == Passing::ByValue {
-                            offset + self.target.small_arg_offset_in_slot(self.types.size(t)) as i32
+                        let natural = if c.passing == Passing::ByValue {
+                            self.types.size(t).min(8) as i32
                         } else {
-                            offset
+                            ptr
+                        };
+                        let in_slot = if c.passing == Passing::ByValue {
+                            self.target.small_arg_offset_in_slot(self.types.size(t)) as i32
+                        } else {
+                            0
+                        };
+                        let slot_offset =
+                            place(params.len(), natural, &mut offset, c.slot_size.min(MAX_OBJECT_SIZE));
+                        let value_offset = if packed.is_some_and(|n| params.len() >= n) {
+                            slot_offset
+                        } else {
+                            slot_offset + in_slot
                         };
                         let var = self.add_var(Var {
                             name: n.name.clone(),
@@ -2956,11 +2994,10 @@ impl<'t> Checker<'t> {
                             univ: *univ,
                             ty: t,
                             conv: c,
-                            slot_offset: offset,
+                            slot_offset,
                             value_offset,
                             copy_offset: None,
                         });
-                        offset = offset.saturating_add(c.slot_size.min(MAX_OBJECT_SIZE) as i32);
                     }
                 }
                 ast::Param::Routine { sig: rs, span } => {
@@ -2980,6 +3017,7 @@ impl<'t> Checker<'t> {
                         span: n.span,
                     });
                     self.routine_params.insert(var);
+                    let at = place(params.len(), ptr, &mut offset, c.slot_size);
                     params.push(Param {
                         name: n.name.clone(),
                         var,
@@ -2987,11 +3025,10 @@ impl<'t> Checker<'t> {
                         univ: false,
                         ty: t,
                         conv: c,
-                        slot_offset: offset,
-                        value_offset: offset,
+                        slot_offset: at,
+                        value_offset: at,
                         copy_offset: None,
                     });
-                    offset = offset.saturating_add(c.slot_size as i32);
                 }
             }
         }

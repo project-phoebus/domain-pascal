@@ -39,6 +39,12 @@ impl Target for Aarch64 {
         0
     }
 
+    /// Apple's arm64 convention: x0-x7, then the stack, each argument at
+    /// its natural size and alignment (a 2-byte value takes 2 bytes).
+    fn packed_stack_args(&self) -> Option<usize> {
+        Some(8)
+    }
+
     /// Argument 1's slot is right above the frame record (saved x29, x30):
     /// the callee stores its register arguments there on entry
     /// (docs/aarch64.md, "Frames").
