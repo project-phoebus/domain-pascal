@@ -178,7 +178,6 @@ fn unsettled_byte_copies() {
         ("c2 := c2b;", "an array of 2 char"),
         ("c9 := c9b;", "an array of 9 char"),
         ("c50 := c50b;", "an array of 50 char"),
-        ("c200 := c200b;", "an array of 200 char"),
         (
             "bools := bools2;",
             "an array of one-byte elements other than char",
@@ -220,6 +219,27 @@ end;
             "{stmt}: {e}"
         );
     }
+}
+
+/// A large array of char (a multiple of 4 above 48 bytes) between even
+/// objects is copied by longwords as a record (/com/help 0x8C2A, 256
+/// bytes: `moveq #63,D0; move.l (A0)+,(A1)+; dbf`).
+#[test]
+fn large_char_arrays_by_longwords() {
+    let asm = compile(
+        "module m;
+var
+  c256, c256b: array[1..256] of char;
+procedure t;
+begin
+  c256 := c256b;
+end;
+",
+    )
+    .expect("compiles");
+    let text = asm.join("\n");
+    assert!(text.contains("moveq\t#0x3f,%d0"), "{text}");
+    assert!(text.contains("move.l\t(%a0)+,(%a1)+"), "{text}");
 }
 
 /// Blocks that are array elements indexed at run time (codegen-patterns

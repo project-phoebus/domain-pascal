@@ -14676,6 +14676,15 @@ impl Selector {
         // A remainder of 2 (a `move.w`, as a record's) or 3 (no site) and
         // fewer than 8 bytes are best effort.
         let chars_as_longs = chars && self.cpu.is_68020() && bytes >= 4;
+        // A large array of char between even objects: by longwords, as a
+        // record (Reported by ../source, SR10.2 /com/help: `pathname :=
+        // dir_path`, 256 bytes between longword-aligned statics, 64
+        // `move.l`; the kernel's NAME_$INIT 0xE31738 fills 256 bytes of
+        // char by longwords; codegen-patterns 5.2, "Arrays of char": the
+        // byte loop is seen only up to 48).
+        if chars && !chars_as_longs && bytes > 48 && bytes % 4 == 0 && even_known(dst) && even_known(src) {
+            return self.copy_plain(dst, src, bytes, false);
+        }
         if chars && !chars_as_longs {
             return self.copy_chars(dst, src, bytes);
         }
@@ -30833,7 +30842,8 @@ mod tests {
         let e = merged(&f).unwrap_err();
         assert!(e.contains("two byte constants, descending"), "{e}");
         // The frame: a record local's words at 0 mod 4 merged (APP
-        // 0xE00BA8 `move.l #0x498fc02,(-40,A6)`), at 2 mod 4 refused; two
+        // 0xE00BA8 `move.l #0x498fc02,(-40,A6)`), and at 2 mod 4 (/com/help
+        // `move.l #$00010001` for connv[1..2] at -22); two
         // word locals apart at 2 mod 4 (ASKNODE_$SERVER 0xE65A3E) and 0
         // mod 4 (PROC2_$INIT 0xE30412).
         let f = words(&[(Addr::Frame(-8), 3), (Addr::Frame(-6), 8)]);
@@ -30841,7 +30851,9 @@ mod tests {
             .unwrap()
             .contains(&"move.l\t#0x30008,(-8,%fp)".to_string()));
         let f = words(&[(Addr::Frame(-6), 3), (Addr::Frame(-4), 8)]);
-        assert!(merged(&f).unwrap_err().contains("at 2 mod 4"));
+        assert!(merged(&f)
+            .unwrap()
+            .contains(&"move.l\t#0x30008,(-6,%fp)".to_string()));
         // Two words merged, then a longword above them: two longwords
         // (XNS_ERROR 0xE178D2 `move.l #0x30008,(-40,A6); clr.l
         // (-36,A6)`); a lone word below a longword stays refused.

@@ -8558,6 +8558,13 @@ fn univ_const_type(
         Ok(p.types.builtins.integer32)
     } else if cs < fs && p.types.is_char(cty) && !fint {
         Ok(cty)
+    } else if matches!(v, ConstValue::Nil) && cs < fs {
+        // `nil` for a larger parameter: a cell of the pointer's own bytes,
+        // zeros, as the integer 0 is (Reported by ../source: SR10.2
+        // /com/help passes it to pgm_$invoke's 512-byte `in argv: univ
+        // pgm_$argv` as a 4-byte zero cell, which the image shares with
+        // cl_$init's `[]`).
+        Ok(cty)
     } else if cs == 4 && cs > fs && int && !fint {
         // A 4-byte integer constant for a smaller non-integer parameter: its
         // own type, not cut (PROC2's debug_setup_internal 0xE419E8 passes

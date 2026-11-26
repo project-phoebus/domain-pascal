@@ -5238,7 +5238,11 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       `aligned(0)` attribute; char arrays of 1 to 3 and 5 to 7 bytes, of
       an odd size, and of more than 48 bytes (a size threshold for
       another form above 48 cannot be ruled out: the fill of NAME_$INIT
-      below, 256 bytes, is by longwords); the callee's copy of an array of char passed by value (no
+      below, 256 bytes, is by longwords; Reported by ../source, SR10.2
+      /com/help 0x8C2A copies 256 bytes of char between longword-aligned
+      statics as `lea (296,A5),A0; lea (40,A5),A1; moveq #63,D0; move.l
+      (A0)+,(A1)+; dbf`, which `dpc` now does for a multiple of 4 above
+      48 between even objects); the callee's copy of an array of char passed by value (no
       byte loop of compiled code is an entry copy).  A string constant
       assigned to an array of char is not a copy: below, "String
       constants".  Bead domain-pascal-4lf1.

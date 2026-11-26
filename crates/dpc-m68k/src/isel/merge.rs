@@ -571,9 +571,9 @@ impl<'f> Ctx<'f> {
     ///   0xE40570, DISK_$PV_MOUNT 0xE6C9FA, VFMT 0xE6AB44, RING 0xE7717A
     ///   and 0xE775AE; "scalar" is ../source's reconstruction, and another
     ///   reading fits as well: words whose addresses are taken one by one
-    ///   (PROC2_$INIT pushes &min_pri, &max_pri).  A record's words at 2
-    ///   mod 4, and a local next to another kind of frame object, are not
-    ///   seen: refused;
+    ///   (PROC2_$INIT pushes &min_pri, &max_pri).  An array's words at 2
+    ///   mod 4 merged too (/com/help, Reported).  A local next to another
+    ///   kind of frame object is not seen: refused;
     /// - off A5: apart in a module (SMD 0xE6D824 `clr.w (204,A5); clr.w
     ///   (206,A5)`, 0xE6D830, in the routine that merges through a pointer
     ///   at 0xE6D80E; no merge off A5 in the kernel), merged in a program
@@ -625,10 +625,12 @@ impl<'f> Ctx<'f> {
                     Ok(Decision::Apart)
                 } else if scalar(lo) || scalar(hi) {
                     refuse("in the frame, a word local next to another kind of frame object")
-                } else if lo.rem_euclid(4) == 0 {
-                    Ok(Decision::Merge)
                 } else {
-                    refuse("of a record or array local in the frame at 2 mod 4")
+                    // At 0 mod 4 (APP 0xE00BA8, XNS_ERROR 0xE178D2) and at
+                    // 2 mod 4 (Reported by ../source: SR10.2 /com/help's
+                    // dump_to_std_out, `connv[1] := 1; connv[2] := 1` at
+                    // -22 and -20, one `move.l #$00010001`).
+                    Ok(Decision::Merge)
                 }
             }
             // A program's data merges (Reported by ../source, SR10.2
