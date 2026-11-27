@@ -10042,11 +10042,15 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
     if let ExprKind::Field {
         base,
         offset: 0,
-        bits: None,
+        bits,
         ..
     } = &e.kind
     {
-        if matches!(base.kind, ExprKind::Call { .. })
+        // A packed record's whole-bytes field too (status_$t's `all`, ref
+        // 3.10.7 Table 3-3).
+        let whole = bits.is_none_or(|b| b.whole_bytes() == Some(p.types.size(e.ty)));
+        if whole
+            && matches!(base.kind, ExprKind::Call { .. })
             && p.types.size(base.ty) == p.types.size(e.ty)
             && matches!(p.types.size(e.ty), 1 | 2 | 4)
         {
