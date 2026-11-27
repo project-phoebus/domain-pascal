@@ -26480,7 +26480,15 @@ impl Selector {
                 });
                 return Ok(());
             }
-            if boolean {
+            // In a program, a one-bit field of another type too, the
+            // constant's low bit (Reported by ../source: SR10.2 /com/os's
+            // os_subs.pas, v2058, `attr.cc := stream_$f77_cc` on a one-bit
+            // enumeration field of a packed record, `bset #1`).  Not in the
+            // kernel, which sets such a field with `ori.w` of the word
+            // (PROC2_$DELIVER_PENDING_INTERNAL 0xE3ED80 `ori.w
+            // #128,(0,A1,D1.w)`, XPD_$COPY_MEMORY 0xE5B85A,
+            // AST_$ACTIVATE_ASTE_CANNED 0xE2F328; below, best effort).
+            if boolean || (field.width == 1 && self.in_program) {
                 // On an absolute or an indexed operand the number is the
                 // bit's in the word whose byte the field's is, as a word
                 // set's member ([`Self::word_bit_number`]; bead
@@ -26510,8 +26518,9 @@ impl Selector {
                     _ => false,
                 };
                 let k = field.shift + if even { 8 } else { 0 };
+                let set = if boolean { *c != 0 } else { *c & 1 != 0 };
                 self.out.push(Insn::BitImm {
-                    op: if *c != 0 { BitOp::Set } else { BitOp::Clr },
+                    op: if set { BitOp::Set } else { BitOp::Clr },
                     bit: Self::word_bit_number(&dst, k),
                     dst,
                 });

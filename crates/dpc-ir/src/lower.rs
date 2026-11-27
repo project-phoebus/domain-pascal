@@ -13458,6 +13458,28 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     // (0x934,A2),A0; move.l A0,(-40,A6); pea (-40,A6)`).
                     if p.types.size(prm_ty) >= 4 && extern_address(p, &a.expr) {
                         let value = value_of(p, &a.expr)?;
+                        // Another unit's routine passed to a routine
+                        // parameter in a unit with extern cells: its cell
+                        // itself, which holds the routine's address
+                        // (Reported by ../source: SR10.2 /com/ios_test's
+                        // itestm, `do_sw_dup_repl(ios_$dup)`, `pea
+                        // (-12,A5)`; [`extern_cell`]).
+                        if let (ExprKind::RoutineAddr(r), Some((name, 0))) =
+                            (&a.expr.kind, symbol_address(&value))
+                        {
+                            if p.routine(*r).body.is_none() {
+                                if let Addr::Indirect { base, .. } = extern_addr(p, &name) {
+                                    if let Expr::Load { addr: cell, .. } = *base {
+                                        args.push(Arg::Address {
+                                            addr: cell,
+                                            slot,
+                                            writable: false,
+                                        });
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
                         if let Some((name, offset)) = symbol_address(&value) {
                             args.push(Arg::Address {
                                 addr: Addr::Const(PoolConst::address(name, offset)),

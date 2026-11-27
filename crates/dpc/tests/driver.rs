@@ -4856,3 +4856,32 @@ end.
     assert_eq!(words("v2057"), ["0x33", "0x23", "0x112", "0xa20", "0xa31"]);
     assert_eq!(words("8.7.10"), ["0x33", "0x23", "0x112", "0xa20", "0xa31"]);
 }
+
+/// Another unit's routine passed to a routine parameter in a unit with
+/// extern cells (`--module-extern-cells`): the routine's cell itself,
+/// which holds its address (Reported by ../source: SR10.2 /com/ios_test's
+/// itestm, `do_sw_dup_repl(ios_$dup)`, `pea (-12,A5)`).
+#[test]
+fn routine_argument_is_its_extern_cell() {
+    let src = "module rp;
+function ios_dup(in a: integer32): integer32; extern;
+function use(function f(in a: integer32): integer32): integer32;
+begin
+  use := f(5);
+end;
+procedure caller;
+var r: integer32;
+begin
+  r := use(ios_dup);
+end;
+";
+    let (_, asm, err) = compile_default(
+        "routine_arg_cell",
+        src,
+        &["--module-extern-cells", "--program-forms"],
+    );
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    assert!(lines.contains(&"pea\t(-4,%a5)"), "{asm}");
+    assert!(lines.iter().any(|l| l.starts_with(".long\tIOS_DUP")), "{asm}");
+}
