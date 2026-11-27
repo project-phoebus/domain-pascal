@@ -1,7 +1,7 @@
 .text
 .globl READS
 READS:
-link.w %fp,#-4
+link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 subq.l #2,%sp
@@ -62,8 +62,7 @@ move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 subq.l #2,%sp
-move.b #0x7c,(-2,%fp)
-pea (-2,%fp)
+pea (.Lc1,%pc)
 move.l (-8,%a5),-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
@@ -84,8 +83,7 @@ move.w #3,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 subq.l #2,%sp
-move.b #0x7c,(-2,%fp)
-pea (-2,%fp)
+pea (.Lc1,%pc)
 move.l (-8,%a5),-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
@@ -100,8 +98,7 @@ move.w #0x3a,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 subq.l #2,%sp
-move.b #0x7c,(-2,%fp)
-pea (-2,%fp)
+pea (.Lc1,%pc)
 move.l (-8,%a5),-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
@@ -114,11 +111,13 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l (-8,%a5),-(%sp)
 jsr (PAS_$WRITELN).l
-movea.l (-8,%fp),%a5
+movea.l (-4,%fp),%a5
 unlk %fp
 rts
 .Lc0:
 .short 0x797c
+.Lc1:
+.short 0x7c00
 .balignw 4,0x2048
 .section ".moddata.READS","aw",@progbits
 .balign 4

@@ -79,10 +79,12 @@ fn names_table(consts: &[String]) -> Vec<u8> {
     b
 }
 
-/// The item `v`'s address: a variable's, a string constant's cell, or a
-/// frame temporary holding its value.
+/// The item `v`'s address: a variable's, a string or character constant's
+/// cell, or a frame temporary holding its value.  A character constant's
+/// cell: Reported by ../source, SR10.2 /com/edsd add_mail_info 0x8666
+/// `pea (0x8308,PC)` for `write('"')`, no temporary.
 fn item(p: &Program, v: &SExpr) -> Res<Arg> {
-    if let Some(ConstValue::Str(_)) = &v.value {
+    if let Some(ConstValue::Str(_) | ConstValue::Char(_)) = &v.value {
         return Ok(Arg::Address {
             addr: Addr::Const(pool_const(p, v.value.as_ref().unwrap(), v.ty, v.span)?),
             slot: 4,

@@ -86,8 +86,7 @@ move.w #0xa71,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 subq.l #2,%sp
-move.b #0x7c,(-2,%fp)
-pea (-2,%fp)
+pea (.Lc2,%pc)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
@@ -115,14 +114,13 @@ move.w #0xf54,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 subq.l #2,%sp
-move.b #0x7c,(-2,%fp)
-pea (-2,%fp)
+pea (.Lc2,%pc)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 subq.l #2,%sp
-pea (.Lc2,%pc)
+pea (.Lc3,%pc)
 move.l #0x50000,-(%sp)
 pea (0x16,%a5)
 move.l #PAS_$OUTPUT,-(%sp)
@@ -143,8 +141,7 @@ move.w #0x3a,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 subq.l #2,%sp
-move.b #0x7c,(-2,%fp)
-pea (-2,%fp)
+pea (.Lc2,%pc)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
@@ -173,8 +170,10 @@ unlk %fp
 rts
 .Lc1:
 .short 0x5a6f,0x6e6b,0x6572,0x2048,0x6172,0x7269,0x7300
-.Lc2:
+.Lc3:
 .short 0x0003,0x0352,0x4544,0x0547,0x5245,0x454e,0x0442,0x4c55,0x4500
+.Lc2:
+.short 0x7c00
 .balignw 4,0x2048
 .Lc0:
 .short 0x7465,0x7874
