@@ -71,6 +71,9 @@ const STATIC_MIN_ALIGN: u32 = 2;
 ///   in the first class at +0x50 (`zero(A5+0x50, 20000)`); avg, 1000 x 40
 ///   = 40000 bytes, after the classes at +0x571C.
 ///
+/// - /com/wbak's backup library (linked 1989-07-13): bkcom, a 16180-byte
+///   record, in the first class at +0xCF0, A5-relative.
+///
 /// /com/ctnode and /com/fpat (1988-10) fit both (5200 bytes kept, 57200
 /// after; 1024 kept, 76800 after).  [`LARGE_LATE`] is pst's, for
 /// `--compiler-date` from 1988-08-16 on or none; [`LARGE_EARLY`] lst's,
@@ -83,8 +86,8 @@ struct LargeRule {
     seen: u32,
 }
 const LARGE_LATE: LargeRule = LargeRule {
-    threshold: 8192,
-    kept: 6144,
+    threshold: 16384,
+    kept: 16180,
     seen: 16400,
 };
 const LARGE_EARLY: LargeRule = LargeRule {
@@ -289,6 +292,9 @@ pub(crate) struct Checker<'t> {
     /// overlay sections, in declaration order, allocated once the unit is
     /// complete ([`Checker::place_size_classes`]).
     deferred_statics: Vec<VarId>,
+    /// `--size-class-layout`: routines' static variables, placed after the
+    /// unit's classes ([`Checker::place_static_classes`]).
+    deferred_routine_statics: Vec<VarId>,
     /// `--data-temps=BYTES` ([`crate::Options::data_temps`]).
     data_temps: u32,
     /// `--compiler-date` ([`crate::Options::compiler_date`]).
@@ -344,6 +350,7 @@ impl<'t> Checker<'t> {
             lenient_index: false,
             size_class_layout: false,
             deferred_statics: Vec::new(),
+            deferred_routine_statics: Vec::new(),
             data_temps: 0,
             compiler_date: None,
             large_statics: Vec::new(),
@@ -755,10 +762,14 @@ impl<'t> Checker<'t> {
     /// #0x13AB8`; codegen-patterns 2, "Size-class layout").
     fn place_static_classes(&mut self) {
         let vars = std::mem::take(&mut self.deferred_statics);
+        let routine = std::mem::take(&mut self.deferred_routine_statics);
         let (large, vars): (Vec<VarId>, Vec<VarId>) =
             vars.into_iter().partition(|v| self.is_large_static(*v));
         for v in self.size_class_order(vars, false) {
             self.place_deferred(v, true);
+        }
+        for &v in &routine {
+            self.place_deferred(v, false);
         }
         if self.data_temps > 0 {
             let section = self.data_section.clone();
@@ -864,9 +875,9 @@ impl<'t> Checker<'t> {
         if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
             span,
             format!(
-                "the place of {what} under --size-class-layout (allocated where declared, \
-                 ahead of the size-sorted statics; ../source evidence/com/siorf, siotf, cmf, \
-                 pst and lst do not settle it) is not supported yet"
+                "the place of {what} under --size-class-layout (after the unit's classes in \
+                 declaration order, ahead of the data-block temporaries and the large \
+                 statics: /com/wbak settles only after the classes) is not supported yet"
             ),
         )) {
             self.errors.push(d);
@@ -901,11 +912,16 @@ impl<'t> Checker<'t> {
         // (codegen-patterns 2, "Size-class layout").
         if self.size_class_layout && !overlay {
             if owner.is_some() {
+                // After the unit's classes (Reported by ../source: /com/
+                // wbak's backup library, write_tree's statics at +0x4C28..
+                // +0x569B after the unit's last class): in declaration
+                // order, at their own alignment, ahead of the data-block
+                // temporaries and the large statics (their order and that
+                // place not settled).
                 self.unsettled_static(name.span, "a routine's static variable");
-            } else {
-                *defer = true;
-                return 0;
             }
+            *defer = true;
+            return 0;
         }
         self.alloc_static(section, ty, !overlay)
     }
@@ -2487,6 +2503,8 @@ impl<'t> Checker<'t> {
             if defer {
                 if frame_var {
                     self.ctx.last_mut().unwrap().deferred.push(id);
+                } else if owner.is_some() {
+                    self.deferred_routine_statics.push(id);
                 } else {
                     self.deferred_statics.push(id);
                 }

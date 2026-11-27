@@ -212,14 +212,15 @@ begin keep := 1; end;
             .any(|w| w.message.contains("a routine's static variable")),
         "{warned:#?}"
     );
-    // `keep` (allocated where declared, ahead of the sorted statics) at
-    // 0; then the first class in reverse declaration order: big, template.
-    assert_eq!(static_at_owned(&p, "keep"), 0x00);
-    assert_eq!(static_at(&p, "big"), 0x08);
-    assert_eq!(static_at(&p, "template"), 0x18);
-    assert_eq!(static_at(&p, "ext"), 0x28);
-    assert_eq!(static_at(&p, "last_id"), 0x2C);
-    assert_eq!(static_at(&p, "late"), 0x2E);
+    // The first class in reverse declaration order: big, template; then
+    // the rest; `keep` (a routine's static) after the unit's classes
+    // (/com/wbak's write_tree statics after the unit's).
+    assert_eq!(static_at(&p, "big"), 0x00);
+    assert_eq!(static_at(&p, "template"), 0x10);
+    assert_eq!(static_at(&p, "ext"), 0x20);
+    assert_eq!(static_at(&p, "last_id"), 0x24);
+    assert_eq!(static_at(&p, "late"), 0x26);
+    assert_eq!(static_at_owned(&p, "keep"), 0x28);
     assert_eq!(static_at(&p, "s1"), 0x00);
     assert_eq!(static_at(&p, "s2"), 0x04);
 }
@@ -505,18 +506,19 @@ begin end.
     assert_eq!(data_size(&p), 0x12B628);
 }
 
-/// The threshold: 6144 bytes stays in the first class (/com/pst's upids),
-/// 16400 is large (pst's proc_lists); between, dpc takes more than 8192
-/// as large, with a best-effort warning.
+/// The threshold: 16180 bytes stays in the first class (/com/wbak's
+/// bkcom, 1989-07-13), 16400 is large (/com/pst's proc_lists,
+/// 1989-09-07); between, dpc takes more than 16384 as large, with a
+/// best-effort warning.
 #[test]
 fn large_static_threshold() {
     let src = "program p;
 var
   a16400: array[1..16400] of char;
-  a8193: array[1..8193] of char;
-  a8192: array[1..8192] of char;
-  a6146: array[1..6146] of char;
-  a6144: array[1..6144] of char;
+  a16385: array[1..16385] of char;
+  a16384: array[1..16384] of char;
+  a16182: array[1..16182] of char;
+  a16180: array[1..16180] of char;
 begin end.
 ";
     let was = dpc_syntax::diag::set_strict(false);
@@ -528,14 +530,16 @@ begin end.
             .iter()
             .any(|w| w.message.contains(&format!("a static of {n} bytes")))
     };
-    assert!(sized(8193) && sized(8192) && sized(6146), "{warned:#?}");
-    assert!(!sized(6144) && !sized(16400), "{warned:#?}");
-    assert_eq!(static_at(&p, "a6144"), 0);
-    assert_eq!(static_at(&p, "a6146"), 6144);
-    assert_eq!(static_at(&p, "a8192"), 12296);
-    assert_eq!(static_at(&p, "a8193"), 20488);
-    assert_eq!(static_at(&p, "a16400"), 20488 + 8194);
-    assert_eq!(large_from(&p), Some(20488));
+    assert!(sized(16385) && sized(16384) && sized(16182), "{warned:#?}");
+    assert!(!sized(16180) && !sized(16400), "{warned:#?}");
+    // The first class, 8-aligned, in reverse declaration order.
+    assert_eq!(static_at(&p, "a16180"), 0);
+    assert_eq!(static_at(&p, "a16182"), 16184);
+    assert_eq!(static_at(&p, "a16384"), 32368);
+    // The large ones after it, in reverse declaration order.
+    assert_eq!(static_at(&p, "a16385"), 48752);
+    assert_eq!(static_at(&p, "a16400"), 48752 + 16386);
+    assert_eq!(large_from(&p), Some(48752));
 }
 
 /// The compiler of 1988-05-11 (/com/lst; Reported by ../source) keeps a

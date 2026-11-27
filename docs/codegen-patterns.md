@@ -2185,14 +2185,22 @@ module supplies the two run-time routines).
       - /com/lst (1988-05-11): avg (40000) at +0x571C just after the
         byte class, but lev_stats (20000) in the first class at +0x50
         (`zero(A5+0x50, 20000)`).  pst's compiler moves 16400 bytes, lst's
-        keeps 20000: no one threshold fits both.  dpc takes more than
-        8192 bytes as large (pst's range, 6144 kept, 16400 large) for
-        `--compiler-date` from 1988-08-16 on or none, and more than 32767
+        keeps 20000: no one threshold fits both.  /com/wbak's backup
+        library (1989-07-13) keeps bkcom, a 16180-byte record, in the
+        first class at +0xCF0, A5-relative.  dpc takes more than 16384
+        bytes as large (16180 kept, 16400 large) for `--compiler-date`
+        from 1988-08-16 on or none, and more than 32767
         (lst's range, 20000 kept, 40000 large) before, the build change
         the `for` guards show (7.4) assumed for this too: which build
         changed it is not known.  A size inside the rule's unsettled
         range, or between 16400 and 20000 for a date between lst's and
         pst's, gets a best-effort warning.
+      - A routine's `static` variables go after the unit's classes
+        (/com/wbak's write_tree statics at +0x4C28..+0x569B, after the
+        unit's last class at +0x4C23), in declaration order, at their own
+        alignment, ahead of the data-block temporaries and the large
+        statics (their order and that place: not settled, a best-effort
+        warning).
       - The bases: an element of a large array is formed off `movea.l
         #region+k*60000,An`, the region the large statics' start and k
         the multiple of 60000 nearest the array's offset into it, the
