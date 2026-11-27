@@ -9926,12 +9926,23 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   backup_$write 0xDAE8), and a compound of booleans only beside it keeps
   its written place; a condition of booleans only is a value (`or.b`;
   lusr do_who 0x84E0 `(not pgo_mode and no_one) or full`, do_one_node
-  0x8B1C; golden `program/and_bool_branches`).  Not settled: two
-  booleans alone (`not a and b` jumps at lusr do_one_node 0x8C36 and rwmt
-  0xAA78 but is values in lusr's body, `move.b D3,D0; not.b D0; and.b`;
-  `a and b` values at ppri do_it) and an `and` with an `or` of booleans
-  (acl 0x90AA, 0x96F0 jump): dpc keeps values.  An operand with a call is
-  not settled
+  0x8B1C; golden `program/and_bool_branches`).  A plain `and` of
+  booleans only (not inside an `or`) is jumping code when every variable
+  is in memory and jumping is no longer than the value, counting a
+  variable `tst.b` and a branch against `move.b`/`and.b`, a `not` one
+  more, a compound operand after the first computed apart and combined
+  (lusr do_one_node 0x8C36 `not pgo_mode and no_one` 4 against 4, rwmt
+  0xAA78, acl 0x90AA `not (dir or all) and init` 5 against 5, 0x96F0 `a
+  and (b or c or d)` 6 against 6); the value otherwise (lusr 0x84AE
+  `allprocs and first` 3 against 4, ppri do_it, do_one_node 0x8B1C) and
+  whenever a variable is in a register (rwmt 0xA960 4 against 4, lusr's
+  body, subs 0x8618, wbak 0x9578, acl 0x8F74); an `or` operand is a value
+  branched on.  The `and`s nested in a jumping `and` are one flattened
+  chain (rwmt rw_prompt 0x8A7E, ulkob 0x8616 `a and not b and (cmp)`).
+  Reported by ../source (evidence/com/two-boolean-survey.md; every
+  8.6/8.7 site; golden `program/and_bool_jumping`); exception, not
+  modelled: v2050 siorf 0xA902 `sent_name and not forever` values.  An
+  operand with a call is not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value
   (below).  Golden `program/and_branches`.

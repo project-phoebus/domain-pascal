@@ -235,6 +235,61 @@ fn boolean_leaf(c: &IrCond) -> bool {
     }
 }
 
+/// The instructions a program spends computing the condition `c` of
+/// booleans only into a data register: a variable `move.b` (a later plain
+/// one `and.b`/`or.b` from memory), a `not` one more, a compound operand
+/// after the first computed apart and combined (Reported by ../source,
+/// evidence/com/two-boolean-survey.md: rwmt 0xA960 `move.b D3,D0; move.b
+/// (0xf5a,A5),D1; not.b D1; and.b D1,D0`).
+fn bool_value_cost(c: &IrCond) -> usize {
+    match c {
+        IrCond::Not(x) => bool_value_cost(x) + 1,
+        IrCond::And(a, b) | IrCond::Or(a, b) => {
+            bool_value_cost(a)
+                + match &**b {
+                    IrCond::Test(_) => 1,
+                    other => bool_value_cost(other) + 1,
+                }
+        }
+        _ => 1,
+    }
+}
+
+/// The operands of a plain `and` chain, flattened, in written order.
+fn and_chain_ops<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
+    match c {
+        IrCond::And(a, b) => {
+            and_chain_ops(a, out);
+            and_chain_ops(b, out);
+        }
+        _ => out.push(c),
+    }
+}
+
+/// The instructions a program spends on the operand `o` of a jumping
+/// `and` of booleans: a variable (or its `not`) `tst.b` and a branch, a
+/// compound one computed as a value ([`bool_value_cost`], a `not` of it
+/// folded into the branch) and a branch.
+fn bool_jump_cost(o: &IrCond) -> usize {
+    match o {
+        IrCond::Test(_) => 2,
+        IrCond::Not(x) if matches!(**x, IrCond::Test(_)) => 2,
+        IrCond::Not(x) => bool_value_cost(x) + 1,
+        other => bool_value_cost(other) + 1,
+    }
+}
+
+/// Every plain `and` in the `and` chain `c` made `and then`: the nested
+/// `and`s of a program's jumping `and` are tested in one flattened chain
+/// (Reported by ../source: rwmt rw_prompt 0x8A7E and ulkob 0x8616, `a and
+/// not b and (cmp)` three tests one after another).
+fn and_then_chain(c: &IrCond) -> IrCond {
+    match c {
+        IrCond::And(a, b) => IrCond::AndThen(Box::new(and_then_chain(a)), Box::new(and_then_chain(b))),
+        other => other.clone(),
+    }
+}
+
 /// Whether `c` holds a comparison or a set test (not only booleans).
 fn has_comparison(c: &IrCond) -> bool {
     match c {
@@ -13077,10 +13132,8 @@ impl Selector {
             // compute as a value): `or else`, a compound left operand
             // tested after a simple right one, which reaches the chain of
             // one variable loaded once (below).
-            // Two booleans alone are not settled: `not a and b` jumps at
-            // lusr do_one_node 0x8C36 and rwmt 0xAA78 but is values at lusr's
-            // body (`move.b D3,D0; not.b D0; and.b`), `a and b` values at
-            // ppri do_it (Reported by ../source's re-try); they stay values.
+            // An `and` nested in it is tested in the same flattened chain
+            // ([`and_then_chain`]); `and`s of booleans alone: below.
             IrCond::And(a, b) | IrCond::Or(a, b)
                 if self.in_program
                     && relations_only(a)
@@ -13097,9 +13150,42 @@ impl Selector {
                 let j = if matches!(c, IrCond::Or(..)) {
                     IrCond::OrElse(x, y)
                 } else {
-                    IrCond::AndThen(x, y)
+                    IrCond::AndThen(
+                        Box::new(and_then_chain(&x)),
+                        Box::new(and_then_chain(&y)),
+                    )
                 };
                 self.branch(&j, when, l)
+            }
+            // In a program, a plain `and` of booleans only (no comparison,
+            // no call; not inside an `or`, whose operands are values): the
+            // shorter of jumping code and the value, jumping on a tie when
+            // every variable is in memory, the value when one is in a
+            // register (Reported by ../source,
+            // evidence/com/two-boolean-survey.md, every 8.6/8.7 site:
+            // jumping lusr do_one_node 0x8C36 `not pgo_mode and no_one` 4
+            // against 4, rwmt 0xAA78, acl 0x90AA `not (dir or all) and
+            // init` 5 against 5, 0x96F0 `a and (b or c or d)` 6 against 6;
+            // values lusr 0x84AE `allprocs and first` 3 against 4, ppri do_it
+            // 0x821E, do_one_node 0x8B1C (three variables), rwmt 0xA960 (a
+            // register, 4 against 4), lusr's body, subs 0x8618, wbak 0x9578,
+            // acl 0x8F74).  An `or` operand is computed as a value and
+            // branched on.  Exception, not modelled: v2050 siorf 0xA902
+            // `sent_name and not forever` values (one site).
+            IrCond::And(..)
+                if self.in_program
+                    && !cond_has_call(c)
+                    && !has_comparison(c)
+                    && relations_only(c)
+                    && self.bool_leaves_in_memory(c)
+                    && {
+                        let mut ops = Vec::new();
+                        and_chain_ops(c, &mut ops);
+                        ops.iter().map(|o| bool_jump_cost(o)).sum::<usize>()
+                            <= bool_value_cost(c) + 1
+                    } =>
+            {
+                self.branch(&and_then_chain(c), when, l)
             }
             IrCond::And(a, b) | IrCond::Or(a, b) if cond_has_call(b) && !cond_has_call(a) => {
                 if !matches!(**a, IrCond::Compare { .. }) {
@@ -14726,6 +14812,24 @@ impl Selector {
             rhs: Box::new(r),
             ty: *ty,
         })
+    }
+
+    /// Whether every boolean variable of the condition `c` is in memory:
+    /// none in a register (a frame variable [`Self::pinned`], or a value
+    /// the register cache holds).
+    fn bool_leaves_in_memory(&self, c: &IrCond) -> bool {
+        match c {
+            IrCond::And(a, b) | IrCond::Or(a, b) | IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+                self.bool_leaves_in_memory(a) && self.bool_leaves_in_memory(b)
+            }
+            IrCond::Not(x) => self.bool_leaves_in_memory(x),
+            IrCond::Test(Expr::Load { addr, .. }) => {
+                !matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
+                    && self.held_addr(addr).is_none()
+            }
+            IrCond::Test(Expr::Bits { .. }) => true,
+            _ => false,
+        }
     }
 
     fn pinned(&self, o: i32) -> Option<Reg> {
