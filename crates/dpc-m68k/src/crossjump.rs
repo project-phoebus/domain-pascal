@@ -76,10 +76,22 @@ pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
 /// the scheduler does not move it among the pushes.
 pub fn pass_a5_in_a0(out: &mut Vec<Insn>) {
     use crate::insn::{Ea, Reg, Size};
+    // A `bsr` right after the entry's `movea.l A0,A5`, A0 still holding A5:
+    // no `movea` (Reported by ../source, evidence/com/pic-survey: db
+    // 0x12294, 6 such calls).
+    let mut a0_is_a5 = false;
     let mut k = 0;
     while k < out.len() {
+        let entry_copy = matches!(
+            &out[k],
+            Insn::Movea {
+                src: Ea::Reg(Reg::A(0)),
+                dst: 5,
+                ..
+            }
+        );
         if let Insn::Bsr { target, .. } = &out[k] {
-            if crate::isel::A5_ENTRIES.with(|e| e.borrow().contains(target)) {
+            if crate::isel::A5_ENTRIES.with(|e| e.borrow().contains(target)) && !a0_is_a5 {
                 out.insert(
                     k,
                     Insn::Movea {
@@ -91,6 +103,10 @@ pub fn pass_a5_in_a0(out: &mut Vec<Insn>) {
                 k += 1;
             }
         }
+        // Only right after the entry's copy: a wrapper that pushes its
+        // arguments first still copies A5 into A0 (send_alarm's
+        // remote_$netstat 0x890C, remote_$root_dir_name).
+        a0_is_a5 = entry_copy;
         k += 1;
     }
 }

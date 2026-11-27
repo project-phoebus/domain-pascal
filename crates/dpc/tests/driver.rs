@@ -4929,6 +4929,7 @@ procedure caller;
 begin
   exported(3);
   helper;
+  exported(4);
 end;
 ";
     let (_, asm, err) = compile_default("pic_calls", src, &["--pic", "--program-forms"]);
@@ -4940,7 +4941,30 @@ end;
     // The routine's cell below the region's three entry stubs (16 bytes
     // each, `lower/pic.rs`): `movea.l (-52,A5),A0; jsr (A0)`.
     assert!(lines.contains(&"movea.l\t(-0x34,%a5),%a0"), "{asm}");
-    assert_eq!(lines[pos("bsr.s\tEXPORTED") - 1], "movea.l\t%a5,%a0");
+    // Both calls copy A5 into A0, the first after pushing its argument
+    // (remote_$netstat 0x890C).
+    let first = pos("bsr.s\tEXPORTED");
+    assert_eq!(lines[first - 1], "movea.l\t%a5,%a0", "{asm}");
+    let second = first + 1 + lines[first + 1..].iter().position(|l| *l == "bsr.s\tEXPORTED").unwrap();
+    assert_eq!(lines[second - 1], "movea.l\t%a5,%a0", "{asm}");
+    // A call right after the entry: A0 still holds A5, no `movea` (db
+    // 0x12294).
+    let src2 = "module pic4;
+var n: integer;
+procedure inner; begin n := 1; end;
+procedure outer;
+begin
+  inner;
+  inner;
+end;
+";
+    let (_, asm2, err2) = compile_default("pic_calls2", src2, &["--pic", "--program-forms"]);
+    let asm2 = asm2.unwrap_or_else(|| panic!("{err2}"));
+    let l2: Vec<&str> = asm2.lines().map(str::trim).collect();
+    let o = l2.iter().position(|l| *l == "OUTER:").unwrap();
+    let calls: Vec<usize> = (o..l2.len()).filter(|&k| l2[k] == "bsr.s\tINNER").collect();
+    assert_eq!(l2[calls[0] - 1], "movea.l\t%a0,%a5", "{asm2}");
+    assert_eq!(l2[calls[1] - 1], "movea.l\t%a5,%a0", "{asm2}");
     assert_ne!(lines[pos("bsr.s\tHELPER") - 1], "movea.l\t%a5,%a0");
     // The region: an exported routine's stub `lea <A5>,A0; jmp`, an
     // internal one's bare `jmp`.
