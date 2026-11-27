@@ -789,8 +789,8 @@ impl<'t> Checker<'t> {
         for v in self.size_class_order(vars, false) {
             self.place_deferred(v, true);
         }
-        for &v in &routine {
-            self.place_deferred(v, false);
+        for v in self.size_class_order(routine, false) {
+            self.place_deferred(v, true);
         }
         if self.data_temps > 0 {
             let section = self.data_section.clone();
@@ -897,7 +897,7 @@ impl<'t> Checker<'t> {
             span,
             format!(
                 "the place of {what} under --size-class-layout (after the unit's classes in \
-                 declaration order, ahead of the data-block temporaries and the large \
+                 classes of their own, ahead of the data-block temporaries and the large \
                  statics: /com/wbak settles only after the classes) is not supported yet"
             ),
         )) {
@@ -933,12 +933,13 @@ impl<'t> Checker<'t> {
         // (codegen-patterns 2, "Size-class layout").
         if self.size_class_layout && !overlay {
             if owner.is_some() {
-                // After the unit's classes (Reported by ../source: /com/
-                // wbak's backup library, write_tree's statics at +0x4C28..
-                // +0x569B after the unit's last class): in declaration
-                // order, at their own alignment, ahead of the data-block
-                // temporaries and the large statics (their order and that
-                // place not settled).
+                // After the unit's classes, in classes of their own
+                // (Reported by ../source: /com/wbak's backup library,
+                // write_tree's statics at +0x4C28.. after the unit's last
+                // class, 8 bytes or more in reverse declaration order, then
+                // 2..3 at +0x5694..+0x569A), ahead of the data-block
+                // temporaries and the large statics (that place not
+                // settled).
                 self.unsettled_static(name.span, "a routine's static variable");
             }
             *defer = true;

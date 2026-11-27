@@ -633,3 +633,23 @@ begin end;
     assert_eq!(static_at(&p, "s"), 4);
     assert_eq!(frame_at(&p, "p", "csr"), -8);
 }
+
+/// A routine's statics go after the unit's classes, in size classes of
+/// their own (Reported by ../source: /com/wbak's write_tree statics after
+/// the unit's last class, 8 bytes or more first, then the 2..3 class).
+#[test]
+fn routine_statics_after_the_unit_in_their_own_classes() {
+    let src = "module m;
+var a: array[1..8] of integer;
+procedure p;
+var w: static integer; s: static array[1..256] of char;
+begin end;
+";
+    let was = dpc_syntax::diag::set_strict(false);
+    let p = compile(src, true);
+    let _ = dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::set_strict(was);
+    assert_eq!(static_at(&p, "a"), 0);
+    assert_eq!(static_at_owned(&p, "s"), 0x10);
+    assert_eq!(static_at_owned(&p, "w"), 0x110);
+}

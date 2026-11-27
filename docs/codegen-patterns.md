@@ -2197,10 +2197,10 @@ module supplies the two run-time routines).
         pst's, gets a best-effort warning.
       - A routine's `static` variables go after the unit's classes
         (/com/wbak's write_tree statics at +0x4C28..+0x569B, after the
-        unit's last class at +0x4C23), in declaration order, at their own
-        alignment, ahead of the data-block temporaries and the large
-        statics (their order and that place: not settled, a best-effort
-        warning).
+        unit's last class at +0x4C23), in size classes of their own (8
+        bytes or more in reverse declaration order, then 2..3 at
+        +0x5694..+0x569A), ahead of the data-block temporaries and the
+        large statics (that place: not settled, a best-effort warning).
       - The bases: an element of a large array is formed off `movea.l
         #region+k*60000,An`, the region the large statics' start and k
         the multiple of 60000 nearest the array's offset into it, the
