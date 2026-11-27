@@ -22136,6 +22136,16 @@ impl Selector {
             if self.cpu.long_mul_div() {
                 return self.mul_long(ty, x, &b);
             }
+            // A word times a constant beyond a word: `M$MI<s>$LLW`, the
+            // word argument 2 and the constant argument 1 (Reported by
+            // ../source: SR10.2 /com/pst's `250000 * secs`, `secs` a word,
+            // calls `m$mis$llw`); a longword times one is `M$MI<s>$LLL`
+            // with the constant argument 2 (0xE1690C `move.l
+            // #250000,-(SP); move.l (A2),-(SP)`).
+            if Self::word_part(x, ty.sign).is_some() {
+                self.marith_op("MI", ty, &b, x)?;
+                return Ok(self.marith_reg);
+            }
             self.marith_op("MI", ty, x, &b)?;
             return Ok(self.marith_reg);
         }

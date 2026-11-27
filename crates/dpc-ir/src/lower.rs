@@ -10327,12 +10327,20 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         // explain.  A `mod` keeps its operands' own types: SMD_$LOC_EVENT
         // 0xE6E9EC..0xE6E9FE zero-extends a word, adds 255 and calls
         // `M$OIS$WLW`.
+        // A `mod` of an unsigned quotient (or remainder) is unsigned too
+        // (Reported by ../source: SR10.2 /com/pst's `(clk.low32 div 250)
+        // mod 1000`, `linteger` = 0..2147483647, calls `m$oiu$wlw` after
+        // `m$diu$llw`), where a sum keeps its own type (SMD_$LOC_EVENT,
+        // above).
         let runtime_unsigned = |x: &SExpr| {
             x.value.is_none()
                 && if op == IrBinOp::Div {
                     unsigned_operand(p, x)
                 } else {
                     sign_of(&p.types, x.ty) == Sign::Unsigned
+                        || matches!(&x.kind, ExprKind::Binary {
+                            op: BinOp::Div | BinOp::Mod, ..
+                        } if unsigned_operand(p, x))
                 }
         };
         let non_negative = |x: &SExpr| {

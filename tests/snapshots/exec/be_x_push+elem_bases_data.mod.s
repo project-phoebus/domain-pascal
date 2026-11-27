@@ -126,11 +126,10 @@ clr.w %d1
 bra.s 17f
 .balignw 4,0x2048
 16:
-move.w %d1,%d0
+subq.l #2,%sp
+move.w %d1,-(%sp)
 move.l #0x186a0,-(%sp)
-ext.l %d0
-move.l %d0,-(%sp)
-jsr (M$MIS$LLL).l
+jsr (M$MIS$LLW).l
 addq.w #8,%sp
 move.l %d0,%d2
 move.w %d1,%d0
