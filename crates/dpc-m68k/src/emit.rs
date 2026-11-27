@@ -1665,6 +1665,7 @@ mod tests {
             body_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            wide_word_sums: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),

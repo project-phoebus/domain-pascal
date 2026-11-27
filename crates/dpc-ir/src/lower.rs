@@ -2278,6 +2278,8 @@ fn lower_routine_in_context(
         body_statics: Vec::new(),
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
+        wide_word_sums: (p.is_program || p.program_forms)
+            && p.compiler_revision.as_deref() == Some("8.7.10"),
         large_statics_from,
         static_arrays,
         // A record under `c_param` that arrives in floating point
@@ -8016,6 +8018,16 @@ fn assign_convert(p: &Program, e: &SExpr, v: Expr, ty: Scalar) -> Option<Expr> {
     if from < to {
         return Some(convert(v, ty));
     }
+    // 8.7(10): an unsigned word plus or minus a constant stays in 32 bits
+    // and is narrowed only by the store (`clr.l D0; move.w; addq.l #1,D0;
+    // move.w D0,...`, /com/rwmt 0x9B52; [`binary`]).
+    if widened_8710(p, &v) {
+        return Some(Expr::Convert {
+            value: Box::new(v),
+            ty,
+            in_place: false,
+        });
+    }
     if let Some(n) = narrow(&v, ty) {
         return Some(n);
     }
@@ -10478,12 +10490,85 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
             });
         }
     }
+    // Apollo's 8.7(10) compiler (and no other build seen) computes a word
+    // run-time value plus or minus a constant in 32 bits, the word widened
+    // by its sign (`move.w; ext.l; addq.l #k; move.w`) or with zeros for an
+    // unsigned one (`clr.l D0; move.w; addq.l #k; move.w`), the result
+    // narrowed where it is stored (Reported by ../source: the same
+    // disk_passign.pas `assign` in /etc/chuvol 0x158A2, 8.7(10), `clr.l D0;
+    // move.w (42,A2),D0; subq.l #1,D0; move.w D0,(64,A5)` against /etc/invol
+    // 0x12AE6, 8.7(127), `subq.w #1,D0`; /com/rwmt 0x9B52 and 0xAB8E,
+    // mtvol 0x822A and 0x826A, wbak 0xC222 and 0xDD9A; 44 signed and 23
+    // unsigned sites, 34 word forms left).  A compound operand stays a word
+    // sum (wbak allocate_entry 0xC0C0 `entry_info[etype].size + len + 6`,
+    // its `+ 6` an `addq.w`).  Programs only, keyed on
+    // `--compiler-revision=8.7.10`.
+    if matches!(op, IrBinOp::Add | IrBinOp::Sub)
+        && ty.width == Width::Word
+        && (p.is_program || p.program_forms)
+        && p.compiler_revision.as_deref() == Some("8.7.10")
+    {
+        let leaf = |x: &SExpr| {
+            // A variable, field, element or pointee: `ord(c) - k` stays a
+            // word operation (rldev, dmtvol `subi.w #0x30`).
+            x.value.is_none()
+                && matches!(
+                    x.kind,
+                    ExprKind::Var { .. }
+                        | ExprKind::Field { .. }
+                        | ExprKind::Index { .. }
+                        | ExprKind::Deref(..)
+                )
+                && p.types.is_integer(x.ty)
+                && p.types.size(x.ty) == 2
+        };
+        if (leaf(lhs) && rhs.value.is_some()) || (lhs.value.is_some() && leaf(rhs)) {
+            let var = if lhs.value.is_none() { lhs } else { rhs };
+            let lty = Scalar::integer(Width::Long, sign_of(&p.types, var.ty));
+            return Ok(Expr::Convert {
+                value: Box::new(Expr::Binary {
+                    op,
+                    lhs: Box::new(operand(p, lhs, lty)?),
+                    rhs: Box::new(operand(p, rhs, lty)?),
+                    ty: lty,
+                }),
+                ty,
+                in_place: false,
+            });
+        }
+    }
     Ok(Expr::Binary {
         op,
         lhs: Box::new(operand(p, lhs, ty)?),
         rhs: Box::new(operand(p, rhs, ty)?),
         ty,
     })
+}
+
+/// Whether `v` is an unsigned word run-time value plus or minus a constant,
+/// computed in 32 bits, in a unit of Apollo's 8.7(10) compiler
+/// (`--compiler-revision=8.7.10`, programs): the store narrows it rather
+/// than [`narrow`] taking it back to a word sum ([`binary`]).
+fn widened_8710(p: &Program, v: &Expr) -> bool {
+    if !(p.is_program || p.program_forms) || p.compiler_revision.as_deref() != Some("8.7.10") {
+        return false;
+    }
+    let Expr::Binary {
+        op: IrBinOp::Add | IrBinOp::Sub,
+        lhs,
+        rhs,
+        ty,
+    } = v
+    else {
+        return false;
+    };
+    let word = |x: &Expr| {
+        matches!(x, Expr::Convert { value, .. }
+            if value.ty().width == Width::Word
+                && !matches!(**value, Expr::Binary { .. } | Expr::Unary { .. } | Expr::Const { .. }))
+    };
+    let k = |x: &Expr| matches!(x, Expr::Const { .. });
+    ty.width == Width::Long && !ty.is_signed() && ((word(lhs) && k(rhs)) || (k(lhs) && word(rhs)))
 }
 
 /// Whether `e` is an `lshft` or `rshft` of an unsigned word run-time value

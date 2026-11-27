@@ -12835,6 +12835,31 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
 
 ---
 
+### 8.8a 8.7(10) word sums (programs; Reported by ../source)
+
+Apollo's 8.7(10) compiler, and no other build seen (8.7(127), PRISM
+8.7(226), 8.6 and the 1988 compilers use word operations), computes a
+word variable plus or minus a constant in 32 bits and stores the low
+word:
+
+- signed: `move.w x,D0; ext.l D0; addq.l #k,D0; move.w D0,y` (/com/mtvol
+  0x822A `argc := argc - 1`);
+- unsigned (`0..65535`): `clr.l D0; move.w x,D0; addq.l #k,D0; move.w
+  D0,y` (/com/rwmt index_labeled_tape 0x9B52 `file_sequence :=
+  file_sequence + 1`), `addi.l #12` even where `moveq` could load it
+  (/com/wbak allocate_entry 0xC222, backup_$write 0xDD9A);
+- the same source compiled both ways: disk_passign.pas `assign` in
+  /etc/chuvol 0x158A2 (8.7(10), `clr.l; move.w (42,A2),D0; subq.l #1`)
+  against /etc/invol 0x12AE6 (8.7(127), `subq.w #1,D0`).
+
+Not widened: a compound operand (wbak 0xC0C0 `entry_info[etype].size +
+len + 6`, its `+ 6` an `addq.w`), a variable held in a register (/com/
+aqdev `addq.w #1,D2`), `ord(c) - k` (/com/rldev `subi.w #0x30`).  dpc
+keys it on `--compiler-revision=8.7.10` (programs; `Function::
+wide_word_sums`; exec test `wide_word_sums`).  ../source counts 44
+signed and 23 unsigned sites and 34 word forms left (25 in /etc/chuvol),
+not all explained.
+
 ### 8.9 Real arithmetic (no kernel site; single precision from the SR10.2 /com programs, bead domain-pascal-m1i5; the rest best effort, bead domain-pascal-338r)
 
 The kernel has no real arithmetic.  Apollo's compilers, with the default

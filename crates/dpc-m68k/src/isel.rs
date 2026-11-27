@@ -1283,6 +1283,7 @@ fn select_body_once(
     let mut s = Selector::new(f.span);
     s.in_program = f.in_program;
     s.compiler_date = f.compiler_date;
+    s.wide_word_sums = f.wide_word_sums;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -9048,6 +9049,8 @@ pub struct Selector {
     in_program: bool,
     /// [`Function::compiler_date`].
     compiler_date: Option<u32>,
+    /// [`Function::wide_word_sums`].
+    wide_word_sums: bool,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9536,6 +9539,7 @@ impl Selector {
             held_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            wide_word_sums: false,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -14668,6 +14672,62 @@ impl Selector {
             .map_or(Size::W, |&(_, z)| z)
     }
 
+    /// The word operation for 8.7(10)'s widened `x +- k` ([`Function::
+    /// wide_word_sums`]) when `x` is a frame variable held in a register.
+    fn register_word_sum(&self, value: &Expr) -> Option<Expr> {
+        if !self.wide_word_sums {
+            return None;
+        }
+        let Expr::Convert { value: v, ty, .. } = value else {
+            return None;
+        };
+        let Expr::Binary {
+            op: op @ (BinOp::Add | BinOp::Sub),
+            lhs,
+            rhs,
+            ty: wide,
+        } = &**v
+        else {
+            return None;
+        };
+        if ty.width != Width::Word || wide.width != Width::Long {
+            return None;
+        }
+        let leaf = |x: &Expr| match x {
+            Expr::Convert { value: l, .. } => match &**l {
+                Expr::Load {
+                    addr: Addr::Frame(o),
+                    ty: lt,
+                } if lt.width == Width::Word && self.pinned(*o).is_some() => Some((**l).clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let k = |x: &Expr| match x {
+            Expr::Const { value, .. } => Some(Expr::Const { value: *value, ty: *ty }),
+            _ => None,
+        };
+        let (l, r) = match (leaf(lhs), k(rhs), k(lhs), leaf(rhs)) {
+            (Some(l), Some(r), _, _) => (l, r),
+            (_, _, Some(l), Some(r)) => (l, r),
+            _ => return None,
+        };
+        let l = match l {
+            Expr::Load { addr, .. } => Expr::Load { addr, ty: *ty },
+            other => other,
+        };
+        let r = match r {
+            Expr::Load { addr, .. } => Expr::Load { addr, ty: *ty },
+            other => other,
+        };
+        Some(Expr::Binary {
+            op: *op,
+            lhs: Box::new(l),
+            rhs: Box::new(r),
+            ty: *ty,
+        })
+    }
+
     fn pinned(&self, o: i32) -> Option<Reg> {
         self.pinned
             .iter()
@@ -17120,6 +17180,13 @@ impl Selector {
     }
 
     fn store(&mut self, addr: &Addr, value: &Expr) -> Res<()> {
+        // 8.7(10)'s 32-bit `x +- k` of a word variable held in a register
+        // stays a word operation (Reported by ../source: /com/aqdev's
+        // `addq.w #1,D2`, dmtvol's D5, beside the memory variables it
+        // widens; [`Function::wide_word_sums`]).
+        if let Some(n) = self.register_word_sum(value) {
+            return self.store(addr, &n);
+        }
         let ty = value.ty();
         let size = size_of(ty.width);
         // `integer32(addr(x))` (or another 4-byte transfer of it) stored
@@ -17815,6 +17882,7 @@ impl Selector {
             held_statics: _,
             in_program: _,
             compiler_date: _,
+            wide_word_sums: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -30509,6 +30577,7 @@ mod tests {
             body_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            wide_word_sums: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),
