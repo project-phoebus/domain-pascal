@@ -12623,10 +12623,23 @@ impl Selector {
         // other: best effort (not checked against the image, no such
         // selector seen).
 
+        // A program tests a multi-label arm's labels in reverse written
+        // order (Reported by ../source, evidence/com/case-blankfill-
+        // survey.txt: Apollo's own emt.pas line 1281, process_stroke 0xB4D6,
+        // the arm `F1, F2, F3, BREAK` tested BREAK, F3, F2, F1); the
+        // kernel's reconstructed sources give the image's order as written
+        // (prompt_for_yes_or_no 0xE3379C), kept.
+        let reverse = self.in_program;
         let labels: Vec<(i64, usize)> = arms
             .iter()
             .enumerate()
-            .flat_map(|(i, a)| a.labels.iter().map(move |&l| (l, i)))
+            .flat_map(|(i, a)| {
+                let mut ls: Vec<i64> = a.labels.clone();
+                if reverse {
+                    ls.reverse();
+                }
+                ls.into_iter().map(move |l| (l, i))
+            })
             .collect();
         let n = labels.len() as i64;
         if n < 1 {

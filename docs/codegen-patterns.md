@@ -10411,7 +10411,15 @@ in a jump table (`return`: its entry would name a `bra`, and no threaded
 table entry is seen, 7.1 "Branch threading"; in a compare chain the
 `beq` is threaded to the epilogue, and a `case` at the end of an `if`
 part followed by a `bra` has its arms' branches threaded); label ranges
-(`1..3:`, reference-clarifications Q7, open).  Goldens
+(`1..3:`, reference-clarifications Q7, open).  In a program a compare
+chain tests a multi-label arm's labels in reverse written order (Reported
+by ../source, evidence/com/case-blankfill-survey.txt: Apollo's own
+emt.pas line 1281, process_stroke 0xB4D6, `F1, F2, F3, BREAK` tested
+BREAK, F3, F2, F1; every real `case` tests all labels first, the arms
+after, in every era: wbak operator_error 0xA8AA, bind_sr9.7 0x99A4, the
+kernel's prompt_for_yes_or_no 0xE3379C); kernel modules keep the
+written order, which ../source's reconstructions take from the image.
+Golden `program/case_label_order`.  Goldens
 `tests/golden/control/case_table.pas`, `control/case_chain.pas`; tests
 `crates/dpc-m68k/tests/case.rs`.  **No conformance unit yet:** every
 small compiled routine with a `case` needs something else first
