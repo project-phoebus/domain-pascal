@@ -29837,6 +29837,21 @@ impl Selector {
             // `move.l (4,A5),(4,A0)`), `(A5)` for offset 0 (0xE18FE6
             // `move.l (A5),(A0)`).
             Addr::Static(o) => {
+                // Beyond 32K into the block: absolute, the block's address
+                // and the offset (Reported by ../source: SR10.2
+                // /com/ctnode's lists at A5+0x11348.., `pea 0x2F3D0` at
+                // 0x9EF6 for an element; the image's indexed form, a base
+                // of the list's own loaded with `movea.l #0x309B0,A0` and
+                // negative displacements, 0x9CA0, is not reproduced).
+                if *o >= 0x8000 {
+                    best_effort(
+                        self.span,
+                        "a static variable beyond 32K into the data area (absolute, the \
+                         block's address and the offset; the image's own bases for indexed \
+                         access not reproduced, /com/ctnode 0x9CA0) is",
+                    )?;
+                    return Ok(Ea::AbsL(self.data_label.clone(), *o));
+                }
                 // Below 0: a cell under the base (`dpc_ir::Module::extern_cells`).
                 if !(-0x8000..0x8000).contains(o) {
                     return Err(unsupported(
