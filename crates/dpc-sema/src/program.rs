@@ -321,9 +321,12 @@ pub struct Param {
     /// mean the copy.
     pub copy_offset: Option<i32>,
     /// The floating point argument register a real value parameter
-    /// arrives in ([`dpc_target::Target::fp_arg_registers`]); its
-    /// `value_offset` is then a pseudo offset from
-    /// [`dpc_target::FP_ARG_HOME_BASE`].  `None` for every other parameter.
+    /// arrives in ([`dpc_target::Target::fp_arg_registers`]), the first
+    /// of an HFA record's under `c_param` (`ParamConv::record`); its
+    /// `slot_offset` is then a pseudo offset from
+    /// [`dpc_target::FP_ARG_HOME_BASE`] and its `value_offset` a frame
+    /// object's, its home, once the body is laid out.  `None` for every
+    /// other parameter.
     pub fp_reg: Option<u8>,
 }
 

@@ -11,17 +11,20 @@ correct code.  The exec tests are its gate ("Tests" below).
 ## Use
 
 ```
-dpc --target=aarch64-apple-darwin -o m.s m.pas
+dpc --target=arm64-apple-darwin -o m.s m.pas
 clang -arch arm64 -c m.s -o m.o
-clang -arch arm64 m.o $(dpc --print-runtime=aarch64-apple-darwin) -o m
+clang -arch arm64 m.o $(dpc --print-runtime=arm64-apple-darwin) -o m
 ```
 
 `--target` takes an LLVM-style triple (owner, 2026-11-12).  Supported:
-`m68k-apollo-domainos` (the default) and `aarch64-apple-darwin`, also
-spelt `arm64-apple-darwin`, `aarch64-apple-macos` or `arm64-apple-macos`,
-with an optional OS version (`arm64-apple-macos14.0`).  Other triples
-(`aarch64-unknown-linux-gnu`, ...) are refused until their backends exist.
-A `program` gets a `_main` that calls its body and returns 0.
+`m68k-apollo-domainos` (the default) and `arm64-apple-darwin`, the
+canonical name, as Apple's tools spell it (owner, 2026-11-27); it may
+also be spelt `aarch64-apple-darwin`, `aarch64-apple-macos` or
+`arm64-apple-macos`, with an optional OS version
+(`arm64-apple-macos14.0`).  `--print-runtime=` takes the same triples.
+Other triples (`aarch64-unknown-linux-gnu`, ...) are refused until their
+backends exist.  A `program` gets a `_main` that calls its body and
+returns 0.
 `-g` adds DWARF line information ("Debug information" below).
 
 ## The owner's decisions (2026-11-12)
@@ -31,17 +34,21 @@ A `program` gets a `_main` that calls its body and returns 0.
   without offsets from a base.
 - **Data is little-endian.**
 - **Calls follow Apple's arm64 ABI**, so Pascal and C call each other
-  directly.
+  directly.  Owner, 2026-11-27: explicitly including the hidden result
+  pointer in x8 and reals passed through routine pointers ("Apple's
+  arm64 ABI" below).
 
 ## Target description (`dpc_aarch64::Aarch64`)
 
 | Question | Answer |
 |---|---|
 | pointer size | 8 |
-| argument slot | 8 bytes each; slot k is register xk for k < 8, the stack above |
-| first argument | x29+16 (the callee stores its register arguments there) |
+| argument slot | 8 bytes each; slot k is register xk for k < 8, then the stack, packed (`Target::packed_stack_args`) |
+| first argument | x29+16 (the callee stores its register arguments there); for a function whose result goes through the hidden address, that address's home (from x8), the arguments after it |
 | `val_param` limit | 4 bytes, as on the 680x0 (ref 5.5.7, p. 5-19); a pointer still goes by value (`dpc-sema` `param_conv`). **Uncertain**: the reference gives no figure for another target. |
-| function results | as on the m68k (`dpc-sema` `result_reg`): ordinals, sets of 1 word or 2, records of 4 bytes and pointers in x0/w0; larger records through a hidden first argument (not x8: Pascal-to-Pascal only) |
+| function results | ordinals, sets of 1 word or 2, pointers and `integer64` in x0/w0 (`dpc-sema` `result_reg`); a single or a double in s0/d0; a record or array as C returns a struct ("Record results"), whatever the routine options (`Target::native_record_results`) |
+| record arguments | Pascal's own conventions (by address, or by value up to 4 bytes under `val_param`), except under `c_param`, where a record goes as C passes a struct ("Records by value"; `Target::c_param_record`) |
+| real arguments | by value under `val_param` (a single or a double), in v0-v7 apart from x0-x7 (`Target::fp_arg_registers`), the stack past them |
 | predeclared `_ISP__M68K` etc. (ref 4.7, p. 4-46) | all false |
 | byte order | little-endian |
 | a main program's external variables | by symbol, not through cells below a data base |
@@ -143,7 +150,14 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   The area is reserved first and each stack argument stored as it is
   computed.  A value argument of less than 32 bits is extended to 32, as
   Apple's ABI asks (tests/exec-a64/stack_args.pas: C and Pascal calling
-  each other with twelve small arguments).
+  each other with twelve small arguments).  Ten or more arguments for
+  registers (or operands of one sequence of floating point words) would
+  share registers of the evaluation stack: they are then staged in the
+  stack area as they are computed and loaded into their registers right
+  before the call.  Past ten entries the evaluation stack keeps the
+  rotated values in frame slots below the register saves, never on the
+  machine stack, so `sp` stays on the stack arguments
+  (tests/exec-a64/many_args.pas).
 - **Nested routines**: the static link travels in x15 and is kept in a
   frame slot; deeper frames are reached through each routine's link slot
   at x29-8 (`dpc-ir`'s `link_slot`).
@@ -175,14 +189,68 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   single, or a double: reals go by value under `val_param` on this
   target, as pointers do) takes v0-v7, counted apart from the integer
   arguments' x0-x7 (`Target::fp_arg_registers`; dpc-sema's layout); the
-  callee stores it at entry to a home the backend places
-  (`Function::fp_params`).  A real result comes back in s0/d0
-  (`Function::real_result`; a double result is a register result here,
-  `result_reg`); callers learn a routine's real arguments and result
-  from `Module::real_sigs` (a call through a routine pointer passes
-  none).  Inside the code a real is its bits in an integer register (a
-  double's in an x register, `Width::Quad`).  tests/exec-a64/fp_args.pas
-  calls a C routine with two doubles, a single and an integer.
+  callee stores it at entry to its home, a frame object of dpc-sema's
+  (`PendingObject::FpHome`), so nested routines reach it as any other
+  (`Function::fp_params`; tests/exec-a64/fp_uplevel.pas).  A real
+  result comes back in s0/d0 (`Function::real_result`; a double result
+  is a register result here, `result_reg`).  Every call carries its
+  convention in `Call::abi` (`dpc_ir::CallAbi`: which arguments are
+  reals in v registers, a real result, a record result, records by
+  value), a routine's from its heading and a call through a routine
+  pointer's from the pointer type's signature, so a call through a
+  pointer passes and returns reals as a direct call does (owner,
+  2026-11-27).  Inside the code a real is its bits in an integer
+  register (a double's in an x register, `Width::Quad`).
+  tests/exec-a64/fp_args.pas calls a C routine with two doubles, a
+  single and an integer; tests/exec-a64/fp_pointers.pas calls C and
+  Pascal functions through pointers, and C calls Pascal functions
+  through pointers, doubles and singles both ways.
+
+- **Record results** (Apple's convention; owner, 2026-11-27): a function
+  returning a record or an array uses the front end's hidden result
+  form, except a 4-byte one that is no homogeneous floating point
+  aggregate (HFA), which comes back in w0 as on the m68k; the backend
+  then follows AAPCS64 B.6/C.8 as Apple does:
+  - an HFA (a record or array made only of singles, or only of doubles,
+    end to end; `TypeTable::float_aggregate`) of up to four members comes
+    back in s0-s3 or d0-d3;
+  - any other of 16 bytes or less in x0, or x0 and x1;
+  - a larger one in memory, at the address the caller passes in x8, the
+    indirect result register, apart from the arguments.
+
+  The callee keeps the address in a home of its own at x29+16, before
+  the integer registers' homes (dpc-sema moves those up a slot and the
+  stack arguments past the homes' area); it stores x8 there, or for a
+  result in registers the address of a place in its own frame, from
+  which it loads the result registers at the end.  The caller passes its
+  temporary's address in x8, or stores the result registers into the
+  temporary, byte for byte, after the call.  A call through a routine
+  pointer returns a record the same way (`Signature::result_reg`).
+  tests/exec-a64/record_results_c.pas: C and Pascal exchange 6-, 12-
+  and 20-byte records and two HFAs both ways, directly and through
+  pointers, with nine integer arguments beside x8.
+
+- **Records by value** (`c_param`; owner, 2026-11-27): the reference
+  makes `c_param` the option for C ("pass all record data types by
+  value rather than by reference ... Any Pascal procedure that calls or
+  is called by a C program must use the c_param option", ref 5.5.12,
+  p. 5-21), so under it a record argument goes as C passes a struct
+  (AAPCS64 B.3, C.10-C.15; `Target::c_param_record`): an HFA of up to
+  four members in that many v registers; any other of 16 bytes or less
+  in one or two x registers, its bytes in order; when the registers run
+  out, the record goes on the stack (8-byte aligned, or at an HFA's
+  members' alignment) and no later argument of its class takes a
+  register; a larger record by reference: the caller passes the address
+  of a copy it makes, which the callee may change, and a Pascal callee
+  copies it again (the reference's local copy).  The caller copies the
+  record's bytes into its stack area and loads the registers from there
+  (`dpc_ir::ArgAbi::Record`); the callee's home for registers is the
+  integer registers' homes, which are consecutive, or a frame object
+  for an HFA.  Without `c_param` Pascal's own conventions hold (a record
+  by address; under `val_param` one of 4 bytes or less by value, as the
+  integer of its bytes): C sees a pointer, or a 4-byte struct.
+  tests/exec-a64/record_args_c.pas: 6-, 12- and 20-byte records and two
+  HFAs, both ways, and calls that run out of x and v registers.
 
 - **Non-local `goto`** (ref p. 4-97): the nested routine calls the run
   time's `PAS_$NLG2(frame, label)` as on the m68k; on aarch64 it sets
@@ -295,23 +363,62 @@ the C stubs `tools/exectest/a64_stubs.c`, and the run time.
   above by hand.
 
 `tests/exec-a64/` holds tests of aarch64 only, in the same form
-(`integer64`, which the m68k refuses), with dpc's `include/` on their
-include path.
+(`integer64`, which the m68k refuses; C and Pascal calling each other
+under Apple's ABI, with C helpers in `tools/exectest/a64_stubs.c`), with
+dpc's `include/` on their include path.
 
 `warns:` lines are not checked: they name the m68k backend's best-effort
 paths.
 
+## Apple's arm64 ABI
+
+The owner's decision (2026-11-27): the backend adheres to Apple's arm64
+ABI ("Writing ARM64 code for Apple platforms", on top of AAPCS64).  The
+audit of each point, and what dpc does:
+
+| Point | Apple / AAPCS64 | dpc |
+|---|---|---|
+| integer arguments | x0-x7, then the stack | as Apple; Pascal's by-address parameters are pointers there |
+| real arguments | v0-v7 apart from x0-x7 | as Apple, direct calls and calls through routine pointers (tests fp_args, fp_pointers) |
+| stack arguments | natural size and alignment, packed; area a multiple of 16 | as Apple (`Target::packed_stack_args`; test stack_args) |
+| narrow arguments | the caller extends to 32 bits | as Apple; a Pascal callee extends again (test stack_args) |
+| narrow results | not in Apple's page; Apple clang's callee extends to 32 bits | the callee extends to 32 bits, the caller extends again |
+| record results | AAPCS64: HFA in v0-v3, 16 bytes or less in x0/x1, else memory at x8 | as AAPCS64 ("Record results"; test record_results_c) |
+| record arguments | AAPCS64: HFA in v registers, 16 bytes or less in x registers, else a copy's address | as AAPCS64 under `c_param`; otherwise Pascal's conventions ("Records by value"; test record_args_c) |
+| variadic calls | variadic arguments on the stack, 8-byte slots | none: Pascal declares no C variadic routine ("Known limits") |
+| red zone | 128 bytes below sp kept for the function | not used: nothing is stored below sp |
+| x18 | reserved | never used |
+| x16, x17 | scratch, clobbered by veneers | scratch within one instruction sequence, never live across a call |
+| x19-x28, d8-d15 | callee-saved | x19-x28 saved where used (all ten by a routine a non-local `goto` reaches); v8-v15 never used (reals in s16-s18/d16-d18) |
+| frame record | x29 always addresses a valid frame record | every routine and `_main` builds one (`stp x29, x30`; `mov x29, sp`) and keeps x29 on it |
+| sp alignment | 16 bytes at all times | every sp adjustment is a multiple of 16 (frames, call areas, the `stp d16, d17, [sp, #-16]!` around libm calls) |
+| x15 | scratch | the static link into a nested routine (never a C callee) |
+| 16-byte aligned arguments | may start in an odd x register | none: no Pascal type is 16-byte aligned |
+| `long double`, `wchar_t`, empty structs | Apple's own | none in Pascal |
+
 ## Known limits
 
-- **Record results and C.**  A function whose record result goes through
-  a hidden address passes that address as its first argument, in x0, as
-  on the m68k; Apple's convention passes it in x8.  Pascal calls Pascal
-  correctly; a C function returning a struct (or C calling such a Pascal
-  function) does not match.  Held by the owner (2026-11-26).
-- **Routine pointers and reals.**  A call through a routine pointer
-  passes every argument in x registers and reads its result from x0: a
-  real value argument or result there does not use v registers
-  (`Module::real_sigs` names only routines).
+- **No C variadic calls.**  Apple passes variadic arguments on the stack
+  in 8-byte slots; Domain Pascal has no way to declare a C variadic
+  routine (`options(variable)`, ref 5.5.5, lets a call stop short of the
+  parameter list, every argument still in its fixed place), so a call of
+  one (`printf`) passes its arguments in registers and does not match.
+- **`c_param` on routine pointer types** is refused by the front end
+  (only `val_param` is accepted there, ref p. 4-146), so Pascal cannot
+  call through a pointer with records by value; C can call a Pascal
+  `c_param` routine through a pointer it is handed as a `univ_ptr`.
+- **A 4-byte record of one single by value under `val_param`** goes in
+  a w register as the integer of its bytes (Pascal's own rule, ref
+  5.5.7); C passes such a struct (an HFA) in s0.  Under `c_param` it
+  goes in s0, as C's.
+- **Data layout** is Pascal's (ref 3.10.5): a record's fields are word
+  aligned by default, not at C's natural alignment, so a record shared
+  with C should be declared `aligned record` or under
+  `%natural_alignment` (ref 3.10.6, 4.7) or laid out to agree.  A Pascal
+  `boolean` is a byte of 0 or 16#FF (ref 3.5.3), not C's 0 or 1.
+- **No unwind tables** (`.cfi`, compact unwind): backtraces work through
+  the frame records (and `-g`'s line tables), but C++ exceptions do not
+  unwind through Pascal frames.
 - **Pointers and `integer32`.**  Kernel and Apollo code moves addresses
   through `integer32` (`integer32(p)`, `ptr_t(i)`); the type transfer
   needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64 (owner,
@@ -324,7 +431,7 @@ paths.
 the aarch64 run time beside it; then, for example:
 
 ```
-target/stable/bin/dpc --target=aarch64-apple-darwin -I include -o hello.s examples/hello-world.pas
-clang -o hello hello.s $(target/stable/bin/dpc --print-runtime=aarch64-apple-darwin)
+target/stable/bin/dpc --target=arm64-apple-darwin -I include -o hello.s examples/hello-world.pas
+clang -o hello hello.s $(target/stable/bin/dpc --print-runtime=arm64-apple-darwin)
 ./hello
 ```

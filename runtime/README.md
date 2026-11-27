@@ -15,7 +15,7 @@ segments of the image, the Domain Pascal compiler's run-time support:
 
 For aarch64 (docs/aarch64.md) the library is C, `runtime/aarch64/dpcrt.c`,
 built on an arm64 macOS host into `target/runtime/aarch64/libdpcrt.a`
-(`dpc --print-runtime=aarch64-apple-darwin`): the Pascal run time's
+(`dpc --print-runtime=arm64-apple-darwin`): the Pascal run time's
 `PAS_$WRITE`, `PAS_$WRITELN` and `PAS_$OUTPUT` (`write`/`writeln` to the
 standard output), and `PAS_$NEW`/`PAS_$DISPOSE`, under Apple's arm64
 calling convention.  aarch64 needs no M$ARITH: it multiplies and divides

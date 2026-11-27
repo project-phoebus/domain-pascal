@@ -199,6 +199,12 @@ enum PendingObject {
     Copy(usize),
     /// The function result variable.
     Result(VarId),
+    /// The home of the routine's parameter with this index, a real (or a
+    /// `c_param` record of reals) that arrives in floating point
+    /// registers (`Target::fp_arg_registers`): the callee stores them
+    /// there at entry.  A frame object, so that nested routines reach it
+    /// as any other.
+    FpHome(usize),
 }
 
 /// A pointer type whose target was not yet declared (ref 3.13.1).
@@ -610,6 +616,9 @@ impl<'t> Checker<'t> {
                 }
                 PendingObject::Result(var) => {
                     self.vars[var.0 as usize].storage = Storage::Frame { offset }
+                }
+                PendingObject::FpHome(i) => {
+                    self.routines[id.0 as usize].params[i].value_offset = offset
                 }
             }
         }
@@ -3377,29 +3386,68 @@ impl<'t> Checker<'t> {
         // (`Target::fp_arg_registers`); an argument whose class has no
         // register left goes to the stack.  The integer register arguments'
         // homes are at the first argument offset, 8 bytes each by integer
-        // index; a floating point one's is a pseudo offset the backend
-        // places ([`dpc_target::FP_ARG_HOME_BASE`]).
+        // index; a floating point one arrives at a pseudo offset
+        // ([`dpc_target::FP_ARG_HOME_BASE`]) and gets a home among the
+        // frame objects (`PendingObject::FpHome`).
         let fp_regs = self.target.fp_arg_registers();
         let (mut int_idx, mut fp_idx) = (0usize, 0usize);
         let first = self.target.first_arg_offset();
-        let mut place = |fp: bool, natural: i32, offset: &mut i32, slot: u32| -> (i32, Option<u8>) {
+        // A record under `c_param` with the target's C convention
+        // (`ParamConv::record`; aarch64, AAPCS64 C.10-C.15): an HFA takes
+        // as many floating point registers as it has members (its home a
+        // frame object, as a real's); another record as many integer registers
+        // as it has 8-byte units, its home theirs, which are consecutive;
+        // when not enough remain, the stack, and no later argument of the
+        // class takes a register.
+        let mut place = |fp: bool,
+                         rec: Option<conv::RecordArg>,
+                         size: i32,
+                         natural: i32,
+                         offset: &mut i32,
+                         slot: u32|
+         -> (i32, Option<u8>) {
             match (packed, stack_base) {
                 (Some(n), Some(base)) => {
-                    if fp && fp_idx < fp_regs {
-                        let k = fp_idx;
-                        fp_idx += 1;
-                        return (dpc_target::FP_ARG_HOME_BASE - 8 * k as i32, Some(k as u8));
-                    }
-                    if !fp && int_idx < n {
-                        let at = first + 8 * int_idx as i32;
-                        int_idx += 1;
-                        *offset = (*offset).max(at + 8);
-                        return (at, None);
-                    }
-                    let a = natural.clamp(1, 8);
-                    stack_off = (stack_off + a - 1) / a * a;
+                    let (align, len) = match rec {
+                        Some(conv::RecordArg::FpRegs { count, size: m }) => {
+                            let count = count as usize;
+                            if fp_idx + count <= fp_regs {
+                                let k = fp_idx;
+                                fp_idx += count;
+                                return (dpc_target::FP_ARG_HOME_BASE - 8 * k as i32, Some(k as u8));
+                            }
+                            fp_idx = fp_regs;
+                            (m as i32, size)
+                        }
+                        Some(conv::RecordArg::IntRegs(units)) => {
+                            let units = units as usize;
+                            if int_idx + units <= n {
+                                let at = first + 8 * int_idx as i32;
+                                int_idx += units;
+                                *offset = (*offset).max(at + 8 * units as i32);
+                                return (at, None);
+                            }
+                            int_idx = n;
+                            (8, (size + 7) / 8 * 8)
+                        }
+                        _ => {
+                            if fp && fp_idx < fp_regs {
+                                let k = fp_idx;
+                                fp_idx += 1;
+                                return (dpc_target::FP_ARG_HOME_BASE - 8 * k as i32, Some(k as u8));
+                            }
+                            if !fp && int_idx < n {
+                                let at = first + 8 * int_idx as i32;
+                                int_idx += 1;
+                                *offset = (*offset).max(at + 8);
+                                return (at, None);
+                            }
+                            (natural.clamp(1, 8), natural.max(1))
+                        }
+                    };
+                    stack_off = (stack_off + align - 1) / align * align;
                     let at = base + stack_off;
-                    stack_off += natural.max(1);
+                    stack_off += len;
                     *offset = base + (stack_off + 7) / 8 * 8;
                     (at, None)
                 }
@@ -3442,8 +3490,16 @@ impl<'t> Checker<'t> {
                         };
                         let fp = c.passing == Passing::ByValue
                             && matches!(self.types.kind(self.types.canon(t)), TypeKind::Real { .. });
-                        let (slot_offset, fp_reg) =
-                            place(fp, natural, &mut offset, c.slot_size.min(MAX_OBJECT_SIZE));
+                        let rec = c.record.filter(|_| c.passing == Passing::ByValue);
+                        let size = self.types.size(t).min(MAX_OBJECT_SIZE) as i32;
+                        let (slot_offset, fp_reg) = place(
+                            fp,
+                            rec,
+                            size,
+                            natural,
+                            &mut offset,
+                            c.slot_size.min(MAX_OBJECT_SIZE),
+                        );
                         let value_offset = if packed.is_some() { slot_offset } else { slot_offset + in_slot };
                         let var = self.add_var(Var {
                             name: n.name.clone(),
@@ -3486,7 +3542,7 @@ impl<'t> Checker<'t> {
                         span: n.span,
                     });
                     self.routine_params.insert(var);
-                    let (at, _) = place(false, ptr, &mut offset, c.slot_size);
+                    let (at, _) = place(false, None, ptr, ptr, &mut offset, c.slot_size);
                     params.push(Param {
                         name: n.name.clone(),
                         var,
@@ -3687,12 +3743,15 @@ impl<'t> Checker<'t> {
         let nparams = self.routines[id.0 as usize].params.len();
         let mut pending = Vec::new();
         for i in 0..nparams {
-            let (var, ty, copy) = {
+            let (var, ty, copy, fp) = {
                 let p = &self.routines[id.0 as usize].params[i];
-                (p.var, p.ty, p.conv.local_copy)
+                (p.var, p.ty, p.conv.local_copy, p.fp_reg.is_some())
             };
             if copy {
                 pending.push((PendingObject::Copy(i), ty));
+            }
+            if fp {
+                pending.push((PendingObject::FpHome(i), ty));
             }
             let (name, span) = {
                 let v = &self.vars[var.0 as usize];

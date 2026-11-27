@@ -13,8 +13,10 @@
 //! - Every frame object stays in memory at its frame-pointer offset from
 //!   `dpc-sema` (x29 is the frame pointer; arguments at x29+16 up, locals
 //!   below x29).
-//! - Calls follow Apple's arm64 convention: argument slot k is in xk for
-//!   k < 8, on the stack above for the rest; the result is in x0/w0.
+//! - Calls follow Apple's arm64 convention ([`FnGen::call`]): integer
+//!   arguments in x0-x7, reals in v0-v7, the rest on the stack; results
+//!   in x0/w0 or s0/d0, records as C returns structs (x0/x1, v0-v3, or
+//!   memory at x8; docs/aarch64.md, "Apple's arm64 ABI").
 //!
 //! Byte order (owner, 2026-11-12: little-endian): integers, pointers and
 //! register-sized sets are stored little-endian.  The byte images the
@@ -28,11 +30,12 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use dpc_ir::{
-    overlay_symbol, Addr, Aggregate, Arg, BinOp, Call, Callee, Cond, DataArea, Expr, ForLoop,
+    overlay_symbol, Addr, Aggregate, Arg, ArgAbi, BinOp, Call, Callee, Cond, DataArea, Expr, ForLoop,
     Function, InitAddr, InitValue, LinkArg, Module, PoolConst, Rel, Scalar, SetOp, Sign,
     StaticLink, Stmt, StmtKind, UnOp, Width,
 };
 use dpc_syntax::{Diagnostic, Span};
+use dpc_target::RecordArg;
 
 use crate::dwarf::{LineInfo, Loc, Subprogram};
 
@@ -98,6 +101,31 @@ enum Dest {
     /// Nowhere: a record result's temporary, filled from the result
     /// registers after the call.
     Kept,
+    /// A record's bytes in integer registers: the first, how many.
+    RecInt(u8, u8),
+    /// An HFA record's members in floating point registers: the first,
+    /// how many, each one's size.
+    RecFp(u8, u8, u32),
+    /// A record's bytes on the stack: offset and size.
+    RecStack(i64, i64),
+    /// A record's copy's address: in an integer register, or on the stack
+    /// at the offset; the record's size.
+    RecRef(Option<u8>, i64, i64),
+}
+
+impl Dest {
+    /// Whether the argument's value is held in a register until the call.
+    fn held(&self) -> bool {
+        matches!(self, Dest::Int(_) | Dest::Fp(..) | Dest::X8 | Dest::Kept)
+    }
+}
+
+/// The size of argument `k`'s record ([`ArgAbi::Record`]).
+fn record_size(abi: Option<&dpc_ir::CallAbi>, k: usize) -> i64 {
+    match abi.and_then(|a| a.args.get(k)) {
+        Some(ArgAbi::Record { size, .. }) => *size as i64,
+        _ => 0,
+    }
 }
 
 /// Whether a record result of shape `a` comes back in registers under
@@ -455,14 +483,9 @@ impl<'a> FnGen<'a> {
             .map(|(k, &o)| (o, -(wbase + 8 * (k as i64 + 1))))
             .collect();
         // The homes of the real parameters that arrive in floating point
-        // registers, below the `with` temporaries' (their pseudo offsets
-        // mapped as theirs are).
+        // registers are frame objects of `dpc-sema`'s.
         let nwith = f.with_temps.len() as i64;
-        let mut with_slots: HashMap<i32, i64> = with_slots;
-        for (k, &(o, _, _)) in f.fp_params.iter().enumerate() {
-            with_slots.insert(o, -(wbase + 8 * (nwith + k as i64 + 1)));
-        }
-        let link_abs = wbase + 8 * (nwith + f.fp_params.len() as i64 + 1);
+        let link_abs = wbase + 8 * (nwith + 1);
         // A record result that goes back in registers is kept in the
         // routine's own frame, below the link slot, 16 bytes or more so
         // that whole registers load from it ([`Self::load_result_regs`]).
@@ -1551,7 +1574,53 @@ impl<'a> FnGen<'a> {
                     continue;
                 }
             }
-            let fp = abi.and_then(|s| s.fp_args.get(k).copied().flatten());
+            let how = abi
+                .and_then(|s| s.args.get(k).copied())
+                .unwrap_or(ArgAbi::Plain);
+            // A record under `c_param` ([`ArgAbi::Record`]; AAPCS64
+            // C.10-C.15, as `dpc-sema` lays the callee's parameters out):
+            // its bytes copied into the stack area, then loaded into its
+            // registers right before the call; on the stack itself when
+            // they do not fit; or a copy's address.
+            if let ArgAbi::Record { size, class } = how {
+                let size = size as i64;
+                match class {
+                    RecordArg::IntRegs(units) if int_i as u32 + units <= 8 => {
+                        dest.push(Dest::RecInt(int_i, units as u8));
+                        int_i += units as u8;
+                    }
+                    RecordArg::FpRegs { count, size: m } if fp_i as u32 + count <= 8 => {
+                        dest.push(Dest::RecFp(fp_i, count as u8, m));
+                        fp_i += count as u8;
+                    }
+                    RecordArg::IntRegs(_) => {
+                        int_i = 8;
+                        off = round(off, 8);
+                        dest.push(Dest::RecStack(off, size));
+                        off += round(size, 8);
+                    }
+                    RecordArg::FpRegs { size: m, .. } => {
+                        fp_i = 8;
+                        off = round(off, m as i64);
+                        dest.push(Dest::RecStack(off, size));
+                        off += size;
+                    }
+                    RecordArg::Reference if int_i < 8 => {
+                        dest.push(Dest::RecRef(Some(int_i), size, 0));
+                        int_i += 1;
+                    }
+                    RecordArg::Reference => {
+                        off = round(off, 8);
+                        dest.push(Dest::RecRef(None, size, off));
+                        off += 8;
+                    }
+                }
+                continue;
+            }
+            let fp = match how {
+                ArgAbi::Fp(sz) => Some(sz),
+                _ => None,
+            };
             match fp {
                 Some(sz) if fp_i < 8 => {
                     dest.push(Dest::Fp(fp_i, sz));
@@ -1574,18 +1643,32 @@ impl<'a> FnGen<'a> {
             dest.push(Dest::Stack(off, size));
             off += size;
         }
+        // The copies of the records that go in registers or by reference,
+        // in the stack area past the stack arguments.
+        let mut copies = vec![None; n];
+        for (k, d) in dest.iter().enumerate() {
+            let bytes = match *d {
+                Dest::RecInt(_, units) => 8 * units as i64,
+                Dest::RecFp(_, count, m) => round(count as i64 * m as i64, 8),
+                Dest::RecRef(_, size, _) => round(size, 8),
+                _ => continue,
+            };
+            off = round(off, 8);
+            copies[k] = Some(off);
+            off += bytes;
+        }
         // Ten or more arguments for registers would not stay in distinct
         // registers of the evaluation stack ([`Self::push`]): each is
         // then staged in the stack area as it is computed, 8 bytes, and
         // loaded into its register right before the call.
-        let nheld = dest.iter().filter(|d| !matches!(d, Dest::Stack(..))).count();
+        let nheld = dest.iter().filter(|d| d.held()).count();
         let ptr_reg = usize::from(matches!(c.callee, Callee::Pointer(_)));
         let staged = nheld + ptr_reg >= EVAL.len();
         let mut stage = vec![None; n];
         if staged {
             off = round(off, 8);
             for (k, d) in dest.iter().enumerate() {
-                if !matches!(d, Dest::Stack(..)) {
+                if d.held() {
                     stage[k] = Some(off);
                     off += 8;
                 }
@@ -1600,7 +1683,28 @@ impl<'a> FnGen<'a> {
         let mut regs: Vec<Option<R>> = vec![None; n];
         for i in (0..n).rev() {
             let r = self.arg(&c.args[i])?;
-            if let Dest::Stack(at, size) = dest[i] {
+            if let Some(slot) = copies[i] {
+                // A record's bytes, from the address the argument gives.
+                let size = match dest[i] {
+                    Dest::RecInt(_, units) => (8 * units as i64).min(record_size(abi, i)),
+                    Dest::RecFp(_, count, m) => count as i64 * m as i64,
+                    Dest::RecRef(_, size, _) => size,
+                    _ => unreachable!("a copy for another argument"),
+                };
+                self.e(format!("mov\tx9, {}", r.x()));
+                self.add_imm("x10", "sp", slot);
+                self.copy_mem("x10", "x9", size as u32);
+                if let Dest::RecRef(None, _, at) = dest[i] {
+                    self.add_imm("x9", "sp", slot);
+                    self.e(format!("str\tx9, [sp, #{at}]"));
+                }
+                self.pop(r);
+            } else if let Dest::RecStack(at, size) = dest[i] {
+                self.e(format!("mov\tx9, {}", r.x()));
+                self.add_imm("x10", "sp", at);
+                self.copy_mem("x10", "x9", size as u32);
+                self.pop(r);
+            } else if let Dest::Stack(at, size) = dest[i] {
                 let (op, reg) = match size {
                     1 => ("strb", r.w()),
                     2 => ("strh", r.w()),
@@ -1651,7 +1755,26 @@ impl<'a> FnGen<'a> {
                 Dest::Fp(i, _) => self.e(format!("fmov\td{i}, {}", r.x())),
                 Dest::X8 => self.e(format!("mov\tx8, {}", r.x())),
                 Dest::Kept => {}
-                Dest::Stack(..) => unreachable!("stored above"),
+                _ => unreachable!("stored above"),
+            }
+        }
+        for (k, slot) in copies.iter().enumerate() {
+            let Some(slot) = *slot else { continue };
+            match dest[k] {
+                Dest::RecInt(i, units) => {
+                    for j in 0..units as i64 {
+                        self.e(format!("ldr\tx{}, [sp, #{}]", i as i64 + j, slot + 8 * j));
+                    }
+                }
+                Dest::RecFp(i, count, m) => {
+                    let v = if m == 4 { "s" } else { "d" };
+                    for j in 0..count as i64 {
+                        let at = slot + j * m as i64;
+                        self.e(format!("ldr\t{v}{}, [sp, #{at}]", i as i64 + j));
+                    }
+                }
+                Dest::RecRef(Some(i), _, _) => self.add_imm(&format!("x{i}"), "sp", slot),
+                _ => {}
             }
         }
         for (k, at) in stage.iter().enumerate() {
@@ -1662,7 +1785,7 @@ impl<'a> FnGen<'a> {
                 Dest::Fp(i, _) => self.e(format!("ldr\td{i}, [sp, #{at}]")),
                 Dest::X8 => self.e(format!("ldr\tx8, [sp, #{at}]")),
                 Dest::Kept => {}
-                Dest::Stack(..) => unreachable!("not staged"),
+                _ => unreachable!("not staged"),
             }
         }
         match c.link {

@@ -8,9 +8,31 @@
 
 /// What the rest of the compiler may ask about a target.
 /// The first pseudo frame offset of a real value parameter that arrives
-/// in a floating point register ([`Target::fp_arg_registers`]): its home,
-/// 8 bytes apart downward, which the backend places in its frame.
+/// in a floating point register ([`Target::fp_arg_registers`]), 8 bytes
+/// apart downward by register: where it arrives, which is no place in
+/// memory.  `dpc-sema` gives such a parameter a home among the routine's
+/// frame objects when it lays out the body, and the backend stores the
+/// register there at entry.
 pub const FP_ARG_HOME_BASE: i32 = -0x3000_0000;
+
+/// How a record argument passed by value travels under a platform's C
+/// convention ([`Target::c_param_record`]; aarch64: AAPCS64 B.3, C.10-C.15
+/// with Apple's packing).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordArg {
+    /// Its bytes in this many consecutive integer argument registers, as
+    /// many 8-byte units as it needs; when not enough remain, on the stack
+    /// at 8-byte alignment, its size rounded up to 8, and no later
+    /// integer argument takes a register.
+    IntRegs(u32),
+    /// A homogeneous floating point aggregate: `count` reals of `size`
+    /// bytes, one in each of as many consecutive floating point argument
+    /// registers; when not enough remain, on the stack at the reals'
+    /// alignment, and no later real takes a register.
+    FpRegs { count: u32, size: u32 },
+    /// The address of a copy the caller makes, as an integer argument.
+    Reference,
+}
 
 pub trait Target {
     /// Short name, e.g. `"m68k"`.
@@ -84,6 +106,17 @@ pub trait Target {
     /// m68k: the address is the first argument, pushed last).
     fn native_record_results(&self) -> bool {
         false
+    }
+
+    /// How a record passed by value under `c_param` (ref 5.5.12, p. 5-21:
+    /// "pass all record data types by value", for "Any Pascal procedure
+    /// that calls or is called by a C program") travels under the
+    /// platform's C convention, given its size and, when it is made only
+    /// of reals of one precision, their number and size
+    /// (`dpc_sema::TypeTable::float_aggregate`).  `None` (the default, the
+    /// m68k): the front end's own by-value rule.
+    fn c_param_record(&self, _size: u32, _floats: Option<(u32, u32)>) -> Option<RecordArg> {
+        None
     }
 
     /// Whether a word or longword may be referenced at an odd address.

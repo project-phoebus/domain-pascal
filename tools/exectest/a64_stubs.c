@@ -157,3 +157,53 @@ int32_t EXEC_$NINE(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_
 {
     return a + b + c + d + e + f + g + h + i * 1000;
 }
+
+/* Records by value under c_param (ref 5.5.12; tests/exec-a64/
+   record_args_c.pas): AAPCS64's composites, 16 bytes or less in x
+   registers, an HFA in v registers, a larger one by reference to the
+   caller's copy (which the callee may change); on the stack when the
+   registers run out, after which no later argument of the class takes a
+   register. */
+int32_t EXEC_$TAKE_RECS(struct rec6 a, struct rec12 b, struct rec20 c, struct dpair d,
+                        struct ftrip e, int32_t tail)
+{
+    printf("c: %d %d %d | %d %d %d | %d %d %d %d %d | %.3f %.3f | %.2f %.2f %.2f | %d\n", a.a,
+           a.b, a.c, b.a, b.b, b.c, c.a, c.b, c.c, c.d, c.e, d.x, d.y, e.a, e.b, e.c, tail);
+    c.a = 999; /* the caller's copy, not its variable */
+    return a.a + b.a + c.b + tail;
+}
+
+typedef int32_t (*take_recs_t)(struct rec6, struct rec12, struct rec20, struct dpair, struct ftrip,
+                               int32_t);
+
+void EXEC_$CALL_TAKE(take_recs_t f)
+{
+    struct rec6 a = { 1, 2, 3 };
+    struct rec12 b = { 4, 5, 6 };
+    struct rec20 c = { 7, 8, 9, 10, 11 };
+    struct dpair d = { 0.5, 1.5 };
+    struct ftrip e = { 2.25f, 3.25f, 4.25f };
+    int32_t r = f(a, b, c, d, e, 12);
+    printf("c: => %d, c.a %d\n", r, c.a);
+}
+
+double EXEC_$SPILL_RECS(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f,
+                        int32_t g, struct rec12 r, int32_t h, double x1, double x2, double x3,
+                        double x4, double x5, double x6, double x7, struct dpair p, double y)
+{
+    printf("c: %d %d %d %d %d %d %d | %d %d %d | %d\n", a, b, c, d, e, f, g, r.a, r.b, r.c, h);
+    printf("c: %.1f %.1f %.1f %.1f %.1f %.1f %.1f | %.2f %.2f | %.3f\n", x1, x2, x3, x4, x5, x6,
+           x7, p.x, p.y, y);
+    return r.c + h + p.y + y;
+}
+
+typedef double (*spill_recs_t)(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t,
+                               struct rec12, int32_t, double, double, double, double, double,
+                               double, double, struct dpair, double);
+
+void EXEC_$CALL_SPILL(spill_recs_t f)
+{
+    struct rec12 r = { 31, 32, 33 };
+    struct dpair p = { 0.25, 0.75 };
+    printf("c: => %.3f\n", f(1, 2, 3, 4, 5, 6, 7, r, 8, 1, 2, 3, 4, 5, 6, 7, p, 0.125));
+}

@@ -4,13 +4,14 @@
 //! Unlike `dpc-m68k`, this backend reproduces nothing of Apollo's: it aims
 //! at correct code under Apple's arm64 calling convention, so that Pascal
 //! and C call each other directly.  The owner's decisions: pointers are 8
-//! bytes, data is little-endian, arguments travel in x0-x7 and the stack
-//! and results in x0.
+//! bytes, data is little-endian, calls follow Apple's arm64 ABI
+//! (2026-11-12; explicitly the hidden result pointer in x8 and reals
+//! through routine pointers, 2026-11-27).
 
 pub mod dwarf;
 pub mod emit;
 
-use dpc_target::Target;
+use dpc_target::{RecordArg, Target};
 
 /// The aarch64 target description (macOS, Mach-O).
 #[derive(Debug, Default, Clone, Copy)]
@@ -90,6 +91,18 @@ impl Target for Aarch64 {
         true
     }
 
+    /// AAPCS64 for a composite argument (B.3, C.10-C.15): a homogeneous
+    /// floating point aggregate of up to four members in v registers, any
+    /// other of 16 bytes or less in one or two x registers, a larger one
+    /// by reference to a copy (docs/aarch64.md, "Records by value").
+    fn c_param_record(&self, size: u32, floats: Option<(u32, u32)>) -> Option<RecordArg> {
+        Some(match floats {
+            Some((count, size)) if count <= 4 => RecordArg::FpRegs { count, size },
+            _ if size <= 16 => RecordArg::IntRegs(size.div_ceil(8).max(1)),
+            _ => RecordArg::Reference,
+        })
+    }
+
     fn unaligned_access(&self) -> bool {
         true
     }
@@ -120,5 +133,20 @@ mod tests {
         assert!(!t.big_endian());
         assert!(!t.program_extern_cells());
         assert!(t.native_record_results());
+    }
+
+    /// AAPCS64's composites (B.3, C.10-C.15).
+    #[test]
+    fn c_param_records() {
+        let t: &dyn Target = &Aarch64;
+        assert_eq!(t.c_param_record(6, None), Some(RecordArg::IntRegs(1)));
+        assert_eq!(t.c_param_record(12, None), Some(RecordArg::IntRegs(2)));
+        assert_eq!(t.c_param_record(16, None), Some(RecordArg::IntRegs(2)));
+        assert_eq!(t.c_param_record(20, None), Some(RecordArg::Reference));
+        assert_eq!(
+            t.c_param_record(32, Some((4, 8))),
+            Some(RecordArg::FpRegs { count: 4, size: 8 })
+        );
+        assert_eq!(t.c_param_record(20, Some((5, 4))), Some(RecordArg::Reference));
     }
 }

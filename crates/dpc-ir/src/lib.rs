@@ -110,10 +110,10 @@ pub struct Module {
 /// ABI ([`Call::abi`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallAbi {
-    /// The size (4 or 8) of argument k when it is a real the callee takes
-    /// in a floating point register, in the order of [`Call::args`] (a
-    /// hidden result address first).
-    pub fp_args: Vec<Option<u32>>,
+    /// How argument k travels, in the order of [`Call::args`] (a hidden
+    /// result address first); an argument past the list is
+    /// [`ArgAbi::Plain`].
+    pub args: Vec<ArgAbi>,
     /// The size of a real result the callee returns in a floating point
     /// register.
     pub real_result: Option<u32>,
@@ -122,6 +122,25 @@ pub struct CallAbi {
     /// or which the backend fills from the result registers for a small
     /// result: the result's shape.
     pub hidden: Option<Aggregate>,
+}
+
+/// How one argument of a call travels ([`CallAbi::args`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ArgAbi {
+    /// As its [`Arg`] says: an integer register or the stack.
+    #[default]
+    Plain,
+    /// A real value the callee takes in a floating point register (4 or 8
+    /// bytes).
+    Fp(u32),
+    /// A record under `c_param` on a target with a C convention for it
+    /// (`dpc_sema::conv::ParamConv::record`): the argument is the
+    /// record's address ([`Arg::Address`] and the like); its `size` bytes
+    /// travel as `class` says, by value or as a copy's address.
+    Record {
+        size: u32,
+        class: dpc_sema::conv::RecordArg,
+    },
 }
 
 /// The shape of a record or array, as a platform's C convention classes
@@ -339,10 +358,11 @@ pub struct Function {
     /// statics (always without `--size-class-layout`).
     pub large_statics_from: Option<i32>,
     /// The real value parameters that arrive in floating point registers
-    /// (`dpc_target::Target::fp_arg_registers`; aarch64): each one's pseudo
-    /// home ([`dpc_target::FP_ARG_HOME_BASE`] down, its `Addr::Frame`
-    /// everywhere in the body), register number and size (4 or 8).  The
-    /// backend places the homes and stores the registers at entry.
+    /// (`dpc_target::Target::fp_arg_registers`; aarch64): each one's home
+    /// (a frame object of `dpc-sema`'s), register number and size (4 or
+    /// 8); one for each member of a `c_param` HFA record, at the member's
+    /// place in the record's home.  The backend stores the registers there
+    /// at entry.
     pub fp_params: Vec<(i32, u8, u32)>,
     /// A real function result's size (4 or 8) when the target returns it
     /// in a floating point register (aarch64: s0/d0); `None` otherwise.

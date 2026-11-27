@@ -15,6 +15,7 @@
 //! goes by address like VAR.
 
 use dpc_syntax::ast::ParamMode;
+pub use dpc_target::RecordArg;
 use dpc_target::Target;
 
 use crate::types::{TypeId, TypeKind, TypeTable};
@@ -88,6 +89,12 @@ pub struct ParamConv {
     /// "Creates local copies of arguments and makes direct references to
     /// them"; 5.2 p. 5-4 "by making a local copy of the argument").
     pub local_copy: bool,
+    /// A record under `c_param` on a target with a C convention for it
+    /// ([`dpc_target::Target::c_param_record`]): how it travels.  By
+    /// value (its bytes in registers or on the stack), or by address for
+    /// [`RecordArg::Reference`] (the caller passes a copy's address).
+    /// `None` for every other parameter.
+    pub record: Option<RecordArg>,
 }
 
 /// Decide the convention of one parameter.
@@ -108,6 +115,7 @@ pub fn param_conv(
         passing: Passing::ByAddress,
         slot_size: target.pointer_size(),
         local_copy: false,
+        record: None,
     };
     let value_like = matches!(mode, ParamMode::Value | ParamMode::In);
     if !value_like {
@@ -139,6 +147,27 @@ pub fn param_conv(
         target.fp_arg_registers() > 0 && matches!(types.kind(types.canon(ty)), TypeKind::Real { .. });
     let small_enough =
         (size <= target.val_param_max_size() || pointer_sized || fp_real) && !char_array;
+    // A record under `c_param` (5.5.12, p. 5-21: "pass all record data
+    // types by value", for C) on a target with a C convention for it
+    // (aarch64, AAPCS64: owner 2026-11-27): as the target says.
+    if c_param && is_record && !univ {
+        if let Some(rec) = target.c_param_record(size, types.float_aggregate(ty)) {
+            return if rec == RecordArg::Reference {
+                ParamConv {
+                    local_copy: mode == ParamMode::Value,
+                    record: Some(rec),
+                    ..by_address
+                }
+            } else {
+                ParamConv {
+                    passing: Passing::ByValue,
+                    slot_size: crate::types::round_up(size.max(1), target.arg_slot_size()),
+                    local_copy: false,
+                    record: Some(rec),
+                }
+            };
+        }
+    }
     // UNIV "Cancels the effect of val_param and internal" (Table 5-1).
     let by_value = !univ && ((small_by_value && small_enough) || (c_param && is_record));
     if by_value {
@@ -146,6 +175,7 @@ pub fn param_conv(
             passing: Passing::ByValue,
             slot_size: crate::types::round_up(size.max(1), target.arg_slot_size()),
             local_copy: false,
+            record: None,
         }
     } else {
         ParamConv {

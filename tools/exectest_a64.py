@@ -4,11 +4,11 @@
     exectest_a64.py [-v] [tests/exec/NAME.pas ...]
 
 The tests of tests/exec/ (tests/exec/README.md), compiled with
-`dpc --target=aarch64-apple-darwin', assembled and linked with the host's
+`dpc --target=arm64-apple-darwin', assembled and linked with the host's
 clang, and run as a native program (docs/aarch64.md, "Tests").  Each test's
 `call:' directives become a generated C driver; the stubs of exec.ins.pas
 are tools/exectest/a64_stubs.c; dpc's aarch64 run time is the archive
-`dpc --print-runtime=aarch64-apple-darwin' names (built by `make build').
+`dpc --print-runtime=arm64-apple-darwin' names (built by `make build').
 
 tests/exec/aarch64.txt lists the tests that do not apply on aarch64
 (`skip REASON': m68k registers, supervisor instructions, a device
@@ -43,7 +43,7 @@ A64DIR = os.path.join(ROOT, 'tests', 'exec-a64')
 INCDIR = os.path.join(ROOT, 'include')
 WORK = os.path.join(ROOT, 'tmp', 'exectest_a64')
 DPC = exectest.DPC
-TRIPLE = 'aarch64-apple-darwin'
+TRIPLE = 'arm64-apple-darwin'
 STUBS = os.path.join(exectest.TOOLDIR, 'a64_stubs.c')
 LIST = os.path.join(TESTDIR, 'aarch64.txt')
 CC = os.environ.get('CC', 'clang')

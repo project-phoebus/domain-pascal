@@ -40,7 +40,7 @@ runtime:
 # The aarch64 run-time library (runtime/README.md, docs/aarch64.md): C
 # under Apple's arm64 calling convention, runtime/aarch64/<name>.c into
 # target/runtime/aarch64/libdpcrt.a (`dpc
-# --print-runtime=aarch64-apple-darwin' names it).  Built on an arm64 macOS
+# --print-runtime=arm64-apple-darwin' names it).  Built on an arm64 macOS
 # host only for now.
 A64_CC ?= clang
 A64_AR ?= ar
@@ -109,7 +109,7 @@ exectest: build
 	$(PYTHON) tools/exectest.py
 
 # The execution tests on aarch64 (docs/aarch64.md, "Tests"): the same
-# tests compiled with `dpc --target=aarch64-apple-darwin' and run natively,
+# tests compiled with `dpc --target=arm64-apple-darwin' and run natively,
 # with the exceptions of tests/exec/aarch64.txt.  Skipped with a notice off
 # an arm64 macOS host.  About 40 seconds.
 exectest-a64: build

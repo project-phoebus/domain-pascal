@@ -11,7 +11,7 @@
 //!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
 //!            [--data-temps=BYTES]
 //!            [--compiler-date=YYYY-MM-DD] [--program-forms]
-//!            [--target=TRIPLE] [-g]
+//!            [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
 //! The reference's compiler options (ref 6.4, Table 6-2, pp. 6-6..6-8:
@@ -103,8 +103,11 @@
 //! `gcc -print-libgcc-file-name`) prints the path of the target's prebuilt
 //! run-time library, the archive compiled code is linked with (m68k:
 //! `libm_arith.a`, M$ARITH; runtime/README.md), and exits 0; 1 when the
-//! file is not there (not built: `make runtime`).  TARGET defaults to, and
-//! may only be, `m68k`.  The library is looked for in
+//! file is not there (not built: `make runtime`).  TARGET is `m68k` (the
+//! default) or a `--target` triple: `m68k-apollo-domainos`, or
+//! `arm64-apple-darwin` for the aarch64 run time (`libdpcrt.a`;
+//! docs/aarch64.md), whose other spellings `--target` accepts too.  The
+//! library is looked for in
 //! `$DPC_RUNTIME_DIR/TARGET/` when that variable is set, else in
 //! `runtime/TARGET/` beside the directory holding dpc (for
 //! `target/debug/dpc`, `target/runtime/m68k/`, where `make build` puts
@@ -242,7 +245,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--program-forms] \
-                     [--target=TRIPLE] [-g] \
+                     [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
                      -b [pathname], -nb, -natural, -comchk, ... (docs/compiler-options.md)] \
@@ -320,11 +323,13 @@ enum TargetName {
 }
 
 impl TargetName {
-    /// The supported triples, canonical spelling first for each target.
+    /// The supported triples, canonical spelling first for each target:
+    /// `arm64-apple-darwin` for aarch64, as Apple's tools spell it
+    /// (owner, 2026-11-27), with LLVM's other spellings as aliases.
     const TRIPLES: &'static [(&'static str, TargetName)] = &[
         ("m68k-apollo-domainos", TargetName::M68k),
-        ("aarch64-apple-darwin", TargetName::Aarch64Darwin),
         ("arm64-apple-darwin", TargetName::Aarch64Darwin),
+        ("aarch64-apple-darwin", TargetName::Aarch64Darwin),
         ("aarch64-apple-macos", TargetName::Aarch64Darwin),
         ("arm64-apple-macos", TargetName::Aarch64Darwin),
     ];
@@ -1431,6 +1436,11 @@ mod tests {
         assert!(print_runtime_target("--print-runtime=aarch64-apple-darwin")
             .unwrap()
             .is_ok_and(|t| t.name() == "aarch64"));
+        assert!(print_runtime_target("--print-runtime=arm64-apple-darwin")
+            .unwrap()
+            .is_ok_and(|t| t.name() == "aarch64"));
+        assert!(TargetName::supported().starts_with("m68k-apollo-domainos, arm64-apple-darwin"));
+        assert!(USAGE.contains("--target=m68k-apollo-domainos|arm64-apple-darwin"));
     }
 
     #[test]

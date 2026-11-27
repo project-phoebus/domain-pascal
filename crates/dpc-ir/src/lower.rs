@@ -19,7 +19,7 @@ use dpc_sema::types::{BitPos, TypeId, TypeKind, TypeTable};
 use dpc_sema::consts::ConstValue;
 
 use crate::{
-    Access, Addr, Aggregate, Arg, BinOp as IrBinOp, BitField, Call, CallAbi, Callee, CaseArm,
+    Access, Addr, Aggregate, Arg, ArgAbi, BinOp as IrBinOp, BitField, Call, CallAbi, Callee, CaseArm,
     Cond, DataArea, DataBaseOptions, DataInit, Expr, ForLoop, Function, InitAddr, InitValue,
     LinkArg, Module, Nesting, ParamCopy, PoolConst, Rel, ResultClass, ResultSpec, Scalar, SetOp,
     Sign, StaticLink, Stmt, StmtKind, UnOp as IrUnOp, ValueParam, Width,
@@ -2250,12 +2250,20 @@ fn lower_routine_in_context(
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
         large_statics_from,
+        // A record under `c_param` that arrives in floating point
+        // registers (an HFA, `ParamConv::record`): one per member, at the
+        // member's place in the record's home.
         fp_params: r
             .params
             .iter()
-            .filter_map(|prm| {
-                prm.fp_reg
-                    .map(|k| (prm.value_offset, k, p.types.size(prm.ty)))
+            .flat_map(|prm| {
+                let (count, size) = match prm.conv.record {
+                    Some(dpc_sema::conv::RecordArg::FpRegs { count, size }) => (count, size),
+                    _ => (1, p.types.size(prm.ty)),
+                };
+                prm.fp_reg.into_iter().flat_map(move |k| {
+                    (0..count).map(move |j| (prm.value_offset + (j * size) as i32, k + j as u8, size))
+                })
             })
             .collect(),
         real_result: real_result(p, r),
@@ -12687,7 +12695,15 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
     let mut args = Vec::new();
     for (i, (a, &(mode, univ, prm_ty))) in c.args.iter().zip(&params).enumerate() {
         let slot = a.conv.slot_size;
-        args.push(match a.conv.passing {
+        // A record under `c_param` with the target's C convention
+        // (`ParamConv::record`) is passed as its address, whose bytes the
+        // backend moves as the convention says ([`ArgAbi::Record`]).
+        let passing = if a.conv.record.is_some() {
+            Passing::ByAddress
+        } else {
+            a.conv.passing
+        };
+        args.push(match passing {
             Passing::ByValue => {
                 let size = p.types.size(prm_ty);
                 let width = width_of_type(&p.types, prm_ty).ok_or_else(|| {
@@ -13134,13 +13150,24 @@ fn call_abi(p: &Program, c: &SCall, nargs: usize) -> Option<CallAbi> {
         TypeKind::Real { size } if p.fp_args => Some(*size),
         _ => None,
     };
-    let (params, real_result): (Vec<Option<u32>>, Option<u32>) = match &c.callee {
+    let record = |conv: &dpc_sema::conv::ParamConv, ty: TypeId| {
+        conv.record.map(|class| ArgAbi::Record {
+            size: p.types.size(ty),
+            class,
+        })
+    };
+    let (params, real_result): (Vec<ArgAbi>, Option<u32>) = match &c.callee {
         SCallee::Routine(id) => {
             let r = p.routine(*id);
             (
                 r.params
                     .iter()
-                    .map(|prm| prm.fp_reg.map(|_| p.types.size(prm.ty)))
+                    .map(|prm| {
+                        record(&prm.conv, prm.ty).unwrap_or(match prm.fp_reg {
+                            Some(_) => ArgAbi::Fp(p.types.size(prm.ty)),
+                            None => ArgAbi::Plain,
+                        })
+                    })
                     .collect(),
                 real_result(p, r),
             )
@@ -13153,11 +13180,11 @@ fn call_abi(p: &Program, c: &SCall, nargs: usize) -> Option<CallAbi> {
                 sig.params
                     .iter()
                     .map(|q| {
-                        if q.conv.passing == Passing::ByValue {
-                            real(q.ty)
-                        } else {
-                            None
-                        }
+                        let fp = match q.conv.passing {
+                            Passing::ByValue => real(q.ty).map(ArgAbi::Fp),
+                            Passing::ByAddress => None,
+                        };
+                        record(&q.conv, q.ty).or(fp).unwrap_or(ArgAbi::Plain)
                     })
                     .collect(),
                 sig.result.and_then(real),
@@ -13165,19 +13192,23 @@ fn call_abi(p: &Program, c: &SCall, nargs: usize) -> Option<CallAbi> {
         }
     };
     let hidden_ty = hidden_result_ty(p, c);
-    let mut fp_args: Vec<Option<u32>> = hidden_ty.map(|_| None).into_iter().chain(params).collect();
-    fp_args.truncate(nargs);
+    let mut args: Vec<ArgAbi> = hidden_ty
+        .map(|_| ArgAbi::Plain)
+        .into_iter()
+        .chain(params)
+        .collect();
+    args.truncate(nargs);
     let hidden = hidden_ty
         .filter(|_| p.native_record_results)
         .map(|t| Aggregate {
             size: p.types.size(t),
             floats: p.types.float_aggregate(t),
         });
-    if hidden.is_none() && real_result.is_none() && fp_args.iter().all(Option::is_none) {
+    if hidden.is_none() && real_result.is_none() && args.iter().all(|a| *a == ArgAbi::Plain) {
         return None;
     }
     Some(CallAbi {
-        fp_args,
+        args,
         real_result,
         hidden,
     })
