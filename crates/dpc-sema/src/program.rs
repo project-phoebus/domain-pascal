@@ -111,6 +111,10 @@ pub struct Program {
     /// units of SR10.2 /com programs, which the same compiler built
     /// (../source; codegen-patterns 4, "Main programs").
     pub program_forms: bool,
+    /// The driver's `--redundant-zero-test`: a chain's load tested with a
+    /// `tst` before its comparison with 0 (`dpc_ir::Function::
+    /// redundant_zero_test`).
+    pub redundant_zero_test: bool,
 }
 
 impl Program {

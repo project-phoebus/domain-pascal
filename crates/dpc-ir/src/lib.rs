@@ -354,6 +354,8 @@ pub struct Function {
     /// 8.7.10`): a word variable plus or minus a constant is computed in 32
     /// bits (lowering's `binary`), except for one held in a register.
     pub wide_word_sums: bool,
+    /// [`dpc_sema::Program::redundant_zero_test`].
+    pub redundant_zero_test: bool,
     /// [`dpc_sema::Program::large_statics`] of [`Self::data_section`]:
     /// the routine's [`Addr::Static`] data from this offset on is the
     /// unit's large statics, which the target may address otherwise than

@@ -1,0 +1,1 @@
+tests/exec/redundant_zero_test.pas -I tests/exec --redundant-zero-test

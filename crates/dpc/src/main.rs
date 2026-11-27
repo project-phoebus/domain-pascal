@@ -149,8 +149,16 @@
 //! Apollo compiler revision the unit's binary records (its .mir maker
 //! record: `8.6.11`, `8.7.10`, `8.7.127`, `v2058`, `prism-8.7.226`, ...),
 //! kept as given, for forms that split by revision rather than by date
-//! (../source tabulates it per /com unit, beside `--compiler-date`).  No
-//! form keys on it yet.
+//! (../source tabulates it per /com unit, beside `--compiler-date`): the
+//! 8.7(10) word sums, the v2057 large-static threshold.
+//!
+//! `--redundant-zero-test` (a per-unit build setting; 2026-11-27): the
+//! load of a chain of comparisons of one variable is tested with a `tst`
+//! before its comparison with 0 (`move.l x,D0; tst.l D0; beq`), as some
+//! 8.7(10) units do everywhere and others never with the same source
+//! (../source evidence/com/orcalls-tst-survey.txt: ppri do_it 0x825C
+//! against systest cpu_ratio 0x83C2), a per-build property; the
+//! early-1988 builds always do it (`--compiler-date`).
 //!
 //! `--program-forms` (a per-unit build setting; 2026-11-26): a module's
 //! routines take the code forms of a program's routines (the forms
@@ -252,6 +260,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
+                     [--redundant-zero-test] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -300,6 +309,8 @@ struct Args {
     compiler_date: Option<u32>,
     /// `--program-forms`: [`dpc_sema::Program::program_forms`].
     program_forms: bool,
+    /// `--redundant-zero-test`: [`dpc_sema::Program::redundant_zero_test`].
+    redundant_zero_test: bool,
     /// `--compiler-revision=REV`: [`dpc_sema::Program::compiler_revision`].
     compiler_revision: Option<String>,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
@@ -480,6 +491,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut rev889_format_words = false;
     let mut compiler_date: Option<u32> = None;
     let mut program_forms = false;
+    let mut redundant_zero_test = false;
     let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
     let mut data_temps: Option<u32> = None;
@@ -675,6 +687,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 program_forms = true;
             }
+            "--redundant-zero-test" => {
+                if redundant_zero_test {
+                    return Err("--redundant-zero-test given more than once".into());
+                }
+                redundant_zero_test = true;
+            }
             "--rev889-format-words" => {
                 if rev889_format_words {
                     return Err("--rev889-format-words given more than once".into());
@@ -799,6 +817,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         rev889_format_words,
         compiler_date,
         program_forms,
+        redundant_zero_test,
         compiler_revision,
         size_class_layout,
         data_temps,
@@ -866,6 +885,7 @@ fn compile(
     program.rev889_format_words = args.rev889_format_words;
     program.compiler_date = args.compiler_date;
     program.program_forms = args.program_forms;
+    program.redundant_zero_test = args.redundant_zero_test;
     program.compiler_revision = args.compiler_revision.clone();
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
@@ -1782,6 +1802,12 @@ mod tests {
         assert!(!args(&["m.pas"]).unwrap().program_forms);
         assert!(args(&["--program-forms", "m.pas"]).unwrap().program_forms);
         assert!(args(&["--program-forms", "--program-forms", "m.pas"]).is_err());
+        assert!(!args(&["m.pas"]).unwrap().redundant_zero_test);
+        assert!(
+            args(&["--redundant-zero-test", "m.pas"])
+                .unwrap()
+                .redundant_zero_test
+        );
     }
 
     #[test]

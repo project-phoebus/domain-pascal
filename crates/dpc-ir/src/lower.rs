@@ -2282,6 +2282,7 @@ fn lower_routine_in_context(
         body_statics: Vec::new(),
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
+        redundant_zero_test: p.redundant_zero_test,
         wide_word_sums: (p.is_program || p.program_forms)
             && p.compiler_revision.as_deref() == Some("8.7.10"),
         large_statics_from,

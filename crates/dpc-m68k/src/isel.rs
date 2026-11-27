@@ -1373,6 +1373,7 @@ fn select_body_once(
     s.in_program = f.in_program;
     s.compiler_date = f.compiler_date;
     s.wide_word_sums = f.wide_word_sums;
+    s.redundant_zero_test = f.redundant_zero_test;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -9140,6 +9141,8 @@ pub struct Selector {
     compiler_date: Option<u32>,
     /// [`Function::wide_word_sums`].
     wide_word_sums: bool,
+    /// [`Function::redundant_zero_test`].
+    redundant_zero_test: bool,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9629,6 +9632,7 @@ impl Selector {
             in_program: false,
             compiler_date: None,
             wide_word_sums: false,
+            redundant_zero_test: false,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -13997,7 +14001,13 @@ impl Selector {
                 // tst.l D0; beq.s; cmpi.l #0xe0007,D0`, linked 1988-04-07;
                 // the same source in ctnode, linked 1988-08-19, 0xB16C
                 // without the `tst.l`).
-                if self.early_1988("a `tst` of a chain's load against 0")? {
+                // Also in a unit built `--redundant-zero-test` (Reported by
+                // ../source: 8.7(10) /com/ppri do_it 0x825C `move.l
+                // (d,A5),D0; tst.l D0; beq; cmpi.l`, the same source as
+                // systest cpu_ratio 0x83C2 without the `tst.l`).
+                if self.redundant_zero_test
+                    || self.early_1988("a `tst` of a chain's load against 0")?
+                {
                     self.out.push(Insn::Tst {
                         size,
                         dst: ea.clone(),
@@ -18115,6 +18125,7 @@ impl Selector {
             in_program: _,
             compiler_date: _,
             wide_word_sums: _,
+            redundant_zero_test: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -30822,6 +30833,7 @@ mod tests {
             in_program: false,
             compiler_date: None,
             wide_word_sums: false,
+            redundant_zero_test: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),

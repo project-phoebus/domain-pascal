@@ -1088,6 +1088,7 @@ impl<'t> Checker<'t> {
             compiler_date: None,
             compiler_revision: None,
             program_forms: false,
+            redundant_zero_test: false,
             code_section: self.code_section,
             data_section: self.data_section,
             types,
