@@ -5,9 +5,10 @@
   `streams.input := 0; streams.output := 1`) and ensubs (0x826C `move.l
   #1,(0x100,A5)`, then `move.w #2,(0x104,A5)` for the third); a kernel
   module keeps them apart (NETLOG_$CNTL 0xE719A4).  Reported by
-  ../source.
+  ../source.  Array elements merge as in ensubs (linked 1988-04-22) under
+  its compiler date; the later builds keep them apart (wbak, 1989-07-13).
 
-  dpc: --merge-constant-stores
+  dpc: --merge-constant-stores --compiler-date=1988-04-22
   link: program_merge_a5.mod.pas
   call: PROGRAM_MERGE_A5
   call: PMA_$SUM -> l

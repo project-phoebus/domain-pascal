@@ -357,6 +357,11 @@ pub struct Function {
     /// codegen-patterns 2, "Size-class layout").  `None`: no large
     /// statics (always without `--size-class-layout`).
     pub large_statics_from: Option<i32>,
+    /// The unit's statics in [`Self::data_section`] that are arrays: each
+    /// one's offset and size, for the merging of constant stores
+    /// (`dpc-m68k`'s `merge`: a program keeps stores to array elements
+    /// apart, Reported by ../source, SR10.2 /com/wbak setup_entry_info).
+    pub static_arrays: Vec<(i32, u32)>,
     /// The real value parameters that arrive in floating point registers
     /// (`dpc_target::Target::fp_arg_registers`; aarch64): each one's home
     /// (a frame object of `dpc-sema`'s), register number and size (4 or

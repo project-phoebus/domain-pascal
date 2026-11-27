@@ -17362,8 +17362,15 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
     (NETLOG_$CNTL 0xE719A4, SMD 0xE6D824), are one longword in a program:
     /com/login 0x856A `move.l #1,(0x450,A5)`, ensubs 0x826C `move.l
     #1,(0x100,A5)` (then `move.w #2,(0x104,A5)` for a third word), cpl
-    0x84BE `moveq #-1,D0; move.l D0,(0x13E0,A5)` (Rev 8.6(12)); none apart
-    in /com that ../source knows.  Exec test `program_merge_a5`.
+    0x84BE `moveq #-1,D0; move.l D0,(0x13E0,A5)` (Rev 8.6(12)).  But two
+    elements of a static array stay apart in the later builds: /com/wbak
+    (linked 1989-07-13) setup_entry_info stores `entry_info[0].version`,
+    `.size`, ... one word each, where its init_bkcom merges the record
+    bkcom's fields; ensubs (1988-04-22) merges its array elements
+    `connv[0]`, `connv[1]`.  dpc keeps them apart from `--compiler-date`
+    1988-08-16 on, or with no date (the build change the `for` guards
+    show, assumed; only 1988-04-22 and 1989-07-13 bound it).  Exec test
+    `program_merge_a5` (under ensubs's date).
   - **Survey** (`tools/storesurvey.py merge [-v]`): in the 1635 compiled
     routines of `tools/regalloc.py`, 420 pairs of stores made one after
     the other (only register set-up between them: no store, call, branch

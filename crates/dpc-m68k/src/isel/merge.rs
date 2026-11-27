@@ -639,6 +639,27 @@ impl<'f> Ctx<'f> {
             // #1,(0x100,A5)` then `move.w #2,(0x104,A5)`, cpl 0x84BE
             // `moveq #-1,D0; move.l D0,(0x13E0,A5)`; none apart); a
             // module's does not (NETLOG_$CNTL 0xE719A4, SMD 0xE6D824).
+            // But not two elements of an array in the later builds
+            // (Reported by ../source: SR10.2 /com/wbak, linked 1989-07-13,
+            // setup_entry_info `entry_info[0].version := 1;
+            // entry_info[0].size := 64; ...`, every store apart, where
+            // init_bkcom merges the record bkcom's fields; evidence/com/
+            // wbak/wbak.codegen.md), where /com/ensubs, linked 1988-04-22,
+            // merges `connv[0] := stream_$stdin; connv[1] :=
+            // stream_$stdout` at 0x826C.  The build change between is
+            // assumed to be the one the `for` guards show (1988-08-16;
+            // `--compiler-date`); no date: the later form.
+            Some(Base::Static)
+                if self.f.in_program
+                    && self.f.compiler_date.is_none_or(|d| d >= 19880816)
+                    && self
+                        .f
+                        .static_arrays
+                        .iter()
+                        .any(|&(o, n)| (o..o + n as i32).contains(&lo)) =>
+            {
+                Ok(Decision::Apart)
+            }
             Some(Base::Static) if self.f.in_program => Ok(Decision::Merge),
             Some(Base::Static) => Ok(Decision::Apart),
             Some(Base::Symbol) => refuse("of another unit's object, ascending"),

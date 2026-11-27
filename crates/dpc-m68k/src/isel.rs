@@ -30427,6 +30427,7 @@ mod tests {
             in_program: false,
             compiler_date: None,
             large_statics_from: None,
+            static_arrays: Vec::new(),
             fp_params: Vec::new(),
             real_result: None,
             hidden_result: None,

@@ -2200,6 +2200,19 @@ fn lower_routine_in_context(
         .iter()
         .find(|(s, _)| *s == data_section)
         .and_then(|&(_, o)| i32::try_from(o).ok());
+    let static_arrays: Vec<(i32, u32)> = p
+        .vars
+        .iter()
+        .filter_map(|v| match &v.storage {
+            Storage::Static { section, offset, .. }
+                if *section == data_section
+                    && matches!(p.types.kind(v.ty), TypeKind::Array { .. }) =>
+            {
+                Some((*offset as i32, p.types.size(v.ty)))
+            }
+            _ => None,
+        })
+        .collect();
     Ok(Function {
         symbol: r.symbol.clone(),
         global: r.global,
@@ -2250,6 +2263,7 @@ fn lower_routine_in_context(
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
         large_statics_from,
+        static_arrays,
         // A record under `c_param` that arrives in floating point
         // registers (an HFA, `ParamConv::record`): one per member, at the
         // member's place in the record's home.
