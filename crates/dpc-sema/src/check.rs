@@ -4687,11 +4687,34 @@ impl<'t> Checker<'t> {
     }
 
     fn binary(&mut self, op: BinOp, lhs: &ast::Expr, rhs: &ast::Expr, span: Span) -> Expr {
-        let l = self.expr(lhs);
-        let r = self.expr(rhs);
+        let mut l = self.expr(lhs);
+        let mut r = self.expr(rhs);
         let bi = self.types.builtins;
         if self.types.is_error(l.ty) || self.types.is_error(r.ty) {
             return self.error_expr(span);
+        }
+        if matches!(
+            op,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+        ) {
+            // A character array compared with a shorter string constant:
+            // the constant padded with blanks to the array's length, as an
+            // assignment pads it (ref p. 4-26).  Reported by ../source:
+            // SR10.2 /com/siorf, Apollo's own source `if filename =
+            // 'stdout'` with a 256-character filename, compares against
+            // the 256-byte blank-padded cell 0xA234 (`cmpm.l` over 64
+            // longwords, `dbne`).
+            let n_l = self.types.char_array_len(l.ty);
+            let n_r = self.types.char_array_len(r.ty);
+            if let (Some(n), None) = (n_l, n_r) {
+                if let Some(x) = self.padded_string(&r, n) {
+                    r = x;
+                }
+            } else if let (None, Some(n)) = (n_l, n_r) {
+                if let Some(x) = self.padded_string(&l, n) {
+                    l = x;
+                }
+            }
         }
         let lset = matches!(self.types.kind(l.ty), TypeKind::Set { .. });
         let rset = matches!(self.types.kind(r.ty), TypeKind::Set { .. });
@@ -6190,6 +6213,23 @@ impl<'t> Checker<'t> {
 
     /// Strings and char arrays of equal length (ref "Array Operations",
     /// p. 4-26).
+    /// A string (or character) constant shorter than `n`, padded with
+    /// blanks to `n` characters ([`Self::binary`]'s comparisons); `None`
+    /// for anything else.
+    fn padded_string(&mut self, e: &Expr, n: u32) -> Option<Expr> {
+        let mut bytes = match &e.value {
+            Some(ConstValue::Str(s)) => s.clone(),
+            Some(ConstValue::Char(c)) => vec![*c],
+            _ => return None,
+        };
+        if bytes.len() as u32 >= n {
+            return None;
+        }
+        bytes.resize(n as usize, b' ');
+        let ty = self.string_type(n);
+        Some(self.konst(ConstValue::Str(bytes), ty, e.span))
+    }
+
     fn strings_compatible(&self, a: TypeId, b: TypeId) -> bool {
         let len = |t: TypeId| match self.types.kind(t) {
             TypeKind::StringLit { len } => Some(*len),
