@@ -9941,7 +9941,19 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   chain (rwmt rw_prompt 0x8A7E, ulkob 0x8616 `a and not b and (cmp)`).
   Reported by ../source (evidence/com/two-boolean-survey.md; every
   8.6/8.7 site; golden `program/and_bool_jumping`); exception, not
-  modelled: v2050 siorf 0xA902 `sent_name and not forever` values.  An
+  modelled: v2050 siorf 0xA902 `sent_name and not forever` values.  With
+  a call in an operand (programs): a call beside a comparison (a block
+  comparison too), and an `and` of calls, are jumping code in written
+  order, a boolean result `tst.b D0` and a branch, a comparison on a
+  call's result `Scc; tst.b; b..` (ppri 0x84C8 `not cl_$get_num(lo) or
+  (lo = 0) or (lo > 16)`, ctnode catalog_node 0x9CFE and cmf
+  parse_arguments 0xA046 `not (a and b)`, wbak resolve_acl
+  `file_$neighbors(..) or (acl_uid = uid_$nil)`; Reported by ../source,
+  its 19 call sites; golden `program/and_call_branches`); an `or` of
+  booleans and calls alone is a value under the 8.x compilers (rwmt's six
+  `cl_$get_flag(..) or cl_$get_flag(..)` `move.b D0,D7; ...; or.b`, acl
+  dolist_subs 0x8456 through a frame temporary) and jumping under the
+  1988 `v20xx` ones (dlf delete_file, v2050).  In a kernel module an
   operand with a call is not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value

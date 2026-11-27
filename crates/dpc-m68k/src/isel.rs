@@ -255,6 +255,22 @@ fn bool_value_cost(c: &IrCond) -> usize {
     }
 }
 
+/// The operands of a chain of plain `or`s (`is_or`) or plain `and`s,
+/// flattened, in written order.
+fn same_kind_ops<'a>(c: &'a IrCond, is_or: bool, out: &mut Vec<&'a IrCond>) {
+    match c {
+        IrCond::Or(a, b) if is_or => {
+            same_kind_ops(a, is_or, out);
+            same_kind_ops(b, is_or, out);
+        }
+        IrCond::And(a, b) if !is_or => {
+            same_kind_ops(a, is_or, out);
+            same_kind_ops(b, is_or, out);
+        }
+        _ => out.push(c),
+    }
+}
+
 /// The operands of a plain `and` chain, flattened, in written order.
 fn and_chain_ops<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
     match c {
@@ -292,6 +308,19 @@ fn and_then_chain(c: &IrCond) -> IrCond {
             IrCond::AndThen(Box::new(and_then_chain(a)), Box::new(and_then_chain(b)))
         }
         other => other.clone(),
+    }
+}
+
+/// Whether `c` holds a comparison of blocks (wbak resolve_acl `(acl_uid =
+/// uid_$nil)`, beside a call: jumping, [`Selector::branch`]).
+fn has_block(c: &IrCond) -> bool {
+    match c {
+        IrCond::And(a, b) | IrCond::Or(a, b) | IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+            has_block(a) || has_block(b)
+        }
+        IrCond::Not(x) => has_block(x),
+        IrCond::Block { .. } => true,
+        _ => false,
     }
 }
 
@@ -1344,6 +1373,7 @@ fn select_body_once(
     s.in_program = f.in_program;
     s.compiler_date = f.compiler_date;
     s.wide_word_sums = f.wide_word_sums;
+    s.v20xx = f.v20xx;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -9111,6 +9141,8 @@ pub struct Selector {
     compiler_date: Option<u32>,
     /// [`Function::wide_word_sums`].
     wide_word_sums: bool,
+    /// [`Function::v20xx`].
+    v20xx: bool,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9600,6 +9632,7 @@ impl Selector {
             in_program: false,
             compiler_date: None,
             wide_word_sums: false,
+            v20xx: false,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -13198,6 +13231,66 @@ impl Selector {
                     } =>
             {
                 self.branch(&and_then_chain(c), when, l)
+            }
+            // In a program, a plain `and`/`or` with a call in an operand:
+            // jumping code in written order, as `and then`/`or else`, a
+            // boolean function's result `tst.b D0` and a branch, a
+            // comparison on a call's result formed and tested (`Scc;
+            // tst.b; b..`, [`Self::call_compare_test`]) (Reported by
+            // ../source, all 19 call sites of its boolean re-try: acl lacl
+            // 0x8A98, cmf parse_arguments 0xA046, ctnode catalog_node
+            // 0x9CFE `get_arg(0) or else get_arg(1)`, edacl, ppri 0x84C8,
+            // 0x8522, uctnode msg_reply, wbak exception 0xA46C, wbak.pas
+            // 0x94FC `decimal_value and (value > 0)`, `tst.b D0; bpl;
+            // tst.l; ble`).
+            // An `or` of booleans and calls alone (no comparison) is a value
+            // (rwmt's six `cl_$get_flag(..) or cl_$get_flag(..)`, `move.b
+            // D0,D7; ...; or.b`; acl dolist_subs 0x8456 `not (strl_$eq(..) or
+            // strl_$eq(..) or strl_$eq(..))`, through a frame temporary),
+            // where an `and` of them jumps (ctnode catalog_node 0x9CFE, cmf
+            // parse_arguments 0xA046, `not (a and b)`: `tst.b D0; bpl`, the
+            // second call, `tst.b D0; bmi`); under the 1988 `v20xx`
+            // compilers such an `or` jumps too (dlf delete_file, v2050,
+            // `cl_$get_flag(..) or cl_$get_flag(..) or ...`).
+            IrCond::And(..) | IrCond::Or(..)
+                if self.in_program
+                    && cond_has_call(c)
+                    && (has_comparison(c)
+                        || has_block(c)
+                        || matches!(c, IrCond::And(..))
+                        || self.v20xx) =>
+            {
+                let is_or = matches!(c, IrCond::Or(..));
+                let mut ops = Vec::new();
+                same_kind_ops(c, is_or, &mut ops);
+                let n = ops.len();
+                // Each operand's call is consumed by its branch, as under
+                // `or else` (below): a later call does not overwrite a
+                // result still needed, and is popped.
+                let (called, no_pop) = (self.called, self.call_no_pop);
+                let leaf = |s: &mut Self, o: &IrCond, w: bool, lab: u32| -> Res<()> {
+                    let r = if matches!(o, IrCond::Compare { .. }) && cond_has_call(o) {
+                        s.call_compare_test(o, w, lab)
+                    } else {
+                        s.branch(o, w, lab)
+                    };
+                    s.called = called;
+                    r
+                };
+                let skip = (when != is_or).then(|| self.new_label());
+                for (i, o) in ops.iter().enumerate() {
+                    self.call_no_pop = no_pop && !ops[i + 1..].iter().any(|o| cond_calls(o));
+                    if i == n - 1 {
+                        leaf(self, o, when, l)?;
+                    } else {
+                        leaf(self, o, if skip.is_some() { is_or } else { when }, skip.unwrap_or(l))?;
+                    }
+                }
+                self.call_no_pop = no_pop;
+                if let Some(k) = skip {
+                    self.place(k);
+                }
+                Ok(())
             }
             IrCond::And(a, b) | IrCond::Or(a, b) if cond_has_call(b) && !cond_has_call(a) => {
                 if !matches!(**a, IrCond::Compare { .. }) {
@@ -17999,6 +18092,7 @@ impl Selector {
             in_program: _,
             compiler_date: _,
             wide_word_sums: _,
+            v20xx: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -30694,6 +30788,7 @@ mod tests {
             in_program: false,
             compiler_date: None,
             wide_word_sums: false,
+            v20xx: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),
