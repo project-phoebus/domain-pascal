@@ -1,0 +1,1 @@
+tests/exec/string_pad_compare.pas -I tests/exec
