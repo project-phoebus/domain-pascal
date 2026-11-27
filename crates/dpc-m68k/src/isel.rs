@@ -2388,7 +2388,7 @@ fn select_body_once(
             }
         }
     }
-    check_assigned_flags(&s.out, &s.flag_moves)?;
+    check_assigned_flags(&s.out, &s.flag_moves, f.in_program)?;
     // After allocation, which renames registers in place and keeps the
     // indices (the flags model, `sched::cc_effect`, takes physical ones).
     check_kept_flags(&s.out, &s.kept_flags)?;
@@ -5445,7 +5445,7 @@ fn count_copy_check(bound: &Insn, copy: &Insn, span: Span) -> Res<()> {
     }
 }
 
-fn check_assigned_flags(out: &[Insn], moves: &[(usize, Span, bool)]) -> Res<()> {
+fn check_assigned_flags(out: &[Insn], moves: &[(usize, Span, bool)], program: bool) -> Res<()> {
     for &(k, span, call) in moves {
         let Some(Insn::Move {
             dst: Ea::Reg(r @ Reg::D(n)),
@@ -5482,7 +5482,9 @@ fn check_assigned_flags(out: &[Insn], moves: &[(usize, Span, bool)]) -> Res<()> 
             }
             dpc_syntax::diag::best_effort(Selector::assigned_ordered(span))?;
         }
-        if call && *n < 2 {
+        // In a program the copy is dropped where the local dies at the test
+        // (`crossjump::fold_result_copies`).
+        if call && *n < 2 && !program {
             best_effort(
                 span,
                 "a function's result assigned to a local in a scratch register and tested next \
@@ -13126,19 +13128,16 @@ impl Selector {
             // `acl_$rights(..) <> 1`, edacl dochg 0x91F2, emt 0x8AF2,
             // ios_test 0x82AE `while cmd_$parse(..) = 1`, send_alarm
             // 0x9088, ctnode 0x85C8 `until strl_$compare(..) >= 0`, and 65
-            // more); except a word result tested `<> 0`, `tst.w D0;
-            // bne` (cmf 0x93A8 `cl_$verify(..) <> 0`, ctnode 0xA804,
-            // send_alarm 0xA4EA, llkr).  Not the floating point
-            // interpreter's comparisons (FPP_$ESLV's flags, /com/lst), nor
-            // under 8.7(127) (/com/prf `get_build_rev = 10`, `cmpi.l; bne`)
-            // and PRISM, not surveyed (`Function::call_compare_scc`).
-            IrCond::Compare { op, lhs, rhs }
+            // more), 8.7(127) and PRISM 8.7(226) too, a word `<> 0` too
+            // (edacl 0x9224, ppri 0x8648; ../source
+            // evidence/com/callcmp-87-survey.txt: every `cmp`/`tst` of D0
+            // and a branch after a call is two statements, `v := f(..); if
+            // v op k`, `crossjump::fold_result_copies`).  Not the floating
+            // point interpreter's comparisons (FPP_$ESLV's flags, /com/lst).
+            IrCond::Compare { lhs, rhs, .. }
                 if self.call_compare_scc
                     && (int_call(lhs) && matches!(rhs, Expr::Const { .. })
-                        || int_call(rhs) && matches!(lhs, Expr::Const { .. }))
-                    && !(*op == Rel::Ne
-                        && [lhs, rhs].iter().any(|e| matches!(e, Expr::Const { value: 0, .. }))
-                        && lhs.ty().width == Width::Word) =>
+                        || int_call(rhs) && matches!(lhs, Expr::Const { .. })) =>
             {
                 self.call_compare_test(c, when, l)
             }

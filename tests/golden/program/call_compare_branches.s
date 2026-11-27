@@ -16,7 +16,9 @@ tst.b %d2
 bmi.s 1b
 jsr (F).l
 tst.w %d0
-beq.s 4f
+sne %d2
+tst.b %d2
+bpl.s 4f
 jsr (P).l
 4:
 jsr (G).l

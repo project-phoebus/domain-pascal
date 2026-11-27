@@ -68,6 +68,71 @@ pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
     fix_directions(out);
 }
 
+/// In a program, a function's result assigned to a local and tested in the
+/// next statement is tested in D0, the copy dropped when the local is
+/// dead after the test: `jsr f; cmpi.l #k,D0; bne` for `v := f(..); if v
+/// = k then`, `jsr f; tst.w D0; bne` where the copy's flags were the
+/// test's (Reported by ../source, evidence/com/callcmp-87-survey.txt: 60
+/// two-statement sites in 55 binaries, cmp/tst of D0 and a branch; /com/prf
+/// 0x9964 `cmpi.l #10,D0; bne` with no store of the dead variable, cmf
+/// 0x93A8 `tst.w D0; bne`; /com/ld isa_dir's dead store dropped).  Not
+/// done when the local lives on (no site checked here).
+pub fn fold_result_copies(out: &mut Vec<Insn>, f: &dpc_ir::Function) {
+    use crate::insn::{Ea, Reg};
+    let exit: Vec<Reg> = match f.result.as_ref().map(|r| r.class) {
+        Some(dpc_ir::ResultClass::Data) => vec![Reg::D(0)],
+        Some(dpc_ir::ResultClass::Address) => vec![Reg::A(0)],
+        _ => Vec::new(),
+    };
+    let live = crate::regs::liveness(out, &exit, &[]);
+    let is_call = |i: &Insn| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. });
+    let mut drop = Vec::new();
+    for k in 1..out.len().saturating_sub(1) {
+        let Insn::Move {
+            size,
+            src: Ea::Reg(Reg::D(0)),
+            dst: Ea::Reg(v @ Reg::D(n)),
+        } = out[k].clone()
+        else {
+            continue;
+        };
+        if n == 0 {
+            continue;
+        }
+        // Right after the call, or after its pop.
+        let after_call = is_call(&out[k - 1])
+            || (k >= 2 && is_call(&out[k - 2]) && crate::regs::access(&out[k - 1]).defs.iter().all(|r| *r == Reg::A(7)));
+        if !after_call {
+            continue;
+        }
+        let key = crate::regs::RegKey(v);
+        match &out[k + 1] {
+            // The copy's flags tested: a `tst` of D0.
+            Insn::Branch { cond, .. } if *cond != crate::insn::Cond::T && !live[k].contains(&key) => {
+                out[k] = Insn::Tst {
+                    size,
+                    dst: Ea::Reg(Reg::D(0)),
+                };
+            }
+            // A compare with a constant or test of the copy: of D0.  A
+            // compare with a variable keeps the copy (/com/ulkob
+            // unlock_uid `move.w D0,D1; move.w (-104,A6),D0; cmp.w D1,D2`).
+            next @ (Insn::Cmpi { .. } | Insn::Tst { .. })
+                if crate::regs::access(next).uses.contains(&v)
+                    && !live[k + 1].contains(&key)
+                    && matches!(out.get(k + 2), Some(Insn::Branch { .. })) =>
+            {
+                crate::regs::rename(&mut out[k + 1], &|r| if r == v { Reg::D(0) } else { r });
+                drop.push(k);
+            }
+            _ => {}
+        }
+    }
+    for k in drop.into_iter().rev() {
+        out.remove(k);
+    }
+}
+
 /// In a program, `bra L` with only labels between it and `L`, left where a
 /// merge moved the shared tail right after it: dropped (Reported by
 /// ../source: SR10.2 /com/mtvol, `else begin argi := argi - 1; lv := 1 end` beside

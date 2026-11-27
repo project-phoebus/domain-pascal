@@ -3,7 +3,8 @@
   D2; bmi/bpl', in `while', `if' and `until' (Reported by ../source,
   evidence/com/fmtwords-callcompare-survey.txt: ios_test 0x82AE `while
   cmd_$parse(..) = 1', ctnode 0x85C8 `until strl_$compare(..) >= 0');
-  a word result tested `<> 0' stays `tst.w D0; beq' (cmf 0x93A8). }
+  a word result tested `<> 0' too (edacl 0x9224); `v := f; if v = k'
+  in two statements tests D0 (cmf 0x93A8). }
 program call_compare_branches;
 var x: integer;
 function f: integer; extern;

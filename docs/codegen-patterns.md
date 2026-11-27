@@ -9988,10 +9988,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   and `until`, in every surveyed revision (xsubs 0x832A, edacl 0x91F2,
   emt 0x8AF2, ios_test 0x82AE, send_alarm 0x9088, ctnode 0x85C8 and 65
   more; ../source evidence/com/fmtwords-callcompare-survey.txt; golden
-  `program/call_compare_branches`), except a word result tested `<> 0`,
-  `tst.w D0; bne` (cmf 0x93A8, ctnode 0xA804); dpc leaves out the
-  floating point interpreter's comparisons and the 8.7(127)/PRISM builds
-  (/com/prf `cmpi.l #10,D0; bne`, not surveyed).  In a kernel module an
+  `program/call_compare_branches`), 8.7(127) and PRISM 8.7(226) too, a
+  word `<> 0` too (edacl 0x9224, ppri 0x8648); the floating point
+  interpreter's comparisons left out.  Every `cmp`/`tst` of D0 and a
+  branch right after a call is two statements, `v := f(..); if v op k`
+  (../source evidence/com/callcmp-87-survey.txt, 60 sites in 55
+  binaries; cmf 0x93A8 `tst.w D0; bne`, /com/prf 0x9964 `cmpi.l
+  #10,D0; bne`): the test on D0, the local's copy dropped when the local
+  is dead after it (dpc: `crossjump::fold_result_copies`, programs; also
+  /com/ld isa_dir's dead store).  In a kernel module an
   operand with a call is not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value

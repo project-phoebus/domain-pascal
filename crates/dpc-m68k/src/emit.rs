@@ -489,6 +489,9 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     // Identical tails of the arms reaching a join merged
                     // (cross-jumping, `crate::crossjump`), on the final
                     // code and before the branches are sized.
+                    if f.in_program {
+                        crate::crossjump::fold_result_copies(&mut i, f);
+                    }
                     crate::crossjump::merge_tails(&mut i, opts.cpu, f.in_program);
                     for insn in i.iter_mut() {
                         if let Insn::Jsr(crate::insn::Ea::AbsL(sym, 0)) = insn {
