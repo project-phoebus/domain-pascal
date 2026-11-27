@@ -62,7 +62,42 @@ pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
     let (mut emptied, mut fresh) = (Vec::new(), Vec::new());
     while merge_one(out, cpu.is_68020() || last, last, &mut emptied, &mut fresh) {}
     invert_over_bra(out, &emptied);
+    if last {
+        drop_bra_to_next(out);
+    }
     fix_directions(out);
+}
+
+/// In a program, `bra L` with only labels between it and `L`, left where a
+/// merge moved the shared tail right after it: dropped (Reported by
+/// ../source: SR10.2 /com/mtvol, `else begin argi := argi - 1; lv := 1 end` beside
+/// an outer `else lv := 1`, the image's arm running into the shared `lv
+/// := 1`, dpc's left a `bra.w` to the next instruction).
+fn drop_bra_to_next(out: &mut Vec<Insn>) {
+    let mut k = 0;
+    while k < out.len() {
+        if let Insn::Branch {
+            cond: Cond::T,
+            label,
+            ..
+        } = out[k]
+        {
+            let mut j = k + 1;
+            let mut hit = false;
+            while let Some(Insn::Label(l)) = out.get(j) {
+                if *l == label {
+                    hit = true;
+                    break;
+                }
+                j += 1;
+            }
+            if hit {
+                out.remove(k);
+                continue;
+            }
+        }
+        k += 1;
+    }
 }
 
 /// `b<cc> L1; bra L2; L1:` after a merge (an arm that was nothing but the

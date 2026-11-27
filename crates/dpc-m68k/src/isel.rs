@@ -1373,7 +1373,6 @@ fn select_body_once(
     s.in_program = f.in_program;
     s.compiler_date = f.compiler_date;
     s.wide_word_sums = f.wide_word_sums;
-    s.v20xx = f.v20xx;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -9141,8 +9140,6 @@ pub struct Selector {
     compiler_date: Option<u32>,
     /// [`Function::wide_word_sums`].
     wide_word_sums: bool,
-    /// [`Function::v20xx`].
-    v20xx: bool,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9632,7 +9629,6 @@ impl Selector {
             in_program: false,
             compiler_date: None,
             wide_word_sums: false,
-            v20xx: false,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -13249,16 +13245,23 @@ impl Selector {
             // strl_$eq(..) or strl_$eq(..))`, through a frame temporary),
             // where an `and` of them jumps (ctnode catalog_node 0x9CFE, cmf
             // parse_arguments 0xA046, `not (a and b)`: `tst.b D0; bpl`, the
-            // second call, `tst.b D0; bmi`); under the 1988 `v20xx`
-            // compilers such an `or` jumps too (dlf delete_file, v2050,
-            // `cl_$get_flag(..) or cl_$get_flag(..) or ...`).
+            // second call, `tst.b D0; bmi`), and so does an `or` whose every
+            // operand is a negated call, `not (a and b)` (cmf 0xA046,
+            // ctnode 0x9CFE); in every revision (Reported by ../source,
+            // evidence/com/orcalls-tst-survey.txt: values at chn 0x83A6,
+            // cpt, dll, mvf, cpl, wbak.pas write_backup, cpf, emt do_command,
+            // dlf 0x8284 and 0x8302 (v2050), uctob 0x825E (v2057)).
             IrCond::And(..) | IrCond::Or(..)
                 if self.in_program
                     && cond_has_call(c)
                     && (has_comparison(c)
                         || has_block(c)
                         || matches!(c, IrCond::And(..))
-                        || self.v20xx) =>
+                        || {
+                            let mut ops = Vec::new();
+                            same_kind_ops(c, true, &mut ops);
+                            ops.iter().all(|o| matches!(o, IrCond::Not(x) if cond_has_call(x)))
+                        }) =>
             {
                 // A run of operands with no call stays one operand, so that
                 // comparisons of one variable load it once (ppri 0x84C8 `not
@@ -18112,7 +18115,6 @@ impl Selector {
             in_program: _,
             compiler_date: _,
             wide_word_sums: _,
-            v20xx: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -30808,7 +30810,6 @@ mod tests {
             in_program: false,
             compiler_date: None,
             wide_word_sums: false,
-            v20xx: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),

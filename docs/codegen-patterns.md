@@ -9950,10 +9950,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   parse_arguments 0xA046 `not (a and b)`, wbak resolve_acl
   `file_$neighbors(..) or (acl_uid = uid_$nil)`; Reported by ../source,
   its 19 call sites; golden `program/and_call_branches`); an `or` of
-  booleans and calls alone is a value under the 8.x compilers (rwmt's six
-  `cl_$get_flag(..) or cl_$get_flag(..)` `move.b D0,D7; ...; or.b`, acl
-  dolist_subs 0x8456 through a frame temporary) and jumping under the
-  1988 `v20xx` ones (dlf delete_file, v2050).  In a kernel module an
+  booleans and calls alone is a value (rwmt's six `cl_$get_flag(..) or
+  cl_$get_flag(..)` `move.b D0,D7; ...; or.b`, acl dolist_subs 0x8456
+  through a frame temporary; chn, cpt, dll, mvf, cpl, cpf, emt, dlf
+  (v2050), uctob (v2057): every revision), unless every operand is a
+  negated call, `not (a and b)`, jumping (cmf 0xA046, ctnode 0x9CFE;
+  ../source evidence/com/orcalls-tst-survey.txt).  In a kernel module an
   operand with a call is not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value
