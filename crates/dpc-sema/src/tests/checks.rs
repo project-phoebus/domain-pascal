@@ -2426,3 +2426,24 @@ fn varying_string_fields() {
         "indexing a varying string",
     );
 }
+
+/// Owner's ruling 2026-11-27 (reference-clarifications, "A parameterless
+/// ^procedure as a generic code pointer"): any routine's address may go
+/// into a parameterless `^procedure` (Apollo's trait.ins.pas); a pointer
+/// type with parameters keeps the exact match (ref p. 4-146).
+#[test]
+fn parameterless_procedure_pointer_is_generic() {
+    let _ = module(
+        "type op_t = ^procedure; rec_t = record n: integer; p: op_t end;
+         procedure five(in a, b, c, d, e: integer32); begin end;
+         var r: rec_t := [n := 1, p := addr(five)]; q: op_t;
+         procedure t; begin q := addr(five); end;",
+    );
+    assert_err(
+        "module m; type op2_t = ^procedure(in a: integer);
+         procedure five(in a, b, c, d, e: integer32); begin end;
+         var q2: op2_t;
+         procedure t; begin q2 := addr(five); end;",
+        "does not match the routine pointer type",
+    );
+}

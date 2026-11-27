@@ -6958,8 +6958,18 @@ impl<'t> Checker<'t> {
             (&x.kind, self.types.kind(dst))
         {
             // ref p. 4-146: the extra check of a routine's address against
-            // a routine pointer type.
-            if !self.routine_matches(*r, sig, self.routine_param_types.contains(&dst)) {
+            // a routine pointer type.  A parameterless `^procedure` is a
+            // generic code pointer: any routine's address may go there
+            // (owner's ruling 2026-11-27, reference-clarifications "A
+            // parameterless ^procedure as a generic code pointer"; Apollo's
+            // /sys/ins/trait.ins.pas `trait_$operation_proc_t =
+            // ^procedure;` holding routines of 3..6 parameters).  Any
+            // pointer type that declares parameters, and a function
+            // pointer type, keeps the exact match.
+            let generic = sig.params.is_empty() && sig.result.is_none();
+            if !generic
+                && !self.routine_matches(*r, sig, self.routine_param_types.contains(&dst))
+            {
                 self.error(
                     span,
                     format!(

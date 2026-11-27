@@ -208,6 +208,14 @@ Question: the images compute a `+`, `-` or `&` of `0..65535` words and constants
 Owner's answer (2026-11-03): keep the current rule.  A word sum, difference or mask given to rshft is a 32-bit expression (4.3.1), shifted in 32 bits, and narrowed only when stored into a 16-bit target.
 Consequence: no change.  At these sites dpc's code, and for `hdr_len - 1` with hdr_len = 0 its value, differ from the image; ../source writes them so that dpc's semantics give the original's value (e.g. with a type transfer of the word expression).
 
+## A parameterless `^procedure` as a generic code pointer ("Addressing Procedure and Function Pointers", p. 4-146)
+Asked: 2026-11-27, by the dpc session (relayed by the orchestrator; found by ../source in SR10.2 /com/ld).
+Passage: p. 4-146: "the declaration for proc2 must exactly match the template for the procedure type of pptr. If not, the compiler reports an error."  Apollo's own /sys/ins/trait.ins.pas line 45 declares `trait_$operation_proc_t = ^procedure;` (no parameters), and its trait records hold routines with 3 to 6 parameters (/com/ld's ios_dir_trait, the image's .rwdi: `unimp := addr(unimp_ios_dir_$5_args)`).
+Question: may `addr(r)` of a routine with parameters be assigned to, or initialise, a pointer of a parameterless `^procedure` type, or must the exact-match error stand?
+Owner's answer (2026-11-27): Yes, in the narrow form.  `addr(r)` of a routine with parameters may be assigned to, or initialise, a pointer whose type is a parameterless `^procedure`: that form is a generic code pointer, as trait.ins.pas uses it.  Every pointer type that does declare parameters, and function pointer types, keep the reference's exact-match error.
+Consequence: implemented in `dpc-sema` (`Checker::check_assignable`): a routine pointer type with no parameters and no result accepts any routine's address; every other keeps `routine_matches`.  Test `parameterless_procedure_pointer_is_generic` (crates/dpc-sema/src/tests/checks.rs).
+
+
 ## Open questions (awaiting the owner; tracked in domain-pascal-vui)
 
 Conservative choices are implemented and marked `TODO(ref-question)` in
