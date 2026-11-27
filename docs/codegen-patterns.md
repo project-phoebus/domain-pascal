@@ -7937,6 +7937,43 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   longword by value, one address, pad first) before `movea.l A6,A1; bsr.w
   0xE1359C`.  The reference does not say that nested routines get the
   `internal` convention; `dpc-sema` applies it on this evidence.
+- **A `goto` to the program body** (Reported by ../source, /com/siotf,
+  whose source is Apollo's own, sys/source/emt/siotf.pas; addresses
+  checked with `m68k-elf-objdump`, .text at 0x8000).  A program's
+  routines are nested in the program body: siotf's COFF symbols give
+  every one level 2 under the body's level 1, and they reserve the
+  link slot (sema's frame rule above).  wait_ack's `goto LEAVE` (LEAVE
+  a label of the body) is a non-local `goto` (7.5): wait_ack stores its
+  link (0x8C1C `move.l A1,(-4,A6)`) and calls pas_$nlg2 with the label
+  and that frame (0x8CA2 `pea (0xA816,PC); move.l (-4,A6),-(SP); jsr
+  pas_$nlg2`); the body saves A5 after its load (0xA186 `move.l
+  A5,(-10,A6)`) and reloads it at the label (0xA816 `movea.l
+  (-10,A6),A5`).  The static links follow the rule above as if the
+  program's routines were nested in the body: the routines on a call
+  path to wait_ack that a sibling calls take the body's frame in A1 and
+  keep it (say_hello 0x8770 `move.l A1,D2`, rcv_rec 0x8870 `move.l
+  A1,D3`, xmit_rec 0x8DF8 `move.l A1,D4`, xmit_eof 0x9608 `move.l
+  A1,D3`), passed on as `movea.l D2,A0; movea.l A0,A1` (say_hello
+  0x87AE); the body passes `movea.l A6,A1` (0xA40A before say_hello,
+  0xA428 before xmit_rec); those only the body calls read their saved
+  frame pointer (xmit_eot 0x9770 `move.l (A6),D2`, processfile 0x9A82
+  `move.l (A6),D4`).  The program's other routines read neither A1 nor
+  `(A6)`.  Not modelled (one site each): wait_ack keeps its link in its
+  link slot rather than a register, and calls rcv_rec with A1 still
+  holding it, no load (0x8C2A `bsr.w 0x8860`); the links live in data
+  registers (D2, D3, D4) where `dpc` takes address registers.
+  **Implemented, best effort** (`dpc-ir` `Cx::nonlocal_goto`,
+  `set_body_links`): a `goto` from a program's routine to a label of
+  the body is the non-local `goto` of 7.5 with the body's frame as the
+  link; the routines with such a `goto` and the program's routines that
+  call them, transitively, get the body as their enclosing routine
+  (`Function::nesting`) for their links only (scope, symbols and order
+  unchanged), and `set_static_links` decides each as above.  Refused: such
+  a `goto` from a routine nested in a program routine; such a routine
+  exported or taken as a routine value.  Kernel modules have no body, so
+  their output is unchanged.  Tests: `crates/dpc-m68k/tests/control.rs`
+  `goto_to_the_program_body`, `crates/dpc-ir` `goto_to_the_program_body_links`,
+  exec test `program_goto`.
 - **A5:** nested routines inherit A5 (section 4).
 - **Order:** nested routines are emitted before their enclosing routine
   (PMAP_$FLUSH; `summary`: 83 of the 83 nested routines whose parent is
@@ -11377,7 +11414,9 @@ and `tools/loopalign.py`'s `head_rows`, not kept):
   read from their slots and all of D2-D7/A2-A4 saved, as for a call of an
   `abnormal` routine, and its locals stay in the frame.  Refused: a label
   inside a loop or `with` of its routine; on aarch64 (no run time yet).
-  Exec test `nonlocal_goto` (the stubs' reduced pas_$nlg2);
+  Exec test `nonlocal_goto` (the stubs' reduced pas_$nlg2).  A `goto`
+  from a program's routine to a label of the program body: section 6,
+  "A `goto` to the program body" (exec test `program_goto`);
 - selection: `goto` a `bra`; `if c then goto L` and `if c then T else
   goto L` as above; a label that a `goto` selected later still branches
   to gets the loop head's `Align4` (dropped in non-aligning routines),

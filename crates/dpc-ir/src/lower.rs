@@ -88,6 +88,10 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         }
     };
     let mut functions = Vec::new();
+    // Kept across the families: the program body, lowered last, takes the
+    // labels its routines' non-local `goto`s reach.
+    NLG_TARGETS.with(|t| t.borrow_mut().clear());
+    BODY_GOTOS.with(|t| t.borrow_mut().clear());
     for &id in &program.top_routines {
         let r = program.routine(id);
         if r.external || r.body.is_none() {
@@ -113,6 +117,11 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         .collect();
     for f in &mut functions {
         f.calls_abnormal |= crate::constprop::calls_any(&f.body, &abnormal);
+    }
+    if errors.is_empty() {
+        if let Err(d) = set_body_links(program, &mut functions) {
+            errors.extend(d);
+        }
     }
     if errors.is_empty() {
         if let Err(d) = set_static_links(&mut functions) {
@@ -160,6 +169,8 @@ pub fn lower_each(program: &Program) -> (Vec<Function>, Vec<Diagnostic>) {
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut functions = Vec::new();
     let mut errors = Vec::new();
+    NLG_TARGETS.with(|t| t.borrow_mut().clear());
+    BODY_GOTOS.with(|t| t.borrow_mut().clear());
     for &id in &program.top_routines {
         let r = program.routine(id);
         if r.external || r.body.is_none() {
@@ -630,7 +641,6 @@ fn check_section_name(name: &str, span: Span) -> Res<()> {
 /// its heading or at its body.
 fn lower_family(p: &Program, id: RoutineId, out: &mut Vec<Function>, errors: &mut Vec<Diagnostic>) {
     NEEDS_LINK.with(|n| n.borrow_mut().clear());
-    NLG_TARGETS.with(|t| t.borrow_mut().clear());
     lower_tree(p, id, out, errors);
 }
 
@@ -779,6 +789,10 @@ thread_local! {
     /// to that routine when it is lowered, after its nested ones
     /// ([`lower_tree`]; [`Function::nonlocal_labels`]).
     static NLG_TARGETS: std::cell::RefCell<Vec<(String, u32)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// The program's routines lowered so far with a `goto` to a label of
+    /// the program body ([`set_body_links`]).
+    static BODY_GOTOS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -1007,6 +1021,102 @@ fn outer(a: Addr, levels: u32, var_bytes: u32) -> Addr {
 /// Nested routines are local symbols (ref 5.5.4 p. 5-17); `dpc-sema`
 /// gives two of one name distinct symbols (`NAME.2`), so a collision left
 /// here is an internal error.
+/// Nest in the program body, for their static links only, the program's
+/// routines with a `goto` to a label of the body and the program's routines
+/// that call one of them (transitively): [`set_static_links`] then decides
+/// their links as for routines nested in the body (codegen-patterns 6, "A
+/// `goto` to the program body").
+///
+/// Reported (../source evidence/com/siotf, Apollo's own source
+/// sys/source/emt/siotf.pas; the COFF symbols give every program routine
+/// level 2 under the body's level 1): wait_ack's `goto LEAVE` pushes the
+/// body's frame from its link slot (0x8C1C `move.l A1,(-4,A6)`; 0x8CA2
+/// `pea (0xA816,PC); move.l (-4,A6),-(SP); jsr pas_$nlg2`).  The routines
+/// on a call path to it, called by a sibling, take the link in A1
+/// (say_hello 0x8770 `move.l A1,D2`, passed on at 0x87AE `movea.l D2,A0;
+/// movea.l A0,A1; bsr.w wait_ack`); xmit_eot, called only by the body,
+/// reads its own saved frame pointer (0x9770 `move.l (A6),D2`).  The other
+/// routines are left as they were: none of siotf's reads A1 or `(A6)`.
+///
+/// Refused: such a routine exported, or taken as a routine value (its
+/// caller would not pass the link).
+fn set_body_links(p: &Program, fs: &mut [Function]) -> Result<(), Vec<Diagnostic>> {
+    let gotos = BODY_GOTOS.with(|t| t.take());
+    let Some(main) = p.main.filter(|_| !gotos.is_empty()) else {
+        return Ok(());
+    };
+    let main_sym = p.routine(main).symbol.clone();
+    let mut members: Vec<String> = gotos;
+    loop {
+        let mut changed = false;
+        for f in fs.iter() {
+            if f.nesting.is_some() || f.symbol == main_sym || members.contains(&f.symbol) {
+                continue;
+            }
+            let mut calls = Vec::new();
+            for st in &f.body {
+                stmt_calls(st, &mut calls);
+            }
+            if calls
+                .iter()
+                .any(|c| matches!(&c.callee, Callee::Local(s) if members.contains(s)))
+            {
+                members.push(f.symbol.clone());
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut errors = Vec::new();
+    let taken = std::cell::RefCell::new(Vec::<String>::new());
+    let pick = |a: &Addr| {
+        if let Addr::Symbol { name, .. } = a {
+            if members.contains(name) {
+                taken.borrow_mut().push(name.clone());
+            }
+        }
+        None
+    };
+    let mut sink_out = Vec::new();
+    for f in fs.iter() {
+        for st in &f.body {
+            stmt_objects(
+                st,
+                &mut Sink {
+                    pick: &pick,
+                    out: &mut sink_out,
+                },
+            );
+        }
+    }
+    let taken = taken.into_inner();
+    for f in fs.iter_mut() {
+        if !members.contains(&f.symbol) {
+            continue;
+        }
+        if f.global || taken.contains(&f.symbol) {
+            errors.push(unsupported(
+                f.span,
+                "a routine that reaches a `goto` to a label of the program body and is exported \
+                 or taken as a routine value (its caller passes no static link) is",
+            ));
+            continue;
+        }
+        f.nesting = Some(Nesting {
+            parent: main_sym.clone(),
+            // Decided by `set_static_links`.
+            link: StaticLink::CallerFrame,
+        });
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
 fn set_static_links(fs: &mut [Function]) -> Result<(), Vec<Diagnostic>> {
     let mut errors = Vec::new();
     for (j, f) in fs.iter().enumerate() {
@@ -4504,6 +4614,59 @@ impl Cx<'_> {
                 }
             }
             cur = pr.parent;
+        }
+        // A label of the program body: the program's routines are nested
+        // in the body for this (ref 2.4; codegen-patterns 6, "A `goto` to
+        // the program body"), the body's frame the static link.
+        if let Some(main) = p.main.filter(|&m| m != self.id) {
+            let body = p.routine(main).body.as_ref();
+            let labels = body.map(|b| routine_labels(&b.stmts).unwrap_or_default());
+            if let Some(k) = labels.and_then(|l| l.iter().position(|n| n == name)) {
+                if self.r.parent.is_some() {
+                    return Err(unsupported(
+                        span,
+                        "a `goto` to a label of the program body from a nested routine is",
+                    ));
+                }
+                if body.is_some_and(|b| label_in_loop_or_with(&b.stmts, name)) {
+                    return Err(unsupported(
+                        span,
+                        "a non-local `goto` to a label inside a loop or a `with` statement is",
+                    ));
+                }
+                best_effort(
+                    span,
+                    "a non-local `goto` (a call of the run time's pas_$nlg2; no kernel site, \
+                     ../source evidence/com/siotf) is",
+                )?;
+                let main_sym = p.routine(main).symbol.clone();
+                NLG_TARGETS.with(|t| t.borrow_mut().push((main_sym.clone(), k as u32)));
+                BODY_GOTOS.with(|t| t.borrow_mut().push(self.r.symbol.clone()));
+                let slot = p.pointer_size;
+                return Ok(Stmt {
+                    kind: StmtKind::Call(Call {
+                        callee: Callee::External("PAS_$NLG2".into()),
+                        args: vec![
+                            Arg::Address {
+                                addr: Addr::Enclosing(0),
+                                slot,
+                                writable: false,
+                            },
+                            Arg::Address {
+                                addr: Addr::Symbol {
+                                    name: nonlocal_label_symbol(&main_sym, k as u32),
+                                    offset: 0,
+                                },
+                                slot,
+                                writable: false,
+                            },
+                        ],
+                        pad: 0,
+                        link: None,
+                    }),
+                    span,
+                });
+            }
         }
         Err(unsupported(span, format!("a `goto` to `{name}`, a label no enclosing routine has, is")))
     }

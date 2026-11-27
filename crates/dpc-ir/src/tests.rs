@@ -3514,6 +3514,58 @@ end;
     );
 }
 
+/// A `goto` to a label of the program body (codegen-patterns 6, "A `goto`
+/// to the program body"; ../source evidence/com/siotf): the program's
+/// routines on the call paths to it are nested in the body for their
+/// static links, decided as for nested routines; the others are not; the
+/// body keeps its data base in its frame for the label.
+#[test]
+fn goto_to_the_program_body_links() {
+    let was = dpc_syntax::diag::set_strict(false);
+    let m = lower_src(
+        "program p;
+label leave;
+var n: integer;
+function wait_ack: boolean; begin if n = 3 then goto leave; wait_ack := true; end;
+procedure say_hello; begin if wait_ack then n := n + 1; end;
+procedure rcv; begin say_hello; end;
+procedure eot; begin if wait_ack then n := 0; end;
+procedure other; begin n := 5; end;
+begin say_hello; rcv; eot; other; leave: n := 0; end.
+",
+    );
+    dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::set_strict(was);
+    let m = m.unwrap();
+    let link = |s: &str| {
+        let n = func(&m, s).nesting.as_ref().unwrap();
+        assert_eq!(n.parent, "P");
+        n.link
+    };
+    assert_eq!(link("WAIT_ACK"), StaticLink::Passed);
+    assert_eq!(link("SAY_HELLO"), StaticLink::Passed);
+    assert_eq!(link("RCV"), StaticLink::CallerFrame);
+    assert_eq!(link("EOT"), StaticLink::CallerFrame);
+    assert!(func(&m, "OTHER").nesting.is_none());
+    let main = func(&m, "P");
+    assert!(main.nesting.is_none());
+    assert_eq!(main.nonlocal_labels, [0]);
+    assert_eq!(main.data_base_slot, Some(-(main.frame_size as i32)));
+    assert_eq!(
+        calls_of(main),
+        [
+            ("SAY_HELLO".to_string(), Some(LinkArg::OwnFrame)),
+            ("RCV".to_string(), None),
+            ("EOT".to_string(), None),
+            ("OTHER".to_string(), None),
+        ]
+    );
+    assert_eq!(
+        calls_of(func(&m, "RCV")),
+        [("SAY_HELLO".to_string(), Some(LinkArg::OwnLink))]
+    );
+}
+
 #[test]
 fn unsupported_nesting() {
     // Two levels and more are lowered (bead domain-pascal-ogf8; the

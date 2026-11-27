@@ -1647,3 +1647,84 @@ end;",
     );
     assert_eq!(b[4], "bra.s\t4f", "{b:?}");
 }
+
+/// A `goto` from a program's routine to a label of the program body
+/// (codegen-patterns 6, "A `goto` to the program body"; ../source
+/// evidence/com/siotf: wait_ack's `goto LEAVE`): the routines on the call
+/// paths to the `goto` are nested in the body for their static links.
+/// `wait_ack` and `say_hello`, called by a sibling, take the body's frame
+/// in A1 (siotf 0x8C1C, 0x8770), passed by the body as `movea.l A6,A1`;
+/// `rcv`, called only by the body, reads its saved frame pointer (siotf's
+/// xmit_eot 0x9770 `move.l (A6),D2`); `other` is left alone.  The `goto`
+/// is pas_$nlg2 with the label, then the frame; the body keeps its data
+/// base in its frame and reloads it at the label.
+#[test]
+fn goto_to_the_program_body() {
+    let was = dpc_syntax::diag::set_strict(false);
+    let lines = compile(
+        "program p;
+label leave;
+var n: integer;
+function wait_ack: boolean; begin if n = 3 then goto leave; wait_ack := true; end;
+procedure say_hello; begin if wait_ack then n := n + 1; end;
+procedure rcv; begin say_hello; end;
+procedure other; begin n := 5; end;
+begin say_hello; rcv; other; leave: n := 0; end.
+",
+    )
+    .unwrap();
+    let w = dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::set_strict(was);
+    assert!(w.iter().any(|d| d.message.contains("a non-local `goto`")), "{w:?}");
+    let at = |label: &str| {
+        lines
+            .iter()
+            .position(|l| l == label)
+            .unwrap_or_else(|| panic!("{label} in {lines:?}"))
+    };
+    let after = |label: &str, n: usize| lines[at(label) + 1..at(label) + 1 + n].to_vec();
+    assert_eq!(
+        after("WAIT_ACK:", 3),
+        ["link.w\t%fp,#-8", "pea\t(%a2)", "movea.l\t%a1,%a2"]
+    );
+    let w = at("WAIT_ACK:");
+    let j = w + lines[w..].iter().position(|l| l == "jsr\t(PAS_$NLG2).l").unwrap();
+    assert_eq!(lines[j - 2..j], ["move.l\t#.Lnlg.P.0,-(%sp)", "pea\t(0,%a2)"]);
+    assert_eq!(after("SAY_HELLO:", 3)[2], "movea.l\t%a1,%a2");
+    assert_eq!(after("RCV:", 3)[2], "movea.l\t(%fp),%a2");
+    assert_eq!(after("OTHER:", 2), ["link.w\t%fp,#-4", "move.w\t#5,(%a5)"]);
+    let body = &lines[at("P:") + 1..];
+    assert_eq!(
+        body[..6],
+        [
+            "link.w\t%fp,#-4",
+            "movem.l\t%d2-%d7/%a2-%a5,-(%sp)",
+            "lea\t(.Ldata).l,%a5",
+            "move.l\t%a5,(-4,%fp)",
+            "movea.l\t%fp,%a1",
+            "bsr.s\tSAY_HELLO",
+        ],
+        "{body:?}"
+    );
+    assert_eq!(body[6..10], ["bsr.s\tRCV", "bsr.s\tOTHER", ".Lnlg.P.0:", ".short\t0x2a6e,0xfffc"]);
+}
+
+/// Refused: a `goto` to a label of the program body from a routine nested
+/// in one of the program's routines.
+#[test]
+fn goto_to_the_program_body_from_a_nested_routine() {
+    let was = dpc_syntax::diag::set_strict(false);
+    let e = compile(
+        "program p;
+label leave;
+procedure q; procedure r; begin goto leave; end; begin r; end;
+begin q; leave: end.
+",
+    )
+    .unwrap_err();
+    dpc_syntax::diag::set_strict(was);
+    assert!(
+        e.iter().any(|m| m.contains("a label of the program body from a nested routine")),
+        "{e:?}"
+    );
+}
