@@ -11145,24 +11145,14 @@ impl Selector {
                     // -32768 less `c` wrapping, is the original's).
                     let exact = !(0..=1).contains(&from);
                     if !tested && !unsigned_to && !exact {
-                        if let Some(date) = self.compiler_date.filter(|&d| d < 19880816) {
-                            // Before August 1988 the count is tested after
-                            // the `subq` (Reported by ../source: SR10.2
-                            // /com/siotf convert 0x835C `subq.w #1,D1;
-                            // tst.w D1; bmi.s`, ulkob 0x84EE, fst 0x828A,
-                            // linked 1988-04-06..04-27; none in lvolfs
-                            // 0x8388, linked 1988-08-16, or any later
-                            // binary, nor in the kernel, DIR_$NEXT_PAGE
-                            // 0xE4D7C8).
-                            if date > 19880427 {
-                                best_effort(
-                                    self.span,
-                                    "a `for` guard for a compiler date between 1988-04-27 and \
-                                     1988-08-16 (the `tst.w` after the `subq`, seen until the \
-                                     first, not from the second: which build dropped it is not \
-                                     known; codegen-patterns 7.4) is",
-                                )?;
-                            }
+                        // Before August 1988 the count is tested after the
+                        // `subq` (Reported by ../source: SR10.2 /com/siotf
+                        // convert 0x835C `subq.w #1,D1; tst.w D1; bmi.s`,
+                        // ulkob 0x84EE, fst 0x828A, linked 1988-04-06..04-27;
+                        // none in lvolfs 0x8388, linked 1988-08-16, or any
+                        // later binary, nor in the kernel, DIR_$NEXT_PAGE
+                        // 0xE4D7C8).
+                        if self.early_1988("a `for` guard's `tst.w` after the `subq`")? {
                             self.out.push(Insn::Tst {
                                 size: Size::W,
                                 dst: Ea::Reg(Reg::D(t)),
@@ -13357,6 +13347,30 @@ impl Selector {
         Ok(())
     }
 
+    /// Whether the unit follows an Apollo compiler build from before
+    /// August 1988 ([`Function::compiler_date`]): ../source found the
+    /// redundant `tst`s after a `subq` or a load kept in the SR10.2 /com
+    /// binaries linked by 1988-04-27 and gone from those linked from
+    /// 1988-08-16 on (one build change assumed for all of them; ctnode and
+    /// uctnode, the same EDNS source linked 1988-08-19 and 1988-04-07).
+    /// A date between the two is best effort: `what` names the form.
+    fn early_1988(&self, what: &str) -> Res<bool> {
+        let Some(date) = self.compiler_date.filter(|&d| d < 19880816) else {
+            return Ok(false);
+        };
+        if date > 19880427 {
+            best_effort(
+                self.span,
+                format!(
+                    "{what} for a compiler date between 1988-04-27 and 1988-08-16 (seen until \
+                     the first, not from the second: which build dropped it is not known; \
+                     codegen-patterns 7.4) is"
+                ),
+            )?;
+        }
+        Ok(true)
+    }
+
     /// Note that the reader to be selected next reads the flags the last
     /// instruction to set them left (past instructions that leave them,
     /// `movea` among the entry loads), or those an `if`'s label is entered
@@ -13534,6 +13548,17 @@ impl Selector {
                 && self.chain_var.as_ref().is_some_and(|(_, c)| Reg::D(*c) == *r)
                 && self.chain_load == Some(self.out.len() - 1)
             {
+                // The early-1988 build tests it (Reported by ../source:
+                // SR10.2 /com/uctnode edns_$repu 0x8590 `move.l (A4),D0;
+                // tst.l D0; beq.s; cmpi.l #0xe0007,D0`, linked 1988-04-07;
+                // the same source in ctnode, linked 1988-08-19, 0xB16C
+                // without the `tst.l`).
+                if self.early_1988("a `tst` of a chain's load against 0")? {
+                    self.out.push(Insn::Tst {
+                        size,
+                        dst: ea.clone(),
+                    });
+                }
                 return Ok(());
             }
             if d == r && *s == size && self.assigned_move == Some(self.out.len() - 1) {

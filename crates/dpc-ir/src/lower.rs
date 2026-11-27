@@ -1815,6 +1815,18 @@ pub fn stmt_calls_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Call)) {
 /// 0xE0BB44 `move.l A0,(-0x80,A6)`, `link #-128`); whether above or
 /// below the call temporaries is not visible: here above them
 /// ([`assign_temps`]), Uncertain.
+/// Whether a call in `body` passes an expression by address
+/// ([`Arg::Temp`]).
+fn body_has_temps(body: &[Stmt]) -> bool {
+    let mut calls = Vec::new();
+    for st in body {
+        stmt_calls(st, &mut calls);
+    }
+    calls
+        .iter()
+        .any(|c| c.args.iter().any(|a| matches!(a, Arg::Temp { .. })))
+}
+
 pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
     if n == 0 {
         frame
@@ -1846,7 +1858,13 @@ pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
 /// with its own temporaries, at its place in the outer call's push order;
 /// their pseudo offsets, in the calls and in the copies out of them, are
 /// replaced once all are placed.
-fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32]) -> u32 {
+///
+/// `fresh`: every call's temporaries below those of the calls before it,
+/// no slot reused, as the early-1988 Apollo build does (Reported by
+/// ../source: SR10.2 /com/uctnode msg_rr, linked 1988-04-07, `link #-132`
+/// with four temporaries -120..-132 for two calls; the same source in
+/// ctnode, linked 1988-08-19, `link #-120`, both calls in -116/-120).
+fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> u32 {
     /// The frame size so far with temporaries, and the hidden-address
     /// result temporaries ([`RESULT_TEMPS`]): their sizes and where they
     /// are placed.
@@ -1983,7 +2001,8 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32]) -> u32 {
         // before the outer one, which then places it again, below its own
         // temporaries: the last placement stands.
         stmt_calls_mut(s, &mut |c| {
-            call(c, frame, &mut st);
+            let base = if fresh { st.max } else { frame };
+            call(c, base, &mut st);
         });
     }
     // The result temporaries' pseudo offsets replaced: in the calls and in
@@ -2136,7 +2155,20 @@ fn lower_routine_in_context(
     // The floating point temporaries right below the frame's objects,
     // the calls' temporaries below them ([`real::place_temps`]).
     let frame = real::place_temps(&mut body, with_slots(r.frame_size, elem_temps));
-    let frame_size = assign_temps(&mut body, frame, &result_temps);
+    // Before August 1988 (`--compiler-date`) no call reuses another's
+    // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16
+    // which build changed it is not known.
+    let fresh = p.compiler_date.is_some_and(|d| d < 19880816);
+    if fresh && p.compiler_date.is_some_and(|d| d > 19880427) && body_has_temps(&body) {
+        best_effort(
+            r.span,
+            "call temporaries for a compiler date between 1988-04-27 and 1988-08-16 (each \
+             call's own until the first, shared from the second: which build changed it is \
+             not known) is",
+        )
+        .unwrap_or_else(|d| errors.push(d));
+    }
+    let frame_size = assign_temps(&mut body, frame, &result_temps, fresh);
     set_call_sections(p, &r.code_section, &mut body);
     if hidden && r.parent.is_some() {
         let mut up = Vec::new();
