@@ -1667,6 +1667,7 @@ mod tests {
             compiler_date: None,
             wide_word_sums: false,
             redundant_zero_test: false,
+            call_compare_scc: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),

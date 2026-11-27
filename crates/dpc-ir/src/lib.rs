@@ -356,6 +356,9 @@ pub struct Function {
     pub wide_word_sums: bool,
     /// [`dpc_sema::Program::redundant_zero_test`].
     pub redundant_zero_test: bool,
+    /// A program not of the 8.7(127) or PRISM builds: a function's result
+    /// compared with a constant is formed as a boolean (`Scc; tst.b`).
+    pub call_compare_scc: bool,
     /// [`dpc_sema::Program::large_statics`] of [`Self::data_section`]:
     /// the routine's [`Addr::Static`] data from this offset on is the
     /// unit's large statics, which the target may address otherwise than

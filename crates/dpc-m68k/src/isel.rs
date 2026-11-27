@@ -1374,6 +1374,7 @@ fn select_body_once(
     s.compiler_date = f.compiler_date;
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
+    s.call_compare_scc = f.call_compare_scc;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -6020,6 +6021,19 @@ fn pointer_call_value(e: &Expr) -> bool {
 }
 
 /// Whether `e` is the value of a function whose result is in D0.
+/// A call of a function with an integer result in D0 (not the floating
+/// point interpreter's).
+fn int_call(e: &Expr) -> bool {
+    match e {
+        Expr::Call {
+            reg: ResultClass::Data,
+            call,
+            ..
+        } => !matches!(&call.callee, Callee::Fpp { .. }),
+        _ => false,
+    }
+}
+
 fn d0_call(e: &Expr) -> bool {
     matches!(
         e,
@@ -9143,6 +9157,8 @@ pub struct Selector {
     wide_word_sums: bool,
     /// [`Function::redundant_zero_test`].
     redundant_zero_test: bool,
+    /// [`Function::call_compare_scc`].
+    call_compare_scc: bool,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9633,6 +9649,7 @@ impl Selector {
             compiler_date: None,
             wide_word_sums: false,
             redundant_zero_test: false,
+            call_compare_scc: false,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -13101,6 +13118,30 @@ impl Selector {
                 Ok(())
             }
             IrCond::Not(x) => self.branch(x, !when, l),
+            // In a program, a function's integer result compared with a
+            // constant: formed as a boolean and tested, `Scc Dn; tst.b Dn;
+            // bmi/bpl` ([`Self::call_compare_test`]), in every revision, in
+            // `if`, `while` and `until` (Reported by ../source,
+            // evidence/com/fmtwords-callcompare-survey.txt: xsubs 0x832A
+            // `acl_$rights(..) <> 1`, edacl dochg 0x91F2, emt 0x8AF2,
+            // ios_test 0x82AE `while cmd_$parse(..) = 1`, send_alarm
+            // 0x9088, ctnode 0x85C8 `until strl_$compare(..) >= 0`, and 65
+            // more); except a word result tested `<> 0`, `tst.w D0;
+            // bne` (cmf 0x93A8 `cl_$verify(..) <> 0`, ctnode 0xA804,
+            // send_alarm 0xA4EA, llkr).  Not the floating point
+            // interpreter's comparisons (FPP_$ESLV's flags, /com/lst), nor
+            // under 8.7(127) (/com/prf `get_build_rev = 10`, `cmpi.l; bne`)
+            // and PRISM, not surveyed (`Function::call_compare_scc`).
+            IrCond::Compare { op, lhs, rhs }
+                if self.call_compare_scc
+                    && (int_call(lhs) && matches!(rhs, Expr::Const { .. })
+                        || int_call(rhs) && matches!(lhs, Expr::Const { .. }))
+                    && !(*op == Rel::Ne
+                        && [lhs, rhs].iter().any(|e| matches!(e, Expr::Const { value: 0, .. }))
+                        && lhs.ty().width == Width::Word) =>
+            {
+                self.call_compare_test(c, when, l)
+            }
             // A plain `and`/`or` whose right operand calls a function: the
             // left operand jumping code, as `and then`/`or else` (ref "Or",
             // p. 4-135: no order of evaluation guaranteed), the right one
@@ -18126,6 +18167,7 @@ impl Selector {
             compiler_date: _,
             wide_word_sums: _,
             redundant_zero_test: _,
+            call_compare_scc: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -30834,6 +30876,7 @@ mod tests {
             compiler_date: None,
             wide_word_sums: false,
             redundant_zero_test: false,
+            call_compare_scc: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),

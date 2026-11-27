@@ -3654,7 +3654,14 @@ variables.  Each module's static data is a data segment, addressed off
     The format word's size field for chars and character arrays is 0
     (help `$0102`, `3`; edsd `$0142`, `$43` with a width); the DOMAIN C
     compiler's (Pascal Rev 8.89) 1 and 3 (`$0112`, `$33`) under the
-    per-unit `--rev889-format-words` (decided 2026-11-26).  Rev 8.89's
+    per-unit `--rev889-format-words` (decided 2026-11-26).  By
+    `--compiler-revision` (Reported by ../source, all 30 /com binaries
+    calling pas_$write; evidence/com/fmtwords-callcompare-survey.txt):
+    v2050 and v2192 0 for every item; v2055 1 for a byte, 0 for a word,
+    2 for more (ios_test `$0112`, `$0A00`, `$0A21`, `$0023` for any string
+    of 3 or more); v2057 and 8.x 1, 2 and 3 by size, a string constant
+    by its length (`$23` for 2 chars, `$33` for more); without a
+    revision the reading above.  Rev 8.89's
     reuse of the previous call's left-over word as the pad is not
     modelled (held).
   - **Main programs** (bead domain-pascal-vq0h; not kernel code, from
@@ -9975,7 +9982,16 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   through (-4,A6), then `move.b D0,D7`, not reproduced); chn, cpt, dll, mvf, cpl, cpf, emt, dlf
   (v2050), uctob (v2057): every revision), unless every operand is a
   negated call, `not (a and b)`, jumping (cmf 0xA046, ctnode 0x9CFE;
-  ../source evidence/com/orcalls-tst-survey.txt).  In a kernel module an
+  ../source evidence/com/orcalls-tst-survey.txt).  A function's integer
+  result compared with a constant as the condition (programs): formed
+  as a boolean and tested, `Scc D2; tst.b D2; bmi/bpl`, in `if`, `while`
+  and `until`, in every surveyed revision (xsubs 0x832A, edacl 0x91F2,
+  emt 0x8AF2, ios_test 0x82AE, send_alarm 0x9088, ctnode 0x85C8 and 65
+  more; ../source evidence/com/fmtwords-callcompare-survey.txt; golden
+  `program/call_compare_branches`), except a word result tested `<> 0`,
+  `tst.w D0; bne` (cmf 0x93A8, ctnode 0xA804); dpc leaves out the
+  floating point interpreter's comparisons and the 8.7(127)/PRISM builds
+  (/com/prf `cmpi.l #10,D0; bne`, not surveyed).  In a kernel module an
   operand with a call is not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value

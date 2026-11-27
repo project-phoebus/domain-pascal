@@ -2283,6 +2283,11 @@ fn lower_routine_in_context(
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
         redundant_zero_test: p.redundant_zero_test,
+        call_compare_scc: (p.is_program || p.program_forms)
+            && !p
+                .compiler_revision
+                .as_deref()
+                .is_some_and(|r| r == "8.7.127" || r.starts_with("prism")),
         wide_word_sums: (p.is_program || p.program_forms)
             && p.compiler_revision.as_deref() == Some("8.7.10"),
         large_statics_from,

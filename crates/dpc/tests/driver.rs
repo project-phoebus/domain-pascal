@@ -4809,3 +4809,50 @@ fn debug_line_information_on_aarch64() {
     assert_eq!(m68k, m68k_g);
     assert!(err.contains("note: -g: "), "{err}");
 }
+
+/// `write` format words by `--compiler-revision` (Reported by ../source,
+/// evidence/com/fmtwords-callcompare-survey.txt): the size field (bits
+/// 4..5) is 0 under v2050; 1/0/2 for 1/2/more bytes under v2055
+/// (ios_test: 0x0112 char, 0x0A00 integer16, 0x0A21 integer32, 0x0023 a
+/// string constant); 1/2/3 under v2057 and 8.x, a string by its length
+/// (0x23 for 2 chars, 0x33 for more).
+#[test]
+fn write_format_words_by_revision() {
+    let src = "program fw;
+var i: integer; l: integer32; c: char;
+begin
+  writeln('NOT YET IMPLEMENTED', 'ab', c, i, l);
+end.
+";
+    let words = |rev: &str| -> Vec<String> {
+        // Not `--strict`: `write` is best effort.
+        let (_, asm, err) = compile_default(
+            &format!("fw_{}", rev.replace('.', "_")),
+            src,
+            &[&format!("--compiler-revision={rev}")],
+        );
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        // The format word is the last push before each PAS_$WRITE call.
+        let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+        lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.contains("PAS_$WRITE).l") && !l.contains("WRITELN"))
+            .map(|(k, _)| {
+                lines[..k]
+                    .iter()
+                    .rev()
+                    .find(|l| l.starts_with("move.w\t#"))
+                    .unwrap()
+                    .split(['#', ','])
+                    .nth(1)
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    };
+    assert_eq!(words("v2050"), ["3", "3", "0x102", "0xa00", "0xa01"]);
+    assert_eq!(words("v2055"), ["0x23", "3", "0x112", "0xa00", "0xa21"]);
+    assert_eq!(words("v2057"), ["0x33", "0x23", "0x112", "0xa20", "0xa31"]);
+    assert_eq!(words("8.7.10"), ["0x33", "0x23", "0x112", "0xa20", "0xa31"]);
+}

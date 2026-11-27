@@ -229,10 +229,25 @@ fn format(p: &Program, v: &SExpr, w: Option<&SExpr>, d: Option<&SExpr>) -> Res<F
     // compiler's (Pascal Rev 8.89, reported by domain-c: `$33`, `$0112`,
     // `$73`, `$0152`), under `--rev889-format-words` (owner's
     // orchestrator, 2026-11-26).
-    let size_code = if matches!(kind, KIND_CHAR | KIND_CHARS) && !p.rev889_format_words {
-        0
-    } else {
-        size_code
+    // By the unit's compiler revision (Reported by ../source,
+    // evidence/com/fmtwords-callcompare-survey.txt, all 30 /com binaries
+    // calling pas_$write): v2050 and v2192 always 0 (help, edsd, siotf,
+    // tgmr); v2055 1 for a byte, 0 for a word, 2 for more (ios_test:
+    // 0x0112 char, 0x0A00 integer16, 0x0A21 integer32, 0x0023 a string
+    // constant, 0x0F05 an enumeration, 0x0F14 a boolean); v2057 and 8.x
+    // 1, 2 and 3 by size, a string constant by its length (2 chars 0x23,
+    // 3 or more 0x33; ad, v2057, against tgmr's 0x03).  Without a
+    // revision the earlier reading stays.
+    let size_code = match p.compiler_revision.as_deref() {
+        Some("v2050") | Some("v2192") => 0,
+        Some("v2055") => match size {
+            1 => 1,
+            2 => 0,
+            _ => 2,
+        },
+        Some(_) => size_code,
+        None if matches!(kind, KIND_CHAR | KIND_CHARS) && !p.rev889_format_words => 0,
+        None => size_code,
     };
     Ok(Format {
         fmt: (default << 8) | (form << 6) | (size_code << 4) | kind,
