@@ -28,6 +28,13 @@ pub struct Region {
     pub cells: HashMap<String, i32>,
     /// Bytes taken so far below A5.
     pub bytes: i32,
+    /// The code section of the routine being walked.
+    section: String,
+    /// The unit's routines reached through a cell (called from another
+    /// code section, or their address taken): their stubs take the `lea`
+    /// form, the caller needing A5 in A0 (Reported by ../source,
+    /// evidence/reloc-audit/batch2-lib-small.md: pmlib loader, pm, ev).
+    through_cell: std::collections::HashSet<String>,
 }
 
 impl Region {
@@ -88,7 +95,12 @@ pub fn region(p: &Program) -> Region {
         for st in v.init.iter().flatten() {
             if let dpc_sema::InitDatum::Addr(a) = &st.value {
                 let sym = match a.base {
-                    dpc_sema::StaticBase::Routine(id) => Some(p.routine(id).symbol.clone()),
+                    dpc_sema::StaticBase::Routine(id) => {
+                        if defined(id) {
+                            r.through_cell.insert(p.routine(id).symbol.clone());
+                        }
+                        Some(p.routine(id).symbol.clone())
+                    }
                     dpc_sema::StaticBase::Var(id) => match &p.var(id).storage {
                         Storage::Extern { symbol } => Some(symbol.clone()),
                         _ => None,
@@ -104,6 +116,7 @@ pub fn region(p: &Program) -> Region {
     }
     fn visit(p: &Program, id: RoutineId, r: &mut Region, calls: &mut Vec<String>, defined: &dyn Fn(RoutineId) -> bool) {
         let rt = p.routine(id);
+        let outer = std::mem::replace(&mut r.section, rt.code_section.clone());
         if defined(id) {
             r.push(RegionItem::Ecb {
                 symbol: rt.symbol.clone(),
@@ -115,11 +128,13 @@ pub fn region(p: &Program) -> Region {
                 visit(p, RoutineId(k as u32), r, calls, defined);
             }
         }
+        r.section = rt.code_section.clone();
         if let Some(b) = &rt.body {
             for s in &b.stmts {
                 stmt(p, s, r, calls, defined);
             }
         }
+        r.section = outer;
     }
     for (k, rt) in p.routines.iter().enumerate() {
         let id = RoutineId(k as u32);
@@ -133,6 +148,7 @@ pub fn region(p: &Program) -> Region {
                 visit(p, RoutineId(k as u32), &mut r, &mut calls, &defined);
             }
         }
+        r.section = p.routine(m).code_section.clone();
         if let Some(b) = &p.routine(m).body {
             for s in &b.stmts {
                 stmt(p, s, &mut r, &mut calls, &defined);
@@ -142,6 +158,14 @@ pub fn region(p: &Program) -> Region {
     for c in calls {
         if !r.cells.contains_key(&c) {
             r.push(RegionItem::Cell(c));
+        }
+    }
+    let through = std::mem::take(&mut r.through_cell);
+    for item in &mut r.items {
+        if let RegionItem::Ecb { symbol, exported } = item {
+            if through.contains(symbol) {
+                *exported = true;
+            }
         }
     }
     r
@@ -219,8 +243,14 @@ fn stmt(p: &Program, s: &SStmt, r: &mut Region, calls: &mut Vec<String>, defined
 fn call(p: &Program, c: &dpc_sema::Call, r: &mut Region, calls: &mut Vec<String>, defined: &dyn Fn(RoutineId) -> bool) {
     match &c.callee {
         SCallee::Routine(id) => {
-            if !defined(*id) {
+            // Another unit's routine, or one of the unit in another code
+            // section (through a cell, its stub the `lea` form).
+            let other_section = defined(*id) && p.routine(*id).code_section != r.section;
+            if !defined(*id) || other_section {
                 let s = p.routine(*id).symbol.clone();
+                if other_section {
+                    r.through_cell.insert(s.clone());
+                }
                 if !calls.contains(&s) {
                     calls.push(s);
                 }
@@ -253,12 +283,15 @@ fn expr(p: &Program, x: &SExpr, r: &mut Region, calls: &mut Vec<String>, defined
             }
             _ => {}
         },
+        // A routine's address, of another unit or of this one (its stub
+        // then the `lea` form: new_dispose, pasio, pbu).
         ExprKind::RoutineAddr(id) => {
-            if !defined(*id) {
-                let s = p.routine(*id).symbol.clone();
-                if !r.cells.contains_key(&s) {
-                    r.push(RegionItem::Cell(s));
-                }
+            let s = p.routine(*id).symbol.clone();
+            if defined(*id) {
+                r.through_cell.insert(s.clone());
+            }
+            if !r.cells.contains_key(&s) {
+                r.push(RegionItem::Cell(s));
             }
         }
         ExprKind::Field { base, .. } | ExprKind::Deref(base) => expr(p, base, r, calls, defined),

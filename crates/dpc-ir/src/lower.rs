@@ -2360,7 +2360,12 @@ fn set_call_sections(p: &Program, caller_section: &str, body: &mut [Stmt]) {
                         && r.code_section != caller_section
                 });
                 if other {
-                    c.callee = Callee::Section(sym.clone());
+                    // Position-independent: through the routine's cell
+                    // (`lower/pic.rs`; its stub the `lea` form).
+                    c.callee = match pic_routine_cell(p, sym) {
+                        Some(cell) => Callee::Pointer(Box::new(cell)),
+                        None => Callee::Section(sym.clone()),
+                    };
                 }
             }
         });
@@ -10216,6 +10221,14 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
         // 1.6: ATBUS_ 0xE0AB36 `move.l #DISK_INTERRUPT,-(SP)`, MAC_OS
         // 0xE0B9A8 `move.l #MAC_$DEMUX,(-8,A6)`, PROC1_ 0xE14B7A `move.l
         // #PROC1_$TS_END_CALLBACK,(24,A2)`).
+        // Position-independent: the routine's cell's value (`move.l
+        // (-n,A5),...`; ../source evidence/com/pic-survey).
+        ExprKind::RoutineAddr(r) if p.pic && pic_region_has(&p.routine(*r).symbol) => {
+            Ok(Expr::Load {
+                addr: Addr::Static(pic_cell_offset(&p.routine(*r).symbol).expect("a cell")),
+                ty: ptr_scalar(p),
+            })
+        }
         ExprKind::RoutineAddr(r) => Ok(Expr::AddrOf(Addr::Symbol {
             name: p.routine(*r).symbol.clone(),
             offset: 0,
@@ -13096,6 +13109,12 @@ fn extern_addr(p: &Program, symbol: &str) -> Addr {
 /// unit being lowered (`lower/pic.rs`), `None` outside one.
 fn pic_cell_offset(symbol: &str) -> Option<i32> {
     PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.cell(symbol)))
+}
+
+/// Whether the region of the position-independent unit being lowered has
+/// a cell for `symbol` already (the region pass gave it one).
+fn pic_region_has(symbol: &str) -> bool {
+    PIC_REGION.with(|r| r.borrow().as_ref().is_some_and(|r| r.cells.contains_key(symbol)))
 }
 
 /// The load of routine `symbol`'s cell below the data base in a

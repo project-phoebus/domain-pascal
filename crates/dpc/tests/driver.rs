@@ -4971,3 +4971,34 @@ end;
     assert!(lines.iter().any(|l| l.starts_with(".short\t0x41f9\t| entry stub of EXPORTED")), "{asm}");
     assert!(lines.iter().any(|l| l.starts_with(".short\t0x4ef9\t| entry stub of HELPER")), "{asm}");
 }
+
+/// `--pic`: `addr` of a routine reads its cell, and the routine's stub
+/// takes the `lea` form (Reported by ../source, evidence/reloc-audit/
+/// batch2-lib-small.md: new_dispose, pasio, pbu); an internal routine
+/// called from another code section gets the `lea` form too (pmlib
+/// loader, pm, ev).
+#[test]
+fn pic_routine_address_through_its_cell() {
+    let src = "module pic5;
+type proc_t = ^procedure;
+var n: integer; hp: proc_t;
+procedure worker; internal; begin n := 1; end;
+procedure handler; begin n := 2; end;
+[section(other_proc, other_data)]
+procedure other;
+begin
+  worker;
+end;
+procedure taker;
+begin
+  hp := addr(handler);
+end;
+";
+    let (_, asm, err) = compile_default("pic_addr", src, &["--pic", "--program-forms"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let t = lines.iter().position(|l| *l == "TAKER:").unwrap();
+    assert!(lines[t..].iter().take(8).any(|l| l.starts_with("move.l\t(-") && l.ends_with(",%a5),(4,%a5)")), "{asm}");
+    assert!(lines.iter().any(|l| l.starts_with(".short\t0x41f9\t| entry stub of WORKER")), "{asm}");
+    assert!(lines.iter().any(|l| l.starts_with(".short\t0x41f9\t| entry stub of HANDLER")), "{asm}");
+}
