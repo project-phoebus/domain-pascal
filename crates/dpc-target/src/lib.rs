@@ -65,6 +65,27 @@ pub trait Target {
         0
     }
 
+    /// Whether record and array function results follow the platform's C
+    /// convention (Apple's arm64 one: AAPCS64 with Apple's changes) rather
+    /// than Apollo's m68k rules (owner, 2026-11-27).  When true:
+    ///
+    /// - every record or array result goes through the front end's hidden
+    ///   result address (`dpc_sema::conv::ResultReg::Hidden`), except a
+    ///   4-byte one that is no homogeneous floating point aggregate (in
+    ///   the data register, as on the m68k);
+    /// - that address takes no argument slot of its own: it travels in a
+    ///   register apart (aarch64: x8, the indirect result register), and
+    ///   the backend returns a small result in registers instead (aarch64:
+    ///   16 bytes or less in x0/x1, an HFA of up to four members in
+    ///   v0-v3), the callee then keeping the result in its own frame.
+    ///
+    /// `dpc-sema` lays out the parameters of such a routine after a home
+    /// for the address at the first argument offset.  Default: false (the
+    /// m68k: the address is the first argument, pushed last).
+    fn native_record_results(&self) -> bool {
+        false
+    }
+
     /// Whether a word or longword may be referenced at an odd address.
     /// The MC68010 traps on one, so a reference to a byte-aligned object
     /// (`aligned(0)`, ref 3.15.6.3) of more than one byte at an address

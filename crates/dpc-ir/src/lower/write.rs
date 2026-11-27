@@ -294,6 +294,7 @@ fn call(p: &Program, routine: &str, f: Format, ty: TypeId, file_arg: Arg, item_a
         args,
         pad: (4 - bytes % 4) % 4,
         link: None,
+        abi: None,
     }
 }
 
@@ -323,6 +324,7 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
                 args: vec![file(p, "PAS_$OUTPUT")],
                 pad: 0,
                 link: None,
+                abi: None,
             }),
             span: st.span,
         });
@@ -380,6 +382,7 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
                 args: vec![file(p, "PAS_$INPUT")],
                 pad: 0,
                 link: None,
+                abi: None,
             }),
             span: st.span,
         });

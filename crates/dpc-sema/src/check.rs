@@ -1051,6 +1051,7 @@ impl<'t> Checker<'t> {
             extern_cells: self.target.program_extern_cells(),
             module_extern_cells: false,
             fp_args: self.target.fp_arg_registers() > 0,
+            native_record_results: self.target.native_record_results(),
             rev889_format_words: false,
             compiler_date: None,
             program_forms: false,
@@ -2279,11 +2280,15 @@ impl<'t> Checker<'t> {
         }
         let result = sig.result.as_ref().map(|r| self.type_expr(r));
         let arg_pad = round_up(arg_bytes, self.target.arg_area_align()) - arg_bytes;
+        let result_reg = result
+            .filter(|_| self.target.native_record_results())
+            .and_then(|t| conv::result_reg(t, &options, &self.types, self.target).ok());
         Signature {
             params,
             result,
             options,
             arg_pad,
+            result_reg,
         }
     }
 
@@ -3525,7 +3530,39 @@ impl<'t> Checker<'t> {
         // compiled code; every other such call has 4 or 8 bytes;
         // Uncertain as a rule).  TODO(target): ABI decisions, to move
         // into the target description (bead domain-pascal-wiue).
-        let (arg_bytes, arg_pad) = if matches!(result, Some((_, conv::ResultReg::Hidden))) {
+        let hidden = matches!(result, Some((_, conv::ResultReg::Hidden)));
+        let (arg_bytes, arg_pad) = if hidden && self.target.native_record_results() {
+            // The address travels apart (`Target::native_record_results`;
+            // aarch64: x8, Apple's arm64 convention), so the parameters
+            // keep their registers; the callee keeps it in a home of its
+            // own at the first argument offset, before the integer
+            // registers' homes, which move up a slot.  The stack
+            // arguments move up past the homes' area, which the backend
+            // rounds to 16 bytes (docs/aarch64.md, "Frame").  A floating
+            // point register's home is placed by the backend.
+            let shift = self.target.pointer_size() as i32;
+            let stack_shift = match (packed, stack_base) {
+                (Some(n), Some(base)) => {
+                    let homes = (n as i32 + 1) * shift;
+                    first + round_up(homes as u32, 16) as i32 - base
+                }
+                _ => shift,
+            };
+            let mut end = first + shift;
+            for prm in &mut params {
+                if prm.fp_reg.is_some() {
+                    continue;
+                }
+                let d = match stack_base {
+                    Some(base) if prm.slot_offset >= base => stack_shift,
+                    _ => shift,
+                };
+                prm.slot_offset += d;
+                prm.value_offset += d;
+                end = end.max(prm.slot_offset + 8);
+            }
+            ((end - first) as u32, 0)
+        } else if hidden {
             let shift = self.target.pointer_size() as i32;
             for prm in &mut params {
                 prm.slot_offset += shift;

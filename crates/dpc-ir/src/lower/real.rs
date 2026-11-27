@@ -498,6 +498,7 @@ impl Seq {
                 args: self.args,
                 pad: 0,
                 link: None,
+                abi: None,
             },
         ))
     }

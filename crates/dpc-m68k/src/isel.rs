@@ -30332,6 +30332,7 @@ mod tests {
             large_statics_from: None,
             fp_params: Vec::new(),
             real_result: None,
+            hidden_result: None,
             param_copies: Vec::new(),
             with_temps: Vec::new(),
             nonlocal_labels: Vec::new(),
@@ -30886,6 +30887,7 @@ mod tests {
                     args: Vec::new(),
                     pad: 0,
                     link: None,
+                    abi: None,
                 }),
             ],
         );
@@ -31440,6 +31442,7 @@ mod tests {
                         .collect(),
                     pad: 0,
                     link: None,
+                    abi: None,
                 }),
                 span: span(),
             });
@@ -32230,6 +32233,7 @@ mod tests {
             args,
             pad,
             link: None,
+            abi: None,
         })
     }
 
@@ -32301,6 +32305,7 @@ mod tests {
                     args: vec![ppn()],
                     pad: 0,
                     link: None,
+                    abi: None,
                 }),
                 lock("ML_$UNLOCK"),
             ],
@@ -33188,6 +33193,7 @@ mod tests {
                 args: vec![Arg::Value { value, slot: 2 }],
                 pad: 2,
                 link: None,
+                abi: None,
             })
         };
         let plus1 = || Expr::Binary {
@@ -33274,6 +33280,7 @@ mod tests {
                 }],
                 pad: 2,
                 link: None,
+                abi: None,
             })
         };
         // None: in the frame; Some(web).
@@ -33322,6 +33329,7 @@ mod tests {
                         }],
                         pad: 0,
                         link: None,
+                        abi: None,
                     }),
                 ],
                 None,
@@ -33338,6 +33346,7 @@ mod tests {
                         }],
                         pad: 2,
                         link: None,
+                        abi: None,
                     }),
                 ],
                 None,
@@ -33362,6 +33371,7 @@ mod tests {
                                 }],
                                 pad: 2,
                                 link: None,
+                                abi: None,
                             },
                             ty: w,
                             reg: ResultClass::Data,
@@ -34539,6 +34549,7 @@ mod tests {
             args,
             pad,
             link,
+            abi: None,
         })
     }
 

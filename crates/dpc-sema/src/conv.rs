@@ -272,6 +272,23 @@ pub fn result_reg(
     {
         return Ok(ResultReg::Data);
     }
+    // A record or array on a target whose record results follow the
+    // platform's C convention (`Target::native_record_results`; aarch64,
+    // Apple's arm64 ABI, owner 2026-11-27): through the hidden address,
+    // which the backend turns into the platform's x8 or result registers,
+    // whatever the routine options; a 4-byte one in the data register as
+    // below (x0, as C returns a 4-byte struct), unless it is a homogeneous
+    // floating point aggregate (C returns that in s0).
+    if target.native_record_results()
+        && matches!(types.kind(ty), TypeKind::Record(_) | TypeKind::Array { .. })
+    {
+        let hfa = types.float_aggregate(ty).is_some_and(|(n, _)| n <= 4);
+        return Ok(if types.size(ty) == target.val_param_max_size() && !hfa {
+            ResultReg::Record
+        } else {
+            ResultReg::Hidden
+        });
+    }
     // A 4-byte record: in D0 (codegen-patterns 3, "Record results"; seen
     // for `status_$t` only, a packed record with a variant, base.ins.pas).
     // `a0_return` ("Puts into A0 any values returned from that routine

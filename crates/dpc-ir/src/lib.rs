@@ -100,22 +100,38 @@ pub struct Module {
     /// from the base of data section [`Self::extern_cells_section`].
     pub extern_cells: Vec<String>,
     pub extern_cells_section: String,
-    /// The routines (of this unit, and declared `extern`) a call of which
-    /// passes a real in a floating point register or returns one there
-    /// ([`RealSig`]); empty on a target without them.
-    pub real_sigs: Vec<RealSig>,
 }
 
-/// How a call of `symbol` passes and returns reals in floating point
-/// registers (aarch64, Apple's convention): `args[k]` the size (4 or 8)
-/// of argument k when it is a real in a floating point register, in the
-/// order of [`Call::args`] (a hidden result address first); `result`
-/// the real result's size.
+/// How a call passes reals and returns its result beyond what its
+/// arguments say, on a target that passes reals in floating point
+/// registers (`dpc_target::Target::fp_arg_registers`) or returns records
+/// by the platform's C convention
+/// (`dpc_target::Target::native_record_results`); aarch64, Apple's arm64
+/// ABI ([`Call::abi`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RealSig {
-    pub symbol: String,
-    pub args: Vec<Option<u32>>,
-    pub result: Option<u32>,
+pub struct CallAbi {
+    /// The size (4 or 8) of argument k when it is a real the callee takes
+    /// in a floating point register, in the order of [`Call::args`] (a
+    /// hidden result address first).
+    pub fp_args: Vec<Option<u32>>,
+    /// The size of a real result the callee returns in a floating point
+    /// register.
+    pub real_result: Option<u32>,
+    /// The call's first argument is the address of its record result's
+    /// temporary, which travels apart from the arguments (aarch64: x8),
+    /// or which the backend fills from the result registers for a small
+    /// result: the result's shape.
+    pub hidden: Option<Aggregate>,
+}
+
+/// The shape of a record or array, as a platform's C convention classes
+/// it ([`CallAbi::hidden`], [`Function::hidden_result`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Aggregate {
+    pub size: u32,
+    /// Made only of reals of one precision, end to end
+    /// (`dpc_sema::TypeTable::float_aggregate`): their number and size.
+    pub floats: Option<(u32, u32)>,
 }
 
 /// A unit's static data area in one data section: one block, reached as
@@ -331,6 +347,14 @@ pub struct Function {
     /// A real function result's size (4 or 8) when the target returns it
     /// in a floating point register (aarch64: s0/d0); `None` otherwise.
     pub real_result: Option<u32>,
+    /// On a target whose record results follow the platform's C convention
+    /// (`dpc_target::Target::native_record_results`), a function whose
+    /// result goes through a hidden address: the result's shape.  The
+    /// address's home is the first argument offset, as elsewhere; the
+    /// backend fills it at entry (aarch64: from x8, or with the address of
+    /// a place in its own frame for a result it returns in registers) and
+    /// loads the result registers from it at the end.
+    pub hidden_result: Option<Aggregate>,
     /// The value parameters passed by address that the routine copies into
     /// its frame on entry (ref 5.2 Table 5-1, p. 5-5, "no mode", default
     /// convention: "Creates local copies of arguments and makes direct
@@ -1126,6 +1150,11 @@ pub struct Call {
     /// The static link the caller passes, for a callee whose link is
     /// [`StaticLink::Passed`]; `None` for any other callee.
     pub link: Option<LinkArg>,
+    /// How the call passes reals and returns its result, on a target with
+    /// a native convention for them ([`CallAbi`]); `None` on the m68k and
+    /// for a call that passes no real in a register and no hidden result
+    /// apart.
+    pub abi: Option<CallAbi>,
 }
 
 /// The static link passed to a nested routine ([`StaticLink::Passed`]).

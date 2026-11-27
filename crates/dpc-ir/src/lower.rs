@@ -19,10 +19,10 @@ use dpc_sema::types::{BitPos, TypeId, TypeKind, TypeTable};
 use dpc_sema::consts::ConstValue;
 
 use crate::{
-    Access, Addr, Arg, BinOp as IrBinOp, BitField, Call, Callee, CaseArm, Cond, DataArea,
-    DataBaseOptions, DataInit, Expr, ForLoop, Function, InitAddr, InitValue, LinkArg, Module,
-    Nesting, ParamCopy, PoolConst, Rel, ResultClass, ResultSpec, Scalar, SetOp, Sign, StaticLink,
-    Stmt, StmtKind, UnOp as IrUnOp, ValueParam, Width,
+    Access, Addr, Aggregate, Arg, BinOp as IrBinOp, BitField, Call, CallAbi, Callee, CaseArm,
+    Cond, DataArea, DataBaseOptions, DataInit, Expr, ForLoop, Function, InitAddr, InitValue,
+    LinkArg, Module, Nesting, ParamCopy, PoolConst, Rel, ResultClass, ResultSpec, Scalar, SetOp,
+    Sign, StaticLink, Stmt, StmtKind, UnOp as IrUnOp, ValueParam, Width,
 };
 
 type Res<T> = Result<T, Diagnostic>;
@@ -150,7 +150,6 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             overlays,
             outside_internal_calls,
             nosave_callees,
-            real_sigs: real_sigs(program),
             extern_cells,
             extern_cells_section: program.data_section.clone(),
         })
@@ -2260,6 +2259,14 @@ fn lower_routine_in_context(
             })
             .collect(),
         real_result: real_result(p, r),
+        hidden_result: r
+            .result
+            .as_ref()
+            .filter(|res| p.native_record_results && res.reg == ResultReg::Hidden)
+            .map(|res| Aggregate {
+                size: p.types.size(res.ty),
+                floats: p.types.float_aggregate(res.ty),
+            }),
         param_copies,
         with_temps,
         nonlocal_labels: Vec::new(),
@@ -2280,32 +2287,6 @@ fn real_result(p: &Program, r: &Routine) -> Option<u32> {
     }
     matches!(p.types.kind(p.types.canon(res.ty)), TypeKind::Real { .. })
         .then(|| p.types.size(res.ty))
-}
-
-/// [`Module::real_sigs`]: every routine of the program whose calls pass
-/// or return a real in a floating point register.
-fn real_sigs(p: &Program) -> Vec<crate::RealSig> {
-    let mut out = Vec::new();
-    for r in &p.routines {
-        let hidden = r
-            .result
-            .as_ref()
-            .is_some_and(|res| matches!(res.reg, dpc_sema::conv::ResultReg::Hidden));
-        let mut args: Vec<Option<u32>> = Vec::new();
-        if hidden {
-            args.push(None);
-        }
-        args.extend(r.params.iter().map(|prm| prm.fp_reg.map(|_| p.types.size(prm.ty))));
-        let result = real_result(p, r);
-        if result.is_some() || args.iter().any(|a| a.is_some()) {
-            out.push(crate::RealSig {
-                symbol: r.symbol.clone(),
-                args,
-                result,
-            });
-        }
-    }
-    out
 }
 
 /// Turn every call in `body` of a routine of this unit in another code
@@ -4726,6 +4707,7 @@ impl Cx<'_> {
                             ],
                             pad: 0,
                             link: None,
+                            abi: None,
                         }),
                         span,
                     });
@@ -4781,6 +4763,7 @@ impl Cx<'_> {
                         ],
                         pad: 0,
                         link: None,
+                        abi: None,
                     }),
                     span,
                 });
@@ -5132,6 +5115,7 @@ impl Cx<'_> {
                             ],
                             pad: 0,
                             link: None,
+                            abi: None,
                         }),
                         span: s.span,
                     });
@@ -5211,12 +5195,9 @@ impl Cx<'_> {
     fn hidden_call_assignment(&self, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Vec<Stmt>> {
         let p = self.p;
         let c = hidden_call(p, value).expect("a call of a hidden-result function");
-        let SCallee::Routine(id) = &c.callee else {
-            unreachable!("hidden_call accepts routines only")
-        };
         let bytes = p
             .types
-            .size(p.routine(*id).result.as_ref().expect("a function").ty);
+            .size(hidden_result_ty(p, c).expect("a hidden-result call"));
         if p.types.size(target.ty) != bytes {
             return Err(unsupported(
                 value.span,
@@ -7319,10 +7300,7 @@ fn is_hidden_result(r: &Routine) -> bool {
 /// through a hidden address ([`ResultReg::Hidden`]).
 fn hidden_call<'e>(p: &Program, e: &'e SExpr) -> Option<&'e SCall> {
     match &e.kind {
-        ExprKind::Call(c) => match &c.callee {
-            SCallee::Routine(id) if is_hidden_result(p.routine(*id)) => Some(c),
-            _ => None,
-        },
+        ExprKind::Call(c) if hidden_result_ty(p, c).is_some() => Some(c),
         _ => None,
     }
 }
@@ -9840,6 +9818,20 @@ fn refuse_unknown_result(p: &Program, c: &SCall, span: Span) -> Res<()> {
             .filter(|r| r.reg == ResultReg::Unknown)
             .map(|r| r.ty),
         SCallee::Pointer(x) => match p.types.kind(x.ty) {
+            // On a target whose record results follow the platform's C
+            // convention a call through a pointer returns a record as a
+            // routine does (`dpc_sema::types::Signature::result_reg`),
+            // and a real in a floating point register (aarch64, Apple's
+            // arm64 ABI; owner, 2026-11-27).
+            TypeKind::RoutinePointer(sig)
+                if matches!(sig.result_reg, Some(ResultReg::Record | ResultReg::Hidden))
+                    || (p.fp_args
+                        && sig.result.is_some_and(|t| {
+                            matches!(p.types.kind(p.types.canon(t)), TypeKind::Real { .. })
+                        })) =>
+            {
+                None
+            }
             TypeKind::RoutinePointer(sig) => {
                 let rec = sig.result.filter(|&t| {
                     matches!(p.types.kind(t), TypeKind::Record(_)) && p.types.size(t) == 4
@@ -13073,26 +13065,121 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
     // first argument, pushed last (PROC2_$UPGID_TO_UID 0xE41034 `pea
     // (-0x14,A6)'); its slot is what the routine's arguments take beyond
     // its parameters' (`dpc-sema` adds it).
-    if let SCallee::Routine(id) = &c.callee {
-        let r = p.routine(*id);
-        if let Some(res) = r.result.as_ref().filter(|res| res.reg == ResultReg::Hidden) {
-            let slot = r.arg_bytes - r.params.iter().map(|q| q.conv.slot_size).sum::<u32>();
-            args.insert(
-                0,
-                Arg::Address {
-                    addr: new_result_temp(p.types.size(res.ty)),
-                    slot,
-                    writable: true,
-                },
-            );
-        }
+    // On a target whose record results follow the platform's C convention
+    // the address travels apart (aarch64: x8; [`CallAbi::hidden`]), and
+    // a call through a routine pointer returns a record as a routine does.
+    if let Some(ty) = hidden_result_ty(p, c) {
+        let slot = match &c.callee {
+            // On the m68k, 4: what the routine's arguments take beyond its
+            // parameters' slots.
+            SCallee::Routine(id) => {
+                let r = p.routine(*id);
+                r.arg_bytes
+                    .saturating_sub(r.params.iter().map(|q| q.conv.slot_size).sum::<u32>())
+            }
+            SCallee::Pointer(_) => p.pointer_size,
+        };
+        args.insert(
+            0,
+            Arg::Address {
+                addr: new_result_temp(p.types.size(ty)),
+                slot,
+                writable: true,
+            },
+        );
     }
+    let abi = call_abi(p, c, args.len());
     Ok(Call {
         callee,
         args,
         pad,
         // Set for a nested callee by `set_static_links`.
         link: None,
+        abi,
+    })
+}
+
+/// The type of the result of call `c` when it goes through a hidden
+/// address ([`ResultReg::Hidden`]): a routine's, or on a target whose
+/// record results follow the platform's C convention a routine
+/// pointer's (`dpc_sema::types::Signature::result_reg`).
+fn hidden_result_ty(p: &Program, c: &SCall) -> Option<TypeId> {
+    match &c.callee {
+        SCallee::Routine(id) => p
+            .routine(*id)
+            .result
+            .as_ref()
+            .filter(|res| res.reg == ResultReg::Hidden)
+            .map(|res| res.ty),
+        SCallee::Pointer(x) => match p.types.kind(x.ty) {
+            TypeKind::RoutinePointer(sig) if sig.result_reg == Some(ResultReg::Hidden) => {
+                sig.result
+            }
+            _ => None,
+        },
+    }
+}
+
+/// [`Call::abi`] of call `c` of `nargs` arguments (a hidden result's
+/// temporary first): on a target that passes reals in floating point
+/// registers or returns records by the platform's C convention, how the
+/// call passes its reals and returns its result.  A call through a
+/// routine pointer is decided from the pointer type's signature, as a
+/// routine's from its heading (`dpc-sema`).
+fn call_abi(p: &Program, c: &SCall, nargs: usize) -> Option<CallAbi> {
+    if !p.fp_args && !p.native_record_results {
+        return None;
+    }
+    let real = |t: TypeId| match p.types.kind(p.types.canon(t)) {
+        TypeKind::Real { size } if p.fp_args => Some(*size),
+        _ => None,
+    };
+    let (params, real_result): (Vec<Option<u32>>, Option<u32>) = match &c.callee {
+        SCallee::Routine(id) => {
+            let r = p.routine(*id);
+            (
+                r.params
+                    .iter()
+                    .map(|prm| prm.fp_reg.map(|_| p.types.size(prm.ty)))
+                    .collect(),
+                real_result(p, r),
+            )
+        }
+        SCallee::Pointer(x) => {
+            let TypeKind::RoutinePointer(sig) = p.types.kind(x.ty) else {
+                return None;
+            };
+            (
+                sig.params
+                    .iter()
+                    .map(|q| {
+                        if q.conv.passing == Passing::ByValue {
+                            real(q.ty)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect(),
+                sig.result.and_then(real),
+            )
+        }
+    };
+    let hidden_ty = hidden_result_ty(p, c);
+    let mut fp_args: Vec<Option<u32>> = hidden_ty.map(|_| None).into_iter().chain(params).collect();
+    fp_args.truncate(nargs);
+    let hidden = hidden_ty
+        .filter(|_| p.native_record_results)
+        .map(|t| Aggregate {
+            size: p.types.size(t),
+            floats: p.types.float_aggregate(t),
+        });
+    if hidden.is_none() && real_result.is_none() && fp_args.iter().all(Option::is_none) {
+        return None;
+    }
+    Some(CallAbi {
+        fp_args,
+        real_result,
+        hidden,
     })
 }
 

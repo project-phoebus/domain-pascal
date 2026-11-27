@@ -83,6 +83,13 @@ impl Target for Aarch64 {
         ]
     }
 
+    /// Apple's arm64 convention for record results: the hidden address in
+    /// x8, a small record in x0/x1 or (an HFA) v0-v3 (docs/aarch64.md,
+    /// "Record results").
+    fn native_record_results(&self) -> bool {
+        true
+    }
+
     fn unaligned_access(&self) -> bool {
         true
     }
@@ -112,5 +119,6 @@ mod tests {
         assert_eq!(t.first_arg_offset(), 16);
         assert!(!t.big_endian());
         assert!(!t.program_extern_cells());
+        assert!(t.native_record_results());
     }
 }

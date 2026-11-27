@@ -1668,6 +1668,7 @@ mod tests {
             large_statics_from: None,
             fp_params: Vec::new(),
             real_result: None,
+            hidden_result: None,
             param_copies: Vec::new(),
             with_temps: Vec::new(),
             nonlocal_labels: Vec::new(),
@@ -2173,6 +2174,7 @@ mod tests {
                     }],
                     pad: 0,
                     link: None,
+                    abi: None,
                 })
             })
             .collect();
@@ -2182,6 +2184,7 @@ mod tests {
                 args: vec![],
                 pad: 0,
                 link: None,
+                abi: None,
             }));
         }
         f.body = body
@@ -2604,6 +2607,7 @@ mod tests {
                 }],
                 pad: 0,
                 link: None,
+                abi: None,
             }),
             span,
         };
@@ -2614,6 +2618,7 @@ mod tests {
                 args: vec![],
                 pad: 0,
                 link: None,
+                abi: None,
             }),
             span,
         }];
@@ -2670,6 +2675,7 @@ mod tests {
                     }],
                     pad: 0,
                     link: None,
+                    abi: None,
                 }),
                 span,
             }];
@@ -2695,6 +2701,7 @@ mod tests {
                 args: Vec::new(),
                 pad: 0,
                 link: None,
+                abi: None,
             }),
             span: f.span,
         };
@@ -2750,6 +2757,7 @@ mod tests {
                         args: Vec::new(),
                         pad: 0,
                         link: None,
+                        abi: None,
                     }),
                     span: f.span,
                 })

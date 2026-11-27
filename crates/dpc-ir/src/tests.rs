@@ -1945,6 +1945,7 @@ fn calls_and_fill() {
                 ],
                 pad: 0,
                 link: None,
+                abi: None,
             }),
             &StmtKind::Fill {
                 start: buf(),
@@ -1956,6 +1957,7 @@ fn calls_and_fill() {
                 args: vec![ppn()],
                 pad: 0,
                 link: None,
+                abi: None,
             }),
         ]
     );
@@ -1974,6 +1976,7 @@ fn calls_and_fill() {
             }],
             pad: 2,
             link: None,
+            abi: None,
         })
     );
     assert_eq!(
@@ -1983,6 +1986,7 @@ fn calls_and_fill() {
             args: vec![ppn()],
             pad: 0,
             link: None,
+            abi: None,
         })
     );
 }
@@ -2043,6 +2047,7 @@ end;
             ],
             pad: 2,
             link: None,
+            abi: None,
         })
     );
 }

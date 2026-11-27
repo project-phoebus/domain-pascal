@@ -125,6 +125,12 @@ pub struct Signature {
     /// [`crate::Routine::arg_pad`] (codegen-patterns 1.4: MAC_OS_$OPEN
     /// 0xE0B3DC `subq.l #2,SP` before a call through a pointer).
     pub arg_pad: u32,
+    /// The result's register class (`crate::conv::result_reg`), decided
+    /// for a target whose record results follow the platform's C
+    /// convention only (`dpc_target::Target::native_record_results`), so
+    /// that a call through the pointer returns a record as a routine
+    /// does; `None` elsewhere.
+    pub result_reg: Option<crate::conv::ResultReg>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1600,6 +1606,47 @@ impl TypeTable {
                 let (lo, hi) = self.ordinal_range(*index)?;
                 Some((hi - lo + 1).max(0) as u32)
             }
+            _ => None,
+        }
+    }
+
+    /// The floating point members of `id` when it is a record or array
+    /// made only of reals of one precision, laid end to end with no other
+    /// bytes: (number of reals, size of each).  This is the shape AAPCS64
+    /// calls a homogeneous floating point aggregate when the number is 4
+    /// or less (the target decides; `dpc_target::Target::
+    /// native_record_results`).  A packed record, a record with a variant
+    /// part, or one with any other field is not one; nor is a real itself
+    /// (`None`).
+    pub fn float_aggregate(&self, id: TypeId) -> Option<(u32, u32)> {
+        fn walk(t: &TypeTable, id: TypeId) -> Option<(u32, u32)> {
+            let id = t.canon(id);
+            match t.kind(id) {
+                TypeKind::Real { size } => Some((1, *size)),
+                TypeKind::Array { index, elem, .. } => {
+                    let (lo, hi) = t.ordinal_range(*index)?;
+                    let n = u32::try_from(hi.checked_sub(lo)?.checked_add(1)?).ok()?;
+                    let (k, s) = walk(t, *elem)?;
+                    (n > 0 && t.size(id) == n * k * s).then_some((n * k, s))
+                }
+                TypeKind::Record(r) if !r.packed && r.variant.is_none() => {
+                    let mut elem = None;
+                    let mut count = 0u32;
+                    for f in &r.fields {
+                        let (k, s) = walk(t, f.ty)?;
+                        if *elem.get_or_insert(s) != s || f.offset != count * s {
+                            return None;
+                        }
+                        count += k;
+                    }
+                    let s = elem?;
+                    (t.size(id) == count * s).then_some((count, s))
+                }
+                _ => None,
+            }
+        }
+        match self.kind(self.canon(id)) {
+            TypeKind::Array { .. } | TypeKind::Record(_) => walk(self, id),
             _ => None,
         }
     }

@@ -80,3 +80,80 @@ double EXEC_$FMIX(double a, float b, int32_t c, double d)
 {
     return a * b + c + d;
 }
+
+/* Record results under Apple's arm64 convention (tests/exec-a64/
+   record_results_c.pas; owner 2026-11-27): 16 bytes or less in x0/x1, a
+   homogeneous floating point aggregate in v0-v3, anything larger in
+   memory at the address passed in x8.  C returns them to Pascal, and
+   calls Pascal functions that return them, through function pointers. */
+struct rec6 { int16_t a, b, c; };
+struct rec12 { int32_t a, b, c; };
+struct rec20 { int32_t a, b, c, d, e; };
+struct dpair { double x, y; };
+struct ftrip { float a, b, c; };
+
+struct rec6 EXEC_$MK6(int32_t n) { struct rec6 r = { (int16_t)n, (int16_t)(n + 1), (int16_t)(n + 2) }; return r; }
+struct rec12 EXEC_$MK12(int32_t n) { struct rec12 r = { n, n * 2, n * 3 }; return r; }
+struct rec20 EXEC_$MK20(int32_t n) { struct rec20 r = { n, n + 10, n + 20, n + 30, n + 40 }; return r; }
+struct dpair EXEC_$MKPAIR(double x) { struct dpair r = { x, x * 2 }; return r; }
+struct ftrip EXEC_$MKTRIP(float x) { struct ftrip r = { x, x + 1, x + 2 }; return r; }
+
+typedef struct rec6 (*mk6_t)(int32_t);
+typedef struct rec12 (*mk12_t)(int32_t);
+typedef struct rec20 (*mk20_t)(int32_t);
+typedef struct dpair (*mkpair_t)(double);
+typedef struct ftrip (*mktrip_t)(float);
+typedef struct rec20 (*sum9_t)(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t,
+                               int32_t, int32_t);
+
+/* C calls Pascal functions returning records through pointers. */
+void EXEC_$CALL_MKS(mk6_t f6, mk12_t f12, mk20_t f20, mkpair_t fp, mktrip_t ft, sum9_t s9)
+{
+    struct rec6 a = f6(7);
+    struct rec12 b = f12(5);
+    struct rec20 c = f20(3);
+    struct dpair d = fp(1.25);
+    struct ftrip e = ft(0.5f);
+    struct rec20 g = s9(1, 2, 3, 4, 5, 6, 7, 8, 9);
+    printf("c: %d %d %d\n", a.a, a.b, a.c);
+    printf("c: %d %d %d\n", b.a, b.b, b.c);
+    printf("c: %d %d %d %d %d\n", c.a, c.b, c.c, c.d, c.e);
+    printf("c: %.3f %.3f\n", d.x, d.y);
+    printf("c: %.2f %.2f %.2f\n", e.a, e.b, e.c);
+    printf("c: %d %d %d %d %d\n", g.a, g.b, g.c, g.d, g.e);
+}
+
+/* Pascal calls C functions returning records through pointers. */
+mk12_t EXEC_$PTR_MK12(void) { return EXEC_$MK12; }
+mk20_t EXEC_$PTR_MK20(void) { return EXEC_$MK20; }
+mkpair_t EXEC_$PTR_MKPAIR(void) { return EXEC_$MKPAIR; }
+
+/* Reals through routine pointers (tests/exec-a64/fp_pointers.pas): C
+   functions Pascal calls through pointers, and Pascal functions C calls
+   through pointers, single and double precision in v registers. */
+double EXEC_$DMIX(double a, int32_t n, float b) { return a * n + b; }
+float EXEC_$SHALF(float x) { return x / 2; }
+typedef double (*dmix_t)(double, int32_t, float);
+typedef float (*shalf_t)(float);
+dmix_t EXEC_$PTR_DMIX(void) { return EXEC_$DMIX; }
+shalf_t EXEC_$PTR_SHALF(void) { return EXEC_$SHALF; }
+
+void EXEC_$CALL_FPS(dmix_t d, shalf_t s)
+{
+    printf("c: %.3f\n", d(2.5, 3, 0.25f));
+    printf("c: %.3f\n", s(5.0f));
+}
+
+/* Eight integers and three reals, all in registers (x0-x7, v0-v2), and
+   nine integers, the ninth on the stack (tests/exec-a64/many_args.pas). */
+double EXEC_$MANY(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g,
+                  int32_t h, double x, float y, double z)
+{
+    return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h + x * 100 + y * 1000 +
+           z * 10000;
+}
+int32_t EXEC_$NINE(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g,
+                   int32_t h, int32_t i)
+{
+    return a + b + c + d + e + f + g + h + i * 1000;
+}
