@@ -11403,15 +11403,19 @@ impl Selector {
                 // ([`for_domain`]; bead domain-pascal-3iws).
                 let signed = for_domain(l.index.ty, &l.from, &l.to, self.in_program).is_signed();
                 if signed && self.in_program {
-                    // A program's: `tst.w` of the count and `bmi`
-                    // (Reported by ../source: SR10.2 /com/help append_hlp
-                    // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`; edsd, mtvol,
-                    // dmtvol, uctnode).  No kernel site is known: `blt`
-                    // there stays best effort (codegen-patterns 7.4).
-                    self.out.push(Insn::Tst {
-                        size: Size::W,
-                        dst: Ea::Reg(Reg::D(t)),
-                    });
+                    // A program's: `bmi`, after a `tst.w` of the count in
+                    // the early-1988 build (Reported by ../source: SR10.2
+                    // /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;
+                    // bmi.s`, linked 1988-04-06; /usr/apollo/bin/emt,
+                    // 8.7(10), 1989-06-09, `sub.w; bmi` with no `tst.w`).
+                    // No kernel site is known: `blt` there stays best
+                    // effort (codegen-patterns 7.4).
+                    if self.early_1988("a `to - from` guard's `tst.w`")? {
+                        self.out.push(Insn::Tst {
+                            size: Size::W,
+                            dst: Ea::Reg(Reg::D(t)),
+                        });
+                    }
                     self.jump(Cond::Mi, exit);
                 } else {
                     self.jump(if signed { Cond::Lt } else { Cond::Cs }, exit);
@@ -11772,8 +11776,13 @@ impl Selector {
                 // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`; edsd, mtvol,
                 // dmtvol, uctnode).  No kernel site is known: `blt` there
                 // stays best effort (codegen-patterns 7.4).
+                // Before August 1988 only (/usr/apollo/bin/emt, 8.7(10),
+                // 1989-06-09: `sub.w; bmi` with no `tst.w`; Reported by
+                // ../source).
                 None if dsigned && s.in_program => {
-                    s.out.push(Insn::Tst { size: dz, dst });
+                    if s.compiler_date.is_some_and(|d| d < 19880816) {
+                        s.out.push(Insn::Tst { size: dz, dst });
+                    }
                     s.jump(Cond::Mi, exit);
                     return;
                 }

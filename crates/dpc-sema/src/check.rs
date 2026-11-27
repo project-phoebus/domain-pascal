@@ -3020,19 +3020,63 @@ impl<'t> Checker<'t> {
                                     );
                                     return;
                                 };
-                                let Some(f) = rec.fields.get(i) else {
-                                    if rec.variant.is_some() {
-                                        self.unsupported(
-                                            *span,
-                                            "a positional initial value for a variant's field",
-                                        );
-                                    } else {
-                                        self.error(*span, "too many initial values for the record");
+                                // Past the fixed fields of a record with an
+                                // untagged variant part: the first arm's
+                                // fields in order (/usr/apollo/bin/emt,
+                                // Apollo's emt.pas line 291, `var a, b: ptr_t
+                                // := [0]`, ptr_t's arms `l: integer32` and
+                                // `p: ^integer`; Reported by ../source).  Ref
+                                // 3.10.4 does not cover it: dpc's reading,
+                                // best effort (zero is the same bytes in any
+                                // arm of emt's).
+                                let f = match rec.fields.get(i) {
+                                    Some(f) => f.clone(),
+                                    None => {
+                                        let first_arm = rec.variant.as_ref().and_then(|vp| {
+                                            if vp.tag.is_some() {
+                                                return None;
+                                            }
+                                            vp.arms
+                                                .first()
+                                                .and_then(|a| a.fields.get(i - rec.fields.len()))
+                                                .cloned()
+                                        });
+                                        match first_arm {
+                                            Some(f) => {
+                                                if let Err(d) = dpc_syntax::diag::best_effort(
+                                                    Diagnostic::error(
+                                                        *span,
+                                                        "a positional initial value for a \
+                                                         variant's field (the first arm's \
+                                                         fields in order; ref 3.10.4 silent) is \
+                                                         not supported yet",
+                                                    ),
+                                                ) {
+                                                    self.errors.push(d);
+                                                    return;
+                                                }
+                                                f
+                                            }
+                                            None => {
+                                                if rec.variant.is_some() {
+                                                    self.unsupported(
+                                                        *span,
+                                                        "a positional initial value for a variant's \
+                                                         field",
+                                                    );
+                                                } else {
+                                                    self.error(
+                                                        *span,
+                                                        "too many initial values for the record",
+                                                    );
+                                                }
+                                                return;
+                                            }
+                                        }
                                     }
-                                    return;
                                 };
                                 next = Some(i + 1);
-                                Some((f.clone(), v))
+                                Some((f, v))
                             }
                             ast::InitItem::Keyed {
                                 key,
@@ -6060,6 +6104,25 @@ impl<'t> Checker<'t> {
                 value: Some(ConstValue::Int(v)),
                 span,
             };
+        }
+        // An integer constant to `char` (0..255) or to another 4-byte type,
+        // as Apollo's own inserts and programs write them: /sys/ins/kbd.ins.
+        // pas lines 209-214 `KBD_$NUMERIC_KEYPAD = char(16#9E)` (an integer16
+        // constant to a 1-byte char), /usr/apollo/bin/emt's `ptr_t(0)` (a
+        // 4-byte variant record) (Reported by ../source, evidence/usr/
+        // apollo/bin/emt).  The constant's value, as the owner's ruling
+        // reads an integer constant for a pointer of another size (a 32-bit
+        // integer, ref 3.2.3 p. 3-5; reference-clarifications, "Type
+        // transfer of a negative constant to a pointer type"); dpc's reading
+        // for these two, sent to the owner to confirm.
+        let mut x = x;
+        if let Some(v) = int_const {
+            if self.types.is_char(t) && (0..=255).contains(&v) {
+                return self.konst(ConstValue::Char(v as u8), t, span);
+            }
+            if self.types.size(t) == 4 && self.types.size(x.ty) != 4 {
+                x.ty = self.types.builtins.integer32;
+            }
         }
         if !ints && self.types.size(x.ty) != self.types.size(t) {
             self.error(

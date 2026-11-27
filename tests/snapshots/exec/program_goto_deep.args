@@ -1,0 +1,1 @@
+tests/exec/program_goto_deep.pas -I tests/exec

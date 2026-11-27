@@ -507,10 +507,15 @@ fn variant_and_packed_record_initialisers() {
          var s: st := [n := [1]];",
         "a packed record's bit field needs a single value",
     );
+    // A positional value past the fixed fields of an untagged variant part
+    // goes to the first arm's fields in order (best effort; Reported by
+    // ../source: /usr/apollo/bin/emt, Apollo's emt.pas line 291, `ptr_t :=
+    // [0]`); strict, so its best-effort note is an error here.
     assert_err(
         "module m; type v = record n: integer; case integer of 1: (i: integer32) end;
          var x: v := [1, 2];",
-        "a positional initial value for a variant's field is not supported yet",
+        "a positional initial value for a variant's field (the first arm's fields in \
+         order; ref 3.10.4 silent) is not supported yet",
     );
     assert_err(
         "module m; type v = record case integer of 1: (i, j: integer) end;

@@ -11561,6 +11561,11 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   unsigned-bound rule of `for_domain` (flp_format_track 0xE3DC9E, a
   reconstructed index type).  8.7(10)'s widening of such a guard to a
   longword (`clr.l; subq.l; tst.w; bmi`, emt) is not modelled.
+- **The `to - from` guard in a program:** `sub.w; bmi`, with a `tst.w`
+  of the count between in the early-1988 build (help append_hlp 0x8236,
+  linked 1988-04-06) and none in the later ones (/usr/apollo/bin/emt,
+  8.7(10), 1989-06-09; Reported by ../source); dpc keys it on
+  `--compiler-date` before 1988-08-16.
 - **The guard by compiler date (Reported by ../source; dpc
   `--compiler-date`):** a word loop from 0 or 1 to a run-time bound
   tests the count after the `subq` in /com binaries linked by 1988-04-27

@@ -1076,7 +1076,21 @@ fn set_body_links(p: &Program, fs: &mut [Function]) -> Result<(), Vec<Diagnostic
                 .collect()
         })
         .collect();
-    let mut members: Vec<String> = gotos;
+    // A `goto` from a routine nested in a program routine: the program
+    // routine joins, and the routines from the `goto`'s up to it store
+    // their links (below).
+    let goto_nested: Vec<usize> = gotos
+        .iter()
+        .filter_map(|g| fs.iter().position(|f| f.symbol == *g))
+        .filter(|&i| fs[i].nesting.is_some())
+        .collect();
+    let mut members: Vec<String> = gotos
+        .iter()
+        .map(|g| match fs.iter().position(|f| f.symbol == *g) {
+            Some(i) => fs[tops[i]].symbol.clone(),
+            None => g.clone(),
+        })
+        .collect();
     loop {
         let mut changed = false;
         for (j, f) in fs.iter().enumerate() {
@@ -1101,7 +1115,9 @@ fn set_body_links(p: &Program, fs: &mut [Function]) -> Result<(), Vec<Diagnostic
     // routine ([`LinkArg::Outer`]).
     let mut store: Vec<usize> = Vec::new();
     for i in 0..fs.len() {
-        if fs[i].nesting.is_none() || !calls_of[i].iter().any(|s| members.contains(s)) {
+        if fs[i].nesting.is_none()
+            || !(calls_of[i].iter().any(|s| members.contains(s)) || goto_nested.contains(&i))
+        {
             continue;
         }
         let mut k = i;
@@ -4744,11 +4760,17 @@ impl Cx<'_> {
             let body = p.routine(main).body.as_ref();
             let labels = body.map(|b| routine_labels(&b.stmts).unwrap_or_default());
             if let Some(k) = labels.and_then(|l| l.iter().position(|n| n == name)) {
-                if self.r.parent.is_some() {
-                    return Err(unsupported(
-                        span,
-                        "a `goto` to a label of the program body from a nested routine is",
-                    ));
+                // From a routine nested in a program routine: the body's
+                // frame through the links, the program routine's own in its
+                // link slot ([`set_body_links`]; Reported by ../source:
+                // /usr/apollo/bin/emt, Apollo's emt.pas line 1436,
+                // term_timeout nested in process_terminator, `goto
+                // LOCAL_MODE`).
+                let mut depth = 0u32;
+                let mut cur = self.r.parent;
+                while let Some(pid) = cur {
+                    depth += 1;
+                    cur = p.routine(pid).parent;
                 }
                 if body.is_some_and(|b| label_in_loop_or_with(&b.stmts, name)) {
                     return Err(unsupported(
@@ -4765,12 +4787,17 @@ impl Cx<'_> {
                 NLG_TARGETS.with(|t| t.borrow_mut().push((main_sym.clone(), k as u32)));
                 BODY_GOTOS.with(|t| t.borrow_mut().push(self.r.symbol.clone()));
                 let slot = p.pointer_size;
+                let frame = if depth == 0 {
+                    Addr::Enclosing(0)
+                } else {
+                    outer(Addr::Frame(0), depth + 1, 0)
+                };
                 return Ok(Stmt {
                     kind: StmtKind::Call(Call {
                         callee: Callee::External("PAS_$NLG2".into()),
                         args: vec![
                             Arg::Address {
-                                addr: Addr::Enclosing(0),
+                                addr: frame,
                                 slot,
                                 writable: false,
                             },
@@ -4955,10 +4982,29 @@ impl Cx<'_> {
                         // call its call.  With an `else` part, what the
                         // original emitted (a branch on the negated
                         // condition?) is not known.
-                        let ops = match else_branch {
-                            None => empty_if_operands(&c),
-                            Some(_) => None,
-                        };
+                        // With an `else` part: the negated condition and the
+                        // `else` part as the `then` part (Reported by
+                        // ../source: /usr/apollo/bin/emt, Apollo's emt.pas
+                        // line 1183 in do_command, `if i = 2 then {nothing}
+                        // else ...`; best effort, the form not compared).
+                        if let Some(e) = else_branch {
+                            best_effort(
+                                s.span,
+                                "an `if` with an empty `then` part and an `else` part (tested \
+                                 negated, the `else` part as its `then` part; not compared) is",
+                            )?;
+                            let else_ = self.seq(std::slice::from_ref(e))?;
+                            out.push(Stmt {
+                                kind: StmtKind::If {
+                                    cond: Cond::Not(Box::new(c)),
+                                    then_: else_,
+                                    else_: Vec::new(),
+                                },
+                                span: s.span,
+                            });
+                            continue;
+                        }
+                        let ops = empty_if_operands(&c);
                         let Some(ops) = ops else {
                             return Err(unsupported(
                                 s.span,

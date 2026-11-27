@@ -1758,22 +1758,23 @@ begin say_hello; rcv; other; leave: n := 0; end.
     assert_eq!(body[6..10], ["bsr.s\tRCV", "bsr.s\tOTHER", ".Lnlg.P.0:", ".short\t0x2a6e,0xfffc"]);
 }
 
-/// Refused: a `goto` to a label of the program body from a routine nested
-/// in one of the program's routines.
+/// A `goto` to a label of the program body from a routine nested in one of
+/// the program's routines (Reported by ../source: /usr/apollo/bin/emt,
+/// Apollo's emt.pas line 1436, term_timeout nested in process_terminator):
+/// the program routine stores the body's frame in its link slot and the
+/// nested routine reads it from there for pas_$nlg2.
 #[test]
 fn goto_to_the_program_body_from_a_nested_routine() {
     let was = dpc_syntax::diag::set_strict(false);
-    let e = compile(
+    let out = compile(
         "program p;
 label leave;
 procedure q; procedure r; begin goto leave; end; begin r; end;
 begin q; leave: end.
 ",
     )
-    .unwrap_err();
+    .unwrap();
     dpc_syntax::diag::set_strict(was);
-    assert!(
-        e.iter().any(|m| m.contains("a label of the program body from a nested routine")),
-        "{e:?}"
-    );
+    assert!(out.iter().any(|l| l.contains("PAS_$NLG2")), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("move.l\t(-4,%a")), "{out:?}");
 }

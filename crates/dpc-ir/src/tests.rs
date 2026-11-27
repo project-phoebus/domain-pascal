@@ -569,7 +569,10 @@ fn unsupported_constructs_have_positions() {
     );
     assert_eq!(
         e,
-        vec!["t.pas:5:3: error: an `if` with an empty `then` part is not supported yet"]
+        vec![
+            "t.pas:5:3: error: an `if` with an empty `then` part and an `else` part (tested \
+             negated, the `else` part as its `then` part; not compared) is not supported yet"
+        ]
     );
     // A 16-byte set tested with a char element, which may lie beyond its
     // 128 bits (the guarded form, codegen-patterns 5.1; an `integer`
