@@ -540,6 +540,16 @@ impl<'t> Checker<'t> {
             align.max(4)
         } else if size >= FRAME_BIG_SIZE {
             align.max(FRAME_BIG_ALIGN)
+        } else if size == 4
+            && self.types.get(ty).align_attr.is_some()
+            && self.types.has_plain_long_field(ty)
+        {
+            // A 4-byte record with a longword at 0, word-aligned by its own
+            // `[aligned(1)]`: at a multiple of 4 still (Reported by
+            // ../source: the kernel's MEM_$ECCC_LOG local `csr` of type
+            // mem_$ecc_csr_t at -12 in the SAU4 image, -10 with the
+            // attribute at the type and word alignment; bms-plan).
+            align.max(4)
         } else if size > 4 && self.types.has_long_field(ty) {
             // A record with a longword at a multiple of 4, even word aligned
             // by `[aligned(1)]`
@@ -663,7 +673,9 @@ impl<'t> Checker<'t> {
         // evidence/domain_os/bms-plan).  Longwords an attribute
         // word-aligns don't count (the kernel's ct keeps such a record
         // on a word; `TypeTable::has_plain_long_field`).
-        let align = if i.size > 4 && self.types.has_plain_long_field(ty) {
+        // Also a 4-byte one word-aligned by its own `[aligned(1)]`.
+        let attributed4 = i.size == 4 && i.align_attr.is_some();
+        let align = if (i.size > 4 || attributed4) && self.types.has_plain_long_field(ty) {
             align.max(4)
         } else {
             align

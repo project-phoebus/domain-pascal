@@ -614,3 +614,22 @@ begin end.
     assert_eq!(frame_at(&p, "q", "names"), -48);
     assert_eq!(frame_at(&p, "q", "n"), -52);
 }
+
+/// A 4-byte record word-aligned by its own `[aligned(1)]`, with a longword
+/// at 0, stays at a multiple of 4 in a frame and among statics (Reported by
+/// ../source: the kernel's MEM_$ECCC_LOG local `csr` of type mem_$ecc_csr_t
+/// at -12 in the SAU4 image), without the option too.
+#[test]
+fn an_aligned_1_longword_record_stays_on_4() {
+    let src = "module m;
+type c = [aligned(1)] record case integer of
+    1: (all: integer32); 2: (f: integer; l: integer); end;
+var w: integer; s: c;
+procedure p;
+var w2: integer; csr: c;
+begin end;
+";
+    let p = compile(src, false);
+    assert_eq!(static_at(&p, "s"), 4);
+    assert_eq!(frame_at(&p, "p", "csr"), -8);
+}
