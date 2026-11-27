@@ -785,6 +785,28 @@ impl TypeTable {
 
     /// Whether a record has a scalar field of 4 bytes at a multiple of 4
     /// from its start, in any variant.
+    /// [`Self::has_long_field`] counting only longwords no attribute
+    /// word-aligns (`[aligned(1)] integer32` fields excluded): the static
+    /// placement of a packed or `[aligned(1)]` record
+    /// (`dpc_sema::check`'s `static_align`; the kernel's ct, whose
+    /// sense-data records carry `[aligned(1)] integer32` fields, keeps
+    /// them on words).
+    pub fn has_plain_long_field(&self, id: TypeId) -> bool {
+        match &self.get(id).kind {
+            TypeKind::Record(r) => r.all_fields().iter().any(|f| {
+                f.offset % 4 == 0
+                    && (self.has_plain_long_field(f.ty)
+                        || (self.size(f.ty) == 4
+                            && self.get(f.ty).attrs.align.is_none()
+                            && !matches!(
+                                self.get(f.ty).kind,
+                                TypeKind::Array { .. } | TypeKind::Record(_)
+                            )))
+            }),
+            _ => false,
+        }
+    }
+
     pub fn has_long_field(&self, id: TypeId) -> bool {
         match &self.get(id).kind {
             TypeKind::Record(r) => r.all_fields().iter().any(|f| {

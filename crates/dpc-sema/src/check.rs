@@ -647,6 +647,20 @@ impl<'t> Checker<'t> {
     fn static_align(&self, ty: TypeId, classes: bool) -> u32 {
         let i = self.types.get(ty);
         let align = i.align.max(STATIC_MIN_ALIGN);
+        // A record of more than 4 bytes with a longword at a multiple of 4
+        // is at a multiple of 4, even when packed or word-aligned by
+        // `[aligned(1)]`, as in a frame (`Checker::alloc_frame`): the
+        // kernel's OS_$SHUTDOWN static `wait_delay`, Apollo's
+        // `time_$clock_t` (`[aligned(1)] packed record`), at .DATA +0x10
+        // where word alignment gives +0xE (Reported by ../source,
+        // evidence/domain_os/bms-plan).  Longwords an attribute
+        // word-aligns don't count (the kernel's ct keeps such a record
+        // on a word; `TypeTable::has_plain_long_field`).
+        let align = if i.size > 4 && self.types.has_plain_long_field(ty) {
+            align.max(4)
+        } else {
+            align
+        };
         if !self.size_class_layout || !classes {
             align
         } else if self.size_class(ty, false) == 0 {

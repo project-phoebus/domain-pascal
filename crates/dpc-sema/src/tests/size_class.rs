@@ -93,11 +93,11 @@ fn module_statics_in_declaration_order_by_default() {
     assert_eq!(static_at(&p, "trace"), 0x00);
     assert_eq!(static_at(&p, "edns_debug"), 0x02);
     assert_eq!(static_at(&p, "edns_verbose"), 0x04);
-    // The packed, word-aligned `time_$clock_t` at the next word.
-    assert_eq!(static_at(&p, "start_clock"), 0x06);
-    assert_eq!(static_at(&p, "server"), 0x0C);
-    assert_eq!(static_at(&p, "edns_my_addr"), 0x18);
-    assert_eq!(data_size(&p), 0x24);
+    // The packed `time_$clock_t` at a multiple of 4 (a longword at 0).
+    assert_eq!(static_at(&p, "start_clock"), 0x08);
+    assert_eq!(static_at(&p, "server"), 0x10);
+    assert_eq!(static_at(&p, "edns_my_addr"), 0x1C);
+    assert_eq!(data_size(&p), 0x28);
 }
 
 /// A cut of /com/siorf's program variables (siorf.pas, Apollo's shipped
@@ -167,9 +167,9 @@ fn program_statics_in_declaration_order_by_default() {
     assert_eq!(static_at(&p, "key"), 0x210);
     assert_eq!(static_at(&p, "line"), 0x21C);
     assert_eq!(static_at(&p, "i"), 0x226);
-    // The packed, word-aligned `time_$clock_t` at the next word.
-    assert_eq!(static_at(&p, "time"), 0x22E);
-    assert_eq!(static_at(&p, "hostptr"), 0x240);
+    // The packed `time_$clock_t` at a multiple of 4 (a longword at 0).
+    assert_eq!(static_at(&p, "time"), 0x230);
+    assert_eq!(static_at(&p, "hostptr"), 0x244);
 }
 
 /// Statics with an initial value are placed by their size class as any
