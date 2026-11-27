@@ -144,6 +144,12 @@ const TWO_CALLS: &str = "two function calls in one statement are";
 const DROP_PTR: &str = "internal: a free pointer local given back to its frame slot";
 
 thread_local! {
+    /// The routines of the unit being selected that load the data base
+    /// themselves (`Function::loads_data_base`): in a position-independent
+    /// unit a call of one passes the unit's A5 in A0 (`movea.l A5,A0;
+    /// bsr`; [`Selector::call`]).
+    pub(crate) static A5_ENTRIES: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
     /// The free pointer locals ([`free_pointer_locals`]) of the routine
     /// being selected that stay in their frame slots because the body did
     /// not colour with them held.
@@ -1375,6 +1381,7 @@ fn select_body_once(
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
     s.call_compare_scc = f.call_compare_scc;
+    s.pic = f.pic;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -9161,6 +9168,8 @@ pub struct Selector {
     redundant_zero_test: bool,
     /// [`Function::call_compare_scc`].
     call_compare_scc: bool,
+    /// [`Function::pic`].
+    pic: bool,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9652,6 +9661,7 @@ impl Selector {
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
+            pic: false,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -15446,10 +15456,22 @@ impl Selector {
     /// ([`DATA_BASE_LABEL`]).  A5 joins the save set, so the frame saves
     /// it with `pea (A5)` or inside the `movem` (`frame.rs`).
     fn load_data_base(&mut self) {
-        self.out.push(Insn::Lea {
-            src: Ea::AbsL(self.data_label.clone(), 0),
-            dst: DATA_BASE_A,
-        });
+        // Position-independent (`--pic`): from A0, which the routine's
+        // entry stub set (`lea <the unit's A5>,A0; jmp routine`), `movea.l
+        // A0,A5` (Reported by ../source: SR10.2 /com/prf, send_alarm: the
+        // body and the exported routines begin `pea (A5); movea.l A0,A5`).
+        if self.pic {
+            self.out.push(Insn::Movea {
+                size: Size::L,
+                src: Ea::Reg(Reg::A(0)),
+                dst: DATA_BASE_A,
+            });
+        } else {
+            self.out.push(Insn::Lea {
+                src: Ea::AbsL(self.data_label.clone(), 0),
+                dst: DATA_BASE_A,
+            });
+        }
         self.clobbered.insert(DATA_BASE);
     }
 
@@ -18180,6 +18202,7 @@ impl Selector {
             wide_word_sums: _,
             redundant_zero_test: _,
             call_compare_scc: _,
+            pic: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -19299,10 +19322,23 @@ impl Selector {
             // this unit in another code section (PROC1_$INIT 0xE2F9EC
             // `jsr 0xE14B12`).
             Callee::External(sym) | Callee::Section(sym) => Insn::Jsr(Ea::AbsL(sym.clone(), 0)),
-            Callee::Local(sym) => Insn::Bsr {
-                target: sym.clone(),
-                short: true,
-            },
+            Callee::Local(sym) => {
+                // Position-independent: a routine that sets its A5 from A0
+                // gets the unit's in A0 (Reported by ../source: SR10.2
+                // /com/prf, send_alarm, `movea.l A5,A0; bsr` for a call of
+                // an exported routine of the same unit).
+                if self.pic && A5_ENTRIES.with(|e| e.borrow().contains(sym)) {
+                    self.out.push(Insn::Movea {
+                        size: Size::L,
+                        src: Ea::Reg(Reg::A(DATA_BASE_A)),
+                        dst: 0,
+                    });
+                }
+                Insn::Bsr {
+                    target: sym.clone(),
+                    short: true,
+                }
+            }
             Callee::Pointer(x) => Insn::Jsr(Ea::Ind(self.call_target(c, x)?)),
             // The floating point interpreter: `jsr`, its words after
             // (below), D0-D5, A0, A1 written (`regs::is_fpp_call`).  A
@@ -30898,6 +30934,7 @@ mod tests {
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
+            pic: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),

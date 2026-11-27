@@ -356,6 +356,9 @@ pub struct Function {
     pub wide_word_sums: bool,
     /// [`dpc_sema::Program::redundant_zero_test`].
     pub redundant_zero_test: bool,
+    /// [`dpc_sema::Program::pic`]: the routine takes its data base from A0
+    /// (`movea.l A0,A5`), which its entry stub set.
+    pub pic: bool,
     /// A program (or program-form module): a function's result compared
     /// with a constant is formed as a boolean (`Scc; tst.b`).
     pub call_compare_scc: bool,

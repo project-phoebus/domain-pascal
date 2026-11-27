@@ -4905,3 +4905,39 @@ end.
         "{asm}"
     );
 }
+
+/// `--pic` (position-independent code; owner 2026-11-27): another unit's
+/// routine called through its cell below A5, an exported routine taking
+/// its A5 from A0, a call of one from its unit passing A5 in A0, an
+/// internal routine neither loading nor saving A5 (Reported by ../source:
+/// SR10.2 /com/prf, send_alarm).
+#[test]
+fn pic_calls_and_entries() {
+    let src = "module pic2;
+var n: integer;
+procedure ext(in a: integer); extern;
+procedure exported(in a: integer);
+begin
+  n := a;
+  ext(a);
+end;
+procedure helper; internal;
+begin
+  n := 0;
+end;
+procedure caller;
+begin
+  exported(3);
+  helper;
+end;
+";
+    let (_, asm, err) = compile_default("pic_calls", src, &["--pic", "--program-forms"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let pos = |s: &str| lines.iter().position(|l| *l == s).unwrap_or_else(|| panic!("{s}\n{asm}"));
+    assert!(lines.contains(&"movea.l\t%a0,%a5"), "{asm}");
+    assert!(!lines.iter().any(|l| l.starts_with("lea\t(.Ldata)")), "{asm}");
+    assert!(lines.contains(&"movea.l\t(-4,%a5),%a0"), "{asm}");
+    assert_eq!(lines[pos("bsr.s\tEXPORTED") - 1], "movea.l\t%a5,%a0");
+    assert_ne!(lines[pos("bsr.s\tHELPER") - 1], "movea.l\t%a5,%a0");
+}

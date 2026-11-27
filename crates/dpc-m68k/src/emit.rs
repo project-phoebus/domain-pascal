@@ -462,6 +462,14 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
         let mut routines = Vec::new();
         let mut failed = false;
         let mut last_aligns = true;
+        crate::isel::A5_ENTRIES.with(|e| {
+            *e.borrow_mut() = module
+                .functions
+                .iter()
+                .filter(|f| f.loads_data_base)
+                .map(|f| f.symbol.clone())
+                .collect();
+        });
         // The section's constant pool: cells placed so far and the next
         // label number (`Pool::place`).
         let mut pool = Pool {
@@ -1671,6 +1679,7 @@ mod tests {
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
+            pic: false,
             large_statics_from: None,
             static_arrays: Vec::new(),
             fp_params: Vec::new(),

@@ -260,7 +260,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
-                     [--redundant-zero-test] \
+                     [--redundant-zero-test] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -303,6 +303,8 @@ struct Args {
     merge_constant_stores: bool,
     /// `--module-extern-cells`: [`dpc_sema::Program::module_extern_cells`].
     module_extern_cells: bool,
+    /// `--pic`: [`dpc_sema::Program::pic`].
+    pic: bool,
     /// `--rev889-format-words`: [`dpc_sema::Program::rev889_format_words`].
     rev889_format_words: bool,
     /// `--compiler-date=YYYY-MM-DD`: [`dpc_sema::Program::compiler_date`].
@@ -488,6 +490,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut data_bases: Vec<(String, String)> = Vec::new();
     let mut merge_constant_stores = false;
     let mut module_extern_cells = false;
+    let mut pic = false;
     let mut rev889_format_words = false;
     let mut compiler_date: Option<u32> = None;
     let mut program_forms = false;
@@ -722,6 +725,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 module_extern_cells = true;
             }
+            "--pic" => {
+                if pic {
+                    return Err("--pic given more than once".into());
+                }
+                pic = true;
+            }
             "--substitute-constants" => {
                 if substitute_constants {
                     return Err("--substitute-constants given more than once".into());
@@ -814,6 +823,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         data_bases,
         merge_constant_stores,
         module_extern_cells,
+        pic,
         rev889_format_words,
         compiler_date,
         program_forms,
@@ -881,7 +891,8 @@ fn compile(
         compiler_revision: args.compiler_revision.clone(),
     };
     let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
-    program.module_extern_cells = args.module_extern_cells;
+    program.module_extern_cells = args.module_extern_cells || args.pic;
+    program.pic = args.pic;
     program.rev889_format_words = args.rev889_format_words;
     program.compiler_date = args.compiler_date;
     program.program_forms = args.program_forms;

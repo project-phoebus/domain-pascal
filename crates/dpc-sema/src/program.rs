@@ -84,6 +84,13 @@ pub struct Program {
     /// A5-8 and A5-4).  The kernel's modules use absolute addresses, so it
     /// is off by default.
     pub module_extern_cells: bool,
+    /// The driver's `--pic` (owner, 2026-11-27; epic of position-
+    /// independent code): the unit is part of a position-independent
+    /// program, as SR10.2's /com aqdev, db, ftp, login, prf, send_alarm,
+    /// tcpstat and telnet (../source evidence/com/extern-survey): every
+    /// external, routines included, through a cell below the data base
+    /// (implies [`Self::module_extern_cells`]).
+    pub pic: bool,
     /// [`dpc_target::Target::fp_arg_registers`] is not 0: the target
     /// passes and returns reals in floating point registers.
     pub fp_args: bool,

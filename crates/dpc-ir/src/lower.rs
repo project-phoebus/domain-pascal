@@ -2284,6 +2284,7 @@ fn lower_routine_in_context(
         compiler_date: p.compiler_date,
         redundant_zero_test: p.redundant_zero_test,
         call_compare_scc: p.is_program || p.program_forms,
+        pic: p.pic,
         wide_word_sums: (p.is_program || p.program_forms)
             && p.compiler_revision.as_deref() == Some("8.7.10"),
         large_statics_from,
@@ -13043,6 +13044,19 @@ fn extern_addr(p: &Program, symbol: &str) -> Addr {
     }
 }
 
+/// The load of routine `symbol`'s cell below the data base in a
+/// position-independent unit (`--pic`), for a call through it: `None`
+/// elsewhere, or where the routine has no data base to reach it by.
+fn pic_routine_cell(p: &Program, symbol: &str) -> Option<Expr> {
+    if !p.pic {
+        return None;
+    }
+    match extern_addr(p, symbol) {
+        Addr::Indirect { base, offset: 0 } => Some(*base),
+        _ => None,
+    }
+}
+
 fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
     let v = p.var(id);
     match &v.storage {
@@ -13164,7 +13178,14 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
         SCallee::Routine(id) => {
             let r = p.routine(*id);
             let callee = if r.external || r.body.is_none() {
-                Callee::External(r.symbol.clone())
+                // In a position-independent unit, through the routine's
+                // cell below the data base, `movea.l (-n,A5),A0; jsr (A0)`
+                // (Reported by ../source: SR10.2 /com/prf, send_alarm, the
+                // extern survey's PIC binaries; [`extern_cell`]).
+                match pic_routine_cell(p, &r.symbol) {
+                    Some(cell) => Callee::Pointer(Box::new(cell)),
+                    None => Callee::External(r.symbol.clone()),
+                }
             } else {
                 Callee::Local(r.symbol.clone())
             };

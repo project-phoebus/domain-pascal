@@ -3664,6 +3664,20 @@ variables.  Each module's static data is a data segment, addressed off
     revision the reading above.  Rev 8.89's
     reuse of the previous call's left-over word as the pad is not
     modelled (held).
+  - **Position-independent programs** (`--pic`, per unit; owner
+    2026-11-27; Reported by ../source, evidence/com/extern-survey and the
+    prf, send_alarm sidecars; not kernel code).  SR10.2's aqdev, db,
+    ftp, login, prf, send_alarm, tcpstat and telnet have no .aptv: every
+    external, routines included, is reached through a cell below the
+    unit's A5, routine and variable cells one sequence in first-use
+    order (prf).  A call of another unit's routine is `movea.l
+    (-n,A5),A0; jsr (A0)`; the body and the exported routines set A5
+    from A0, `pea (A5); movea.l A0,A5` (or A5 in the movem), which an
+    entry stub in .rwdi set (`lea <the unit's A5>,A0; jmp routine`;
+    not emitted yet); a call of a routine of the same unit that sets its
+    A5 so is `movea.l A5,A0; bsr`; internal routines neither load nor
+    save A5.  Not done yet: the stubs, a large object's block and
+    `addr` of an external through cells, cells hoisted out of loops.
   - **Main programs** (bead domain-pascal-vq0h; not kernel code, from
     SR10.2's /com, a survey of the binaries' `.text` and section
     headers).  A program is an exported routine whose procedures
