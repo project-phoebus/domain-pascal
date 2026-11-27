@@ -5619,6 +5619,42 @@ impl Cx<'_> {
                 // so that a bound outside the index's type gives an empty
                 // range rather than a wrapped one (ref p. 4-90; ISO 7185
                 // 6.8.3.9; reference-clarifications question 47).
+                // In a program, the `to` bound of an unsigned word index
+                // counting up from 0: its low word, as an assignment reads
+                // it, the count a word `dbf` with no guard (Reported by
+                // ../source: SR10.2 /com/lst 0x9124, `for nest := 0 to
+                // max_lev` of a `pinteger` index and a `linteger` bound,
+                // `move.w (0x56de,A5),D7; clr.w (0x5712,A5); ...; addq.w
+                // #1,(0x5712,A5); dbf D7`).  Question 47 is not answered:
+                // elsewhere the bound stays wide (below).
+                None if p.is_program
+                    && width == Width::Word
+                    && !ty.is_signed()
+                    && is_to(e)
+                    && up_from == Some(0)
+                    && p.types.is_integer(e.ty)
+                    && p.types.size(e.ty) == 4
+                    && e.value.is_none() =>
+                {
+                    let v = value_of(p, e)?;
+                    match narrow(&v, ty) {
+                        Some(n) => Ok(n),
+                        None if matches!(&v, Expr::Load { addr, .. }
+                            if !matches!(addr, Addr::Volatile { .. })) =>
+                        {
+                            Ok(Expr::Convert {
+                                value: Box::new(v),
+                                ty,
+                                in_place: true,
+                            })
+                        }
+                        None => Ok(Expr::Convert {
+                            value: Box::new(v),
+                            ty,
+                            in_place: false,
+                        }),
+                    }
+                }
                 None if (width != Width::Word || home.is_some() || !ty.is_signed())
                     && p.types.is_integer(e.ty)
                     && p.types.size(e.ty) > ty.bytes() =>
@@ -7752,7 +7788,20 @@ fn store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
             // [`assign_convert`]); the further narrowings of an assignment
             // ([`store_narrow`]).
             let (vb, tb) = (v.ty().bytes(), ty.bytes());
-            match assign_convert(p, value, v.clone(), ty) {
+            // In a module's routines (`--program-forms`), 8.7(10)'s 32-bit
+            // `x +- k` stored back into `x` stays a word operation (wbak
+            // setup_block_header, next_entry `addi.w #14,(0xd58,A5)` for
+            // `bkcom.used := bkcom.used + sizeof(block_hdr_t)`, against
+            // allocate_entry 0xC222 `n := cont_len + 12` widened and the
+            // programs' in-place sums, rwmt 0x9B52; Reported by ../source).
+            let in_place = !p.is_program
+                && widened_8710(p, &v)
+                && matches!(&v, Expr::Binary { lhs, rhs, .. }
+                    if [lhs, rhs].iter().any(|x| matches!(&***x,
+                        Expr::Convert { value: l, .. }
+                            if matches!(&**l, Expr::Load { addr: a, .. } if *a == addr))));
+            let narrowed = if in_place { narrow(&v, ty) } else { None };
+            match narrowed.or_else(|| assign_convert(p, value, v.clone(), ty)) {
                 Some(c) => c,
                 None => match store_narrow(p, value, v.clone(), ty) {
                     Some(Ok(c)) => c,
@@ -8021,7 +8070,10 @@ fn assign_convert(p: &Program, e: &SExpr, v: Expr, ty: Scalar) -> Option<Expr> {
     // 8.7(10): an unsigned word plus or minus a constant stays in 32 bits
     // and is narrowed only by the store (`clr.l D0; move.w; addq.l #1,D0;
     // move.w D0,...`, /com/rwmt 0x9B52; [`binary`]).
-    if widened_8710(p, &v) {
+    if widened_8710(p, &v)
+        && matches!(&e.kind, ExprKind::Binary { lhs, rhs, .. }
+            if [lhs, rhs].iter().any(|x| x.value.is_some() && matches!(x.kind, ExprKind::Const)))
+    {
         return Some(Expr::Convert {
             value: Box::new(v),
             ty,
@@ -10505,7 +10557,7 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
     // `--compiler-revision=8.7.10`.
     if matches!(op, IrBinOp::Add | IrBinOp::Sub)
         && ty.width == Width::Word
-        && (p.is_program || p.program_forms)
+        && p.is_program
         && p.compiler_revision.as_deref() == Some("8.7.10")
     {
         let leaf = |x: &SExpr| {
@@ -10522,19 +10574,47 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
                 && p.types.is_integer(x.ty)
                 && p.types.size(x.ty) == 2
         };
-        if (leaf(lhs) && rhs.value.is_some()) || (lhs.value.is_some() && leaf(rhs)) {
+        // A literal or named constant: `sizeof` stays a word operation
+        // (wbak setup_block_header `addi.w #14,(0xd58,A5)` for `bkcom.used
+        // + sizeof(block_hdr_t)`; Reported by ../source).
+        let k = |x: &SExpr| x.value.is_some() && matches!(x.kind, ExprKind::Const);
+        if (leaf(lhs) && k(rhs)) || (k(lhs) && leaf(rhs)) {
             let var = if lhs.value.is_none() { lhs } else { rhs };
             let lty = Scalar::integer(Width::Long, sign_of(&p.types, var.ty));
-            return Ok(Expr::Convert {
-                value: Box::new(Expr::Binary {
-                    op,
-                    lhs: Box::new(operand(p, lhs, lty)?),
-                    rhs: Box::new(operand(p, rhs, lty)?),
-                    ty: lty,
-                }),
-                ty,
-                in_place: false,
-            });
+            let (l, r) = (operand(p, lhs, lty)?, operand(p, rhs, lty)?);
+            // A variable addressed directly (the frame, the unit's data,
+            // another unit's, or an element of one): one reached through a
+            // pointer, an `in out` parameter's address among them, stays a
+            // word operation (wbak append_name `addq.w #1,(A1)` for `len :=
+            // len + 1`, appnum, next_pn_component; Reported by ../source).
+            fn direct(a: &Addr) -> bool {
+                match a {
+                    Addr::Frame(o) => *o < 0,
+                    Addr::Enclosing(_)
+                    | Addr::Symbol { .. }
+                    | Addr::Static(_)
+                    | Addr::OtherStatic { .. } => true,
+                    Addr::Index { base, .. } => direct(base),
+                    _ => false,
+                }
+            }
+            let v = if lhs.value.is_none() { &l } else { &r };
+            let loaded = match v {
+                Expr::Convert { value, .. } => &**value,
+                other => other,
+            };
+            if matches!(loaded, Expr::Load { addr, .. } if direct(addr)) {
+                return Ok(Expr::Convert {
+                    value: Box::new(Expr::Binary {
+                        op,
+                        lhs: Box::new(l),
+                        rhs: Box::new(r),
+                        ty: lty,
+                    }),
+                    ty,
+                    in_place: false,
+                });
+            }
         }
     }
     Ok(Expr::Binary {
@@ -10562,10 +10642,21 @@ fn widened_8710(p: &Program, v: &Expr) -> bool {
     else {
         return false;
     };
+    // A word variable addressed directly ([`binary`]'s `direct`).
+    fn direct(a: &Addr) -> bool {
+        match a {
+            Addr::Frame(o) => *o < 0,
+            Addr::Enclosing(_) | Addr::Symbol { .. } | Addr::Static(_) | Addr::OtherStatic { .. } => {
+                true
+            }
+            Addr::Index { base, .. } => direct(base),
+            _ => false,
+        }
+    }
     let word = |x: &Expr| {
         matches!(x, Expr::Convert { value, .. }
             if value.ty().width == Width::Word
-                && !matches!(**value, Expr::Binary { .. } | Expr::Unary { .. } | Expr::Const { .. }))
+                && matches!(&**value, Expr::Load { addr, .. } if direct(addr)))
     };
     let k = |x: &Expr| matches!(x, Expr::Const { .. });
     ty.width == Width::Long && !ty.is_signed() && ((word(lhs) && k(rhs)) || (k(lhs) && word(rhs)))

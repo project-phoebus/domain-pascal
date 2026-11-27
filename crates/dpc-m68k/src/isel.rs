@@ -283,9 +283,14 @@ fn bool_jump_cost(o: &IrCond) -> usize {
 /// `and`s of a program's jumping `and` are tested in one flattened chain
 /// (Reported by ../source: rwmt rw_prompt 0x8A7E and ulkob 0x8616, `a and
 /// not b and (cmp)` three tests one after another).
+/// An `and` holding a comparison stays a plain `and`, tested by its own
+/// operand order (wbak read_history_file `(m1 = 'f') and (m2 = 'u') and
+/// (m3 = 'l') and (m4 = 'l')` tests m4, m3, m1, m2).
 fn and_then_chain(c: &IrCond) -> IrCond {
     match c {
-        IrCond::And(a, b) => IrCond::AndThen(Box::new(and_then_chain(a)), Box::new(and_then_chain(b))),
+        IrCond::And(a, b) if !has_comparison(c) => {
+            IrCond::AndThen(Box::new(and_then_chain(a)), Box::new(and_then_chain(b)))
+        }
         other => other.clone(),
     }
 }
