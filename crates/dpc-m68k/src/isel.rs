@@ -19340,7 +19340,16 @@ impl Selector {
             // fpp_$eslv; stest`; codegen-patterns 8.9).  fpp_$eslc is
             // imported by no SR10.2 /com program (best effort,
             // `dpc-ir`'s `real.rs`).
-            Callee::Fpp { entry, words } => {
+            // Position-independent: through the entry's cell.
+            Callee::Fpp { cell: Some(o), .. } => {
+                self.out.push(Insn::Movea {
+                    size: Size::L,
+                    src: Ea::Disp(*o, DATA_BASE_A),
+                    dst: 0,
+                });
+                Insn::Jsr(Ea::Ind(0))
+            }
+            Callee::Fpp { entry, words, .. } => {
                 let first = words.get(..2).map(|w| u16::from_be_bytes([w[0], w[1]]));
                 let sym = match first {
                     Some(0xFF8A) => format!("{entry}ESLA"),

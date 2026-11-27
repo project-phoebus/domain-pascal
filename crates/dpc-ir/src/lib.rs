@@ -1302,7 +1302,12 @@ pub enum Callee {
     /// leaves an integer or a comparison's sign in D0.  It writes D0-D5,
     /// A0 and A1 (../source evidence/lib/syslib/fpp.codegen.md, "The
     /// interpreter").  Bead domain-pascal-338r, domain-c's gap 7.
-    Fpp { entry: String, words: Vec<u8> },
+    /// `cell`: in a position-independent unit (`--pic`), the offset from
+    /// A5 of the cell holding the entry's address, called through
+    /// (`movea.l (cell,A5),A0; jsr (A0)`, the words after it: ../source,
+    /// /com/prf's prf_dia update_screen 0xA87A through fpp_$eslv's cell
+    /// A5-1224).
+    Fpp { entry: String, words: Vec<u8>, cell: Option<i32> },
 }
 
 /// One argument as the caller pushes it.  `slot` is the bytes it

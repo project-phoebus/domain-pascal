@@ -13092,6 +13092,12 @@ fn extern_addr(p: &Program, symbol: &str) -> Addr {
     }
 }
 
+/// The offset of `symbol`'s cell in the region of the position-independent
+/// unit being lowered (`lower/pic.rs`), `None` outside one.
+fn pic_cell_offset(symbol: &str) -> Option<i32> {
+    PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.cell(symbol)))
+}
+
 /// The load of routine `symbol`'s cell below the data base in a
 /// position-independent unit (`--pic`), for a call through it: `None`
 /// elsewhere, or where the routine has no data base to reach it by.

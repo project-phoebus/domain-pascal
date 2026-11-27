@@ -1438,14 +1438,17 @@ fn data_area(
                 out.push_str(&format!("\t.long\t{base}+{off}\t| cell: own variable\n"));
             }
             dpc_ir::RegionItem::Ecb { symbol, exported: true } => {
+                // `<SYM>$ecb`: a local symbol for ../source's data
+                // comparison (the image's routine symbol is the stub's; dpc
+                // keeps it at the code until PIC images are linked).
                 out.push_str(&format!(
-                    "\t.short\t0x41f9\t| entry stub of {symbol}: lea {base}.l,a0\n\t.long\t{base}\n\
+                    "{symbol}$ecb:\n\t.short\t0x41f9\t| entry stub of {symbol}: lea {base}.l,a0\n\t.long\t{base}\n\
                      \t.short\t0x4ef9\t| jmp {symbol}.l\n\t.long\t{symbol}\n\t.long\t0\n"
                 ));
             }
             dpc_ir::RegionItem::Ecb { symbol, exported: false } => {
                 out.push_str(&format!(
-                    "\t.short\t0x4ef9\t| entry stub of {symbol}: jmp {symbol}.l\n\t.long\t{symbol}\n\
+                    "{symbol}$ecb:\n\t.short\t0x4ef9\t| entry stub of {symbol}: jmp {symbol}.l\n\t.long\t{symbol}\n\
                      \t.short\t0,0,0,0,0\n"
                 ));
             }

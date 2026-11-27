@@ -492,12 +492,23 @@ impl Seq {
                 ),
             )?;
         }
+        // In a position-independent unit, the entry's cell (the entry as
+        // the selector names it from the first word).
+        let entry = "FPP_$".to_string();
+        let sym = match self.words.get(..2).map(|w| u16::from_be_bytes([w[0], w[1]])) {
+            Some(0xFF8A) => format!("{entry}ESLA"),
+            Some(0xFF6A) => format!("{entry}ESLV"),
+            Some(0xFFAA) => format!("{entry}ESLC"),
+            _ => entry.clone(),
+        };
+        let cell = super::pic_cell_offset(&sym);
         Ok((
             self.pre,
             Call {
                 callee: Callee::Fpp {
-                    entry: "FPP_$".into(),
+                    entry,
                     words: self.words,
+                    cell,
                 },
                 args: self.args,
                 pad: 0,
