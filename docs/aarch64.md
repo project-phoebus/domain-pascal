@@ -243,9 +243,16 @@ Use:
 
 ```
 dpc --target=aarch64-apple-darwin -g -o m.s m.pas
-clang -arch arm64 m.s $(dpc --print-runtime=aarch64-apple-darwin) -o m
+clang -g -arch arm64 m.s $(dpc --print-runtime=aarch64-apple-darwin) -o m
 lldb --batch -o 'b m.pas:26' -o run -o 'thread step-over' -o bt m
 ```
+
+On macOS the linker does not copy DWARF into the program: its debug map
+names the objects, and lldb reads them there.  Link in one step with
+`clang -g`, as above (the object is a temporary file, so clang runs
+`dsymutil` and leaves `m.dSYM` beside the program), or assemble with
+`clang -c` and keep the `.o`.  `clang m.s ... -o m` without `-g` leaves
+lldb nothing to read.
 
 lldb prints `This version of LLDB has no plugin for the language
 "pascal83"`: it has no Pascal type system, which matters only for
@@ -259,7 +266,8 @@ with and without `-g` for every exec test that compiles for aarch64
 (each `-g` output assembled too); the line rows of
 `tests/debug-a64/lines.pas`, which `%include`s `square.ins.pas`, through
 `dwarfdump --debug-line`, and its compile unit's subprograms through
-`dwarfdump --debug-info`; and, where lldb may run a program, a breakpoint
+`dwarfdump --debug-info`; the same rows in the dSYM of a one-step
+`clang -g` link; and, where lldb may run a program, a breakpoint
 at `lines.pas:26`, a step over to the loop's step at line 25 and the
 backtrace's `lines.pas` lines.
 

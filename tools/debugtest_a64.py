@@ -14,7 +14,9 @@ information").
    square.ins.pas) is assembled and `dwarfdump --debug-line' must list
    the rows of LINE_ROWS (file, line, flags), and `dwarfdump
    --debug-info' a compile unit with a subprogram per routine.
-3. lldb (when it runs here; skipped with a notice otherwise, e.g. when
+3. dSYM: `clang -g' links the -g output in one step and runs dsymutil;
+   the dSYM must hold the same rows.
+4. lldb (when it runs here; skipped with a notice otherwise, e.g. when
    the debugger may not attach): break at lines.pas:26, step over to the
    loop's step at line 25, and read lines.pas in the backtrace.
 
@@ -184,6 +186,26 @@ def check_lines(verbose):
     return fails
 
 
+def check_dsym(runtime, verbose):
+    """`clang -g' from the .s to a program in one step (the object is a
+    temporary file, so clang runs dsymutil): the dSYM must hold the line
+    rows.  [] or the failures; None without dsymutil."""
+    if not shutil.which('dsymutil'):
+        return None
+    asm = os.path.join(WORK, 'lines-g.s')
+    exe = os.path.join(WORK, 'lines-dsym')
+    shutil.rmtree(exe + '.dSYM', ignore_errors=True)
+    p = exectest.run([CC, '-g', '-arch', 'arm64', '-o', exe, asm, runtime])
+    if p.returncode:
+        return ['clang -g failed:\n' + p.stderr]
+    rows = line_rows(exe + '.dSYM')
+    if rows != LINE_ROWS:
+        return ['dSYM line rows differ:\n  expected %s\n  actual   %s' % (LINE_ROWS, rows)]
+    if verbose:
+        print('  dSYM line rows: %d as expected' % len(rows))
+    return []
+
+
 def check_lldb(runtime, verbose):
     """Break, step and backtrace under lldb: [] or the failures; None when
     lldb does not run here."""
@@ -251,8 +273,14 @@ def main(argv=None):
         print('FAIL lines.pas: ' + f)
     p = exectest.run([DPC, '--print-runtime=' + TRIPLE])
     if p.returncode:
-        print('debugtest_a64: lldb skipped: no aarch64 run time (make build)')
+        print('debugtest_a64: dSYM and lldb skipped: no aarch64 run time (make build)')
     else:
+        r = check_dsym(p.stdout.strip(), a.verbose)
+        if r is None:
+            print('debugtest_a64: dSYM skipped: no dsymutil')
+        for f in r or []:
+            fails += 1
+            print('FAIL dSYM: ' + f)
         r = check_lldb(p.stdout.strip(), a.verbose)
         if r is None:
             print('debugtest_a64: lldb skipped: the debugger did not run the program here')
