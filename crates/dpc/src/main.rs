@@ -10,7 +10,7 @@
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
 //!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
 //!            [--data-temps=BYTES]
-//!            [--compiler-date=YYYY-MM-DD] [--program-forms]
+//!            [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms]
 //!            [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
@@ -145,6 +145,13 @@
 //! A5-4; domain-c's Rev 8.89 modules too).  The kernel's modules address
 //! them absolutely, which stays the default.
 //!
+//! `--compiler-revision=REV` (a per-unit build setting; 2026-11-27): the
+//! Apollo compiler revision the unit's binary records (its .mir maker
+//! record: `8.6.11`, `8.7.10`, `8.7.127`, `v2058`, `prism-8.7.226`, ...),
+//! kept as given, for forms that split by revision rather than by date
+//! (../source tabulates it per /com unit, beside `--compiler-date`).  No
+//! form keys on it yet.
+//!
 //! `--program-forms` (a per-unit build setting; 2026-11-26): a module's
 //! routines take the code forms of a program's routines (the forms
 //! codegen-patterns marks as /com programs': `and`/`or` of comparisons
@@ -244,7 +251,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
-                     [--compiler-date=YYYY-MM-DD] [--program-forms] \
+                     [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -293,6 +300,8 @@ struct Args {
     compiler_date: Option<u32>,
     /// `--program-forms`: [`dpc_sema::Program::program_forms`].
     program_forms: bool,
+    /// `--compiler-revision=REV`: [`dpc_sema::Program::compiler_revision`].
+    compiler_revision: Option<String>,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
     size_class_layout: bool,
     /// `--data-temps=BYTES`: [`dpc_sema::Options::data_temps`].
@@ -471,6 +480,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut rev889_format_words = false;
     let mut compiler_date: Option<u32> = None;
     let mut program_forms = false;
+    let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
     let mut data_temps: Option<u32> = None;
     let mut substitute_constants = false;
@@ -645,6 +655,20 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 compiler_date = Some(parts.concat().parse().unwrap());
             }
+            s if s.starts_with("--compiler-revision=") => {
+                if compiler_revision.is_some() {
+                    return Err("--compiler-revision given more than once".into());
+                }
+                let v = &s["--compiler-revision=".len()..];
+                if v.is_empty()
+                    || !v
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-()=>".contains(&b))
+                {
+                    return Err(format!("--compiler-revision: `{v}` is not a revision"));
+                }
+                compiler_revision = Some(v.to_string());
+            }
             "--program-forms" => {
                 if program_forms {
                     return Err("--program-forms given more than once".into());
@@ -775,6 +799,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         rev889_format_words,
         compiler_date,
         program_forms,
+        compiler_revision,
         size_class_layout,
         data_temps,
         substitute_constants,
@@ -840,6 +865,7 @@ fn compile(
     program.rev889_format_words = args.rev889_format_words;
     program.compiler_date = args.compiler_date;
     program.program_forms = args.program_forms;
+    program.compiler_revision = args.compiler_revision.clone();
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
         return Ok(());
@@ -1734,6 +1760,20 @@ mod tests {
         let a = args(&["-g", "m.pas"]).unwrap();
         assert!(a.debug);
         assert!(a.refs.notes[0].starts_with("-g: "), "{:?}", a.refs.notes);
+    }
+
+    #[test]
+    fn parses_compiler_revision() {
+        assert_eq!(args(&["m.pas"]).unwrap().compiler_revision, None);
+        assert_eq!(
+            args(&["--compiler-revision=8.7.10", "m.pas"])
+                .unwrap()
+                .compiler_revision
+                .as_deref(),
+            Some("8.7.10")
+        );
+        assert!(args(&["--compiler-revision=", "m.pas"]).is_err());
+        assert!(args(&["--compiler-revision=a b", "m.pas"]).is_err());
     }
 
     #[test]

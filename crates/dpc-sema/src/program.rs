@@ -101,6 +101,11 @@ pub struct Program {
     /// forms that changed between builds (SR10.2 /com, the binaries' COFF
     /// link dates; ../source).  `None`: the latest forms.
     pub compiler_date: Option<u32>,
+    /// The driver's `--compiler-revision=REV`: the Apollo compiler
+    /// revision the unit's binary records (its .mir maker record, e.g.
+    /// `8.6.11`, `8.7.10`, `v2058`, `prism-8.7.226`), for the forms that
+    /// split by revision rather than by date; as given, `None` when not.
+    pub compiler_revision: Option<String>,
     /// The driver's `--program-forms`: a module's routines take the forms
     /// of a program's (`dpc_ir::Function::in_program`), for the module
     /// units of SR10.2 /com programs, which the same compiler built

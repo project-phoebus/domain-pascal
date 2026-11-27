@@ -1064,6 +1064,7 @@ impl<'t> Checker<'t> {
             native_record_results: self.target.native_record_results(),
             rev889_format_words: false,
             compiler_date: None,
+            compiler_revision: None,
             program_forms: false,
             code_section: self.code_section,
             data_section: self.data_section,
