@@ -6593,7 +6593,7 @@ fn for_wide_loop(l: &ForLoop) -> bool {
         || [&l.from, &l.to]
             .iter()
             .any(|e| !matches!(e, Expr::Const { .. }) && e.ty().bytes() > l.index.ty.bytes())
-        || for_domain(l.index.ty, &l.from, &l.to).width != l.index.ty.width
+        || for_domain(l.index.ty, &l.from, &l.to, false).width != l.index.ty.width
 }
 
 /// `c` of a bound `e - c`, `c` a constant.
@@ -6630,7 +6630,14 @@ fn sub_const(e: &Expr) -> Option<i64> {
 /// - Otherwise the widest bound's width, unsigned when the index and the
 ///   bounds all are, else signed, a longword when an unsigned type of
 ///   that width would not fit (best effort: no site looked at).
-fn for_domain(index: Scalar, from: &Expr, to: &Expr) -> Scalar {
+///
+/// `program` (a program's routine): the signed word index's own type even
+/// with an unsigned word bound (Reported by ../source,
+/// evidence/com/subrange-survey.txt: Apollo-typed `for` loops whose
+/// `integer` index runs to a `pinteger` bound guard with `bmi`, emt
+/// parse_hex 0x8E82 and do_command's 7, ctnode 0x87D0 `ent^.entlen`; the
+/// kernel's flp_format_track index type is ../source's reconstruction).
+fn for_domain(index: Scalar, from: &Expr, to: &Expr, program: bool) -> Scalar {
     let bounds: Vec<Scalar> = [from, to]
         .into_iter()
         .filter(|e| !matches!(e, Expr::Const { .. }))
@@ -6644,6 +6651,7 @@ fn for_domain(index: Scalar, from: &Expr, to: &Expr) -> Scalar {
     let any_signed = index.is_signed() || bounds.iter().any(|t| t.is_signed());
     if width == index.width {
         let unsigned_bound = width == Width::Word
+            && !program
             && index.is_signed()
             && !bounds.is_empty()
             && bounds.iter().all(|t| !t.is_signed() && !t.pointer)
@@ -10915,7 +10923,7 @@ impl Selector {
         // A run-time bound wider than the loop's domain ([`for_domain`]: a
         // word index's unsigned longword bound): its low word, narrowed as
         // an assignment narrows (/com/lst `for nest := 0 to max_lev`).
-        let dom = for_domain(l.index.ty, &l.from, &l.to);
+        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program);
         let narrow = |e: &Expr| -> Option<Expr> {
             (!matches!(e, Expr::Const { .. }) && e.ty().width.bytes() > dom.width.bytes()).then(|| {
                 Expr::Convert {
@@ -11112,11 +11120,19 @@ impl Selector {
                 // 0xE0D01A..0xE0D028 `tst.w D1; beq.w; move.w D1,D3; ...;
                 // subq.w #1,D3` for `for i := 1 to count`, both `pinteger`
                 // (bead domain-pascal-e9gw).
+                // A program's guard takes the index's signedness, not the
+                // bound's ([`for_domain`]'s `program`; ../source's
+                // subrange survey: emt parse_hex 0x8E82, `integer` index,
+                // `pinteger` bound, `bmi`).
                 let unsigned_to = from >= 0 && {
                     let t = e.ty();
                     t.width == Width::Word
                         && !t.pointer
-                        && (!t.is_signed() || !l.index.ty.is_signed())
+                        && if self.in_program {
+                            !l.index.ty.is_signed()
+                        } else {
+                            !t.is_signed() || !l.index.ty.is_signed()
+                        }
                 };
                 let count = if k == 0 {
                     self.for_count_tested(e, exit, &mut setup, !unsigned_to)?
@@ -11376,7 +11392,7 @@ impl Selector {
                 });
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
-                let signed = for_domain(l.index.ty, &l.from, &l.to).is_signed();
+                let signed = for_domain(l.index.ty, &l.from, &l.to, self.in_program).is_signed();
                 if signed && self.in_program {
                     // A program's: `tst.w` of the count and `bmi`
                     // (Reported by ../source: SR10.2 /com/help append_hlp
@@ -11717,7 +11733,7 @@ impl Selector {
         // A run-time `from` is kept in a register for the index or its home.
         let keep = uses_index || home.is_some();
         // The type the guard and the count are computed in ([`for_domain`]).
-        let dom = for_domain(l.index.ty, &l.from, &l.to);
+        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program);
         let (dw, dz, dsigned) = (dom.width, size_of(dom.width), dom.is_signed());
         let exit = self.new_label();
         // `to - from` (or `from - to`) in `c`, less the constant `k` when

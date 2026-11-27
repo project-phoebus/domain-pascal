@@ -11543,6 +11543,17 @@ bcc` back to the head, the count's start the same (SAU6 PBU2_$WIRE
 has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
 ../source findings 935, 440; golden `m68020/long_for`).  **Best effort
 (not byte-identical)**:
+- **The guard's signedness in a program (Reported by ../source,
+  evidence/com/subrange-survey.txt):** a word loop's guard follows the
+  control variable's type, not the bound's: an `integer` index running to
+  a `pinteger` bound guards with `subq.w; bmi` in Apollo-typed code (emt
+  parse_hex 0x8E82 and do_command's 7 sites, ctnode 0x87D0
+  `ent^.entlen`), the unsigned `beq` guards appearing only where
+  ../source's reconstruction made the index unsigned.  dpc does so in
+  programs and `--program-forms` units; kernel modules keep the
+  unsigned-bound rule of `for_domain` (flp_format_track 0xE3DC9E, a
+  reconstructed index type).  8.7(10)'s widening of such a guard to a
+  longword (`clr.l; subq.l; tst.w; bmi`, emt) is not modelled.
 - **The guard by compiler date (Reported by ../source; dpc
   `--compiler-date`):** a word loop from 0 or 1 to a run-time bound
   tests the count after the `subq` in /com binaries linked by 1988-04-27
