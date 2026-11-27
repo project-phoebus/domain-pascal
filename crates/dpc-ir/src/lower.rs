@@ -8769,6 +8769,15 @@ fn varying_image(text: &[u8], max: u32) -> Vec<u8> {
 /// strings as another type are not supported yet.  `nil` is a longword 0
 /// cell keyed as an integer32 0 (below).
 fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolConst> {
+    // A one-character literal for a character array: the string of that
+    // character, padded as any string constant is (Reported by ../source:
+    // SR10.2 /com/prf, `list_printers_main(msg_strm, ' ', 0)` to a
+    // `name_$pname_t`, the image's 256-blank cell).
+    if let ConstValue::Char(c) = v {
+        if p.types.char_array_len(ty).is_some_and(|n| n > 1) {
+            return pool_const(p, &ConstValue::Str(vec![*c]), ty, span);
+        }
+    }
     if let (ConstValue::Str(s), TypeKind::Varying { max, .. }) = (v, p.types.kind(ty)) {
         // A string constant passed by address to a varying parameter:
         // its value as a varying string (ref "Passing Variable-Length
