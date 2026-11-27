@@ -2079,7 +2079,9 @@ module supplies the two run-time routines).
     bytes, then 2 and 3, then 1 byte (at an even address, as always) -
     each class in **reverse declaration order** (`i, j, k, l: integer`
     lie l, k, j, i).  Statics rise from the block's start; locals are
-    allocated downward from the link slots, the first allocated highest.
+    allocated downward from the link slots in that order, so the last
+    declared of each class lies highest (siorf processfile's fileptr,
+    declared last of its longwords, at -8).
     - Statics: every addressed offset of both programs' data blocks and
       their sizes follow: siotf A5 0x100D0, 0xC18 bytes (0xC15
       rounded), its 56 variables; siorf A5 0x100CC, 0xD68 bytes (0xD67

@@ -3146,6 +3146,18 @@ fn thread_branches(
                 continue;
             }
         }
+        // A `bra` to the next instruction once a `bra` no longer reached
+        // is dropped: dropped too (Reported by ../source: SR10.2
+        // /com/edacl doprog 0xA73E, 0xA7A2, 0xA81C, `if abort then begin
+        // ...; pgm_$exit end else next`, the `then` part falling from
+        // `jsr pgm_$exit` into the next statement once the `else` part's
+        // `bra` is threaded; compiled code has no branch to the next
+        // instruction, above).
+        if to.is_some() && cond == Cond::T && !dead.is_empty() {
+            out[k] = Insn::Label(*next_label);
+            *next_label += 1;
+            continue;
+        }
         if to.is_some() && !dead.is_empty() {
             best_effort(
                 span,
