@@ -11784,7 +11784,14 @@ impl Selector {
                  \"Byte and longword indices\") is",
             )?;
         }
-        if konst(&l.from).is_none() || konst(&l.to).is_none() {
+        // No guard: a program's unsigned word index counting up from 0
+        // (/com/lst 0x9124, codegen-patterns 7.4).
+        let unguarded = self.in_program
+            && w == Width::Word
+            && !l.index.ty.is_signed()
+            && !l.down
+            && konst(&l.from) == Some(0);
+        if (konst(&l.from).is_none() || konst(&l.to).is_none()) && !unguarded {
             best_effort(
                 span,
                 "the guard of a `for` loop over a byte or longword index, or one kept in \
