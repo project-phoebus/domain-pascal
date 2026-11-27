@@ -6,23 +6,23 @@ moveq #8,%d0
 moveq #1,%d1
 .balignw 4,0x2048
 2:
-move.b %d1,(-0x19,%a0,%d1.w)
+move.b %d1,(-0x29,%a0,%d1.w)
 addq.w #1,%d1
 dbf %d0,2b
-move.l #5,(-0x28,%a0)
-move.w #6,(-0x24,%a0)
+move.l #5,(-0x18,%a0)
+move.w #6,(-0x14,%a0)
 unlk %fp
 rts
 .globl SC_$LOCALS
 SC_$LOCALS:
 link.w %fp,#-0x40
 movea.l (8,%fp),%a0
-move.l (%a0)+,(-0x20,%fp)
-move.l (%a0)+,(-0x1c,%fp)
+move.l (%a0)+,(-0x10,%fp)
+move.l (%a0)+,(-0xc,%fp)
 movea.l (0xc,%fp),%a0
 move.l (%a0),%d0
-move.l (-0x20,%fp),(-8,%fp)
-move.l (-0x1c,%fp),%d1
+move.l (-0x10,%fp),(-8,%fp)
+move.l (-0xc,%fp),%d1
 addq.l #1,%d1
 move.l %d1,(-4,%fp)
 move.l %d0,(-0x2c,%fp)
@@ -33,7 +33,7 @@ move.b #0x5a,(-0x3e,%fp)
 bsr.s SC_$FILL
 move.w #7,(-0x36,%fp)
 moveq #-1,%d0
-move.l %d0,(-0x20,%fp)
+move.l %d0,(-0x10,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
@@ -46,10 +46,10 @@ addq.w #4,%sp
 pea (-0x38,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-pea (-0x28,%fp)
+pea (-0x18,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-pea (-0x24,%fp)
+pea (-0x14,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (-0x36,%fp)
@@ -65,7 +65,7 @@ pea (-0x3e,%fp)
 jsr (EXEC_$LOG_C).l
 addq.w #4,%sp
 pea (.Lc0,%pc)
-pea (-0x18,%fp)
+pea (-0x28,%fp)
 jsr (EXEC_$LOG_MEM).l
 move.w (-0x38,%fp),%d0
 move.w (-0x36,%fp),%d1
@@ -85,9 +85,9 @@ movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #0xb,%d0
 move.l %d0,(0x20,%a5)
-move.l #0xc,(%a5)
+move.l #0xc,(8,%a5)
 moveq #0xd,%d1
-move.l %d1,(4,%a5)
+move.l %d1,(0xc,%a5)
 move.w #0xe,(0x26,%a5)
 st (0x2c,%a5)
 clr.b (0x28,%a5)
@@ -98,19 +98,20 @@ moveq #1,%d1
 2:
 moveq #0x20,%d2
 add.w %d1,%d2
-move.b %d2,(7,%a5,%d1.w)
+move.b %d2,(0xf,%a5,%d1.w)
 addq.w #1,%d1
 dbf %d0,2b
-move.l #-8,(0x14,%a5)
-move.l #7,(0x18,%a5)
-move.w #2,(0x1c,%a5)
+moveq #-8,%d0
+move.l %d0,(0x1c,%a5)
+move.l #7,(%a5)
+move.w #2,(4,%a5)
 pea (0x20,%a5)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-pea (%a5)
+pea (8,%a5)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-pea (4,%a5)
+pea (0xc,%a5)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (0x26,%a5)
@@ -126,27 +127,27 @@ pea (0x2a,%a5)
 jsr (EXEC_$LOG_C).l
 addq.w #4,%sp
 pea (.Lc0,%pc)
-pea (8,%a5)
+pea (0x10,%a5)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 pea (0x24,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-pea (0x14,%a5)
+pea (0x1c,%a5)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-pea (0x18,%a5)
+pea (%a5)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 moveq #1,%d0
-move.l %d0,(%a5)
-move.l %d0,(4,%a5)
+move.l %d0,(8,%a5)
+move.l %d0,(0xc,%a5)
 pea (.Lc1,%pc)
-pea (%a5)
+pea (8,%a5)
 bsr.w SC_$LOCALS
 addq.w #8,%sp
 move.l %d0,%d1
-sub.l (%a5),%d1
+sub.l (8,%a5),%d1
 move.l %d1,(-8,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_L).l
@@ -160,9 +161,8 @@ rts
 .section ".moddata.SIZE_CLASS_LAYOUT","aw",@progbits
 .balign 4
 .Ldata:
-.space 20
+.space 28
 .globl GSHARED
 GSHARED:
-.space 17
-.byte 0x64
+.byte 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x64
 .space 10

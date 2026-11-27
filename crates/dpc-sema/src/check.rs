@@ -686,6 +686,13 @@ impl<'t> Checker<'t> {
                 1
             }
             s if s >= 8 => 0,
+            // An unpacked record of more than 4 bytes takes the first
+            // class (Reported by ../source: /com/login's 6-byte record of
+            // three words `streams` at +0x450, then two bytes of padding
+            // to +0x456 before the 4..7 class); a packed one goes by its
+            // size (siorf's 6-byte `time_$clock_t` in the 4..7 class at
+            // +0xD08).
+            5..=7 if matches!(self.types.kind(ty), TypeKind::Record(r) if !r.packed) => 0,
             4..=7 => 1,
             2 | 3 => 2,
             _ => 3,
