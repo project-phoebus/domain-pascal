@@ -197,6 +197,10 @@ struct RoutineCtx {
     /// and the area's bytes so far ([`Storage::OutOfFrame`]).
     big: Vec<(i32, u32)>,
     big_bytes: u32,
+    /// `--size-class-layout`: the locals too large for the frame whose
+    /// pointer slots are allocated after the size classes, with their
+    /// area offsets ([`Checker::place_local_classes`]).
+    big_deferred: Vec<(VarId, u32)>,
     /// `--size-class-layout`: the declared frame locals, in declaration
     /// order, allocated once the declarations are done
     /// ([`Checker::place_size_classes`]).
@@ -908,6 +912,14 @@ impl<'t> Checker<'t> {
             let ty = self.vars[v.0 as usize].ty;
             let offset = self.alloc_local(ty);
             self.vars[v.0 as usize].storage = Storage::Frame { offset };
+        }
+        // The pointer slots of the locals out of the frame, after the
+        // classes, in declaration order.
+        let big = std::mem::take(&mut self.ctx.last_mut().unwrap().big_deferred);
+        for (v, at) in big {
+            let slot = self.alloc_local(self.types.builtins.univ_ptr);
+            self.vars[v.0 as usize].storage = Storage::OutOfFrame { slot };
+            self.ctx.last_mut().unwrap().big.push((slot, at));
         }
     }
 
@@ -2458,6 +2470,7 @@ impl<'t> Checker<'t> {
             // the others once the unit is complete, a frame local once
             // the routine's declarations are done.
             let mut defer = false;
+            let mut defer_big: Option<u32> = None;
             let data_section = match owner {
                 Some(r) => self.routines[r.0 as usize].data_section.clone(),
                 None => self.data_section.clone(),
@@ -2526,11 +2539,24 @@ impl<'t> Checker<'t> {
                         )) {
                             self.errors.push(d);
                         }
-                        let slot = self.alloc_local(self.types.builtins.univ_ptr);
+                        // Under `--size-class-layout` the pointer slot comes
+                        // after the size classes (Reported by ../source:
+                        // SR10.2 /com/ld list_dir, PRISM 8.7(226), the slots
+                        // at -0x4D2 and -0x4D6, after the byte class;
+                        // [`Checker::place_local_classes`]).
                         let size = self.types.size(ty);
+                        let slot = if self.size_class_layout {
+                            0
+                        } else {
+                            self.alloc_local(self.types.builtins.univ_ptr)
+                        };
                         let ctx = self.ctx.last_mut().expect("a local outside a routine");
                         let at = ctx.big_bytes;
-                        ctx.big.push((slot, at));
+                        if self.size_class_layout {
+                            defer_big = Some(at);
+                        } else {
+                            ctx.big.push((slot, at));
+                        }
                         ctx.big_bytes = round_up(at.saturating_add(size), 4);
                         Storage::OutOfFrame { slot }
                     } else if self.size_class_layout {
@@ -2554,6 +2580,9 @@ impl<'t> Checker<'t> {
             });
             if let (true, Some(r)) = (frame_var, owner) {
                 self.routines[r.0 as usize].frame_vars.push(id);
+            }
+            if let Some(at) = defer_big {
+                self.ctx.last_mut().unwrap().big_deferred.push((id, at));
             }
             if defer {
                 if frame_var {
@@ -3761,6 +3790,7 @@ impl<'t> Checker<'t> {
             pending: Vec::new(),
             big: Vec::new(),
             big_bytes: 0,
+            big_deferred: Vec::new(),
             deferred: Vec::new(),
         });
         self.scopes.push(Scope::default());

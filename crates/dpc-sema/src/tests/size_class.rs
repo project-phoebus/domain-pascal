@@ -681,3 +681,35 @@ begin end;
     assert_eq!(static_at_owned(&p, "s"), 0x10);
     assert_eq!(static_at_owned(&p, "w"), 0x110);
 }
+
+/// The pointer slots of locals too large for the frame come after the
+/// size classes, in declaration order (Reported by ../source: SR10.2
+/// /com/ld list_dir, PRISM 8.7(226), the slots at -0x4D2 and -0x4D6
+/// after the byte class).
+#[test]
+fn out_of_frame_slots_after_the_classes() {
+    let was = dpc_syntax::diag::set_strict(false);
+    let p = compile(
+        "program p;
+procedure q;
+var a: array[1..30000] of integer; b: boolean; c: integer32;
+    d: array[1..20000] of integer;
+begin a[1] := 1; b := true; c := 2; d[2] := 3; end;
+begin q; end.
+",
+        true,
+    );
+    let _ = dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::set_strict(was);
+    let r = p.routines.iter().find(|r| r.name == "q").unwrap();
+    let slot = |name: &str| {
+        let v = r.frame_vars.iter().map(|&v| p.var(v)).find(|v| v.name == name).unwrap();
+        match v.storage {
+            Storage::OutOfFrame { slot } => slot,
+            ref s => panic!("{name}: {s:?}"),
+        }
+    };
+    let lowest = frame_at(&p, "q", "b").min(frame_at(&p, "q", "c"));
+    assert!(slot("a") < lowest, "a's slot {} below the classes {lowest}", slot("a"));
+    assert_eq!(slot("d"), slot("a") - 4);
+}
