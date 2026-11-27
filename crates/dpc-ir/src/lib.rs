@@ -100,7 +100,32 @@ pub struct Module {
     /// from the base of data section [`Self::extern_cells_section`].
     pub extern_cells: Vec<String>,
     pub extern_cells_section: String,
+    /// A position-independent unit's region below the base of
+    /// [`Self::extern_cells_section`] (`--pic`; `lower/pic.rs`): its entry
+    /// stubs and cells in allocation order, the first nearest A5; empty
+    /// otherwise (then [`Self::extern_cells`] is the region).
+    pub pic_region: Vec<RegionItem>,
 }
+
+/// One item of the region, in allocation order (the first nearest A5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RegionItem {
+    /// The entry stub of the routine `symbol`; `exported`: `lea <A5>,A0;
+    /// jmp code`, else a bare `jmp code`.
+    Ecb { symbol: String, exported: bool },
+    /// A cell holding the address of `symbol`.
+    Cell(String),
+}
+
+impl RegionItem {
+    pub fn size(&self) -> i32 {
+        match self {
+            RegionItem::Ecb { .. } => 16,
+            RegionItem::Cell(_) => 4,
+        }
+    }
+}
+
 
 /// How a call passes reals and returns its result beyond what its
 /// arguments say, on a target that passes reals in floating point

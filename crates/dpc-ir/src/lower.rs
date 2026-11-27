@@ -27,6 +27,7 @@ use crate::{
 
 type Res<T> = Result<T, Diagnostic>;
 
+mod pic;
 mod real;
 mod write;
 
@@ -80,6 +81,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut errors = Vec::new();
     EXTERN_CELLS.with(|c| c.borrow_mut().clear());
+    PIC_REGION.with(|r| *r.borrow_mut() = program.pic.then(|| pic::region(program)));
     let (mut data, overlays) = match data_area(program) {
         Ok(d) => d,
         Err(d) => {
@@ -100,7 +102,10 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         lower_family(program, id, &mut functions, &mut errors);
     }
     let extern_cells = EXTERN_CELLS.with(|c| c.take());
-    if !extern_cells.is_empty() && !data.iter().any(|a| a.section == program.data_section) {
+    let pic_region = PIC_REGION.with(|r| r.take()).map(|r| r.items).unwrap_or_default();
+    if (!extern_cells.is_empty() || !pic_region.is_empty())
+        && !data.iter().any(|a| a.section == program.data_section)
+    {
         data.push(DataArea {
             section: program.data_section.clone(),
             size: 0,
@@ -152,6 +157,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             nosave_callees,
             extern_cells,
             extern_cells_section: program.data_section.clone(),
+            pic_region,
         })
     } else {
         Err(errors)
@@ -13017,6 +13023,9 @@ fn enclosing(a: Addr) -> Addr {
 thread_local! {
     /// The external variables a main program has named so far
     /// ([`extern_cell`], [`Module::extern_cells`]).
+    /// The region of a position-independent unit being lowered
+    /// (`lower/pic.rs`), whose cells [`extern_cell`] gives.
+    static PIC_REGION: std::cell::RefCell<Option<pic::Region>> = const { std::cell::RefCell::new(None) };
     static EXTERN_CELLS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -13032,6 +13041,20 @@ thread_local! {
 /// external variable by its absolute address, so this is the program's form;
 /// modules linked into such binaries are not surveyed.
 fn extern_cell(symbol: &str) -> Addr {
+    // A position-independent unit: the cell's place in the region
+    // (`lower/pic.rs`).
+    if let Some(o) = PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.cell(symbol))) {
+        return Addr::Indirect {
+            base: Box::new(Expr::Load {
+                addr: Addr::Static(o),
+                ty: Scalar {
+                    pointer: true,
+                    ..Scalar::unsigned(Width::Long)
+                },
+            }),
+            offset: 0,
+        };
+    }
     let k = EXTERN_CELLS.with(|c| {
         let mut c = c.borrow_mut();
         match c.iter().position(|s| s == symbol) {

@@ -3679,8 +3679,19 @@ variables.  Each module's static data is a data segment, addressed off
     (remote_$netstat 0x890C); a call of a routine of the same unit that
     sets its A5 so is `movea.l A5,A0; bsr`, the `movea` right before the
     `bsr`, after every argument; internal routines neither load nor save
-    A5 (../source evidence/com/pic-survey).  Not done yet: the stubs, a large object's block and
-    `addr` of an external through cells, cells hoisted out of loops.
+    A5 (../source evidence/com/pic-survey).  The region below A5 is one
+    sequence allocated downward, the first item ending at A5: in pass A,
+    in source-text order, the program's own entry stub (16 bytes), each
+    routine's stub at its heading (a nested routine's after its
+    parent's), and a cell (4 bytes) at the first non-call reference of
+    another unit's variable or routine; in pass B, after the unit, a cell
+    per called routine not of the unit in first-call (statement) order
+    (87 Pascal units; `lower/pic.rs`).  The stubs: an exported routine's
+    `lea <A5>.l,A0; jmp code.l; 0`, an internal one's `jmp code.l` and
+    ten zero bytes.  Not done yet: the routine's symbol at its stub (the
+    image's; dpc keeps it at the code), the unit's own variables beyond
+    A5+32767 and the initialisers' references through cells, cells
+    hoisted out of loops.
   - **Main programs** (bead domain-pascal-vq0h; not kernel code, from
     SR10.2's /com, a survey of the binaries' `.text` and section
     headers).  A program is an exported routine whose procedures

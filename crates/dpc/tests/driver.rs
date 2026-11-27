@@ -4937,7 +4937,13 @@ end;
     let pos = |s: &str| lines.iter().position(|l| *l == s).unwrap_or_else(|| panic!("{s}\n{asm}"));
     assert!(lines.contains(&"movea.l\t%a0,%a5"), "{asm}");
     assert!(!lines.iter().any(|l| l.starts_with("lea\t(.Ldata)")), "{asm}");
-    assert!(lines.contains(&"movea.l\t(-4,%a5),%a0"), "{asm}");
+    // The routine's cell below the region's three entry stubs (16 bytes
+    // each, `lower/pic.rs`): `movea.l (-52,A5),A0; jsr (A0)`.
+    assert!(lines.contains(&"movea.l\t(-0x34,%a5),%a0"), "{asm}");
     assert_eq!(lines[pos("bsr.s\tEXPORTED") - 1], "movea.l\t%a5,%a0");
     assert_ne!(lines[pos("bsr.s\tHELPER") - 1], "movea.l\t%a5,%a0");
+    // The region: an exported routine's stub `lea <A5>,A0; jmp`, an
+    // internal one's bare `jmp`.
+    assert!(lines.iter().any(|l| l.starts_with(".short\t0x41f9\t| entry stub of EXPORTED")), "{asm}");
+    assert!(lines.iter().any(|l| l.starts_with(".short\t0x4ef9\t| entry stub of HELPER")), "{asm}");
 }

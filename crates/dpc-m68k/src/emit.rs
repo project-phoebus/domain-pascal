@@ -556,10 +556,13 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                 &mut a5_cells,
                 &a5_ok,
                 &|sect: &str| {
-                    if sect == module.extern_cells_section {
-                        module.extern_cells.len() as i32
-                    } else {
+                    if sect != module.extern_cells_section {
                         0
+                    } else if !module.pic_region.is_empty() {
+                        // The region's bytes, in longwords (`--pic`).
+                        module.pic_region.iter().map(|i| i.size()).sum::<i32>() / 4
+                    } else {
+                        module.extern_cells.len() as i32
                     }
                 },
             ) {
@@ -603,16 +606,18 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             .iter()
             .any(|(s, _)| s.eq_ignore_ascii_case(&data.section))
         {
-            let externs: &[String] = if data.section == module.extern_cells_section {
-                &module.extern_cells
-            } else {
-                &[]
-            };
+            let (externs, region): (&[String], &[dpc_ir::RegionItem]) =
+                if data.section == module.extern_cells_section {
+                    (&module.extern_cells, &module.pic_region)
+                } else {
+                    (&[], &[])
+                };
             out.push_str(&data_area(
                 &module.name,
                 data,
                 a5_cells.of(&data.section),
                 externs,
+                region,
             ));
         }
     }
@@ -1395,8 +1400,15 @@ pub fn data_base_label(sect: &str) -> String {
 /// `externs`: the external variables a main program reaches through cells
 /// ([`dpc_ir::Module::extern_cells`]), the first at `(-4,A5)`, the constant
 /// cells below them.
-fn data_area(unit: &str, data: &dpc_ir::DataArea, header: &[u32], externs: &[String]) -> String {
-    let initialised = !data.init.is_empty() || !header.is_empty() || !externs.is_empty();
+fn data_area(
+    unit: &str,
+    data: &dpc_ir::DataArea,
+    header: &[u32],
+    externs: &[String],
+    region: &[dpc_ir::RegionItem],
+) -> String {
+    let initialised =
+        !data.init.is_empty() || !header.is_empty() || !externs.is_empty() || !region.is_empty();
     let mut out = format!(
         "\n\t.section\t\"{}\",\"aw\",{}\n\t.balign\t4\n",
         data_section_name(unit, &data.section, initialised),
@@ -1410,6 +1422,31 @@ fn data_area(unit: &str, data: &dpc_ir::DataArea, header: &[u32], externs: &[Str
     }
     for sym in externs.iter().rev() {
         out.push_str(&format!("\t.long\t{sym}\t| header cell: an external variable's address\n"));
+    }
+    // A position-independent unit's region (`--pic`; ../source
+    // evidence/com/pic-survey): the entry stubs and cells, the last
+    // allocated lowest.  An exported routine's stub `lea <A5>.l,A0; jmp
+    // code.l; 0`, an internal one's `jmp code.l` and ten zero bytes (prf_dia
+    // set_proc_name 0x11D60 `41f9 0001 21f4 4ef9 0000 dc2e 0000 0000`).
+    let base = data_base_label(&data.section);
+    for item in region.iter().rev() {
+        match item {
+            dpc_ir::RegionItem::Cell(sym) => {
+                out.push_str(&format!("\t.long\t{sym}\t| cell\n"));
+            }
+            dpc_ir::RegionItem::Ecb { symbol, exported: true } => {
+                out.push_str(&format!(
+                    "\t.short\t0x41f9\t| entry stub of {symbol}: lea {base}.l,a0\n\t.long\t{base}\n\
+                     \t.short\t0x4ef9\t| jmp {symbol}.l\n\t.long\t{symbol}\n\t.long\t0\n"
+                ));
+            }
+            dpc_ir::RegionItem::Ecb { symbol, exported: false } => {
+                out.push_str(&format!(
+                    "\t.short\t0x4ef9\t| entry stub of {symbol}: jmp {symbol}.l\n\t.long\t{symbol}\n\
+                     \t.short\t0,0,0,0,0\n"
+                ));
+            }
+        }
     }
     out.push_str(&format!("{}:\n", data_base_label(&data.section)));
     let size = data.size.div_ceil(4) * 4;
@@ -1911,7 +1948,7 @@ mod tests {
             init: vec![],
         };
         assert_eq!(
-            data_area("dir", &data, &[7, 3], &[]),
+            data_area("dir", &data, &[7, 3], &[], &[]),
             "\n\t.section\t\".moddata.DIR\",\"aw\",@progbits\n\t.balign\t4\n\
              \t.long\t.Lc3\t| header cell: a far constant's address\n\
              \t.long\t.Lc7\t| header cell: a far constant's address\n\
