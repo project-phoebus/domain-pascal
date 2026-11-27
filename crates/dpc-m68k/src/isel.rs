@@ -19322,23 +19322,13 @@ impl Selector {
             // this unit in another code section (PROC1_$INIT 0xE2F9EC
             // `jsr 0xE14B12`).
             Callee::External(sym) | Callee::Section(sym) => Insn::Jsr(Ea::AbsL(sym.clone(), 0)),
-            Callee::Local(sym) => {
-                // Position-independent: a routine that sets its A5 from A0
-                // gets the unit's in A0 (Reported by ../source: SR10.2
-                // /com/prf, send_alarm, `movea.l A5,A0; bsr` for a call of
-                // an exported routine of the same unit).
-                if self.pic && A5_ENTRIES.with(|e| e.borrow().contains(sym)) {
-                    self.out.push(Insn::Movea {
-                        size: Size::L,
-                        src: Ea::Reg(Reg::A(DATA_BASE_A)),
-                        dst: 0,
-                    });
-                }
-                Insn::Bsr {
-                    target: sym.clone(),
-                    short: true,
-                }
-            }
+            // Position-independent: `movea.l A5,A0` goes in before the
+            // `bsr` of a routine that sets its A5 from A0, on the final
+            // code (`crossjump::pass_a5_in_a0`).
+            Callee::Local(sym) => Insn::Bsr {
+                target: sym.clone(),
+                short: true,
+            },
             Callee::Pointer(x) => Insn::Jsr(Ea::Ind(self.call_target(c, x)?)),
             // The floating point interpreter: `jsr`, its words after
             // (below), D0-D5, A0, A1 written (`regs::is_fpp_call`).  A

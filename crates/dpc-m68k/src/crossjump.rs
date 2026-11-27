@@ -68,6 +68,33 @@ pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
     fix_directions(out);
 }
 
+/// Position-independent (`--pic`): the unit's A5 passed in A0 to a routine
+/// of the unit that sets its A5 from A0, `movea.l A5,A0` right before the
+/// `bsr`, after every argument (Reported by ../source: SR10.2
+/// /com/send_alarm's remote_$netstat 0x890C `...; move.l (8,A6),-(SP);
+/// movea.l A5,A0; bsr remote_$inet_netstat`).  On the final code, so that
+/// the scheduler does not move it among the pushes.
+pub fn pass_a5_in_a0(out: &mut Vec<Insn>) {
+    use crate::insn::{Ea, Reg, Size};
+    let mut k = 0;
+    while k < out.len() {
+        if let Insn::Bsr { target, .. } = &out[k] {
+            if crate::isel::A5_ENTRIES.with(|e| e.borrow().contains(target)) {
+                out.insert(
+                    k,
+                    Insn::Movea {
+                        size: Size::L,
+                        src: Ea::Reg(Reg::A(5)),
+                        dst: 0,
+                    },
+                );
+                k += 1;
+            }
+        }
+        k += 1;
+    }
+}
+
 /// In a program, a function's result assigned to a local and tested in the
 /// next statement is tested in D0, the copy dropped when the local is
 /// dead after the test: `jsr f; cmpi.l #k,D0; bne` for `v := f(..); if v

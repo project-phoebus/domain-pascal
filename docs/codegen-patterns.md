@@ -3673,10 +3673,13 @@ variables.  Each module's static data is a data segment, addressed off
     order (prf).  A call of another unit's routine is `movea.l
     (-n,A5),A0; jsr (A0)`; the body and the exported routines set A5
     from A0, `pea (A5); movea.l A0,A5` (or A5 in the movem), which an
-    entry stub in .rwdi set (`lea <the unit's A5>,A0; jmp routine`;
-    not emitted yet); a call of a routine of the same unit that sets its
-    A5 so is `movea.l A5,A0; bsr`; internal routines neither load nor
-    save A5.  Not done yet: the stubs, a large object's block and
+    entry stub set (`lea <the unit's A5>,A0; jmp routine`; not emitted
+    yet); an exported routine that never touches A5 sets nothing (14
+    sites, prf_dia set_proc_name), one whose only use is to pass A5 does
+    (remote_$netstat 0x890C); a call of a routine of the same unit that
+    sets its A5 so is `movea.l A5,A0; bsr`, the `movea` right before the
+    `bsr`, after every argument; internal routines neither load nor save
+    A5 (../source evidence/com/pic-survey).  Not done yet: the stubs, a large object's block and
     `addr` of an external through cells, cells hoisted out of loops.
   - **Main programs** (bead domain-pascal-vq0h; not kernel code, from
     SR10.2's /com, a survey of the binaries' `.text` and section

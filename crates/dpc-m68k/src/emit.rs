@@ -497,6 +497,9 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     // Identical tails of the arms reaching a join merged
                     // (cross-jumping, `crate::crossjump`), on the final
                     // code and before the branches are sized.
+                    if f.pic {
+                        crate::crossjump::pass_a5_in_a0(&mut i);
+                    }
                     if f.in_program {
                         crate::crossjump::fold_result_copies(&mut i, f);
                     }

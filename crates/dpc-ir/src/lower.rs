@@ -2608,6 +2608,31 @@ fn set_loads_data_base(
         f.has_data_base =
             f.loads_data_base || (uses[i] && has[i] && !absolute[i] && !f.is_empty_procedure());
     }
+    // Position-independent: an exported routine that calls one of its
+    // unit's routines setting their A5 from A0 sets its own, to pass it
+    // (`movea.l A5,A0; bsr`; Reported by ../source: SR10.2
+    // /com/send_alarm's remote_$netstat 0x890C, a wrapper with no other
+    // use of A5); one that never touches A5 sets nothing (prf_dia
+    // set_proc_name, 14 such routines; evidence/com/pic-survey).
+    loop {
+        let mut changed = false;
+        for i in 0..fs.len() {
+            if !fs[i].pic || !fs[i].global || fs[i].loads_data_base || absolute[i] {
+                continue;
+            }
+            let passes = callees[i].iter().any(|sym| {
+                fs.iter().position(|g| g.symbol == *sym).is_some_and(|j| fs[j].global && fs[j].loads_data_base)
+            });
+            if passes {
+                fs[i].loads_data_base = true;
+                fs[i].has_data_base = true;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
     Ok(())
 }
 
