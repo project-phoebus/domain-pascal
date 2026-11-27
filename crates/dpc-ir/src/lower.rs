@@ -3365,11 +3365,17 @@ fn lower_body(
         crate::visit_stmts(&out, &mut |s| {
             assigned |= matches!(s.kind, StmtKind::SetResult(_));
         });
+        // Ref 9 Diagnostic Messages: "No assignment to function variable"
+        // is an error only under -std (p. 9-44: "NOTE: This is an error only
+        // if you compile with the -std option"): otherwise compiled, the
+        // result left as it is (Reported by ../source: /lib translations,
+        // bead domain-pascal-l4qy).  Best effort: no image form compared.
         if !assigned {
-            return Err(unsupported(
+            best_effort(
                 r.span,
-                "a function with no assignment to its result is",
-            ));
+                "a function with no assignment to its result (compiled, the result left \
+                 unset: an error only under -std) is",
+            )?;
         }
         if is_record_result(r) {
             check_record_result(&out, r.span)?;
