@@ -35,6 +35,21 @@ move.w %d0,(4,%a5)
 subq.l #2,%sp
 move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l
+addq.w #4,%sp
+move.b #0x35,(6,%a5)
+move.b (6,%a5),%d0
+cmpi.b #0x30,%d0
+bcs.s 1f
+cmpi.b #0x39,%d0
+bhi.s 1f
+clr.w %d0
+move.b (6,%a5),%d0
+subi.w #0x30,%d0
+move.w %d0,(4,%a5)
+1:
+subq.l #2,%sp
+move.w (4,%a5),-(%sp)
+jsr (EXEC_$MARK).l
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

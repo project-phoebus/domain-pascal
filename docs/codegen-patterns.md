@@ -12883,7 +12883,7 @@ word:
 
 Not widened: a compound operand (wbak 0xC0C0 `entry_info[etype].size +
 len + 6`, its `+ 6` an `addq.w`), a variable held in a register (/com/
-aqdev `addq.w #1,D2`), `ord(c) - k` (/com/rldev `subi.w #0x30`), one
+aqdev `addq.w #1,D2`), one
 reached through a pointer or an `in out` parameter (wbak append_name
 `addq.w #1,(A1)` for `len := len + 1`), and in a module's routines
 (wbak's library units, `--program-forms`) a signed word (`addq.w #1` of
@@ -12891,6 +12891,16 @@ reached through a pointer or an `in out` parameter (wbak append_name
 (setup_block_header `addi.w #14,(0xd58,A5)` for `bkcom.used :=
 bkcom.used + sizeof(block_hdr_t)`), where an unsigned sum stored
 elsewhere widens (allocate_entry 0xC222, `clr.l`: `cont_len` unsigned).
+`ord(c) - k` of a char variable widens too, the char zero-extended into
+the longword (cmf get_merge_command 0x954C `clr.l D2; move.b (-24,A6),D2;
+subi.l #97,D2`; rwmt rw_prompt 0x8B84, 0xA634, 0xA09C; mtvol 0x83C0),
+except where the char is already in a register from a char comparison,
+a word operation (mtvol 0x8422 after `(token[i] >= '0') and (token[i] <=
+'7')`, `clr.w D4; move.b D0,D4; subi.w #48,D4`; emt convert 0x8E1C;
+rldev 0x82BA, the comparison two statements later); dpc's approximation:
+a char the condition of an enclosing `if`, or of the first `if` of the
+next three statements, compares (Reported by ../source).  Not modelled:
+a word register known zero borrowed (mtvol 0x83FA `move.w D4,D5`).
 dpc keys it on `--compiler-revision=8.7.10` (programs and, as above,
 program-form modules; `Function::wide_word_sums`; exec test
 `wide_word_sums`).  ../source counts 44

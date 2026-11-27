@@ -783,6 +783,10 @@ fn lower_tree(
 }
 
 thread_local! {
+    /// The chars the conditions of the enclosing `if`s compare, while
+    /// their `then` parts are lowered: `ord` of one stays a word operation
+    /// in an 8.7(10) program ([`binary`]).
+    static COMPARED_CHARS: std::cell::RefCell<Vec<Addr>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The labels non-local `goto`s of the routines lowered so far jump
     /// to: (the enclosing routine's symbol, its label number).  Applied
     /// to that routine when it is lowered, after its nested ones
@@ -4837,10 +4841,33 @@ impl Cx<'_> {
         let mut flat = Vec::new();
         flatten(stmts, &mut flat);
         let mut out = Vec::new();
-        for s in &flat {
+        for (fi, s) in flat.iter().enumerate() {
             // The previous statement's floating point temporaries free
             // ([`real::end_stmt`]).
             real::end_stmt();
+            // A char a following `if` compares (the first `if` of the next
+            // three statements): in a register already in an 8.7(10)
+            // program, `ord` of it a word operation (rldev 0x82BA `first :=
+            // ord(arg[1]) - ord('0'); last := first; if (arg[1] = 'a') or
+            // ...`: `clr.w D0; move.b (A5),D0; move.b D0,D2; subi.w #48,D0`,
+            // D2 compared after; [`binary`]).  The window is dpc's.
+            let mut ahead = Vec::new();
+            if let Some(SStmtKind::If { cond, .. }) = flat
+                .iter()
+                .skip(fi + 1)
+                .take(3)
+                .map(|n| &n.kind)
+                .find(|k| matches!(k, SStmtKind::If { .. }))
+            {
+                sexpr_compared_chars(p, cond, &mut ahead);
+            }
+            let depth = COMPARED_CHARS.with(|v| {
+                let mut v = v.borrow_mut();
+                let d = v.len();
+                v.extend(ahead);
+                d
+            });
+            let _restore = Restore(depth);
             match &s.kind {
                 SStmtKind::Assign { target, value } if matches!(target.kind, ExprKind::Result { routine, uplevel: 0 } if routine == self.id) => {
                     if let Some(q) = real::prec_of(p, target.ty).filter(|&q| q == real::Prec::S || p.fp_args) {
@@ -4967,7 +4994,17 @@ impl Cx<'_> {
                     // an `else if` chain's cells numbered innermost first
                     // before this).
                     let c = cond_of(p, cond)?;
-                    let then_ = self.seq(std::slice::from_ref(then_branch))?;
+                    let mut chars = Vec::new();
+                    compared_chars(&c, &mut chars);
+                    let depth = COMPARED_CHARS.with(|v| {
+                        let mut v = v.borrow_mut();
+                        let d = v.len();
+                        v.extend(chars);
+                        d
+                    });
+                    let then_ = self.seq(std::slice::from_ref(then_branch));
+                    COMPARED_CHARS.with(|v| v.borrow_mut().truncate(depth));
+                    let then_ = then_?;
                     if then_.is_empty() {
                         // An empty `then` and no `else` (ref "Statements", p. 4-188: the
                         // empty statement is a statement): the test and
@@ -10561,9 +10598,27 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         && p.is_program
         && p.compiler_revision.as_deref() == Some("8.7.10")
     {
+        // `ord(c)` of a char variable, field or element: widened too, the
+        // char zero-extended into the longword (Reported by ../source:
+        // cmf get_merge_command 0x954C `clr.l D2; move.b (-24,A6),D2;
+        // subi.l #97,D2`; rwmt rw_prompt 0x8B84, 0xA634, 0xA09C; mtvol
+        // 0x83C0), except where the char is already in a register from a
+        // char comparison (the selector's [`Function::wide_word_sums`]
+        // rule: mtvol 0x8422, rldev 0x82BA `subi.w #48`).
+        let ord_leaf = |x: &SExpr| {
+            matches!(&x.kind, ExprKind::Builtin { builtin: Builtin::Ord, args }
+                if args.len() == 1
+                    && args[0].value.is_none()
+                    && p.types.is_char(args[0].ty)
+                    && matches!(args[0].kind, ExprKind::Var { .. } | ExprKind::Field { .. }
+                        | ExprKind::Index { .. } | ExprKind::Deref(..))
+                    && !access_of(p, &args[0], false).is_ok_and(|a| {
+                        COMPARED_CHARS.with(|v| v.borrow().contains(&a))
+                    }))
+        };
         let leaf = |x: &SExpr| {
-            // A variable, field, element or pointee: `ord(c) - k` stays a
-            // word operation (rldev, dmtvol `subi.w #0x30`).
+            ord_leaf(x) ||
+            // A variable, field, element or pointee.
             x.value.is_none()
                 && matches!(
                     x.kind,
@@ -10578,11 +10633,25 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         // A literal or named constant: `sizeof` stays a word operation
         // (wbak setup_block_header `addi.w #14,(0xd58,A5)` for `bkcom.used
         // + sizeof(block_hdr_t)`; Reported by ../source).
-        let k = |x: &SExpr| x.value.is_some() && matches!(x.kind, ExprKind::Const);
+        let k = |x: &SExpr| {
+            x.value.is_some()
+                && matches!(x.kind, ExprKind::Const | ExprKind::Builtin { builtin: Builtin::Ord, .. })
+        };
         if (leaf(lhs) && k(rhs)) || (k(lhs) && leaf(rhs)) {
             let var = if lhs.value.is_none() { lhs } else { rhs };
             let lty = Scalar::integer(Width::Long, sign_of(&p.types, var.ty));
-            let (l, r) = (operand(p, lhs, lty)?, operand(p, rhs, lty)?);
+            // `ord(c)`: the char zero-extended straight into the longword
+            // (`clr.l; move.b`).
+            let wide = |x: &SExpr| -> Res<Expr> {
+                match &x.kind {
+                    ExprKind::Builtin { builtin: Builtin::Ord, args } if ord_leaf(x) => {
+                        let c = value_of(p, &args[0])?;
+                        Ok(convert(convert(c, Scalar::integer(Width::Long, Sign::Unsigned)), lty))
+                    }
+                    _ => operand(p, x, lty),
+                }
+            };
+            let (l, r) = (wide(lhs)?, wide(rhs)?);
             // A variable addressed directly (the frame, the unit's data,
             // another unit's, or an element of one): one reached through a
             // pointer, an `in out` parameter's address among them, stays a
@@ -10600,10 +10669,10 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
                 }
             }
             let v = if lhs.value.is_none() { &l } else { &r };
-            let loaded = match v {
-                Expr::Convert { value, .. } => &**value,
-                other => other,
-            };
+            let mut loaded = v;
+            while let Expr::Convert { value, .. } = loaded {
+                loaded = value;
+            }
             if matches!(loaded, Expr::Load { addr, .. } if direct(addr)) {
                 return Ok(Expr::Convert {
                     value: Box::new(Expr::Binary {
@@ -10624,6 +10693,63 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         rhs: Box::new(operand(p, rhs, ty)?),
         ty,
     })
+}
+
+/// Truncates [`COMPARED_CHARS`] back to its depth when dropped.
+struct Restore(usize);
+impl Drop for Restore {
+    fn drop(&mut self) {
+        COMPARED_CHARS.with(|v| v.borrow_mut().truncate(self.0));
+    }
+}
+
+/// The addresses of the char variables the condition `e` compares.
+fn sexpr_compared_chars(p: &Program, e: &SExpr, out: &mut Vec<Addr>) {
+    match &e.kind {
+        ExprKind::Binary { op, lhs, rhs } => match op {
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                for x in [lhs, rhs] {
+                    if x.value.is_none()
+                        && p.types.is_char(x.ty)
+                        && matches!(x.kind, ExprKind::Var { .. } | ExprKind::Field { .. }
+                            | ExprKind::Index { .. } | ExprKind::Deref(..))
+                    {
+                        if let Ok(a) = access_of(p, x, false) {
+                            out.push(a);
+                        }
+                    }
+                }
+            }
+            BinOp::And | BinOp::Or | BinOp::AndThen | BinOp::OrElse => {
+                sexpr_compared_chars(p, lhs, out);
+                sexpr_compared_chars(p, rhs, out);
+            }
+            _ => {}
+        },
+        ExprKind::Unary { operand, .. } => sexpr_compared_chars(p, operand, out),
+        _ => {}
+    }
+}
+
+/// The addresses of the chars `c` compares with a constant.
+fn compared_chars(c: &Cond, out: &mut Vec<Addr>) {
+    match c {
+        Cond::Compare { lhs, rhs, .. } => {
+            for e in [lhs, rhs] {
+                if let Expr::Load { addr, ty } = e {
+                    if ty.width == Width::Byte {
+                        out.push(addr.clone());
+                    }
+                }
+            }
+        }
+        Cond::Not(x) => compared_chars(x, out),
+        Cond::And(a, b) | Cond::Or(a, b) | Cond::AndThen(a, b) | Cond::OrElse(a, b) => {
+            compared_chars(a, out);
+            compared_chars(b, out);
+        }
+        _ => {}
+    }
 }
 
 /// Whether `v` is an unsigned word run-time value plus or minus a constant,
