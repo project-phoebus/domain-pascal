@@ -716,3 +716,24 @@ begin q; end.
     assert!(slot("a") < lowest, "a's slot {} below the classes {lowest}", slot("a"));
     assert_eq!(slot("d"), slot("a") - 4);
 }
+
+/// A module's routine statics start on 8, a program's right after the
+/// classes (Reported by ../source: modules itestm hex at +0x3530 after
+/// +0x352A, backup ltext9 at +0x4C28 after +0x4C26; programs send_alarm
+/// +0x4E46, prf +0x1A64 at the classes' end).
+#[test]
+fn routine_statics_start_on_8_in_a_module() {
+    let decls = "var a: array[1..5] of integer;
+procedure p;
+var s: static array[1..10] of char;
+begin end;
+";
+    let was = dpc_syntax::diag::set_strict(false);
+    let m = compile(&format!("module m;\n{decls}"), true);
+    let p = compile(&format!("program q;\n{decls}begin end.\n"), true);
+    let _ = dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::set_strict(was);
+    assert_eq!(static_at(&m, "a"), 0);
+    assert_eq!(static_at_owned(&m, "s"), 0x10);
+    assert_eq!(static_at_owned(&p, "s"), 0x0A);
+}

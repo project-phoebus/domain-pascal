@@ -808,11 +808,22 @@ impl<'t> Checker<'t> {
             self.place_deferred(v, true);
         }
         // The routines' statics in declaration (text) order across the
-        // unit, each at its own alignment (Reported by ../source:
+        // unit, each at its own alignment, the first of a module's on 8
+        // (below) (Reported by ../source:
         // /com/send_alarm, v2057, is_node_data's node_data_prefix (10
         // bytes) at +0x4E46 and name_this_process's delay (6) at +0x4E50
         // after the byte class; prf's '@(#)' strings, 8.7(127); /com/wbak's
         // write_tree statics, ascending at +0x4C28..+0x569A, fit too).
+        // In a module the region starts on 8; in a program it follows the
+        // classes directly (Reported by ../source, four units: modules
+        // itestm (v2055) hex at +0x3530 after the classes' end at +0x352A,
+        // backup (8.7(10)) ltext9 at +0x4C28 after +0x4C26; programs
+        // send_alarm (v2057) +0x4E46 and prf (8.7(127)) sccs_id +0x1A64,
+        // right at the classes' end).
+        if self.is_module && !routine.is_empty() {
+            let section = self.data_section.clone();
+            self.alloc_bytes(&section, 0, FRAME_BIG_ALIGN);
+        }
         for v in routine {
             self.place_deferred(v, false);
         }

@@ -2212,7 +2212,10 @@ module supplies the two run-time routines).
         more than 8192 bytes as large (Reported by ../source).
       - A routine's `static` variables go after the unit's classes, in
         declaration (text) order across the unit, each at its own
-        alignment, ahead of the data-block temporaries and the large
+        alignment, the first on 8 in a module and right after the
+        classes in a program (modules itestm, v2055, hex at +0x3530
+        after +0x352A and backup, 8.7(10), ltext9 at +0x4C28 after
+        +0x4C26; programs send_alarm and prf at the classes' end), ahead of the data-block temporaries and the large
         statics (that place: not settled, a best-effort warning):
         /com/send_alarm (v2057) is_node_data's node_data_prefix (10
         bytes) at +0x4E46, 2 mod 8, after the byte class, then
