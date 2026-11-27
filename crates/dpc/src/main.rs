@@ -859,6 +859,7 @@ fn compile(
         size_class_layout: args.size_class_layout,
         data_temps: args.data_temps.unwrap_or(0),
         compiler_date: args.compiler_date,
+        compiler_revision: args.compiler_revision.clone(),
     };
     let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
     program.module_extern_cells = args.module_extern_cells;

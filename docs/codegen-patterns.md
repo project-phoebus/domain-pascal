@@ -2194,7 +2194,11 @@ module supplies the two run-time routines).
         the `for` guards show (7.4) assumed for this too: which build
         changed it is not known.  A size inside the rule's unsettled
         range, or between 16400 and 20000 for a date between lst's and
-        pst's, gets a best-effort warning.
+        pst's, gets a best-effort warning.  Not monotone in date: the
+        v2057 compiler (/com/send_alarm, linked 1989-04-05) moves `lists`,
+        16000 bytes (+0x4E56, through the cell at A5-84), and /com/ctnode
+        (v2057) keeps 5200; under `--compiler-revision=v2057` dpc takes
+        more than 8192 bytes as large (Reported by ../source).
       - A routine's `static` variables go after the unit's classes
         (/com/wbak's write_tree statics at +0x4C28..+0x569B, after the
         unit's last class at +0x4C23), in size classes of their own (8

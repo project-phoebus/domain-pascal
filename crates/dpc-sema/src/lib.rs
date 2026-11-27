@@ -59,6 +59,10 @@ pub struct Options {
     /// with `size_class_layout`, which build's rule decides that a static
     /// is large (`check.rs`, `LargeRule`).  `None`: the latest.
     pub compiler_date: Option<u32>,
+    /// `--compiler-revision=REV` (`Program::compiler_revision`): with
+    /// `size_class_layout`, the rule of a revision whose threshold differs
+    /// from its date's (`check.rs`, `LargeRule`).
+    pub compiler_revision: Option<String>,
 }
 
 /// [`analyze`] with compiler options.
@@ -72,5 +76,6 @@ pub fn analyze_with(
     c.set_size_class_layout(opts.size_class_layout);
     c.set_data_temps(opts.data_temps);
     c.set_compiler_date(opts.compiler_date);
+    c.compiler_revision = opts.compiler_revision.clone();
     c.unit(unit)
 }

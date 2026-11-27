@@ -590,6 +590,34 @@ begin end.
     }
 }
 
+/// The v2057 compiler (`--compiler-revision=v2057`; Reported by ../source:
+/// /com/send_alarm, linked 1989-04-05) places a 16000-byte static after the
+/// classes, where the date's rule keeps it in the first class; a
+/// 5200-byte one stays (/com/ctnode, v2057).
+#[test]
+fn large_static_threshold_of_v2057() {
+    let src = "program p;
+var
+  lists: array[1..16000] of char;
+  names: array[1..5200] of char;
+  tot: array[1..40] of char;
+begin end.
+";
+    let opts = |rev: Option<&str>| crate::Options {
+        size_class_layout: true,
+        compiler_date: Some(19890405),
+        compiler_revision: rev.map(String::from),
+        ..crate::Options::default()
+    };
+    let v = analyze_src_with(src, &M68kAbi, &opts(Some("v2057"))).unwrap();
+    let d = analyze_src_with(src, &M68kAbi, &opts(None)).unwrap();
+    // v2057: lists after the classes; names in the first class.
+    assert_eq!(large_from(&v), Some(static_at(&v, "lists")));
+    assert!(static_at(&v, "names") < static_at(&v, "lists"));
+    // The date's rule: both in the first class.
+    assert_eq!(large_from(&d), None);
+}
+
 /// In a frame, a word array of 10 bytes stays in the first class
 /// (Reported by ../source: /com/cmf initialize_fd's `name_lens:
 /// array[1..5] of integer` at -0x20, between `names` and `tm`, both of the

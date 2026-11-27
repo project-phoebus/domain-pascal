@@ -95,6 +95,17 @@ const LARGE_EARLY: LargeRule = LargeRule {
     kept: 20000,
     seen: 40000,
 };
+/// The `v2057` compiler's (`--compiler-revision=v2057`; Reported by
+/// ../source): /com/send_alarm (linked 1989-04-05) places `lists`, a
+/// 16000-byte record, after the classes (+0x4E56, through the cell at
+/// A5-84), where the date rule keeps it; /com/ctnode (v2057, 1988-10)
+/// keeps 5200 bytes.  Not monotone in date (lst's v2052 keeps 20000,
+/// wbak's 8.7(10) 16180): keyed on the revision.
+const LARGE_V2057: LargeRule = LargeRule {
+    threshold: 8192,
+    kept: 5200,
+    seen: 16000,
+};
 
 /// What a name means.
 #[derive(Clone, Debug)]
@@ -305,6 +316,8 @@ pub(crate) struct Checker<'t> {
     data_temps: u32,
     /// `--compiler-date` ([`crate::Options::compiler_date`]).
     compiler_date: Option<u32>,
+    /// `--compiler-revision` ([`crate::Options::compiler_revision`]).
+    pub(crate) compiler_revision: Option<String>,
     /// `--size-class-layout`: per data section, the offset of its first
     /// large static ([`Program::large_statics`]).
     large_statics: Vec<(String, u32)>,
@@ -359,6 +372,7 @@ impl<'t> Checker<'t> {
             deferred_routine_statics: Vec::new(),
             data_temps: 0,
             compiler_date: None,
+            compiler_revision: None,
             large_statics: Vec::new(),
         };
         c.predeclare();
@@ -831,11 +845,19 @@ impl<'t> Checker<'t> {
         let var = &self.vars[v.0 as usize];
         let size = self.types.get(var.ty).size;
         let early = self.compiler_date.is_some_and(|d| d < 19880816);
-        let rule = if early { &LARGE_EARLY } else { &LARGE_LATE };
+        let v2057 = self.compiler_revision.as_deref() == Some("v2057");
+        let rule = if v2057 {
+            &LARGE_V2057
+        } else if early {
+            &LARGE_EARLY
+        } else {
+            &LARGE_LATE
+        };
         let large = size > rule.threshold;
-        let between_builds = self
-            .compiler_date
-            .is_some_and(|d| d > 19880511 && d < 19890907)
+        let between_builds = !v2057
+            && self
+                .compiler_date
+                .is_some_and(|d| d > 19880511 && d < 19890907)
             && (LARGE_LATE.seen..=LARGE_EARLY.kept).contains(&size);
         if (size > rule.kept && size < rule.seen) || between_builds {
             let span = var.span;
