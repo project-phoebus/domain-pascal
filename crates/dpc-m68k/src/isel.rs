@@ -29444,6 +29444,18 @@ impl Selector {
                     }
                 }
             }
+            // An element of a string constant's code-section cell: its
+            // address into an address register, `lea (d,PC),An`, the
+            // element `(d,An,Dn.w)` (Reported by ../source: SR10.2
+            // /com/send_alarm send_messages 0x9CE4 `lea (0x9edc,PC),A0`,
+            // 0x9CF6 `move.b (-1,A0,D1.w),...`, the `lea` before the
+            // loop).  Best effort: dpc forms the `lea` at each element.
+            Addr::Const(_) => {
+                let ea = self.ea_of(base)?;
+                let a = self.alloc_a()?;
+                self.out.push(Insn::Lea { src: ea, dst: a });
+                (a, 0)
+            }
             _ => {
                 return Err(unsupported(
                     self.span,

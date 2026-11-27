@@ -4909,8 +4909,29 @@ impl<'t> Checker<'t> {
     fn index(&mut self, base: Expr, ix: &ast::Expr, span: Span) -> Expr {
         let lenient = std::mem::take(&mut self.lenient_index);
         let i = self.expr(ix);
+        let mut str_len = None;
         let (index, elem) = match self.types.kind(base.ty) {
             TypeKind::Array { index, elem, .. } => (*index, *elem),
+            // A string constant indexed as the `array[1..n] of char` its
+            // cell holds (Reported by ../source: SR10.2 /com/send_alarm
+            // send_messages, `for i := 1 to 31 do home[rec.name.len + i] :=
+            // user_mbx[i]`, `lea (0x9edc,PC),A0; ...; move.b
+            // (-1,A0,D1.w),...` from the code section).  The reference does
+            // not say a constant may be indexed: dpc's reading of the image,
+            // best effort.
+            TypeKind::StringLit { len } if base.value.is_some() => {
+                let len = *len as i64;
+                if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
+                    span,
+                    "indexing a string constant (its code-section cell as an `array[1..n] of \
+                     char`; not in the reference) is not supported yet",
+                )) {
+                    self.errors.push(d);
+                    return self.error_expr(span);
+                }
+                str_len = Some(len);
+                (self.types.builtins.integer16, self.types.builtins.char)
+            }
             TypeKind::Error => return self.error_expr(span),
             TypeKind::Varying { .. } => {
                 self.unsupported(span, "indexing a varying string");
@@ -4924,9 +4945,13 @@ impl<'t> Checker<'t> {
         if !self.ordinal_compatible(i.ty, index) {
             self.error(ix.span, "index has the wrong type");
         }
-        let lo = self.types.ordinal_range(index).map_or(0, |r| r.0);
+        let range = match str_len {
+            Some(n) => Some((1, n)),
+            None => self.types.ordinal_range(index),
+        };
+        let lo = range.map_or(0, |r| r.0);
         if let Some(k) = i.value.as_ref().and_then(|v| v.ordinal()) {
-            if let Some((lo, hi)) = self.types.ordinal_range(index) {
+            if let Some((lo, hi)) = range {
                 if k < lo || k > hi {
                     // Best effort: the last index of `addr`'s operand (a
                     // C-style end pointer, `addr(a[hi + 1])`,
@@ -4945,6 +4970,16 @@ impl<'t> Checker<'t> {
                         self.error(ix.span, "index out of range");
                     }
                 }
+            }
+        }
+        // A constant element of a string constant: that char.
+        if let (Some(_), Some(ConstValue::Str(bytes)), Some(k)) = (
+            str_len,
+            &base.value,
+            i.value.as_ref().and_then(|v| v.ordinal()),
+        ) {
+            if let Some(&b) = usize::try_from(k - 1).ok().and_then(|j| bytes.get(j)) {
+                return self.konst(ConstValue::Char(b), elem, span);
             }
         }
         // The stride (`TypeTable::stride`): the element's size, rounded up

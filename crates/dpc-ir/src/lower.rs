@@ -10034,6 +10034,31 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
     if let Some(v) = &e.value {
         return const_of(v, scalar_of(p, e)?, e.span);
     }
+    // A field of a function's record result that is the whole result (a
+    // `status_$t`'s `all`): the result in its register, read as the field
+    // (Reported by ../source: SR10.2 /com/send_alarm's send.pas,
+    // `pfm_$cleanup(crec).all`).  Best effort: no image form compared.
+    if let ExprKind::Field {
+        base,
+        offset: 0,
+        bits: None,
+        ..
+    } = &e.kind
+    {
+        if matches!(base.kind, ExprKind::Call { .. })
+            && p.types.size(base.ty) == p.types.size(e.ty)
+            && matches!(p.types.size(e.ty), 1 | 2 | 4)
+        {
+            best_effort(
+                e.span,
+                "a field of a function's record result that is the whole result (read from \
+                 the result's register; no image form compared) is",
+            )?;
+            let ty = scalar_of(p, e)?;
+            let v = value_of(p, base)?;
+            return Ok(reinterpret(v, ty));
+        }
+    }
     if is_set(p, e.ty) && matches!(e.kind, ExprKind::SetCons(_) | ExprKind::Binary { .. }) {
         let ty = scalar_of(p, e)?;
         return set_value(p, e, ty);
@@ -12319,6 +12344,8 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                 TypeKind::Array { index: it, .. } => {
                     p.types.ordinal_range(*it).map(|(l, h)| (l - k, h - k))
                 }
+                // An indexed string constant: 1..n (dpc-sema's `index`).
+                TypeKind::StringLit { len } => Some((1 - k, *len as i64 - k)),
                 _ => None,
             };
             if ix.ty().width == Width::Byte {
