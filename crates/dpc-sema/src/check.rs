@@ -477,7 +477,15 @@ impl<'t> Checker<'t> {
             let i = self.types.get(ty);
             (i.size.max(1), i.align.max(FRAME_MIN_ALIGN))
         };
-        let align = if size >= FRAME_BIG_SIZE {
+        let align = if self.size_class_layout && self.size_class(ty, true) == 1 {
+            // `--size-class-layout`: every object of the 4..7 class, and
+            // a word-aligned one of 8 bytes or more ([`Checker::
+            // size_class`]), at a multiple of 4 (Reported by ../source:
+            // /com/xsubs main's 6-byte `connv: array[0..2] of integer` at
+            // -560 below `status` at -552; help's 8-byte word array at
+            // -24).
+            align.max(4)
+        } else if size >= FRAME_BIG_SIZE {
             align.max(FRAME_BIG_ALIGN)
         } else if size > 4 && self.types.has_long_field(ty) {
             // A record with a longword at a multiple of 4, even word aligned
@@ -589,9 +597,12 @@ impl<'t> Checker<'t> {
         let align = i.align.max(STATIC_MIN_ALIGN);
         if !self.size_class_layout || !classes {
             align
-        } else if i.size >= FRAME_BIG_SIZE {
+        } else if self.size_class(ty, false) == 0 {
             align.max(FRAME_BIG_ALIGN)
-        } else if i.size > 4 && self.types.has_long_field(ty) {
+        } else if self.size_class(ty, false) == 1 {
+            // Every object of the 4..7 class at a multiple of 4 (Reported
+            // by ../source: /com/cpt's 4-byte set `opts` at +0xC34 after
+            // the 6-byte clock at +0xC2C).
             align.max(4)
         } else {
             align
@@ -601,8 +612,24 @@ impl<'t> Checker<'t> {
     /// `--size-class-layout`: the size class of an object of type `ty`,
     /// in the order the classes are laid out: 0 for 8 bytes or more, 1
     /// for 4 to 7, 2 for 2 or 3, 3 for one byte.
-    fn size_class(&self, ty: TypeId) -> u8 {
-        match self.types.get(ty).size {
+    fn size_class(&self, ty: TypeId, frame: bool) -> u8 {
+        let i = self.types.get(ty);
+        match i.size {
+            // In a frame, an array of word elements of 8 bytes or more
+            // goes with the 4..7 class (Reported by ../source: /com/help
+            // dump_to_std_out's `connv: array[0..3] of stream_$id_t` at
+            // -24, 4-aligned below `proc` at -16, where an 8-byte `uid_$t`
+            // and character arrays take the first class; one site,
+            // Uncertain).  Not records of words (help's hunt_parent keeps
+            // its frame with them in the first class), nor among statics
+            // (help's data block keeps its offsets so).
+            s if frame
+                && s >= 8
+                && matches!(self.types.kind(ty), TypeKind::Array { elem, .. }
+                    if self.types.get(*elem).size == 2) =>
+            {
+                1
+            }
             s if s >= 8 => 0,
             4..=7 => 1,
             2 | 3 => 2,
@@ -621,9 +648,9 @@ impl<'t> Checker<'t> {
     /// +0xD3E, +0xD3C, its last-declared `ms_len` first of the 4..7
     /// class at +0xCE0, `streams_file` (declared last) first of the byte
     /// class at +0xD4C and `format` (declared first) last at +0xD66).
-    fn size_class_order(&self, mut vars: Vec<VarId>) -> Vec<VarId> {
+    fn size_class_order(&self, mut vars: Vec<VarId>, frame: bool) -> Vec<VarId> {
         vars.reverse();
-        vars.sort_by_key(|v| self.size_class(self.vars[v.0 as usize].ty));
+        vars.sort_by_key(|v| self.size_class(self.vars[v.0 as usize].ty, frame));
         vars
     }
 
@@ -633,7 +660,7 @@ impl<'t> Checker<'t> {
     /// routines' `static` variables, allocated where declared).
     fn place_static_classes(&mut self) {
         let vars = std::mem::take(&mut self.deferred_statics);
-        for v in self.size_class_order(vars) {
+        for v in self.size_class_order(vars, false) {
             let ty = self.vars[v.0 as usize].ty;
             let Storage::Static { section, .. } = &self.vars[v.0 as usize].storage else {
                 unreachable!("a deferred static is static");
@@ -668,7 +695,7 @@ impl<'t> Checker<'t> {
     /// no value-parameter copies.
     fn place_local_classes(&mut self) {
         let vars = std::mem::take(&mut self.ctx.last_mut().unwrap().deferred);
-        for v in self.size_class_order(vars) {
+        for v in self.size_class_order(vars, true) {
             let ty = self.vars[v.0 as usize].ty;
             let offset = self.alloc_local(ty);
             self.vars[v.0 as usize].storage = Storage::Frame { offset };

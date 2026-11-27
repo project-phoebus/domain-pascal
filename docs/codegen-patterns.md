@@ -2135,10 +2135,16 @@ module supplies the two run-time routines).
       them at a multiple of 8 (msg1's `template`), with a best-effort
       warning.  The members of overlay sections keep their declaration
       order and alignment (another unit shares them by position).
-      Objects of 5 to 7 bytes are at multiples of 4 only with a
-      longword field (as in a frame, above); ../source reads that class
-      as 4-aligned throughout, but no object of it without a longword
-      sits where the two rules differ.
+      Every object of the 4..7 class is at a multiple of 4, in the data
+      block and in a frame (Reported by ../source: /com/cpt's 4-byte
+      set `opts` at +0xC34 after the 6-byte clock at +0xC2C; /com/xsubs
+      main's 6-byte `connv: array[0..2] of integer` at -560 below
+      `status` at -552).  In a frame an array of word elements of 8
+      bytes or more goes with the 4..7 class, not the first (/com/help
+      dump_to_std_out's 8-byte `connv` at -24, 4-aligned below `proc`
+      at -16; one site, Uncertain); a record of words keeps the first
+      class (help's hunt_parent keeps its frame only so), and so do
+      such arrays among statics (help's data block).
     - `dpc-sema`, `check.rs` (`place_static_classes`,
       `place_local_classes`); tests `crates/dpc-sema/src/tests/
       size_class.rs`, golden `program/size_class`, exec

@@ -333,3 +333,52 @@ end;
     assert_eq!(at("w"), -18);
     assert_eq!(at("b"), -20);
 }
+
+/// The 4..7 class at multiples of 4, sets too (Reported by ../source:
+/// /com/cpt's 4-byte set `opts` at +0xC34 after the 6-byte clock at
+/// +0xC2C); without the option a set keeps its word alignment.
+#[test]
+fn a_set_in_the_4_to_7_class_is_4_aligned() {
+    let src = "program p;
+type clock = record high: integer32; low: integer; end;
+  s_t = set of 0..31;
+var s: s_t; c: clock; d: integer32;
+begin end.
+";
+    let p = compile(src, true);
+    assert_eq!(
+        (static_at(&p, "d"), static_at(&p, "c"), static_at(&p, "s")),
+        (0, 4, 12)
+    );
+    let p = compile(src, false);
+    assert_eq!(static_at(&p, "s"), 0);
+}
+
+/// In a frame, a 6-byte array of words at a multiple of 4 below a
+/// longword (Reported by ../source: /com/xsubs main's `connv` at -560
+/// below `status` at -552), and an 8-byte array of words with the 4..7
+/// class, not the first (help dump_to_std_out's `connv` at -24); a
+/// record of words of 8 bytes or more stays in the first class.
+#[test]
+fn word_arrays_in_frames_take_the_4_to_7_class() {
+    let p = compile(
+        "program p;
+type w3 = array[0..2] of integer; w4 = array[0..3] of integer;
+  r = record a, b, c, d: integer; end;
+procedure q;
+var c: w3; s: integer32;
+begin end;
+procedure t;
+var big: r; v: w4; x: integer32;
+begin end;
+begin end.
+",
+        true,
+    );
+    assert_eq!((frame_at(&p, "q", "s"), frame_at(&p, "q", "c")), (-8, -16));
+    // `big` (first class, 8-aligned) highest, then the 4..7 class in
+    // reverse declaration order: x, then v.
+    assert_eq!(frame_at(&p, "t", "big"), -16);
+    assert_eq!(frame_at(&p, "t", "x"), -20);
+    assert_eq!(frame_at(&p, "t", "v"), -28);
+}
