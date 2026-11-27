@@ -18,7 +18,9 @@
   - word arrays reached only by the index of a `downto' loop with a
     run-time bound and of an unsigned index up to one (the index's
     register set up though no other read needs it);
-  - from 13 to -32768 (no pass: `blt', not the image's `bmi');
+  - from 13 (the image's `bmi' since 2026-11-26: a bound below
+    -32768 + 13 wraps and the loop runs, the original's oddity
+    reproduced on purpose, so -32768 is no longer called here);
   - an index assigned, addressed (a `var' argument) or read before its
     loop outside its loops, or its own bound: kept in memory;
   - the index read after a loop with a run-time bound (a word index in a
@@ -51,7 +53,6 @@
   call: FORTL_$FROM13 w:12
   call: FORTL_$FROM13 w:13
   call: FORTL_$FROM13 w:15
-  call: FORTL_$FROM13 w:-32768
   call: FORTL_$FROM2 w:2
   call: FORTL_$FROM2 w:5
   call: FORTL_$FROMNEG w:-2
@@ -141,7 +142,6 @@
     mark 13
     mark 14
     mark 15
-    mark 99
     mark 99
     mem 00 00 00 01 00 02 00 03 00 04 00 05 00 06 00 07 00 08 00 09
     mem 00 00 00 01 00 1e 00 28 00 32 00 05 00 06 00 07 00 08 00 09

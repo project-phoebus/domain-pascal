@@ -11173,9 +11173,14 @@ impl Selector {
                     if tested && loaded {
                         self.units.push((load_at, self.out.len()));
                     }
-                    // From 0 or 1 the image's `bmi` (its edge, a `to` of
-                    // -32768 less `c` wrapping, is the original's).
-                    let exact = !(0..=1).contains(&from);
+                    // From 0 or more, the image's `bmi` (its edge: a `to`
+                    // below -32768 + `from` wraps and the loop runs, an
+                    // oddity of the original reproduced on purpose; from 2
+                    // or more: HDR_CHKSUM 0xE762E0 `subi.w #13`, NAME_$INIT
+                    // 0xE31828 `subi.w #16`, /com/cmf `subq.w #2; bmi`;
+                    // the orchestrator for the owner, 2026-11-26, after
+                    // dpc's `blt`).  A negative `from`: `blt`, not seen.
+                    let exact = from < 0;
                     if !tested && !unsigned_to && !exact {
                         // Before August 1988 the count is tested after the
                         // `subq` (Reported by ../source: SR10.2 /com/siotf

@@ -323,7 +323,7 @@ movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d1
 subi.w #0xd,%d1
-blt.s 1f
+bmi.s 1f
 move.w %d1,%d2
 moveq #0xd,%d3
 .balignw 4,0x2048
@@ -358,7 +358,7 @@ addq.l #2,%a0
 dbf %d1,2b
 move.w %d0,%d1
 subq.w #3,%d1
-blt.s 4f
+bmi.s 4f
 move.w %d1,%d0
 lea (4,%a5),%a0
 .balignw 4,0x2048

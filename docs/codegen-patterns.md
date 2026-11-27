@@ -11140,11 +11140,15 @@ scripts besides, not kept, are named as such below; re-check sites with
     - from a constant other than 0 or 1 to a run-time bound: the
       constant (and `c` of `e - c`) subtracted as from 1 (HDR_CHKSUM
       0xE762E0 `subi.w #13`, NAME_$INIT 0xE31828 `subi.w #16`; the count's
-      copy not settled), guarded with `blt`, exact for every `to`, where
-      the image has `bmi` (which runs a loop whose `to` lies below -32768
-      + k).  A negative `from` is added, `addq.w` or `subi.w #-k`.  From
-      0 or 1 the image's `subq.w #k; bmi` stays: its edge (a `to` of
-      -32768 + c - 1 or below wrapping) is the original's behaviour;
+      copy not settled), guarded with `bmi` as the image (NAME_$INIT
+      0xE3182C `bmi.s`; /com/cmf `subq.w #2; bmi`).  Its edge is the
+      original's oddity, reproduced on purpose (the orchestrator for the
+      owner, 2026-11-26; dpc had `blt`, exact for every `to`): a `to`
+      below -32768 + k wraps and the loop runs.  A negative `from` is
+      added, `addq.w` or `subi.w #-k`, and guarded with `blt` (not
+      seen).  From 0 or 1 the image's `subq.w #k; bmi`, with the same
+      edge (a `to` of -32768 + c - 1 or below wrapping).  The aarch64
+      backend compares the bounds and is right for every `to`;
     - a bound of a signed word index that is a longword expression or a
       longword function's result: kept at its width, the loop made by
       `for_wide` in `for_domain`'s type, as for the other index kinds (a
