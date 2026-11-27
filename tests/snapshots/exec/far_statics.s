@@ -73,6 +73,38 @@ rts
 .balignw 4,0x2048
 .Lc0:
 .short 0x0000,0x7530
+.globl FAR_STATICS_$COPY
+FAR_STATICS_$COPY:
+link.w %fp,#-0x34
+pea (%a5)
+lea (.Ldata).l,%a5
+movea.l (8,%fp),%a0
+moveq #0x2c,%d0
+mulu.w (%a0),%d0
+lea (0,%a5,%d0.w),%a1
+adda.l #0x9c18,%a1
+move.l #0x1e8480,(%a1)
+moveq #0x2c,%d0
+mulu.w (%a0),%d0
+lea (0,%a5,%d0.w),%a1
+moveq #0x1e,%d0
+adda.l #0x9c1c,%a1
+move.l %d0,(%a1)
+moveq #0x2c,%d0
+mulu.w (%a0),%d0
+lea (0,%a5,%d0.w),%a0
+adda.l #0x9c18,%a0
+lea (-0x30,%fp),%a1
+moveq #0xa,%d0
+.balignw 4,0x2048
+1:
+move.l (%a0)+,(%a1)+
+dbf %d0,1b
+move.l (-0x30,%fp),%d0
+add.l (-0x2c,%fp),%d0
+movea.l (-0x38,%fp),%a5
+unlk %fp
+rts
 .balignw 4,0x2048
 .section ".bss.moddata.FAR_STATICS","aw",@nobits
 .balign 4

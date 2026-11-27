@@ -16498,6 +16498,26 @@ impl Selector {
                 });
                 Ok(am)
             }
+            // An element of an array beyond 32K into the unit's data,
+            // whose address the index already formed with `adda.l #d,Am`
+            // after the `lea (0,A5,Dx),Am`: that register (Reported by
+            // ../source: SR10.2 /com/pst's 512-byte `tinfo := infos[prev,
+            // i]`, its arrays from A5+0x3618 on reached absolutely; best
+            // effort, the image's own form not compared).
+            Ea::Ind(am)
+                if matches!(self.out.last(), Some(Insn::AluImm {
+                    op: AluOp::Add,
+                    dst: Ea::Reg(Reg::A(a)),
+                    ..
+                }) if *a == am) =>
+            {
+                best_effort(
+                    self.span,
+                    "a block that is an element of an array beyond 32K into the data area (its \
+                     address formed with `adda.l`; the image's form not compared) is",
+                )?;
+                Ok(am)
+            }
             _ => Err(unsupported(self.span, ELEMENT_FORM)),
         }
     }
@@ -23363,6 +23383,22 @@ impl Selector {
     fn mul_const(&mut self, d: RegNo, c: i64, w: Width) -> Res<()> {
         let size = size_of(w);
         let reg = Ea::Reg(Reg::D(d));
+        // A longword times a power of two of 2^16 or more: `swap; clr.w`
+        // for the 16, then the rest shifted (Reported by ../source:
+        // SR10.2 /com/pst, an index scaled by 0x80000, `clr.l D0; move.w
+        // cur,D0; swap D0; clr.w D0; lsl.l #3,D0`).
+        if w == Width::Long && c >= 0x10000 && c <= 0x8000_0000 && (c as u64).is_power_of_two() {
+            self.out.push(Insn::Swap(d));
+            self.out.push(Insn::Clr {
+                size: Size::W,
+                dst: reg,
+            });
+            let s = (c as u64).trailing_zeros() - 16;
+            if s > 0 {
+                self.shift_left(d, s, w);
+            }
+            return Ok(());
+        }
         if !(0..=0xffff).contains(&c) {
             return Err(unsupported(
                 self.span,
