@@ -1,0 +1,571 @@
+diff --git a/crates/dpc-m68k/src/crossjump.rs b/crates/dpc-m68k/src/crossjump.rs
+index 04a0106..55b96d8 100644
+--- a/crates/dpc-m68k/src/crossjump.rs
++++ b/crates/dpc-m68k/src/crossjump.rs
+@@ -25,10 +25,13 @@
+ //! it, backward from one after it: TERM_$CONTROL 0xE66C24 `moveq #2,D0;
+ //! bra.s 0xE66C10` back to the first arm's `move.l D0,(-28,A6); bra.w`
+ //! where neither arm falls through, the first kept; SAU9 SCSI_$C90_INT's
+-//! seven arms all `bra` to the join and the last is kept).  Without a
+-//! falling-through arm the MC68020 code keeps the last arm's copy, and
+-//! the MC68010 code chooses by the arms' shapes ([`keeps`]).  An arm that
+-//! is nothing but the shared tail is dropped and the branches to it
++//! seven arms all `bra` to the join and the last is kept).  So without a
++//! falling-through arm the MC68010 code keeps the first arm's copy and
++//! the MC68020 code the last's (the MC68010 rule has counter-sites both
++//! ways, docs/notes/crossjump-4t5e-drops.md; the first arm's copy is
++//! kept against EC2_$WAIT 0xE42424, FIM_$BUILD_DF 0xE0A4D0, VTOC_$HASH_
++//! UID 0xE3846C, against SIO_$K_SET_PARAM 0xE68258).  An arm that is
++//! nothing but the shared tail is dropped and the branches to it
+ //! retargeted (LOG_$ADD's `beq.s 0xE176D2`).  An instruction that
+ //! accesses memory at an absolute address is never shared
+ //! ([`absolute_access`]; bead domain-pascal-4t5e).
+@@ -59,8 +62,8 @@ use crate::Cpu;
+ /// to it); the code falling into the head from before the loop is no
+ /// arm of it.
+ pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
+-    let (mut emptied, mut fresh) = (Vec::new(), Vec::new());
+-    while merge_one(out, cpu.is_68020() || last, last, &mut emptied, &mut fresh) {}
++    let mut emptied = Vec::new();
++    while merge_one(out, cpu.is_68020() || last, last, &mut emptied) {}
+     invert_over_bra(out, &emptied);
+     fix_directions(out);
+ }
+@@ -166,8 +169,11 @@ fn common_suffix(out: &[Insn], a: usize, b: usize) -> usize {
+ /// VFMT_$WRITE2; clr.l FP_$SAVEP; move.l #FIM_$UII,(0x2c)`.  Not so at
+ /// one site (Uncertain): RIP_$SERVER 0xE68AE0 `bne.s 0xE68B16` into the
+ /// second `if`'s whole `then` part, which starts with `addq.w
+-/// #1,RIP_$STATS+8`.  An address as a value (`pea`, `lea`, `movea.l
+-/// #sym`, TERM_$CONTROL 0xE66AE0) or a call target is no access.
++/// #1,RIP_$STATS+8`; and where the image reaches a unit's statics
++/// through a base register that dpc addresses absolutely (SAU5 SMD_$INIT
++/// 0xE36FC6 `bra.w 0xE3704A`, SAU6 MT_$SIO 0x7807D80E).  An address as a
++/// value (`pea`, `lea`, `movea.l #sym`, TERM_$CONTROL 0xE66AE0) or a call
++/// target is no access.
+ fn absolute_access(i: &Insn) -> bool {
+     !matches!(
+         i,
+@@ -182,17 +188,10 @@ fn absolute_access(i: &Insn) -> bool {
+ ///
+ /// A join's predecessors are the forward `bra`s to its label and the
+ /// arm falling through to it.  An arm merges into the falling-through
+-/// arm when their tails agree; otherwise, in MC68010 code, into another
+-/// arm as [`keeps`] decides, its order being the arms branching to the
+-/// innermost label of the join's run first, then textual order; in
++/// arm when their tails agree; otherwise, in MC68010 code, into the
++/// earliest arm before it whose tail agrees (TERM_$CONTROL 0xE66C24), in
+ /// MC68020 code into the latest arm after it (SCSI_$C90_INT 0x3C4A5B36).
+-fn merge_one(
+-    out: &mut Vec<Insn>,
+-    last: bool,
+-    back: bool,
+-    emptied: &mut Vec<u32>,
+-    fresh: &mut Vec<u32>,
+-) -> bool {
++fn merge_one(out: &mut Vec<Insn>, last: bool, back: bool, emptied: &mut Vec<u32>) -> bool {
+     let at: HashMap<u32, usize> = out
+         .iter()
+         .enumerate()
+@@ -209,29 +208,17 @@ fn merge_one(
+     // cvt_rec_uasc, sigp, help, fpat, lvolfs; the kernel's PARITY_$CHK_IO
+     // 0xE0B1A4 `bne.s` into the outer `else` part's `clr.w D0`, above).
+     // Each label maps to the first of its run.
+-    // `depth`: a label's place in its run, 0 for the first (the end of
+-    // the innermost `if`).
+     let mut canon: HashMap<u32, u32> = HashMap::new();
+-    let mut depth: HashMap<u32, usize> = HashMap::new();
+-    let mut run: Option<(u32, usize)> = None;
++    let mut run: Option<u32> = None;
+     for i in out.iter() {
+         match i {
+             Insn::Label(l) => {
+-                let (first, n) = run.map_or((*l, 0), |(f, n)| (f, n + 1));
+-                run = Some((first, n));
++                let first = *run.get_or_insert(*l);
+                 canon.insert(*l, first);
+-                depth.insert(*l, n);
+             }
+             _ => run = None,
+         }
+     }
+-    // An arm's place among a join's arms when none falls through, in
+-    // MC68010 code: the arm branching to the innermost label first, then
+-    // textual order ([`merge_one`]'s doc).
+-    let place = |k: usize| match &out[k] {
+-        Insn::Branch { label, .. } => (depth.get(label).copied().unwrap_or(0), k),
+-        _ => (0, k),
+-    };
+     // Each join's predecessors, in textual order: the index of a forward
+     // `bra` to one of its labels, or of its first label for the arm
+     // falling through (`true`).
+@@ -283,8 +270,13 @@ fn merge_one(
+                     partner = Some((ps[f].0, k));
+                 }
+             }
+-            if partner.is_none() && last {
+-                for q in (pi + 1..ps.len()).rev() {
++            if partner.is_none() {
++                let others: Vec<usize> = if last {
++                    (pi + 1..ps.len()).rev().collect()
++                } else {
++                    (0..pi).collect()
++                };
++                for q in others {
+                     if ps[q].1 {
+                         continue;
+                     }
+@@ -294,37 +286,9 @@ fn merge_one(
+                         break;
+                     }
+                 }
+-            } else if partner.is_none() {
+-                // The arms this one may merge into ([`keeps`]): first a
+-                // copy that stays (one that could not go without a branch
+-                // more, FILE_$LOCAL_LOCK_VERIFY 0xE608B6), then the others
+-                // in the order, except that of copies that could go the
+-                // last is taken (SIO_$K_SET_PARAM's four checks all branch
+-                // to the last one's store, 0xE682D4).
+-                let mut best: Option<((bool, isize, usize), usize, usize)> = None;
+-                for q in 0..ps.len() {
+-                    if q == pi || ps[q].1 {
+-                        continue;
+-                    }
+-                    let (qend, k) = (ps[q].0, common_suffix(out, pend, ps[q].0));
+-                    if k == 0 || !keeps(out, fresh, pend, qend, k, place(qend) < place(pend)) {
+-                        continue;
+-                    }
+-                    let (d, n) = place(qend);
+-                    let goes = whole(out, fresh, qend, k) && droppable(out, fresh, qend, k);
+-                    let key = if goes {
+-                        (true, -(n as isize), 0)
+-                    } else {
+-                        (false, d as isize, n)
+-                    };
+-                    if best.as_ref().is_none_or(|b| key < b.0) {
+-                        best = Some((key, qend, k));
+-                    }
+-                }
+-                partner = best.map(|(_, qend, k)| (qend, k));
+             }
+             if let Some((rend, k)) = partner {
+-                apply(out, pend, rend, k, emptied, fresh, !last);
++                apply(out, pend, rend, k, emptied);
+                 return true;
+             }
+         }
+@@ -332,99 +296,16 @@ fn merge_one(
+     false
+ }
+ 
+-/// The index of the instruction before `s`, past the labels this pass
+-/// made (`fresh`: the arm is still entered as before it).
+-fn before(out: &[Insn], fresh: &[u32], s: usize) -> Option<usize> {
+-    (0..s)
+-        .rev()
+-        .find(|&i| !matches!(out[i], Insn::Label(l) if fresh.contains(&l)))
+-}
+-
+-/// Whether the arm ending at `end` is nothing but its `k`-instruction
+-/// tail: entered after a branch, or at a label that nothing falls into.
+-fn whole(out: &[Insn], fresh: &[u32], end: usize, k: usize) -> bool {
+-    before(out, fresh, end - k)
+-        .is_none_or(|i| !straight(&out[i]) && !mid(out, fresh, end, k))
+-}
+-
+-/// Whether the `k`-instruction tail before `end` starts at a join inside
+-/// its arm: a label that the arm's code before it falls into.
+-fn mid(out: &[Insn], fresh: &[u32], end: usize, k: usize) -> bool {
+-    before(out, fresh, end - k).is_some_and(|i| {
+-        matches!(out[i], Insn::Label(_)) && before(out, fresh, i).is_some_and(|j| straight(&out[j]))
+-    })
+-}
+-
+-/// MC68010, no arm falling through: whether the arm ending at `a` merges
+-/// into the one ending at `b` (`b` keeps the copy of their `k`-instruction
+-/// tail).  `ahead`: `b` comes first in [`merge_one`]'s order.
+-///
+-/// - A copy that starts at a join inside its arm is kept (ACL_$COPY
+-///   0xE49520 `beq.s 0xE494F8`, the later arm, nothing but the call, into
+-///   the earlier arm's copy after its inner `if`'s join);
+-/// - of two arms that are nothing but the tail, one that can go without
+-///   a branch more goes ([`droppable`]; the choice of the copy it goes
+-///   into is [`merge_one`]'s: SIO_$K_SET_PARAM 0xE68258 `bhi.s
+-///   0xE682D4`, RIP_$SERVER 0xE68AE0 `bne.s 0xE68B16`, VTOC_$GET_NAME_
+-///   DIRS 0xE39410 `beq.s 0xE39454`, PBU2_$ASSOC SAU3 0xE58C28 `bne.s
+-///   0xE58C50`, the earlier going into the later);
+-/// - else the order: the arm branching to the innermost label of the
+-///   join's run keeps the copy (DMA_$CHECK 0xE0A436 `bra.s 0xE0A43E`,
+-///   the outer arm into the inner one that is nothing but the tail;
+-///   DISK_INTERRUPT 0xE0AAE2, PROC2_$DEBUG 0xE4168A, NET_$FIND_HANDLER
+-///   0xE5A15C), and of arms to one label the first (TERM_$CONTROL
+-///   0xE66C24 `moveq #2,D0; bra.s 0xE66C10`; TTY_$I_RCV's `case` table
+-///   0xE1B9C0, two entries to 0xE1BB32 inside an earlier arm, the arm
+-///   that was nothing but its tail gone).
+-fn keeps(out: &[Insn], fresh: &[u32], a: usize, b: usize, k: usize, ahead: bool) -> bool {
+-    let (ma, mb) = (mid(out, fresh, a, k), mid(out, fresh, b, k));
+-    if ma != mb {
+-        mb
+-    } else if whole(out, fresh, a, k) && whole(out, fresh, b, k) {
+-        droppable(out, fresh, a, k)
+-    } else {
+-        ahead
+-    }
+-}
+-
+-/// Whether the arm ending at `end`, nothing but its `k`-instruction tail,
+-/// can go without a branch more: entered at a label, or after a
+-/// conditional branch to the code right after it, which then inverts
+-/// ([`invert_over_bra`]).  Not so FILE_$LOCAL_LOCK_VERIFY 0xE6086A
+-/// `clr.l (A3); bra.s`, after `beq.s 0xE608D2` to the test of the loop
+-/// that follows: it keeps the copy and the two arms in the loop branch
+-/// back to it (0xE608B6, 0xE608CC `beq.s 0xE6086A`).
+-fn droppable(out: &[Insn], fresh: &[u32], end: usize, k: usize) -> bool {
+-    match before(out, fresh, end - k).map(|i| &out[i]) {
+-        Some(Insn::Label(_)) => true,
+-        Some(Insn::Branch { cond, label, .. }) => {
+-            *cond != Cond::T && matches!(out.get(end + 1), Some(Insn::Label(l)) if l == label)
+-        }
+-        _ => false,
+-    }
+-}
+-
+ /// Replace the `k` instructions before `pend` and the `bra` at `pend`
+ /// by a `bra` to the `k` instructions before `rend`.  `emptied`: the
+-/// labels of arms left as a lone `bra` ([`invert_over_bra`]); `fresh`:
+-/// the labels this pass made, which go with their copy when
+-/// `drop_fresh`.
+-fn apply(
+-    out: &mut Vec<Insn>,
+-    pend: usize,
+-    rend: usize,
+-    k: usize,
+-    emptied: &mut Vec<u32>,
+-    fresh: &mut Vec<u32>,
+-    drop_fresh: bool,
+-) {
++/// labels of arms left as a lone `bra` ([`invert_over_bra`]).
++fn apply(out: &mut Vec<Insn>, pend: usize, rend: usize, k: usize, emptied: &mut Vec<u32>) {
+     let mut target = rend - k;
+     let mut inserted = false;
+     let label = match target.checked_sub(1).map(|t| &out[t]) {
+         Some(Insn::Label(l)) => *l,
+         _ => {
+             let l = fresh_label(out);
+-            fresh.push(l);
+             out.insert(target, Insn::Label(l));
+             target += 1;
+             inserted = true;
+@@ -441,18 +322,6 @@ fn apply(
+         back: end > target,
+     };
+     out.splice(start..=end, [bra]);
+-    // A copy this pass made that goes (MC68010, [`keeps`]): the arms
+-    // branching to it go to the kept one, and its label goes (the arm is
+-    // entered as before, [`droppable`]).
+-    let mut start = start;
+-    while let Some(Insn::Label(l)) = start.checked_sub(1).map(|t| out[t].clone()) {
+-        if !drop_fresh || l == label || !fresh.contains(&l) {
+-            break;
+-        }
+-        retarget(out, l, label);
+-        out.remove(start - 1);
+-        start -= 1;
+-    }
+     // An arm that was nothing but the tail, entered by falling through
+     // its condition's branch over it: that branch inverts
+     // ([`invert_over_bra`]).
+diff --git a/crates/dpc-m68k/tests/control.rs b/crates/dpc-m68k/tests/control.rs
+index 8eb7ff0..a09d09e 100644
+--- a/crates/dpc-m68k/tests/control.rs
++++ b/crates/dpc-m68k/tests/control.rs
+@@ -1672,31 +1672,6 @@ end;",
+     assert_eq!(loads, 2, "{b:?}");
+ }
+ 
+-/// The end of an `else if` chain with no arm falling through to it: the
+-/// inner arm keeps the shared copy and the outer arm branches forward to
+-/// it (DMA_$CHECK 0xE0A436 `bra.s 0xE0A43E`, PROC2_$DEBUG 0xE4168A,
+-/// NET_$FIND_HANDLER 0xE5A15C; bead domain-pascal-4t5e).
+-#[test]
+-fn inner_arm_keeps_the_shared_copy() {
+-    let b = body(
+-        "type lp = ^integer32;
+-procedure t(p: lp; k: integer); internal;
+-begin
+-  if k = 1 then begin w := 5; p^ := 16#8001D end
+-  else if k = 2 then p^ := 16#8001D
+-  else p^ := 0;
+-end;",
+-    );
+-    let at = |s: &str| b.iter().position(|l| l == s).unwrap_or_else(|| panic!("{s}: {b:?}"));
+-    let store = at("move.l\t#0x8001d,(%a0)");
+-    assert_eq!(b.iter().filter(|l| l.contains("#0x8001d")).count(), 1, "{b:?}");
+-    // The outer arm's `bra` is before the copy, which follows the inner
+-    // test.
+-    let w = at("move.w\t#5,(W).l");
+-    assert!(b[w + 1].starts_with("bra.s\t") && b[w + 1].ends_with('f'), "{b:?}");
+-    assert!(b[store - 2].starts_with("bne.s"), "{b:?}");
+-}
+-
+ /// A `goto` from a program's routine to a label of the program body
+ /// (codegen-patterns 6, "A `goto` to the program body"; ../source
+ /// evidence/com/siotf: wait_ack's `goto LEAVE`): the routines on the call
+diff --git a/tests/golden/control/cross_jump.pas b/tests/golden/control/cross_jump.pas
+index 94a8b43..cb7ce70 100644
+--- a/tests/golden/control/cross_jump.pas
++++ b/tests/golden/control/cross_jump.pas
+@@ -8,8 +8,7 @@
+   later arms branch back (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s
+   0xE66C10'), MC68020 code the last's (golden m68020/cross_jump).  An
+   arm that is nothing but the tail goes, its branches retargeted (LOG_$ADD
+-  0xE176C8 `beq.s 0xE176D2'); of two such arms the later keeps the copy
+-  (RIP_$SERVER 0xE68AE0 `bne.s 0xE68B16': p_$arms's arms 2 and 3). }
++  0xE176C8 `beq.s 0xE176D2'). }
+ module cross_jump;
+ type
+   rec_t = record a: integer32; b: integer; end;
+diff --git a/tests/golden/control/cross_jump.s b/tests/golden/control/cross_jump.s
+index df19777..5f0c440 100644
+--- a/tests/golden/control/cross_jump.s
++++ b/tests/golden/control/cross_jump.s
+@@ -36,14 +36,14 @@ move.w (%a1),%d0
+ cmpi.w #1,%d0
+ beq.s 2f
+ cmpi.w #2,%d0
+-beq.s 4f
++beq.s 3f
+ cmpi.w #3,%d0
+-beq.s 4f
++beq.s 3f
+ bra.s 5f
+ 2:
+ moveq #0xa,%d0
+ bra.s 1f
+-4:
++3:
+ movea.l (%a0),%a0
+ move.w #5,(4,%a0)
+ moveq #0x14,%d0
+diff --git a/tests/golden/control/if_else.s b/tests/golden/control/if_else.s
+index 26e7781..c348089 100644
+--- a/tests/golden/control/if_else.s
++++ b/tests/golden/control/if_else.s
+@@ -5,7 +5,10 @@ move.w (8,%fp),%d0
+ move.w (0xa,%fp),%d1
+ movea.l (0xc,%fp),%a0
+ tst.l (0x14,%a5)
+-beq.s 9f
++bne.s 1f
++9:
++clr.w (%a0)
++bra.s 2f
+ 1:
+ move.w #0x400,(%a0)
+ cmpi.w #0x400,%d1
+@@ -22,10 +25,7 @@ move.w #5,(%a0)
+ cmpi.w #0x400,%d0
+ bls.s 6f
+ cmpi.w #0x400,%d1
+-bls.s 7f
+-9:
+-clr.w (%a0)
+-bra.s 8f
++bhi.s 9b
+ 7:
+ move.w #1,(%a0)
+ 8:
+diff --git a/tests/golden/control/in_range_subrange.pas b/tests/golden/control/in_range_subrange.pas
+index 7fcc5d0..83e2ddd 100644
+--- a/tests/golden/control/in_range_subrange.pas
++++ b/tests/golden/control/in_range_subrange.pas
+@@ -7,9 +7,8 @@
+   subq.l #0x1,D1; cmpi.l #0x2,D1; bhi' (0xE68278..0xE68286).  The
+   checks' error stores are one copy, each check's `bhi.s 0xE682D4'
+   going straight to it (cross-jumping, codegen-patterns 7.1 "Identical
+-  ends", bead domain-pascal-k1da): the outer check's `then' part,
+-  nothing but the store, goes and its test branches forward to the inner
+-  check's copy, as 0xE68258 does. }
++  ends", bead domain-pascal-k1da): here the inner check's store is the
++  outer's, `bhi.s 4b'. }
+ module in_range_subrange;
+ type
+   stop_bit_t = 1..3;
+diff --git a/tests/golden/control/in_range_subrange.s b/tests/golden/control/in_range_subrange.s
+index 72a1fb9..8e5758a 100644
+--- a/tests/golden/control/in_range_subrange.s
++++ b/tests/golden/control/in_range_subrange.s
+@@ -8,16 +8,16 @@ movea.l (8,%fp),%a0
+ movea.l (0xc,%fp),%a1
+ clr.l (%a1)
+ cmpi.w #3,(0x14,%a0)
+-bhi.s 4f
++bls.s 1f
++4:
++move.l #0x360002,(%a1)
++bra.s 2f
+ 1:
+ clr.l %d0
+ move.w (0x12,%a0),%d0
+ subq.l #1,%d0
+ cmpi.l #2,%d0
+-bls.s 3f
+-4:
+-move.l #0x360002,(%a1)
+-bra.s 2f
++bhi.s 4b
+ 3:
+ move.w (0x14,%a0),(%a5)
+ 2:
+diff --git a/tests/golden/results/pointer_slot.s b/tests/golden/results/pointer_slot.s
+index e2de67a..74468e0 100644
+--- a/tests/golden/results/pointer_slot.s
++++ b/tests/golden/results/pointer_slot.s
+@@ -48,7 +48,9 @@ lsl.w #2,%d1
+ tst.l (0,%a5,%d1.w)
+ bne.s 1f
+ move.l #0x2b0003,(%a0)
+-bra.s 5f
++5:
++clr.l (-4,%fp)
++bra.s 2f
+ 1:
+ move.w %d0,%d1
+ lsl.w #2,%d1
+@@ -56,9 +58,7 @@ movea.l (0,%a5,%d1.w),%a1
+ tst.l (0x2c,%a1)
+ bne.s 3f
+ move.l #0x11001d,(%a0)
+-5:
+-clr.l (-4,%fp)
+-bra.s 4f
++bra.s 5b
+ 3:
+ clr.l (%a0)
+ move.w %d0,%d1
+@@ -91,16 +91,16 @@ move.l (0,%a5,%d1.w),(-4,%fp)
+ tst.l (-4,%fp)
+ bne.s 1f
+ moveq #1,%d0
+-bra.s 5f
++5:
++move.l %d0,(%a0)
++clr.l (-8,%fp)
++bra.s 2f
+ 1:
+ movea.l (-4,%fp),%a1
+ tst.l (0x2c,%a1)
+ bne.s 3f
+ moveq #2,%d0
+-5:
+-move.l %d0,(%a0)
+-clr.l (-8,%fp)
+-bra.s 4f
++bra.s 5b
+ 3:
+ move.l (-4,%fp),(-8,%fp)
+ 4:
+diff --git a/tests/snapshots/exec/array_fn_result.s b/tests/snapshots/exec/array_fn_result.s
+index 5e8cfb9..7f050f1 100644
+--- a/tests/snapshots/exec/array_fn_result.s
++++ b/tests/snapshots/exec/array_fn_result.s
+@@ -21,7 +21,9 @@ ble.s 4f
+ clr.w %d2
+ move.b (-1,%a0,%d1.w),%d2
+ subi.w #0x20,%d2
+-bra.s 11f
++11:
++move.b %d2,(-0x11,%fp,%d1.w)
++bra.s 6f
+ 4:
+ clr.w %d2
+ moveq #0x5f,%d3
+@@ -36,9 +38,7 @@ ble.s 7f
+ clr.w %d2
+ move.b (-1,%a0,%d1.w),%d2
+ addi.w #0x20,%d2
+-11:
+-move.b %d2,(-0x11,%fp,%d1.w)
+-bra.s 9f
++bra.s 11b
+ 7:
+ move.b (-1,%a0,%d1.w),(-0x11,%fp,%d1.w)
+ 9:
+diff --git a/tests/snapshots/exec/pointer_slot_paths.s b/tests/snapshots/exec/pointer_slot_paths.s
+index 476798f..f9e1f2f 100644
+--- a/tests/snapshots/exec/pointer_slot_paths.s
++++ b/tests/snapshots/exec/pointer_slot_paths.s
+@@ -81,7 +81,10 @@ lsl.w #2,%d1
+ tst.l (0x28,%a5,%d1.w)
+ bne.s 1f
+ moveq #1,%d0
+-bra.s 5f
++5:
++move.l %d0,(%a0)
++clr.l (-4,%fp)
++bra.s 2f
+ 1:
+ move.w %d0,%d1
+ lsl.w #2,%d1
+@@ -89,10 +92,7 @@ movea.l (0x28,%a5,%d1.w),%a1
+ tst.l (4,%a1)
+ bne.s 3f
+ moveq #2,%d0
+-5:
+-move.l %d0,(%a0)
+-clr.l (-4,%fp)
+-bra.s 4f
++bra.s 5b
+ 3:
+ clr.l (%a0)
+ move.w %d0,%d1
+diff --git a/tests/snapshots/exec/pointer_slot_paths2.s b/tests/snapshots/exec/pointer_slot_paths2.s
+index 1975bea..a0e13ce 100644
+--- a/tests/snapshots/exec/pointer_slot_paths2.s
++++ b/tests/snapshots/exec/pointer_slot_paths2.s
+@@ -279,15 +279,15 @@ movea.l (0x1c,%a5,%d1.w),%a0
+ cmpa.w #0,%a0
+ bne.s 1f
+ moveq #1,%d0
+-bra.s 5f
++5:
++move.l %d0,(0x60,%a5)
++clr.l (-8,%fp)
++bra.s 2f
+ 1:
+ tst.l (4,%a0)
+ bne.s 3f
+ moveq #2,%d0
+-5:
+-move.l %d0,(0x60,%a5)
+-clr.l (-8,%fp)
+-bra.s 4f
++bra.s 5b
+ 3:
+ move.l (4,%a0),(-8,%fp)
+ 4:
+diff --git a/tests/snapshots/exec/stepped_offset.s b/tests/snapshots/exec/stepped_offset.s
+index 892ca1b..382e05c 100644
+--- a/tests/snapshots/exec/stepped_offset.s
++++ b/tests/snapshots/exec/stepped_offset.s
+@@ -58,16 +58,16 @@ addq.l #8,%a2
+ .balignw 4,0x2048
+ 2:
+ cmpi.w #2,(0x18,%a2)
+-beq.s 8f
+-4:
+-cmpi.w #4,(0x18,%a2)
+-bne.s 6f
++bne.s 4f
+ 8:
+ subq.l #2,%sp
+ move.w (0x18,%a2),-(%sp)
+ jsr (EXEC_$LOGV_W).l
+ addq.w #4,%sp
+-bra.s 7f
++bra.s 5f
++4:
++cmpi.w #4,(0x18,%a2)
++beq.s 8b
+ 6:
+ jsr (EXEC_$CLOBBER).l
+ 7:

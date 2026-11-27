@@ -149,3 +149,91 @@ the tail, counts as "nothing but the tail". `droppable()` is then false for it,
 `keeps()` is false in both directions, and the tail is never merged (PROC2_$WAIT).
 There the image does not merge either, so the result is right for the wrong
 reason. Elsewhere it may suppress a merge the image makes.
+
+## The narrowed variant, compared with ceb7961
+
+**The variant.** Rule 1 (an absolute access ends a tail, on all CPUs) is kept.
+On the MC68010 kernel, the pre-ceb7961 arm choice comes back: the first arm keeps
+the copy. MC68020 code and programs keep the last arm's copy, as before.
+
+- The patch is `docs/notes/crossjump-4t5e-narrowed.patch`, against ceb7961. It
+  carries 05e2a32's crossjump.rs with `absolute_access` added, the goldens and
+  exec snapshots ceb7961 re-blessed for the arm choice back at their 05e2a32
+  text (m68020/case_table, a rule-1 golden, stays as ceb7961 has it), and the
+  test `inner_arm_keeps_the_shared_copy` removed.
+- **Gates on the variant, all pass.**
+  - `cargo test -q`: OK.
+  - `make test`: OK (snapshot 394 checked, 0 failed).
+  - `make conform`: 149 OK.
+  - srcsurvey baseline 7b4060af6eb0: 0 differences, 0 regressions.
+
+**How it was measured.** pascal_progress surveys of the tmp/sau8src tree, with
+the hand-assembly build skipped, which does not affect routine similarity. A
+control survey with ceb7961's dpc reproduces ../source's kp_new survey row for
+row on all eight SAUs. The one exception is SAU7 WIN7_$DINIT, which differs
+between the two source trees (win.pas), not between the compilers.
+
+Survey rows that changed, against 360f2e5's survey (kp_old):
+
+| SAU | ceb7961: up / down, mean sim | narrowed: up / down, mean sim | old mean |
+|---|---|---|---|
+| sau2 | 88 / 27, 0.75399 | 3 / 3, 0.75248 | 0.75241 |
+| sau3 | 90 / 29, 0.74879 | 4 / 3, 0.74734 | 0.74726 |
+| sau4 | 93 / 25, 0.74330 | 4 / 2, 0.74181 | 0.74173 |
+| sau5 | 91 / 29, 0.74695 | 5 / 4, 0.74549 | 0.74542 |
+| sau6 | 6 / 4, 0.74250 | 6 / 4, 0.74250 | 0.74243 |
+| sau7 | 5 / 3, 0.73360 | 5 / 4*, 0.73360 | 0.73354 |
+| sau8 | 4 / 2, 0.73877 | 4 / 2, 0.73877 | 0.73870 |
+| sau9 | 4 / 2, 0.74198 | 4 / 2, 0.74198 | 0.74191 |
+
+(*) The extra SAU7 down is WIN7_$DINIT, the source-tree difference.
+
+Exact matches on SAU2-5: ceb7961 has one more `same` routine than old per SAU
+(SAU2: TONE_$ENABLE); the narrowed variant has old's count.
+
+**The drops under the narrowed variant** (sau2-5 unless noted):
+- NET_IO_$CREATE_PORT, A (also sau6-9)
+- PARITY_$CHK, A (sau2, 3, 5)
+- RIP_$SERVER, B: rule 1 at 0xE68AE0 (also sau6-9)
+- SMD_$INIT (sau5, sau6), B: rule 1
+- MT_$SIO (sau6), B: rule 1
+- DMA_$FREE_ASID (sau7), C
+
+Every B row that came from the arm choice disappears: ASKNODE_$INTERNET_INFO,
+AST_$TRUNCATE, EC2_$WAIT, FILE_$PRIV_CREATE, FIM_$BUILD_DF, OS_DISK_PROC and
+XNS_IDP_$OS_DEMUX. So do all the A, N and C rows that came from it, including
+DISK_$UNASSIGN_ALL (back to 1.0 same-pcrel) and MSG_$SAR (back to 0.9867). No new
+B row appears.
+
+**Named fixes.**
+
+| Fix | ceb7961 | narrowed |
+|---|---|---|
+| TERM_$GET_REAL_LINE: both copies, 88 bytes, sim 0.653 -> 0.7255 | kept | kept |
+| SAU6 PEB_$INIT: 328 bytes, sim 0.973 -> 0.9894 | kept | kept |
+| RIP_$SEND_UPDATES (srcsurvey) | kept | kept, 0 regressions |
+| LOCATE_SERVER: sim 0.886 -> 0.950 | kept | **lost** (0.8861, 136 bytes) |
+
+**What is lost, and why.** The gains ceb7961's arm choice brought are lost too.
+Narrowed vs ceb7961 on SAU2: 24 routines higher, 86 lower; SAU3-5 are similar.
+Examples on SAU2:
+- FILE_$GET_ATTRIBUTES 0.8496 -> 0.7281
+- MAC_$CLOSE 0.9783 -> 0.8478
+- VTOC_$GET_NAME_DIRS 0.869 -> 0.7857
+- DMA_$CHECK 0.8614 -> 0.802
+- AST_$MSTE_ACTIVATE_AND_WIRE 0.7333 -> 0.6444
+- FILE_$OLD_AP 1.0 same-pcrel -> 0.9855
+- TONE_$ENABLE same -> same-placement
+- LOCATE_SERVER 0.95 -> 0.886
+
+Almost all of ceb7961's rise in mean similarity comes from the arm choice:
++0.0016 per MC68010 SAU, against +0.00007 for rule 1 alone.
+
+The "6 against vs 5 in favour" count above covers only the sites I looked at in
+the drop list. Measured over the whole survey, the arm choice is better than
+the first-arm rule in 86 routines and worse in 24 (SAU2).
+
+**Verdict against the lead's bar.** The narrowed variant has far fewer drops (2-4
+per SAU against 25-29), but it does not keep the LOCATE_SERVER fix, and it gives
+up most of ceb7961's improvement. So it was not committed. The patch is kept for
+the orchestrator's choice.
