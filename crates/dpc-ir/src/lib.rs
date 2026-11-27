@@ -100,11 +100,11 @@ pub struct Module {
     /// from the base of data section [`Self::extern_cells_section`].
     pub extern_cells: Vec<String>,
     pub extern_cells_section: String,
-    /// A position-independent unit's region below the base of
-    /// [`Self::extern_cells_section`] (`--pic`; `lower/pic.rs`): its entry
-    /// stubs and cells in allocation order, the first nearest A5; empty
-    /// otherwise (then [`Self::extern_cells`] is the region).
-    pub pic_region: Vec<RegionItem>,
+    /// A position-independent unit's regions, one per data section below
+    /// its base (`--pic`; `lower/pic.rs`): the entry stubs and cells in
+    /// allocation order, the first nearest the base; empty otherwise (then
+    /// [`Self::extern_cells`] is the region).
+    pub pic_regions: Vec<(String, Vec<RegionItem>)>,
 }
 
 /// One item of the region, in allocation order (the first nearest A5).

@@ -3697,7 +3697,16 @@ variables.  Each module's static data is a data segment, addressed off
     per called routine not of the unit in first-call (statement) order
     (87 Pascal units; `lower/pic.rs`).  The stubs: an exported routine's
     `lea <A5>.l,A0; jmp code.l; 0`, an internal one's `jmp code.l` and
-    ten zero bytes.  Not done yet: the routine's symbol at its stub (the
+    ten zero bytes.  A unit with several data sections has a region per
+    section below its own base: a routine's stub and the cells it uses in
+    its own section's region, a call into another section through a
+    cell of the caller's region, the callee's `lea`-form stub switching
+    A5 (pmlib ev: its release section's region 0x32934..0x32964, cells
+    for main-section routines whose stubs are `lea`-form though
+    internal, and its own extern cells).  A routine whose address is
+    taken, or called from another code section, has a `lea`-form stub
+    (new_dispose, pasio, pbu; pmlib loader, pm).  Not done yet: the
+    routine's symbol at its stub (the
     image's; dpc keeps it at the code), the unit's own variables beyond
     A5+32767 and the initialisers' references through cells, cells
     hoisted out of loops.

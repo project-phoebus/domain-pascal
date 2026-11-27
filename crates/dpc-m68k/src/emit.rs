@@ -556,13 +556,13 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                 &mut a5_cells,
                 &a5_ok,
                 &|sect: &str| {
-                    if sect != module.extern_cells_section {
-                        0
-                    } else if !module.pic_region.is_empty() {
-                        // The region's bytes, in longwords (`--pic`).
-                        module.pic_region.iter().map(|i| i.size()).sum::<i32>() / 4
-                    } else {
+                    // The section's region's bytes, in longwords (`--pic`).
+                    if let Some((_, items)) = module.pic_regions.iter().find(|(s, _)| s == sect) {
+                        items.iter().map(|i| i.size()).sum::<i32>() / 4
+                    } else if sect == module.extern_cells_section {
                         module.extern_cells.len() as i32
+                    } else {
+                        0
                     }
                 },
             ) {
@@ -606,12 +606,16 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             .iter()
             .any(|(s, _)| s.eq_ignore_ascii_case(&data.section))
         {
-            let (externs, region): (&[String], &[dpc_ir::RegionItem]) =
-                if data.section == module.extern_cells_section {
-                    (&module.extern_cells, &module.pic_region)
-                } else {
-                    (&[], &[])
-                };
+            let externs: &[String] = if data.section == module.extern_cells_section {
+                &module.extern_cells
+            } else {
+                &[]
+            };
+            let region: &[dpc_ir::RegionItem] = module
+                .pic_regions
+                .iter()
+                .find(|(s, _)| *s == data.section)
+                .map_or(&[], |(_, items)| items.as_slice());
             out.push_str(&data_area(
                 &module.name,
                 data,

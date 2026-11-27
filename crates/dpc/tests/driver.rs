@@ -5001,4 +5001,11 @@ end;
     assert!(lines[t..].iter().take(8).any(|l| l.starts_with("move.l\t(-") && l.ends_with(",%a5),(4,%a5)")), "{asm}");
     assert!(lines.iter().any(|l| l.starts_with(".short\t0x41f9\t| entry stub of WORKER")), "{asm}");
     assert!(lines.iter().any(|l| l.starts_with(".short\t0x41f9\t| entry stub of HANDLER")), "{asm}");
+    // A region per data section (pmlib ev): OTHER, in other_data, calls
+    // WORKER through a cell of its own section's region, with its own A5.
+    let o = lines.iter().position(|l| *l == "OTHER:").unwrap();
+    let j = o + lines[o..].iter().position(|l| *l == "jsr\t(%a0)").unwrap();
+    assert!(lines[j - 1].starts_with("movea.l\t(-") && lines[j - 1].ends_with(",%a5),%a0"), "{asm}");
+    let d = lines.iter().position(|l| l.contains(".moddata.PIC5.OTHER_DATA")).unwrap();
+    assert!(lines[d..].iter().any(|l| l.starts_with(".long\tWORKER\t| cell")), "{asm}");
 }

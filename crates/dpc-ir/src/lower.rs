@@ -102,16 +102,27 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         lower_family(program, id, &mut functions, &mut errors);
     }
     let extern_cells = EXTERN_CELLS.with(|c| c.take());
-    let pic_region = PIC_REGION.with(|r| r.take()).map(|r| r.items).unwrap_or_default();
-    if (!extern_cells.is_empty() || !pic_region.is_empty())
-        && !data.iter().any(|a| a.section == program.data_section)
-    {
+    let pic_regions: Vec<(String, Vec<crate::RegionItem>)> = PIC_REGION
+        .with(|r| r.take())
+        .map(|r| r.sections.into_iter().map(|(s, r)| (s, r.items)).collect())
+        .unwrap_or_default();
+    if !extern_cells.is_empty() && !data.iter().any(|a| a.section == program.data_section) {
         data.push(DataArea {
             section: program.data_section.clone(),
             size: 0,
             globals: Vec::new(),
             init: Vec::new(),
         });
+    }
+    for (section, items) in &pic_regions {
+        if !items.is_empty() && !data.iter().any(|a| a.section == *section) {
+            data.push(DataArea {
+                section: section.clone(),
+                size: 0,
+                globals: Vec::new(),
+                init: Vec::new(),
+            });
+        }
     }
     set_body_statics(program, &mut functions);
     let abnormal: std::collections::HashSet<String> = program
@@ -157,7 +168,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             nosave_callees,
             extern_cells,
             extern_cells_section: program.data_section.clone(),
-            pic_region,
+            pic_regions,
         })
     } else {
         Err(errors)
@@ -2194,7 +2205,7 @@ fn lower_routine_in_context(
         .unwrap_or_else(|d| errors.push(d));
     }
     let frame_size = assign_temps(&mut body, frame, &result_temps, fresh);
-    set_call_sections(p, &r.code_section, &mut body);
+    set_call_sections(p, &r.code_section, &r.data_section, &mut body);
     if hidden && r.parent.is_some() {
         let mut up = Vec::new();
         let mut calls = Vec::new();
@@ -2349,7 +2360,7 @@ fn real_result(p: &Program, r: &Routine) -> Option<u32> {
 /// 1.6, 11; PROC1_$INIT 0xE2F9EC, AST_$ACTIVATE_ASTE_CANNED 0xE2F350).
 /// Statement calls and calls in expressions alike (bead
 /// domain-pascal-86o).
-fn set_call_sections(p: &Program, caller_section: &str, body: &mut [Stmt]) {
+fn set_call_sections(p: &Program, caller_section: &str, caller_data: &str, body: &mut [Stmt]) {
     for s in body.iter_mut() {
         stmt_calls_mut(s, &mut |c| {
             if let Callee::Local(sym) = &c.callee {
@@ -2362,8 +2373,17 @@ fn set_call_sections(p: &Program, caller_section: &str, body: &mut [Stmt]) {
                 if other {
                     // Position-independent: through the routine's cell
                     // (`lower/pic.rs`; its stub the `lea` form).
-                    c.callee = match pic_routine_cell(p, sym) {
-                        Some(cell) => Callee::Pointer(Box::new(cell)),
+                    // The cell of the caller's own data section's region.
+                    let cell = p.pic.then(|| {
+                        PIC_REGION.with(|r| {
+                            r.borrow_mut().as_mut().map(|r| r.get_mut(caller_data).cell(sym))
+                        })
+                    });
+                    c.callee = match cell.flatten() {
+                        Some(o) => Callee::Pointer(Box::new(Expr::Load {
+                            addr: Addr::Static(o),
+                            ty: ptr_scalar(p),
+                        })),
                         None => Callee::Section(sym.clone()),
                     };
                 }
@@ -13038,7 +13058,7 @@ thread_local! {
     /// ([`extern_cell`], [`Module::extern_cells`]).
     /// The region of a position-independent unit being lowered
     /// (`lower/pic.rs`), whose cells [`extern_cell`] gives.
-    static PIC_REGION: std::cell::RefCell<Option<pic::Region>> = const { std::cell::RefCell::new(None) };
+    static PIC_REGION: std::cell::RefCell<Option<pic::Regions>> = const { std::cell::RefCell::new(None) };
     static EXTERN_CELLS: std::cell::RefCell<Vec<String>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -13056,7 +13076,7 @@ thread_local! {
 fn extern_cell(symbol: &str) -> Addr {
     // A position-independent unit: the cell's place in the region
     // (`lower/pic.rs`).
-    if let Some(o) = PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.cell(symbol))) {
+    if let Some(o) = pic_cell_offset(symbol) {
         return Addr::Indirect {
             base: Box::new(Expr::Load {
                 addr: Addr::Static(o),
@@ -13095,6 +13115,22 @@ fn extern_cell(symbol: &str) -> Addr {
 /// ([`extern_cell`]; codegen-patterns 4, "Main programs"; only a routine
 /// with the unit's data base has the cells), else its symbol.
 fn extern_addr(p: &Program, symbol: &str) -> Addr {
+    // Position-independent: every data section has its own region, so the
+    // cell is the current section's (`lower/pic.rs`).
+    if p.pic {
+        if let Some(o) = pic_cell_offset(symbol) {
+            return Addr::Indirect {
+                base: Box::new(Expr::Load {
+                    addr: Addr::Static(o),
+                    ty: Scalar {
+                        pointer: true,
+                        ..Scalar::unsigned(Width::Long)
+                    },
+                }),
+                offset: 0,
+            };
+        }
+    }
     let own = DATA_SECTION.with(|d| d.borrow().as_deref() == Some(&p.data_section));
     if (p.is_program || p.module_extern_cells) && own && p.extern_cells {
         return extern_cell(symbol);
@@ -13108,13 +13144,24 @@ fn extern_addr(p: &Program, symbol: &str) -> Addr {
 /// The offset of `symbol`'s cell in the region of the position-independent
 /// unit being lowered (`lower/pic.rs`), `None` outside one.
 fn pic_cell_offset(symbol: &str) -> Option<i32> {
-    PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.cell(symbol)))
+    let section = pic_section();
+    PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.get_mut(&section).cell(symbol)))
+}
+
+/// The data section whose region the routine being lowered uses: its own.
+fn pic_section() -> String {
+    DATA_SECTION.with(|d| d.borrow().clone()).unwrap_or_default()
 }
 
 /// Whether the region of the position-independent unit being lowered has
 /// a cell for `symbol` already (the region pass gave it one).
 fn pic_region_has(symbol: &str) -> bool {
-    PIC_REGION.with(|r| r.borrow().as_ref().is_some_and(|r| r.cells.contains_key(symbol)))
+    let section = pic_section();
+    PIC_REGION.with(|r| {
+        r.borrow()
+            .as_ref()
+            .is_some_and(|r| r.get(&section).is_some_and(|g| g.cells.contains_key(symbol)))
+    })
 }
 
 /// The load of routine `symbol`'s cell below the data base in a
@@ -13124,10 +13171,11 @@ fn pic_routine_cell(p: &Program, symbol: &str) -> Option<Expr> {
     if !p.pic {
         return None;
     }
-    match extern_addr(p, symbol) {
-        Addr::Indirect { base, offset: 0 } => Some(*base),
-        _ => None,
-    }
+    // The cell of the region of the routine's own data section.
+    pic_cell_offset(symbol).map(|o| Expr::Load {
+        addr: Addr::Static(o),
+        ty: ptr_scalar(p),
+    })
 }
 
 fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
@@ -13208,7 +13256,9 @@ fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
             // through its cell (`lower/pic.rs`; send_alarm A5-84).
             if own && p.pic && large_static(p, offset) {
                 if let Some(o) =
-                    PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.data_cell(offset)))
+                    PIC_REGION.with(|r| {
+                        r.borrow_mut().as_mut().map(|r| r.get_mut(section).data_cell(offset))
+                    })
                 {
                     return Ok(Addr::Indirect {
                         base: Box::new(Expr::Load {

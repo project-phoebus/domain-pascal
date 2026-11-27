@@ -13,28 +13,27 @@
 //! - pass B, after the whole unit, in the order of the statements' first
 //!   calls: one cell per called routine not of this unit.
 //!
-//! Not modelled yet: the unit's own variables beyond A5+32767 (their
-//! cells, send_alarm A5-84), the initialisers' references.
+//! A unit with several data sections has a region per section, below
+//! that section's base, the routines' stubs and cells in the region of
+//! their own data section; a call into another section goes through a
+//! cell of the caller's region, the callee's `lea`-form stub switching A5
+//! (Reported by ../source: pmlib ev, its release section's region
+//! 0x32934..0x32964 with cells for main-section routines and its own
+//! externs).
 
 use std::collections::HashMap;
 
 use crate::RegionItem;
 use dpc_sema::{Callee as SCallee, Expr as SExpr, ExprKind, Program, RoutineId, Stmt as SStmt, StmtKind, Storage};
 
-/// The region of a unit: its items and each cell's offset from A5.
+/// The region of one data section: its items and each cell's offset from
+/// the section's base.
 #[derive(Clone, Debug, Default)]
 pub struct Region {
     pub items: Vec<RegionItem>,
     pub cells: HashMap<String, i32>,
-    /// Bytes taken so far below A5.
+    /// Bytes taken so far below the base.
     pub bytes: i32,
-    /// The code section of the routine being walked.
-    section: String,
-    /// The unit's routines reached through a cell (called from another
-    /// code section, or their address taken): their stubs take the `lea`
-    /// form, the caller needing A5 in A0 (Reported by ../source,
-    /// evidence/reloc-audit/batch2-lib-small.md: pmlib loader, pm, ev).
-    through_cell: std::collections::HashSet<String>,
 }
 
 impl Region {
@@ -44,6 +43,12 @@ impl Region {
             self.cells.insert(s.clone(), -self.bytes);
         }
         self.items.push(item);
+    }
+
+    fn cell_once(&mut self, symbol: &str) {
+        if !self.cells.contains_key(symbol) {
+            self.push(RegionItem::Cell(symbol.to_string()));
+        }
     }
 
     /// The key of the cell of the unit's own variable at `offset`.
@@ -75,14 +80,83 @@ impl Region {
     }
 }
 
-/// The region of `p`, a position-independent unit.
-pub fn region(p: &Program) -> Region {
-    let mut r = Region::default();
-    let mut calls: Vec<String> = Vec::new();
-    let defined = |id: RoutineId| p.routine(id).body.is_some() && !p.routine(id).external;
+/// The regions of a unit, one per data section that has one.
+#[derive(Clone, Debug, Default)]
+pub struct Regions {
+    pub sections: Vec<(String, Region)>,
+}
+
+impl Regions {
+    pub fn get_mut(&mut self, section: &str) -> &mut Region {
+        if let Some(k) = self.sections.iter().position(|(s, _)| s == section) {
+            return &mut self.sections[k].1;
+        }
+        self.sections.push((section.to_string(), Region::default()));
+        &mut self.sections.last_mut().unwrap().1
+    }
+
+    pub fn get(&self, section: &str) -> Option<&Region> {
+        self.sections.iter().find(|(s, _)| s == section).map(|(_, r)| r)
+    }
+}
+
+/// The walk over the unit in text order.
+struct Walk<'p> {
+    p: &'p Program,
+    regions: Regions,
+    /// Per data section, the routines called through cells in first-call
+    /// order (pass B).
+    calls: Vec<(String, Vec<String>)>,
+    /// The data and code sections of the routine being walked.
+    data: String,
+    code: String,
+    /// The unit's routines reached through a cell (called from another
+    /// code section, or their address taken): their stubs take the `lea`
+    /// form, the caller needing A5 in A0 (Reported by ../source,
+    /// evidence/reloc-audit/batch2-lib-small.md: pmlib loader, pm, ev).
+    through: std::collections::HashSet<String>,
+}
+
+impl Walk<'_> {
+    fn cur(&mut self) -> &mut Region {
+        let d = self.data.clone();
+        self.regions.get_mut(&d)
+    }
+
+    fn defined(&self, id: RoutineId) -> bool {
+        self.p.routine(id).body.is_some() && !self.p.routine(id).external
+    }
+
+    fn call_of(&mut self, symbol: String) {
+        let d = self.data.clone();
+        let list = match self.calls.iter().position(|(s, _)| *s == d) {
+            Some(k) => &mut self.calls[k].1,
+            None => {
+                self.calls.push((d, Vec::new()));
+                &mut self.calls.last_mut().unwrap().1
+            }
+        };
+        if !list.contains(&symbol) {
+            list.push(symbol);
+        }
+    }
+}
+
+/// The regions of `p`, a position-independent unit.
+pub fn region(p: &Program) -> Regions {
+    let mut w = Walk {
+        p,
+        regions: Regions::default(),
+        calls: Vec::new(),
+        data: p.data_section.clone(),
+        code: String::new(),
+        through: std::collections::HashSet::new(),
+    };
     if let Some(m) = p.main {
-        r.push(RegionItem::Ecb {
-            symbol: p.routine(m).symbol.clone(),
+        w.data = p.routine(m).data_section.clone();
+        let sym = p.routine(m).symbol.clone();
+        w.cur().push(RegionItem::Ecb {
+            symbol: sym,
             exported: true,
         });
     }
@@ -91,13 +165,14 @@ pub fn region(p: &Program) -> Region {
     // (Reported by ../source, evidence/reloc-audit/batch1-com-invol.md:
     // prf A5-20..-224 and prf_dia A5-4..-208, 52 routines each, from their
     // prfd_routines tables; login A5-56 my_open_log, A5-52 my_help).
+    w.data = p.data_section.clone();
     for v in p.vars.iter().filter(|v| v.owner.is_none()) {
         for st in v.init.iter().flatten() {
             if let dpc_sema::InitDatum::Addr(a) = &st.value {
                 let sym = match a.base {
                     dpc_sema::StaticBase::Routine(id) => {
-                        if defined(id) {
-                            r.through_cell.insert(p.routine(id).symbol.clone());
+                        if w.defined(id) {
+                            w.through.insert(p.routine(id).symbol.clone());
                         }
                         Some(p.routine(id).symbol.clone())
                     }
@@ -107,88 +182,95 @@ pub fn region(p: &Program) -> Region {
                     },
                 };
                 if let Some(sym) = sym {
-                    if !r.cells.contains_key(&sym) {
-                        r.push(RegionItem::Cell(sym));
-                    }
+                    w.cur().cell_once(&sym);
                 }
             }
         }
     }
-    fn visit(p: &Program, id: RoutineId, r: &mut Region, calls: &mut Vec<String>, defined: &dyn Fn(RoutineId) -> bool) {
+    fn visit(w: &mut Walk, id: RoutineId) {
+        let p = w.p;
         let rt = p.routine(id);
-        let outer = std::mem::replace(&mut r.section, rt.code_section.clone());
-        if defined(id) {
-            r.push(RegionItem::Ecb {
-                symbol: rt.symbol.clone(),
+        let (od, oc) = (w.data.clone(), w.code.clone());
+        w.data = rt.data_section.clone();
+        w.code = rt.code_section.clone();
+        if w.defined(id) {
+            let sym = rt.symbol.clone();
+            w.cur().push(RegionItem::Ecb {
+                symbol: sym,
                 exported: rt.global,
             });
         }
         for (k, c) in p.routines.iter().enumerate() {
             if c.parent == Some(id) {
-                visit(p, RoutineId(k as u32), r, calls, defined);
+                visit(w, RoutineId(k as u32));
             }
         }
-        r.section = rt.code_section.clone();
+        w.data = rt.data_section.clone();
+        w.code = rt.code_section.clone();
         if let Some(b) = &rt.body {
             for s in &b.stmts {
-                stmt(p, s, r, calls, defined);
+                stmt(w, s);
             }
         }
-        r.section = outer;
+        w.data = od;
+        w.code = oc;
     }
     for (k, rt) in p.routines.iter().enumerate() {
         let id = RoutineId(k as u32);
         if rt.parent.is_none() && Some(id) != p.main {
-            visit(p, id, &mut r, &mut calls, &defined);
+            visit(&mut w, id);
         }
     }
     if let Some(m) = p.main {
         for (k, c) in p.routines.iter().enumerate() {
             if c.parent == Some(m) {
-                visit(p, RoutineId(k as u32), &mut r, &mut calls, &defined);
+                visit(&mut w, RoutineId(k as u32));
             }
         }
-        r.section = p.routine(m).code_section.clone();
+        w.data = p.routine(m).data_section.clone();
+        w.code = p.routine(m).code_section.clone();
         if let Some(b) = &p.routine(m).body {
             for s in &b.stmts {
-                stmt(p, s, &mut r, &mut calls, &defined);
+                stmt(&mut w, s);
             }
         }
     }
-    for c in calls {
-        if !r.cells.contains_key(&c) {
-            r.push(RegionItem::Cell(c));
+    for (section, list) in std::mem::take(&mut w.calls) {
+        let r = w.regions.get_mut(&section);
+        for c in list {
+            r.cell_once(&c);
         }
     }
-    let through = std::mem::take(&mut r.through_cell);
-    for item in &mut r.items {
-        if let RegionItem::Ecb { symbol, exported } = item {
-            if through.contains(symbol) {
-                *exported = true;
+    let through = std::mem::take(&mut w.through);
+    for (_, r) in &mut w.regions.sections {
+        for item in &mut r.items {
+            if let RegionItem::Ecb { symbol, exported } = item {
+                if through.contains(symbol) {
+                    *exported = true;
+                }
             }
         }
     }
-    r
+    w.regions
 }
 
-fn stmt(p: &Program, s: &SStmt, r: &mut Region, calls: &mut Vec<String>, defined: &dyn Fn(RoutineId) -> bool) {
-    let e = |x: &SExpr, r: &mut Region, calls: &mut Vec<String>| expr(p, x, r, calls, defined);
+fn stmt(w: &mut Walk, s: &SStmt) {
     match &s.kind {
         StmtKind::Empty | StmtKind::Goto(_) | StmtKind::Exit | StmtKind::Next | StmtKind::Return => {}
-        StmtKind::Labeled { stmt: x, .. } => stmt(p, x, r, calls, defined),
+        StmtKind::Labeled { stmt: x, .. } => stmt(w, x),
         StmtKind::Assign { target, value } => {
-            e(target, r, calls);
-            e(value, r, calls);
+            expr(w, target);
+            expr(w, value);
         }
-        StmtKind::Call(c) => call(p, c, r, calls, defined),
+        StmtKind::Call(c) => call(w, c),
         StmtKind::Builtin { args, .. } => {
             for a in args {
-                e(a, r, calls);
+                expr(w, a);
             }
         }
         StmtKind::Compound(b) => {
             for x in &b.stmts {
-                stmt(p, x, r, calls, defined);
+                stmt(w, x);
             }
         }
         StmtKind::If {
@@ -196,19 +278,19 @@ fn stmt(p: &Program, s: &SStmt, r: &mut Region, calls: &mut Vec<String>, defined
             then_branch,
             else_branch,
         } => {
-            e(cond, r, calls);
-            stmt(p, then_branch, r, calls, defined);
+            expr(w, cond);
+            stmt(w, then_branch);
             if let Some(x) = else_branch {
-                stmt(p, x, r, calls, defined);
+                stmt(w, x);
             }
         }
         StmtKind::Case { expr: x, arms, otherwise } => {
-            e(x, r, calls);
+            expr(w, x);
             for a in arms {
-                stmt(p, &a.stmt, r, calls, defined);
+                stmt(w, &a.stmt);
             }
             for x in otherwise.iter().flatten() {
-                stmt(p, x, r, calls, defined);
+                stmt(w, x);
             }
         }
         // In code order: the body before the test at the bottom (the
@@ -216,70 +298,70 @@ fn stmt(p: &Program, s: &SStmt, r: &mut Region, calls: &mut Vec<String>, defined
         // send_alarm's build_list, cl_$get_arg in the body at A5-212
         // before cl_$get_flag in the test at A5-216).
         StmtKind::While { cond, body } => {
-            stmt(p, body, r, calls, defined);
-            e(cond, r, calls);
+            stmt(w, body);
+            expr(w, cond);
         }
         StmtKind::Repeat { body, cond } => {
             for x in body {
-                stmt(p, x, r, calls, defined);
+                stmt(w, x);
             }
-            e(cond, r, calls);
+            expr(w, cond);
         }
         StmtKind::For { var, from, to, body, .. } => {
-            e(var, r, calls);
-            e(from, r, calls);
-            e(to, r, calls);
-            stmt(p, body, r, calls, defined);
+            expr(w, var);
+            expr(w, from);
+            expr(w, to);
+            stmt(w, body);
         }
         StmtKind::With { items, body } => {
             for (_, x) in items {
-                e(x, r, calls);
+                expr(w, x);
             }
-            stmt(p, body, r, calls, defined);
+            stmt(w, body);
         }
     }
 }
 
-fn call(p: &Program, c: &dpc_sema::Call, r: &mut Region, calls: &mut Vec<String>, defined: &dyn Fn(RoutineId) -> bool) {
+fn call(w: &mut Walk, c: &dpc_sema::Call) {
+    let p = w.p;
     match &c.callee {
         SCallee::Routine(id) => {
             // Another unit's routine, or one of the unit in another code
             // section (through a cell, its stub the `lea` form).
-            let other_section = defined(*id) && p.routine(*id).code_section != r.section;
-            if !defined(*id) || other_section {
+            let other_section = w.defined(*id) && p.routine(*id).code_section != w.code;
+            if !w.defined(*id) || other_section {
                 let s = p.routine(*id).symbol.clone();
                 if other_section {
-                    r.through_cell.insert(s.clone());
+                    w.through.insert(s.clone());
                 }
-                if !calls.contains(&s) {
-                    calls.push(s);
-                }
+                w.call_of(s);
             }
         }
-        SCallee::Pointer(x) => expr(p, x, r, calls, defined),
+        SCallee::Pointer(x) => expr(w, x),
     }
     for a in &c.args {
-        expr(p, &a.expr, r, calls, defined);
+        expr(w, &a.expr);
     }
 }
 
-fn expr(p: &Program, x: &SExpr, r: &mut Region, calls: &mut Vec<String>, defined: &dyn Fn(RoutineId) -> bool) {
+fn expr(w: &mut Walk, x: &SExpr) {
+    let p = w.p;
     if x.value.is_some() && !matches!(x.kind, ExprKind::RoutineAddr(_)) {
         return;
     }
     match &x.kind {
         ExprKind::Var { var, .. } => match &p.var(*var).storage {
             Storage::Extern { symbol } => {
-                if !r.cells.contains_key(symbol) {
-                    r.push(RegionItem::Cell(symbol.clone()));
-                }
+                let s = symbol.clone();
+                w.cur().cell_once(&s);
             }
             // The unit's own variable beyond A5+32767.
             Storage::Static { section, offset, .. }
-                if *section == p.data_section
+                if *section == w.data
                     && p.large_statics.iter().any(|(s, from)| s == section && offset >= from) =>
             {
-                r.data_cell(*offset as i32);
+                let o = *offset as i32;
+                w.cur().data_cell(o);
             }
             _ => {}
         },
@@ -287,38 +369,36 @@ fn expr(p: &Program, x: &SExpr, r: &mut Region, calls: &mut Vec<String>, defined
         // then the `lea` form: new_dispose, pasio, pbu).
         ExprKind::RoutineAddr(id) => {
             let s = p.routine(*id).symbol.clone();
-            if defined(*id) {
-                r.through_cell.insert(s.clone());
+            if w.defined(*id) {
+                w.through.insert(s.clone());
             }
-            if !r.cells.contains_key(&s) {
-                r.push(RegionItem::Cell(s));
-            }
+            w.cur().cell_once(&s);
         }
-        ExprKind::Field { base, .. } | ExprKind::Deref(base) => expr(p, base, r, calls, defined),
+        ExprKind::Field { base, .. } | ExprKind::Deref(base) => expr(w, base),
         ExprKind::Index { base, index, .. } => {
-            expr(p, base, r, calls, defined);
-            expr(p, index, r, calls, defined);
+            expr(w, base);
+            expr(w, index);
         }
-        ExprKind::Unary { operand, .. } => expr(p, operand, r, calls, defined),
+        ExprKind::Unary { operand, .. } => expr(w, operand),
         ExprKind::Binary { lhs, rhs, .. } => {
-            expr(p, lhs, r, calls, defined);
-            expr(p, rhs, r, calls, defined);
+            expr(w, lhs);
+            expr(w, rhs);
         }
         ExprKind::SetCons(items) => {
             for (a, b) in items {
-                expr(p, a, r, calls, defined);
+                expr(w, a);
                 if let Some(b) = b {
-                    expr(p, b, r, calls, defined);
+                    expr(w, b);
                 }
             }
         }
-        ExprKind::Call(c) => call(p, c, r, calls, defined),
+        ExprKind::Call(c) => call(w, c),
         ExprKind::Builtin { args, .. } => {
             for a in args {
-                expr(p, a, r, calls, defined);
+                expr(w, a);
             }
         }
-        ExprKind::Transfer(y) => expr(p, y, r, calls, defined),
+        ExprKind::Transfer(y) => expr(w, y),
         _ => {}
     }
 }
