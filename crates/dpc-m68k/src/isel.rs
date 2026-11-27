@@ -13260,9 +13260,29 @@ impl Selector {
                         || matches!(c, IrCond::And(..))
                         || self.v20xx) =>
             {
+                // A run of operands with no call stays one operand, so that
+                // comparisons of one variable load it once (ppri 0x84C8 `not
+                // cl_$get_num(lo) or (lo = 0) or (lo > 16)`, `move.l (lo),D0;
+                // tst.l D0; beq; cmpi.l #16,D0; bls`; Reported by ../source).
                 let is_or = matches!(c, IrCond::Or(..));
-                let mut ops = Vec::new();
-                same_kind_ops(c, is_or, &mut ops);
+                let mut flat = Vec::new();
+                same_kind_ops(c, is_or, &mut flat);
+                let mut ops: Vec<IrCond> = Vec::new();
+                let mut run: Option<IrCond> = None;
+                for o in flat {
+                    if cond_has_call(o) {
+                        ops.extend(run.take());
+                        ops.push(o.clone());
+                    } else {
+                        run = Some(match run.take() {
+                            None => o.clone(),
+                            Some(r) if is_or => IrCond::Or(Box::new(r), Box::new(o.clone())),
+                            Some(r) => IrCond::And(Box::new(r), Box::new(o.clone())),
+                        });
+                    }
+                }
+                ops.extend(run);
+                let ops: Vec<&IrCond> = ops.iter().collect();
                 let n = ops.len();
                 // Each operand's call is consumed by its branch, as under
                 // `or else` (below): a later call does not overwrite a
