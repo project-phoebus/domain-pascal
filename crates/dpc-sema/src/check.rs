@@ -147,6 +147,10 @@ struct RoutineCtx {
     /// and the area's bytes so far ([`Storage::OutOfFrame`]).
     big: Vec<(i32, u32)>,
     big_bytes: u32,
+    /// `--size-class-layout`: the declared frame locals, in declaration
+    /// order, allocated once the declarations are done
+    /// ([`Checker::place_size_classes`]).
+    deferred: Vec<VarId>,
 }
 
 /// A frame object the compiler makes rather than the declarations.
@@ -243,6 +247,12 @@ pub(crate) struct Checker<'t> {
     /// constant index out of range there is only a best-effort warning.
     addr_operand: Option<Span>,
     lenient_index: bool,
+    /// `--size-class-layout` ([`crate::Options::size_class_layout`]).
+    size_class_layout: bool,
+    /// `--size-class-layout`: the unit's uninitialized statics outside
+    /// overlay sections, in declaration order, allocated once the unit is
+    /// complete ([`Checker::place_size_classes`]).
+    deferred_statics: Vec<VarId>,
 }
 
 fn upper(name: &str) -> String {
@@ -289,6 +299,8 @@ impl<'t> Checker<'t> {
             varying_fields: HashMap::new(),
             addr_operand: None,
             lenient_index: false,
+            size_class_layout: false,
+            deferred_statics: Vec::new(),
         };
         c.predeclare();
         c
@@ -538,12 +550,11 @@ impl<'t> Checker<'t> {
     /// declaration part sequentially within the specified section", ref
     /// 3.14 p. 3-52), at the type's freestanding alignment but at least
     /// word aligned ([`STATIC_MIN_ALIGN`]): a byte variable takes the high
-    /// byte of a word of its own, as in a frame.
-    fn alloc_static(&mut self, section: &str, ty: TypeId) -> u32 {
-        let (size, align) = {
-            let i = self.types.get(ty);
-            (i.size, i.align.max(STATIC_MIN_ALIGN))
-        };
+    /// byte of a word of its own, as in a frame.  `classes`: not in an
+    /// overlay section ([`Checker::static_align`]).
+    fn alloc_static(&mut self, section: &str, ty: TypeId, classes: bool) -> u32 {
+        let size = self.types.get(ty).size;
+        let align = self.static_align(ty, classes);
         let idx = match self.sections.iter().position(|(n, _)| n == section) {
             Some(i) => i,
             None => {
@@ -554,6 +565,164 @@ impl<'t> Checker<'t> {
         let off = round_up(self.sections[idx].1, align);
         self.sections[idx].1 = off.saturating_add(size);
         off
+    }
+
+    /// The alignment of a static object of type `ty`: its freestanding
+    /// alignment, at least [`STATIC_MIN_ALIGN`].  Under
+    /// `--size-class-layout`, outside overlay sections (`classes`; their
+    /// members keep the layout another unit's view of them has), also, as
+    /// in a frame ([`Checker::alloc_frame`]),
+    /// a multiple of 8 for an object of [`FRAME_BIG_SIZE`] bytes or more
+    /// (SR10.2 /com/siorf's data block: the 9-byte `line` +0x298, the
+    /// 12-byte `key` +0x2A8 and the char array `xmitbuff` +0x2B8, each
+    /// at the next multiple of 8; /com/siotf the same; /com/uctnode's
+    /// edns.export `server` +0x10 after the 12-byte `edns_my_addr`, its
+    /// edns.msg1 `template` +0x08 after the word `last_id`; Reported by
+    /// ../source, evidence/com/{siotf,siorf,uctnode}), and a multiple of 4
+    /// for one of 5 to 7 bytes with a longword field (time_$clock_t,
+    /// siorf's `time` +0xD08, siotf's +0xBB8).  ../source reads the
+    /// 4..7-byte class as 4-aligned throughout; no object of that class
+    /// without a longword is placed where 2-alignment would differ, so
+    /// such objects keep their own alignment (not settled).
+    fn static_align(&self, ty: TypeId, classes: bool) -> u32 {
+        let i = self.types.get(ty);
+        let align = i.align.max(STATIC_MIN_ALIGN);
+        if !self.size_class_layout || !classes {
+            align
+        } else if i.size >= FRAME_BIG_SIZE {
+            align.max(FRAME_BIG_ALIGN)
+        } else if i.size > 4 && self.types.has_long_field(ty) {
+            align.max(4)
+        } else {
+            align
+        }
+    }
+
+    /// `--size-class-layout`: the size class of an object of type `ty`,
+    /// in the order the classes are laid out: 0 for 8 bytes or more, 1
+    /// for 4 to 7, 2 for 2 or 3, 3 for one byte.
+    fn size_class(&self, ty: TypeId) -> u8 {
+        match self.types.get(ty).size {
+            s if s >= 8 => 0,
+            4..=7 => 1,
+            2 | 3 => 2,
+            _ => 3,
+        }
+    }
+
+    /// `--size-class-layout` (`crate::Options::size_class_layout`): the
+    /// objects `vars` (in declaration order) in the order the SR10.2
+    /// /com compiler allocates them: by size class
+    /// ([`Checker::size_class`]), largest class first, and within a class
+    /// in reverse declaration order (Reported by ../source,
+    /// evidence/com/siotf "Data block" and evidence/com/siorf, every
+    /// addressed offset of both programs' data blocks and their sizes
+    /// 0xC18 and 0xD68: siorf's `i,j,k,l : integer` at +0xD42, +0xD40,
+    /// +0xD3E, +0xD3C, its last-declared `ms_len` first of the 4..7
+    /// class at +0xCE0, `streams_file` (declared last) first of the byte
+    /// class at +0xD4C and `format` (declared first) last at +0xD66).
+    fn size_class_order(&self, mut vars: Vec<VarId>) -> Vec<VarId> {
+        vars.reverse();
+        vars.sort_by_key(|v| self.size_class(self.vars[v.0 as usize].ty));
+        vars
+    }
+
+    /// `--size-class-layout`: allocate the unit's deferred statics, in
+    /// [`Checker::size_class_order`], after every static already
+    /// allocated in its section (statics with an initial value and
+    /// routines' `static` variables, allocated where declared).
+    fn place_static_classes(&mut self) {
+        let vars = std::mem::take(&mut self.deferred_statics);
+        for v in self.size_class_order(vars) {
+            let ty = self.vars[v.0 as usize].ty;
+            let Storage::Static { section, .. } = &self.vars[v.0 as usize].storage else {
+                unreachable!("a deferred static is static");
+            };
+            let section = section.clone();
+            let at = self.alloc_static(&section, ty, true);
+            if let Storage::Static { offset, .. } = &mut self.vars[v.0 as usize].storage {
+                *offset = at;
+            }
+        }
+    }
+
+    /// `--size-class-layout`: allocate the current routine's declared
+    /// locals, deferred by `var_decl`, in [`Checker::size_class_order`],
+    /// downward: the first allocated takes the highest addresses, below
+    /// the link slots (Reported by ../source, evidence/com/siorf "Routine
+    /// frames"; checked against the image: siorf processfile 0x9A42
+    /// `link #-48`, declared `uasc_file, partial_rec: boolean;
+    /// new_len_mapped, filepos, absfilepos, oldfilepos: integer32; len:
+    /// integer; fileptr: aptr_t; created_file: boolean`, has fileptr -8,
+    /// oldfilepos -12, absfilepos -16, filepos -20, new_len_mapped -24,
+    /// len -26, created_file -28, partial_rec -30, uasc_file -32; exists
+    /// 0x9564 (`p: univ_ptr; len: linteger`) len -8, p -12; wait_ack
+    /// 0x8BE4 its 256-byte `ackbuff` at -264, 8-aligned below the link
+    /// slot -4, and `acklen` -268).  The compiler's objects (value
+    /// parameters' copies, the result variable) are placed among them as
+    /// without the option ([`Checker::alloc_local`]): in front of the
+    /// first local that takes fewer frame bytes, or after them all.  The
+    /// two programs settle only the result after the locals of its class
+    /// (wait_ack's boolean result below `ch` at -274, `link #-276`; get
+    /// 0x919C's char result above its temporary, `link #-12`); they have
+    /// no value-parameter copies.
+    fn place_local_classes(&mut self) {
+        let vars = std::mem::take(&mut self.ctx.last_mut().unwrap().deferred);
+        for v in self.size_class_order(vars) {
+            let ty = self.vars[v.0 as usize].ty;
+            let offset = self.alloc_local(ty);
+            self.vars[v.0 as usize].storage = Storage::Frame { offset };
+        }
+    }
+
+    /// `--size-class-layout`: a static allocated where it is declared,
+    /// whose place the images do not settle (see
+    /// [`Checker::place_static_classes`]).
+    fn unsettled_static(&mut self, span: Span, what: &str) {
+        if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
+            span,
+            format!(
+                "the place of {what} under --size-class-layout (allocated where declared, \
+                 ahead of the size-sorted statics; ../source evidence/com/siorf, siotf and \
+                 uctnode do not settle it) is not supported yet"
+            ),
+        )) {
+            self.errors.push(d);
+        }
+    }
+
+    /// The offset of a static declared in a var part (overlay section or
+    /// not, `owner` its routine if it is a routine's): allocated now, or
+    /// under `--size-class-layout` set aside (`*defer`, offset 0 until
+    /// [`Checker::place_static_classes`]).
+    #[allow(clippy::too_many_arguments)]
+    fn static_decl(
+        &mut self,
+        section: &str,
+        ty: TypeId,
+        overlay: bool,
+        owner: Option<RoutineId>,
+        vd: &ast::VarDecl,
+        name: &ast::Ident,
+        defer: &mut bool,
+    ) -> u32 {
+        // An overlay section's members keep their declaration order:
+        // another unit shares the section by position (ref 3.14 p. 3-52,
+        // 7.2.4 p. 7-7).
+        if self.size_class_layout && !overlay {
+            if vd.init.is_some() {
+                // /com/uctnode's edns.msg1 block has the word `last_id`
+                // (initial value 100) at +0x00 and `template` (initial
+                // value, 8 bytes or more) at +0x08: not size classes.
+                self.unsettled_static(name.span, "a static with an initial value");
+            } else if owner.is_some() {
+                self.unsettled_static(name.span, "a routine's static variable");
+            } else {
+                *defer = true;
+                return 0;
+            }
+        }
+        self.alloc_static(section, ty, !overlay)
     }
 
     fn add_var(&mut self, var: Var) -> VarId {
@@ -588,6 +757,7 @@ impl<'t> Checker<'t> {
         for p in &unit.trailing_pragmas {
             self.pragma(p);
         }
+        self.place_static_classes();
         // ref 9 Diagnostic Messages, p. 9-45: "ERROR Unmatched
         // %PUSH_ALIGNMENT directive.  This error indicates that you have
         // more %push_alignment directives than %pop_alignment directives."
@@ -722,6 +892,10 @@ impl<'t> Checker<'t> {
     /// came first.
     pub(crate) fn set_natural(&mut self, natural: bool) {
         self.natural = natural;
+    }
+
+    pub(crate) fn set_size_class_layout(&mut self, on: bool) {
+        self.size_class_layout = on;
     }
 
     fn pragma(&mut self, p: &ast::PragmaMark) {
@@ -2007,6 +2181,11 @@ impl<'t> Checker<'t> {
         });
         for name in &vd.names {
             let symbol = upper(&name.name);
+            // `--size-class-layout`: a unit-level static outside an
+            // overlay section without an initial value is allocated with
+            // the others once the unit is complete, a frame local once
+            // the routine's declarations are done.
+            let mut defer = false;
             let data_section = match owner {
                 Some(r) => self.routines[r.0 as usize].data_section.clone(),
                 None => self.data_section.clone(),
@@ -2021,6 +2200,13 @@ impl<'t> Checker<'t> {
                 // `x : extern T := v;` defines x here.
                 kind = Some(ast::AllocKind::Define);
             }
+            let static_offset = match (kind, owner) {
+                (Some(ast::AllocKind::Define | ast::AllocKind::Static), _) | (None, None) => {
+                    let overlaid = overlay.is_some();
+                    self.static_decl(&section, ty, overlaid, owner, vd, name, &mut defer)
+                }
+                _ => 0,
+            };
             let storage = match (kind, owner) {
                 // ref 7.2 p. 7-3: extern "tells Pascal to not allocate the
                 // variable".
@@ -2028,7 +2214,7 @@ impl<'t> Checker<'t> {
                 // define: "allocate the variable in a static data area and
                 // make its name externally accessible".
                 (Some(ast::AllocKind::Define), _) => Storage::Static {
-                    offset: self.alloc_static(&section, ty),
+                    offset: static_offset,
                     symbol,
                     global: true,
                     section,
@@ -2039,7 +2225,7 @@ impl<'t> Checker<'t> {
                 // name is treated as local (TODO(ref-question): 7.2 does not
                 // say whether it is exported).
                 (Some(ast::AllocKind::Static), _) | (None, None) => Storage::Static {
-                    offset: self.alloc_static(&section, ty),
+                    offset: static_offset,
                     symbol,
                     global: false,
                     section,
@@ -2047,7 +2233,7 @@ impl<'t> Checker<'t> {
                 (None, Some(_)) => {
                     if overlay.is_some() {
                         Storage::Static {
-                            offset: self.alloc_static(&section, ty),
+                            offset: self.alloc_static(&section, ty, false),
                             symbol,
                             global: false,
                             section,
@@ -2075,6 +2261,9 @@ impl<'t> Checker<'t> {
                         ctx.big.push((slot, at));
                         ctx.big_bytes = round_up(at.saturating_add(size), 4);
                         Storage::OutOfFrame { slot }
+                    } else if self.size_class_layout {
+                        defer = true;
+                        Storage::Frame { offset: 0 }
                     } else {
                         Storage::Frame {
                             offset: self.alloc_local(ty),
@@ -2093,6 +2282,13 @@ impl<'t> Checker<'t> {
             });
             if let (true, Some(r)) = (frame_var, owner) {
                 self.routines[r.0 as usize].frame_vars.push(id);
+            }
+            if defer {
+                if frame_var {
+                    self.ctx.last_mut().unwrap().deferred.push(id);
+                } else {
+                    self.deferred_statics.push(id);
+                }
             }
             if let (Storage::Extern { .. }, Some(sec)) =
                 (&self.vars[id.0 as usize].storage, &overlay)
@@ -2268,13 +2464,29 @@ impl<'t> Checker<'t> {
                     .get(&v.0)
                     .cloned()
                     .unwrap_or_else(|| self.data_section.clone());
+                let mut defer = false;
                 let new = match storage {
                     Storage::Extern { symbol } => {
-                        if self.extern_sections.contains_key(&v.0) {
+                        let overlay = self.extern_sections.contains_key(&v.0);
+                        if overlay {
                             self.overlay_allocs.push((section.clone(), v));
                         }
+                        // `--size-class-layout`: allocated with the
+                        // unit's other statics, at the define (as
+                        // `static_decl`).
+                        let offset = if self.size_class_layout && !overlay {
+                            if item.init.is_some() {
+                                self.unsettled_static(item.span, "a static with an initial value");
+                                self.alloc_static(&section, ty, true)
+                            } else {
+                                defer = true;
+                                0
+                            }
+                        } else {
+                            self.alloc_static(&section, ty, !overlay)
+                        };
                         Storage::Static {
-                            offset: self.alloc_static(&section, ty),
+                            offset,
                             symbol,
                             global: true,
                             section,
@@ -2297,6 +2509,13 @@ impl<'t> Checker<'t> {
                     }
                 };
                 self.vars[v.0 as usize].storage = new;
+                if defer {
+                    self.deferred_statics.push(v);
+                } else if item.init.is_some() && self.deferred_statics.contains(&v) {
+                    // `var x: T;` then `define x := v;`: placed among the
+                    // size-sorted statics, initial value or not.
+                    self.unsettled_static(item.span, "a static with an initial value");
+                }
                 if let Some(init) = &item.init {
                     let mut stores = Vec::new();
                     self.init(ty, 0, init, &mut stores);
@@ -3154,6 +3373,7 @@ impl<'t> Checker<'t> {
             pending: Vec::new(),
             big: Vec::new(),
             big_bytes: 0,
+            deferred: Vec::new(),
         });
         self.scopes.push(Scope::default());
 
@@ -3237,6 +3457,9 @@ impl<'t> Checker<'t> {
         self.ctx.last_mut().unwrap().pending = pending;
         // Nested routines are recorded in Routine::nested by heading().
         self.decls(&body.decls, Some(id), &mut locals);
+        if self.size_class_layout {
+            self.place_local_classes();
+        }
         self.place_pending(None);
         let block = self.block(&body.block);
 

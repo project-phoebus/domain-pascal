@@ -11,6 +11,7 @@ mod checks;
 mod layout;
 mod packed;
 mod packed_arrays;
+mod size_class;
 mod table5_1;
 mod tst_lock;
 
@@ -94,6 +95,15 @@ pub(crate) fn analyze_src(src: &str) -> Result<Program, Vec<String>> {
 
 /// [`analyze_src`] for `target`.
 pub(crate) fn analyze_src_on(src: &str, target: &dyn Target) -> Result<Program, Vec<String>> {
+    analyze_src_with(src, target, &crate::Options::default())
+}
+
+/// [`analyze_src`] for `target` with compiler options `opts`.
+pub(crate) fn analyze_src_with(
+    src: &str,
+    target: &dyn Target,
+    opts: &crate::Options,
+) -> Result<Program, Vec<String>> {
     let mut sm = SourceMap::new();
     let f = sm.add("t.pas", src.to_string());
     let pp = preprocess(&mut sm, f, &Options::default());
@@ -104,7 +114,8 @@ pub(crate) fn analyze_src_on(src: &str, target: &dyn Target) -> Result<Program, 
             ds.iter().map(|d| d.render(&sm, "dpc")).collect::<Vec<_>>()
         )
     });
-    crate::analyze(&unit, target).map_err(|ds| ds.iter().map(|d| d.render(&sm, "dpc")).collect())
+    crate::analyze_with(&unit, target, opts)
+        .map_err(|ds| ds.iter().map(|d| d.render(&sm, "dpc")).collect())
 }
 
 /// Analyse `src`, which must be free of errors.

@@ -1,0 +1,1 @@
+tests/exec/size_class_layout.pas -I tests/exec --size-class-layout

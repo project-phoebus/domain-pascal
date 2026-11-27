@@ -8,7 +8,8 @@
 //!            [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]...
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
-//!            [--module-extern-cells] [--rev889-format-words] [--compiler-date=YYYY-MM-DD]
+//!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
+//!            [--compiler-date=YYYY-MM-DD]
 //!            [--target=TRIPLE]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
@@ -155,6 +156,20 @@
 //! character array 3, as the DOMAIN C compiler (Pascal Rev 8.89) does;
 //! the default is SR10.2 /com's 0 for both (`dpc-ir` `lower/write.rs`).
 //!
+//! `--size-class-layout` (a per-unit build setting; 2026-11-26): the
+//! unit's statics and its routines' frame locals are laid out as the
+//! SR10.2 /com compiler did, by size class - objects of 8 bytes or more
+//! (at multiples of 8), then 4 to 7 bytes, then 2 and 3, then 1 (a byte
+//! at an even address) - each class in reverse declaration order; statics
+//! rise from the block's start, locals go down from the link slots
+//! (`dpc_sema::Options::size_class_layout`; codegen-patterns 2, "Size-class
+//! layout"; Reported by ../source from Apollo's shipped sources of
+//! /com/siotf and /com/siorf, checked against those binaries).  Statics
+//! with an initial value, routines' `static` variables and the members of
+//! overlay sections keep their declaration order (a best-effort warning
+//! for the first two).  The kernel's units are laid out in declaration
+//! order, the default.
+//!
 //! `--substitute-constants` (a per-unit build setting, as
 //! `--merge-constant-stores` is; bead domain-pascal-pvy8): constants are
 //! substituted for reaching definitions of the routines' scalar locals,
@@ -196,7 +211,8 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
-                     [--module-extern-cells] [--rev889-format-words] [--compiler-date=YYYY-MM-DD] \
+                     [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
+                     [--compiler-date=YYYY-MM-DD] \
                      [--target=TRIPLE] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -243,6 +259,8 @@ struct Args {
     rev889_format_words: bool,
     /// `--compiler-date=YYYY-MM-DD`: [`dpc_sema::Program::compiler_date`].
     compiler_date: Option<u32>,
+    /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
+    size_class_layout: bool,
     /// `--substitute-constants`: `dpc_ir::constprop`.
     substitute_constants: bool,
     /// `--strict`: every refusal is an error, also those with a
@@ -412,6 +430,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut module_extern_cells = false;
     let mut rev889_format_words = false;
     let mut compiler_date: Option<u32> = None;
+    let mut size_class_layout = false;
     let mut substitute_constants = false;
     let mut strict = false;
     let mut target: Option<TargetName> = None;
@@ -589,6 +608,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 rev889_format_words = true;
             }
+            "--size-class-layout" => {
+                if size_class_layout {
+                    return Err("--size-class-layout given more than once".into());
+                }
+                size_class_layout = true;
+            }
             "--module-extern-cells" => {
                 if module_extern_cells {
                     return Err("--module-extern-cells given more than once".into());
@@ -677,6 +702,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         module_extern_cells,
         rev889_format_words,
         compiler_date,
+        size_class_layout,
         substitute_constants,
         strict,
         target: target.unwrap_or_default(),
@@ -730,6 +756,7 @@ fn compile(
     }
     let sema = dpc_sema::Options {
         natural: args.refs.natural,
+        size_class_layout: args.size_class_layout,
     };
     let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
     program.module_extern_cells = args.module_extern_cells;
@@ -1669,6 +1696,17 @@ mod tests {
             "m.pas"
         ])
         .is_err());
+    }
+
+    #[test]
+    fn parses_size_class_layout() {
+        assert!(!args(&["m.pas"]).unwrap().size_class_layout);
+        assert!(
+            args(&["--size-class-layout", "m.pas"])
+                .unwrap()
+                .size_class_layout
+        );
+        assert!(args(&["--size-class-layout", "--size-class-layout", "m.pas"]).is_err());
     }
 
     #[test]

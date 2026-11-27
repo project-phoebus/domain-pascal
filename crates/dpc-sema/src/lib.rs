@@ -38,6 +38,14 @@ pub struct Options {
     /// alignment, "the same effect as the %natural_alignment compiler
     /// directive" (p. 6-26) at its start.  Default off (`-nnatural`).
     pub natural: bool,
+    /// `--size-class-layout` (a per-unit build setting): the unit's
+    /// statics and its routines' frame locals are laid out by size class,
+    /// each class in reverse declaration order, as the SR10.2 /com
+    /// compiler did (Reported by ../source from /com/siotf and /com/siorf,
+    /// whose sources Apollo shipped; codegen-patterns 2 "Frame layout"
+    /// and 11 "Module data").  Default off: declaration order, as the
+    /// kernel's units are laid out.
+    pub size_class_layout: bool,
 }
 
 /// [`analyze`] with compiler options.
@@ -48,5 +56,6 @@ pub fn analyze_with(
 ) -> Result<Program, Vec<Diagnostic>> {
     let mut c = check::Checker::new(target);
     c.set_natural(opts.natural);
+    c.set_size_class_layout(opts.size_class_layout);
     c.unit(unit)
 }

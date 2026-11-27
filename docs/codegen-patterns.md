@@ -1622,7 +1622,8 @@ module supplies the two run-time routines).
        (nested, or `internal`: unnamed in the map), never addressed except
        by nested routines that store a static link there (section 6,
        "Frame");
-    2. the locals in declaration order, whether or not the code ever
+    2. the locals in declaration order (by size class under
+       `--size-class-layout`, "Size-class layout" below), whether or not the code ever
        keeps them in memory ("Untouched frames" below), and among them
        the local copies of value parameters (section 1.2, "Value
        parameters passed by address"), each in front of the first local
@@ -2064,6 +2065,82 @@ module supplies the two run-time routines).
     between del_status at -0x3C and the byte at -0x42, the place the
     rule gives the copy of a 4-byte value parameter (its `refcnt`, held
     in D0, is `in` in ../source).
+
+  - **Size-class layout: the SR10.2 /com compiler (Reported by
+    ../source, evidence/com/siotf, siorf and uctnode; checked here
+    against the /com/siotf and /com/siorf binaries and Apollo's own
+    sources of them, sys/source/emt/siotf.pas and siorf.pas;
+    implemented as the per-unit option `--size-class-layout`, off by
+    default).**  The kernel's units lay their statics and locals out in
+    declaration order (above; section 11).  The compiler that built
+    SR10.2's /com programs did not: it sorts a unit's statics, and a
+    routine's locals, into four size classes, laid out one after the
+    other - objects of 8 bytes or more (at multiples of 8), then 4 to 7
+    bytes, then 2 and 3, then 1 byte (at an even address, as always) -
+    each class in **reverse declaration order** (`i, j, k, l: integer`
+    lie l, k, j, i).  Statics rise from the block's start; locals are
+    allocated downward from the link slots, the first allocated highest.
+    - Statics: every addressed offset of both programs' data blocks and
+      their sizes follow: siotf A5 0x100D0, 0xC18 bytes (0xC15
+      rounded), its 56 variables; siorf A5 0x100CC, 0xD68 bytes (0xD67
+      rounded), its 62 (`cleaner` +0x000 ... `filename` +0xBE0, `ms_len`
+      +0xCE0 first of the 4..7 class though declared last,
+      `time_$clock_t`'s 6 bytes taking 8 at +0xD08, `i` +0xD42 above
+      `l` +0xD3C, `streams_file` +0xD4C first of the byte class,
+      `format` +0xD66 last).  dpc with the option gives all of them
+      (`--check-only` over cut-down copies without the `text` variable's
+      I/O, 2026-11-26).  /com/uctnode's edns.export block (a module, A5
+      0x100A8, 0x28 bytes: two 12-byte records at +0x00 and +0x10, a
+      6-byte clock +0x1C, three booleans +0x22..+0x26) fits too, but so
+      does declaration order with 8-alignment.
+    - Frames: siorf processfile 0x9A42 (`link #-48`; declared
+      `uasc_file, partial_rec: boolean; new_len_mapped, filepos,
+      absfilepos, oldfilepos: integer32; len: integer; fileptr: aptr_t;
+      created_file: boolean`) has fileptr -8, oldfilepos -12, absfilepos
+      -16, filepos -20 (its low word read as -18), new_len_mapped -24,
+      len -26, created_file -28, uasc_file -32; its nested create_file
+      0x9688 two link slots and redef_mask -12; rcv_rec 0x8824 st -8,
+      checksum -10, sum -14, b -18; exists 0x9564 len -8, p -12
+      (declared p, len); wait_ack 0x8BE4 (`link #-276`) its 256-byte
+      ackbuff at -264, 8-aligned under the slot at -4, acklen -268;
+      xmit_rec 0x8DC0 status2 -8, status1 -12; ack 0x84D0 and nak
+      0x85A0 a 10-byte buffer at -16.  siotf's routines the same
+      (processfile 0x9A7A: a 324-byte stream_$ir_rec_t at -328,
+      new_len_mapped -348, absfilepos -340, ir_err -352, st -356).  All
+      are dpc's with the option; the `link` sizes of 14 of siotf's 23
+      routines are the image's (13 without it; the others differ in
+      temporaries and the body's non-local `goto`; siorf does not compile
+      whole yet).
+    - Settled by the two programs: the result variable after the locals
+      of its class (wait_ack's boolean below `ch`, `link #-276`: -274;
+      get 0x919C's char result above its temporary, `link #-12`).  Not
+      settled: where value parameters' copies go (neither program copies
+      one), and the result variable of a class with smaller locals after
+      it; dpc places both as without the option ("Where the compiler's
+      objects go" above: in front of the first local taking fewer frame
+      bytes).  Not modelled: name_eqv (siotf 0x82D8, siorf 0x82FE) and
+      siotf's xmit_eof 0x9600 have 2 to 4 frame bytes below their
+      locals and result that nothing addresses (`link #-12` and
+      `#-20` where dpc gives `#-8` and `#-12`); both have a `for` loop,
+      but so do next_arg and convert, whose `link` sizes the rounding
+      hides.
+    - Not settled for statics: those with an initial value (uctnode's
+      edns.msg1 block has the word `last_id`, initial value 100, at
+      +0x00 and its initialized 8+-byte `template` at +0x08, which no
+      size-class order gives) and routines' `static` variables (none in
+      either program).  dpc allocates both where they are declared,
+      ahead of the sorted statics, and an object of 8 bytes or more of
+      them at a multiple of 8 (msg1's `template`), with a best-effort
+      warning.  The members of overlay sections keep their declaration
+      order and alignment (another unit shares them by position).
+      Objects of 5 to 7 bytes are at multiples of 4 only with a
+      longword field (as in a frame, above); ../source reads that class
+      as 4-aligned throughout, but no object of it without a longword
+      sits where the two rules differ.
+    - `dpc-sema`, `check.rs` (`place_static_classes`,
+      `place_local_classes`); tests `crates/dpc-sema/src/tests/
+      size_class.rs`, golden `program/size_class`, exec
+      `size_class_layout`.
 
   - **Untouched frames are ordinary (Verified counts; cause Uncertain).**
     Of the compiled routines that end in `rts` (survey as in 1.5), 306
@@ -13533,6 +13610,13 @@ occurs in compiled code; those are hand assembly (ML_$SPIN_UNLOCK
   frame analogue is in section 2 ("Objects of 8 bytes or more").
   Uncertain; the object sizes inside the blocks are ../source's, not
   checked here.
+- **Size classes in the SR10.2 /com programs (Reported by ../source;
+  checked against /com/siotf and /com/siorf; implemented as
+  `--size-class-layout`).**  The /com compiler laid a unit's statics out
+  by size class, each class in reverse declaration order, the classes
+  8+ bytes (8-aligned), 4..7, 2..3, 1; see section 2, "Size-class
+  layout", for the evidence and what it leaves open.  The kernel's
+  blocks keep declaration order (the default).
 - **What `dpc` emits for a unit's static data (our convention):** one
   zero-filled block in the NOBITS section `.bss.moddata.<UNIT>` (unit
   name upper-cased), `.balign 4`, size rounded up to 4, starting at the

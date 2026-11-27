@@ -859,3 +859,8 @@ Tests:
   0xE31738.
 - `program/addr_const` - codegen-patterns 4, "Main programs" (bead
   domain-pascal-vq0h): `addr` of a constant, /com/args 0x8260.
+- `program/size_class` (`.args`: `--size-class-layout`) - codegen-patterns
+  2, "Size-class layout": the program's variables by size class, each
+  class in reverse declaration order, and the locals the same way going
+  down, as SR10.2 /com/siorf's data block (A5 0x100CC) and its exists
+  (0x9564, `len` -8, `p` -12) and processfile (0x9A42) frames.
