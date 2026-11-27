@@ -1046,20 +1046,47 @@ fn set_body_links(p: &Program, fs: &mut [Function]) -> Result<(), Vec<Diagnostic
         return Ok(());
     };
     let main_sym = p.routine(main).symbol.clone();
-    let mut members: Vec<String> = gotos;
-    loop {
-        let mut changed = false;
-        for f in fs.iter() {
-            if f.nesting.is_some() || f.symbol == main_sym || members.contains(&f.symbol) {
-                continue;
+    // The program-level routine each routine is (or is nested in): a call
+    // from a routine nested in it counts as its call, the link reaching
+    // the nested caller through its link slot (siorf's processfile and
+    // its nested create_file, reported by ../source).
+    let top_of = |j: usize| -> usize {
+        let mut k = j;
+        while let Some(n) = &fs[k].nesting {
+            match fs.iter().position(|g| g.symbol == n.parent) {
+                Some(i) => k = i,
+                None => break,
             }
+        }
+        k
+    };
+    let tops: Vec<usize> = (0..fs.len()).map(top_of).collect();
+    let calls_of: Vec<Vec<String>> = fs
+        .iter()
+        .map(|f| {
             let mut calls = Vec::new();
             for st in &f.body {
                 stmt_calls(st, &mut calls);
             }
-            if calls
+            calls
                 .iter()
-                .any(|c| matches!(&c.callee, Callee::Local(s) if members.contains(s)))
+                .filter_map(|c| match &c.callee {
+                    Callee::Local(s) => Some(s.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .collect();
+    let mut members: Vec<String> = gotos;
+    loop {
+        let mut changed = false;
+        for (j, f) in fs.iter().enumerate() {
+            if f.nesting.is_some() || f.symbol == main_sym || members.contains(&f.symbol) {
+                continue;
+            }
+            if (0..fs.len())
+                .filter(|&i| tops[i] == j)
+                .any(|i| calls_of[i].iter().any(|s| members.contains(s)))
             {
                 members.push(f.symbol.clone());
                 changed = true;
@@ -1067,6 +1094,26 @@ fn set_body_links(p: &Program, fs: &mut [Function]) -> Result<(), Vec<Diagnostic
         }
         if !changed {
             break;
+        }
+    }
+    // The routines between such a nested caller and its program-level
+    // routine store their links in their link slots first, as
+    // [`lower_tree`] arranges for a call of a sibling of an enclosing
+    // routine ([`LinkArg::Outer`]).
+    let mut store: Vec<usize> = Vec::new();
+    for i in 0..fs.len() {
+        if fs[i].nesting.is_none() || !calls_of[i].iter().any(|s| members.contains(s)) {
+            continue;
+        }
+        let mut k = i;
+        while let Some(n) = &fs[k].nesting {
+            let Some(up) = fs.iter().position(|g| g.symbol == n.parent) else {
+                break;
+            };
+            if !store.contains(&up) {
+                store.push(up);
+            }
+            k = up;
         }
     }
     let mut errors = Vec::new();
@@ -1109,6 +1156,26 @@ fn set_body_links(p: &Program, fs: &mut [Function]) -> Result<(), Vec<Diagnostic
             // Decided by `set_static_links`.
             link: StaticLink::CallerFrame,
         });
+    }
+    for j in store {
+        let f = &mut fs[j];
+        let stored = matches!(f.body.first(), Some(Stmt { kind: StmtKind::Store {
+            addr: Addr::Frame(o),
+            value: Expr::AddrOf(Addr::Enclosing(0)),
+        }, .. }) if *o == link_slot());
+        if !stored {
+            let span = f.span;
+            f.body.insert(
+                0,
+                Stmt {
+                    kind: StmtKind::Store {
+                        addr: Addr::Frame(link_slot()),
+                        value: Expr::AddrOf(Addr::Enclosing(0)),
+                    },
+                    span,
+                },
+            );
+        }
     }
     if errors.is_empty() {
         Ok(())
