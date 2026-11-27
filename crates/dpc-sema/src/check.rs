@@ -6197,6 +6197,17 @@ impl<'t> Checker<'t> {
         }
         let value = match &x.value {
             Some(ConstValue::Int(v)) if ints => Some(ConstValue::Int(self.reinterpret(*v, t))),
+            // An integer constant to a 4-byte record (`status_$t(16#CC0001)`):
+            // a constant of the record's type, so that it goes where
+            // constants go, a code-section cell when passed by address
+            // (Reported by ../source: SR10.2 /com/ios_test, cmd_$parse's
+            // status constants as cells, codegen-patterns 1.5).
+            Some(ConstValue::Int(v))
+                if self.types.size(t) == 4
+                    && matches!(self.types.kind(t), TypeKind::Record(_)) =>
+            {
+                Some(ConstValue::Int(*v))
+            }
             _ => None,
         };
         Expr {
