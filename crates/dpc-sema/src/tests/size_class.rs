@@ -448,13 +448,14 @@ begin end.
     assert_eq!(static_at(&p, "len"), 0x404);
     assert_eq!(static_at(&p, "found"), 0x406);
     assert_eq!(static_at(&p, "all"), 0x408);
-    // Reverse declaration order (not settled), each at its own alignment:
-    // patterns right after `all`, avg (a record with longwords: 4-aligned,
-    // as lst's) after it, at 4 mod 8.
+    // Reverse declaration order (not settled), each on a word, directly
+    // after the one before (send_alarm's lists at +0x4E56, 2 mod 4, a
+    // record with longwords; lst's avg fits either): patterns right after
+    // `all`, avg right after it.
     assert_eq!(static_at(&p, "patterns"), 0x40A);
-    assert_eq!(static_at(&p, "avg"), 0x40A + 76800 + 2);
+    assert_eq!(static_at(&p, "avg"), 0x40A + 76800);
     assert_eq!(large_from(&p), Some(0x40A));
-    assert_eq!(data_size(&p), 0x40A + 76800 + 2 + 40000);
+    assert_eq!(data_size(&p), 0x40A + 76800 + 40000);
     // Without the option: declaration order, no large statics.
     let q = compile(src, false);
     assert_eq!(static_at(&q, "avg"), 0);
@@ -662,11 +663,13 @@ begin end;
     assert_eq!(frame_at(&p, "p", "csr"), -8);
 }
 
-/// A routine's statics go after the unit's classes, in size classes of
-/// their own (Reported by ../source: /com/wbak's write_tree statics after
-/// the unit's last class, 8 bytes or more first, then the 2..3 class).
+/// A routine's statics go after the unit's classes, in declaration order
+/// across the unit, each at its own alignment (Reported by ../source:
+/// /com/send_alarm, v2057, is_node_data's node_data_prefix (10 bytes) at
+/// +0x4E46, 2 mod 8, then name_this_process's delay; prf's strings,
+/// 8.7(127); /com/wbak's write_tree statics ascending fit too).
 #[test]
-fn routine_statics_after_the_unit_in_their_own_classes() {
+fn routine_statics_after_the_unit_in_declaration_order() {
     let src = "module m;
 var a: array[1..8] of integer;
 procedure p;
@@ -678,8 +681,8 @@ begin end;
     let _ = dpc_syntax::diag::take_best_effort();
     dpc_syntax::diag::set_strict(was);
     assert_eq!(static_at(&p, "a"), 0);
-    assert_eq!(static_at_owned(&p, "s"), 0x10);
-    assert_eq!(static_at_owned(&p, "w"), 0x110);
+    assert_eq!(static_at_owned(&p, "w"), 0x10);
+    assert_eq!(static_at_owned(&p, "s"), 0x12);
 }
 
 /// The pointer slots of locals too large for the frame come after the

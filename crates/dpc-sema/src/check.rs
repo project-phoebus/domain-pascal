@@ -807,15 +807,32 @@ impl<'t> Checker<'t> {
         for v in self.size_class_order(vars, false) {
             self.place_deferred(v, true);
         }
-        for v in self.size_class_order(routine, false) {
-            self.place_deferred(v, true);
+        // The routines' statics in declaration (text) order across the
+        // unit, each at its own alignment (Reported by ../source:
+        // /com/send_alarm, v2057, is_node_data's node_data_prefix (10
+        // bytes) at +0x4E46 and name_this_process's delay (6) at +0x4E50
+        // after the byte class; prf's '@(#)' strings, 8.7(127); /com/wbak's
+        // write_tree statics, ascending at +0x4C28..+0x569A, fit too).
+        for v in routine {
+            self.place_deferred(v, false);
         }
         if self.data_temps > 0 {
             let section = self.data_section.clone();
             self.alloc_bytes(&section, self.data_temps, 4);
         }
+        // A large object directly after, on a word (send_alarm's lists at
+        // +0x4E56, 2 mod 4, right after delay).
         for &v in large.iter().rev() {
-            let (section, at) = self.place_deferred(v, false);
+            let ty = self.vars[v.0 as usize].ty;
+            let Storage::Static { section, .. } = &self.vars[v.0 as usize].storage else {
+                unreachable!("a deferred static is static");
+            };
+            let section = section.clone();
+            let size = self.types.get(ty).size;
+            let at = self.alloc_bytes(&section, size, STATIC_MIN_ALIGN);
+            if let Storage::Static { offset, .. } = &mut self.vars[v.0 as usize].storage {
+                *offset = at;
+            }
             if !self.large_statics.iter().any(|(s, _)| *s == section) {
                 self.large_statics.push((section, at));
             }

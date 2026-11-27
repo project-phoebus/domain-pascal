@@ -2210,12 +2210,18 @@ module supplies the two run-time routines).
         16000 bytes (+0x4E56, through the cell at A5-84), and /com/ctnode
         (v2057) keeps 5200; under `--compiler-revision=v2057` dpc takes
         more than 8192 bytes as large (Reported by ../source).
-      - A routine's `static` variables go after the unit's classes
-        (/com/wbak's write_tree statics at +0x4C28..+0x569B, after the
-        unit's last class at +0x4C23), in size classes of their own (8
-        bytes or more in reverse declaration order, then 2..3 at
-        +0x5694..+0x569A), ahead of the data-block temporaries and the
-        large statics (that place: not settled, a best-effort warning).
+      - A routine's `static` variables go after the unit's classes, in
+        declaration (text) order across the unit, each at its own
+        alignment, ahead of the data-block temporaries and the large
+        statics (that place: not settled, a best-effort warning):
+        /com/send_alarm (v2057) is_node_data's node_data_prefix (10
+        bytes) at +0x4E46, 2 mod 8, after the byte class, then
+        name_this_process's delay at +0x4E50; prf's strings (8.7(127)),
+        2-aligned in text order; /com/wbak's write_tree statics at
+        +0x4C28..+0x569A, ascending, fit as plain declaration order
+        (Reported by ../source; formerly read as size classes of their
+        own).  The large statics follow directly, on a word (send_alarm's
+        lists at +0x4E56, 2 mod 4, a record with longwords).
       - The bases: an element of a large array is formed off `movea.l
         #region+k*60000,An`, the region the large statics' start and k
         the multiple of 60000 nearest the array's offset into it, the
