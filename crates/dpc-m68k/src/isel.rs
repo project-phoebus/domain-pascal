@@ -166,6 +166,40 @@ fn relations_only(c: &IrCond) -> bool {
     }
 }
 
+/// The operands of an `or` chain (plain `or` and `or else`), in the order
+/// a program tests them: a plain `or` whose left operand is compound (not
+/// a comparison or set test, nor an `and` of them) and whose right operand
+/// is simple tests the right one first (SR10.2 /com/siotf rcv_rec's `a or
+/// e or n or h or g or z` tested z, g, h, n, a, e); `or else` keeps its
+/// order.
+fn or_chain_ops<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
+    match c {
+        IrCond::Or(a, b)
+            if !simple_relation(a) && !and_of_simple(a) && simple_relation(b) =>
+        {
+            out.push(b);
+            or_chain_ops(a, out);
+        }
+        IrCond::Or(a, b) | IrCond::OrElse(a, b) => {
+            or_chain_ops(a, out);
+            or_chain_ops(b, out);
+        }
+        _ => out.push(c),
+    }
+}
+
+/// A plain `and` of comparisons and set tests only (no `or` inside):
+/// computed as a value when it is a non-last operand of a program's `or`
+/// chain ([`Selector::branch`]).
+fn and_of_simple(c: &IrCond) -> bool {
+    match c {
+        IrCond::And(a, b) => {
+            (simple_relation(a) || and_of_simple(a)) && (simple_relation(b) || and_of_simple(b))
+        }
+        _ => false,
+    }
+}
+
 /// A comparison, or a set membership test `x in s` (Reported by
 /// ../source: SR10.2 /com/wbak, option-flag tests `flag in opts and ...`
 /// as jumping code, as comparisons are), with no call: an operand of a
@@ -12911,13 +12945,64 @@ impl Selector {
             // #6,(2,A3); bne.s`; rcv_rec's `a or e or n or h or g or z`
             // tested z, g, h, n, a, e).  Kernel modules form the value
             // (below).
+            // In a program, an `or` chain (plain `or`, or `or else`) over
+            // comparisons and set tests: each non-last operand that is an
+            // `and` of them only is computed as a value, Scc per operand,
+            // `and.b`, `bmi` to the chain's target; the other operands, and
+            // the last, are jumping code (Reported by ../source,
+            // evidence/com/setand-survey.txt: lst fu_$list_tuid 0x83B2
+            // `btst #10,D6; sne D4; ...; sgt D1; and.b D1,D4; bmi.w`, also
+            // 0x8442, 0x8748; wbak pn_subset_match 0xF4D4, `T1 or ((b_len
+            // = 1) and (b[1] = '/')) or T3`, the middle term values and T1,
+            // an `and` of `or`s, jumping; read_history_file 0x14BB4,
+            // next_pn_component 0xF88A).  A plain `or`'s operands are
+            // tested in the order below ([`or_chain_ops`]); `or else` keeps
+            // its order.
+            IrCond::Or(..) | IrCond::OrElse(..)
+                if self.in_program
+                    && !cond_has_call(c)
+                    && (matches!(c, IrCond::OrElse(..)) || relations_only(c))
+                    && {
+                        let mut ops = Vec::new();
+                        or_chain_ops(c, &mut ops);
+                        ops[..ops.len() - 1].iter().any(|o| and_of_simple(o))
+                    } =>
+            {
+                let mut ops = Vec::new();
+                or_chain_ops(c, &mut ops);
+                let n = ops.len();
+                let t = if when { l } else { self.new_label() };
+                for op in &ops[..n - 1] {
+                    if and_of_simple(op) {
+                        self.logic_value(op)?;
+                        self.jump(Cond::Mi, t);
+                    } else {
+                        self.branch(op, true, t)?;
+                    }
+                }
+                if when {
+                    self.branch(ops[n - 1], true, l)
+                } else {
+                    self.branch(ops[n - 1], false, l)?;
+                    self.place(t);
+                    Ok(())
+                }
+            }
+            // In a program, a plain `and` of comparisons and set tests (no
+            // calls): jumping code, as `and then`, an operand that is itself
+            // an `and`/`or` tested after a comparison beside it (Reported by
+            // ../source from Apollo's own source of SR10.2 /com/siotf:
+            // convert 0x8368 `cmpi.b #48,D3; bcs.s; cmpi.b #57,D3; bhi.s`
+            // for `(numin[i] >= '0') AND (numin[i] <= '9')`; open_file
+            // 0x8410).  Kernel modules form the value (below).
+            // Any other program `or` chain of them (no `and` operand to
+            // compute as a value): `or else`, a compound left operand
+            // tested after a simple right one, which reaches the chain of
+            // one variable loaded once (below).
             IrCond::And(a, b) | IrCond::Or(a, b)
                 if self.in_program && relations_only(a) && relations_only(b) =>
             {
-                // An `and` that is the left operand of an `or` stays there
-                // and is computed as a value (below).
-                let left_and = matches!(c, IrCond::Or(..)) && matches!(**a, IrCond::And(..));
-                let (x, y) = if !left_and && !simple_relation(a) && simple_relation(b) {
+                let (x, y) = if !simple_relation(a) && simple_relation(b) {
                     (b.clone(), a.clone())
                 } else {
                     (a.clone(), b.clone())
@@ -13007,33 +13092,6 @@ impl Selector {
                 self.chain_var = None;
                 self.chain_load = None;
                 r
-            }
-            // In a program, a plain `and` of comparisons and set tests that
-            // is a non-last operand of an `or` (or `or else`) is computed as
-            // a value (Scc per operand, `and.b`) and branched on with `bmi`
-            // to the `or`'s target, the `or`'s other operand jumping
-            // (Reported by ../source, evidence/com/setand-survey.txt: lst
-            // fu_$list_tuid 0x83B2 `btst #10,D6; sne D4; ...; sgt D1; and.b
-            // D1,D4; bmi.w` for `((before in opts) and (dtm > before)) or
-            // else (...)`, also 0x8442, 0x8748; wbak read_history_file
-            // 0x14BB4, pn_subset_match 0xF4D4, next_pn_component 0xF88A),
-            // where a top-level `and` is jumping code.
-            IrCond::OrElse(a, b)
-                if self.in_program
-                    && matches!(**a, IrCond::And(..))
-                    && relations_only(a) =>
-            {
-                self.logic_value(a)?;
-                if when {
-                    self.jump(Cond::Mi, l);
-                    self.branch(b, true, l)
-                } else {
-                    let skip = self.new_label();
-                    self.jump(Cond::Mi, skip);
-                    self.branch(b, false, l)?;
-                    self.place(skip);
-                    Ok(())
-                }
             }
             IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
                 // `and then` short-circuits on false, `or else` on true.

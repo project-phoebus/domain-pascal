@@ -9911,10 +9911,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `and`/`or` is tested after a comparison beside it (rcv_rec's `a or e or
   n or h or g or z` tests z, g, h, n, a, e).  Only operands that are
   comparisons or set tests (`x in s`) without calls take this form, at
-  the top level of the condition; a plain `and` that is a non-last
-  operand of an `or` (or `or else`) is computed as values, Scc per
-  operand, `and.b`, `bmi` to the `or`'s target, the `or`'s last operand
-  jumping (../source evidence/com/setand-survey.txt: lst fu_$list_tuid
+  the top level of the condition; a plain `and` of comparisons and set
+  tests only that is a non-last operand of an `or` chain (plain `or` or
+  `or else`, flattened) is computed as values, Scc per operand, `and.b`,
+  `bmi` to the chain's target, while an `and` containing an `or` and the
+  chain's last operand stay jumping (wbak pn_subset_match 0xF4D4) (../source evidence/com/setand-survey.txt: lst fu_$list_tuid
   0x83B2, 0x8442, 0x8748; wbak read_history_file 0x14BB4,
   pn_subset_match 0xF4D4, next_pn_component 0xF88A; top-level jumping
   code in lopstr 0x847A, lst 0x872C and 0x90D8, wbak, rwmt, pst, cpf;
