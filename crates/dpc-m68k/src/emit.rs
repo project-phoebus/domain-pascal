@@ -1434,6 +1434,9 @@ fn data_area(
             dpc_ir::RegionItem::Cell(sym) => {
                 out.push_str(&format!("\t.long\t{sym}\t| cell\n"));
             }
+            dpc_ir::RegionItem::DataCell(off) => {
+                out.push_str(&format!("\t.long\t{base}+{off}\t| cell: own variable\n"));
+            }
             dpc_ir::RegionItem::Ecb { symbol, exported: true } => {
                 out.push_str(&format!(
                     "\t.short\t0x41f9\t| entry stub of {symbol}: lea {base}.l,a0\n\t.long\t{base}\n\

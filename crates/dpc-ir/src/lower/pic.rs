@@ -39,6 +39,24 @@ impl Region {
         self.items.push(item);
     }
 
+    /// The key of the cell of the unit's own variable at `offset`.
+    pub fn data_key(offset: i32) -> String {
+        format!("\0data{offset}")
+    }
+
+    /// The offset of the cell of the unit's own variable at `offset`,
+    /// allocated after every other item if it has none yet.
+    pub fn data_cell(&mut self, offset: i32) -> i32 {
+        let key = Self::data_key(offset);
+        if let Some(&o) = self.cells.get(&key) {
+            return o;
+        }
+        self.bytes += 4;
+        self.cells.insert(key, -self.bytes);
+        self.items.push(RegionItem::DataCell(offset));
+        -self.bytes
+    }
+
     /// The offset of `symbol`'s cell, allocated after every other item if
     /// it has none yet (a run-time routine the lowering calls).
     pub fn cell(&mut self, symbol: &str) -> i32 {
@@ -60,6 +78,29 @@ pub fn region(p: &Program) -> Region {
             symbol: p.routine(m).symbol.clone(),
             exported: true,
         });
+    }
+    // The unit's variables' initial values, in declaration order: a cell
+    // per routine (of the unit or not) and per other unit's variable named
+    // (Reported by ../source, evidence/reloc-audit/batch1-com-invol.md:
+    // prf A5-20..-224 and prf_dia A5-4..-208, 52 routines each, from their
+    // prfd_routines tables; login A5-56 my_open_log, A5-52 my_help).
+    for v in p.vars.iter().filter(|v| v.owner.is_none()) {
+        for st in v.init.iter().flatten() {
+            if let dpc_sema::InitDatum::Addr(a) = &st.value {
+                let sym = match a.base {
+                    dpc_sema::StaticBase::Routine(id) => Some(p.routine(id).symbol.clone()),
+                    dpc_sema::StaticBase::Var(id) => match &p.var(id).storage {
+                        Storage::Extern { symbol } => Some(symbol.clone()),
+                        _ => None,
+                    },
+                };
+                if let Some(sym) = sym {
+                    if !r.cells.contains_key(&sym) {
+                        r.push(RegionItem::Cell(sym));
+                    }
+                }
+            }
+        }
     }
     fn visit(p: &Program, id: RoutineId, r: &mut Region, calls: &mut Vec<String>, defined: &dyn Fn(RoutineId) -> bool) {
         let rt = p.routine(id);
@@ -193,13 +234,21 @@ fn expr(p: &Program, x: &SExpr, r: &mut Region, calls: &mut Vec<String>, defined
         return;
     }
     match &x.kind {
-        ExprKind::Var { var, .. } => {
-            if let Storage::Extern { symbol } = &p.var(*var).storage {
+        ExprKind::Var { var, .. } => match &p.var(*var).storage {
+            Storage::Extern { symbol } => {
                 if !r.cells.contains_key(symbol) {
                     r.push(RegionItem::Cell(symbol.clone()));
                 }
             }
-        }
+            // The unit's own variable beyond A5+32767.
+            Storage::Static { section, offset, .. }
+                if *section == p.data_section
+                    && p.large_statics.iter().any(|(s, from)| s == section && offset >= from) =>
+            {
+                r.data_cell(*offset as i32);
+            }
+            _ => {}
+        },
         ExprKind::RoutineAddr(id) => {
             if !defined(*id) {
                 let s = p.routine(*id).symbol.clone();

@@ -13179,6 +13179,24 @@ fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
                 });
             }
             let own = DATA_SECTION.with(|d| d.borrow().as_ref().is_none_or(|s| s == section));
+            // A position-independent unit's own variable beyond A5+32767:
+            // through its cell (`lower/pic.rs`; send_alarm A5-84).
+            if own && p.pic && large_static(p, offset) {
+                if let Some(o) =
+                    PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.data_cell(offset)))
+                {
+                    return Ok(Addr::Indirect {
+                        base: Box::new(Expr::Load {
+                            addr: Addr::Static(o),
+                            ty: Scalar {
+                                pointer: true,
+                                ..Scalar::unsigned(Width::Long)
+                            },
+                        }),
+                        offset: 0,
+                    });
+                }
+            }
             Ok(if own {
                 Addr::Static(offset)
             } else {

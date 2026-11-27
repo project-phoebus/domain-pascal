@@ -115,13 +115,17 @@ pub enum RegionItem {
     Ecb { symbol: String, exported: bool },
     /// A cell holding the address of `symbol`.
     Cell(String),
+    /// A cell holding the address of the unit's own variable at `offset`
+    /// from A5 (one beyond A5+32767, which a position-independent unit
+    /// cannot address absolutely: send_alarm A5-84 holds A5+0x4E56).
+    DataCell(i32),
 }
 
 impl RegionItem {
     pub fn size(&self) -> i32 {
         match self {
             RegionItem::Ecb { .. } => 16,
-            RegionItem::Cell(_) => 4,
+            RegionItem::Cell(_) | RegionItem::DataCell(_) => 4,
         }
     }
 }
