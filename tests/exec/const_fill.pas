@@ -60,7 +60,7 @@
     mem a5 a5 a5 a5 a5 a5 a5 a5 ff ff ff ff
     mem ff ff ff ff a5 a5 a5 a5 a5 a5 a5 a5
     -1
-    mem a5 a5 71
+    mem a5 71 71
     mem 71 71 a5
     113
     mem a5 a5 a5 a5 ff f9 ff f9 ff f9 a5 a5 00 01 00 00 00 01 00 00 00 01 00 00 78 78 78 78 78 a5 a5 ff ff a5 a5 a5
@@ -272,8 +272,9 @@ begin
   exec_$log_l(bl.a[100]);
 end;
 
-{ 1000 chars: the first and last 3 bytes (g0 0, a 2..1001, g1 1002, the
-  array word-aligned) }
+{ 1000 chars: the first and last 3 bytes (g0 0, a 1..1000, g1 1001: a
+  char array at an odd offset, as Apollo's compilers place it,
+  codegen-patterns 5.4.1) }
 procedure cfl_$bigc;
 var
   k: integer;

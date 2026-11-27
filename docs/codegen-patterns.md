@@ -7574,14 +7574,20 @@ record.  This holds even with an explicit `[ALIGNED(2)]`.
 | bind (1989-09) | sri_t, objio_map_t, objio_chan_t longwords on 4 where SR9.7's binder had 2 mod 4. `new` / rws_$alloc_rw sizes not rounded (114, 18, 30, 36, 2102) |
 | pst, lusr | packed records not raised: uid_$t at +0x82 and +0x0A (2 mod 4) |
 
-The same compilers place a char array in an unpacked record at an odd
-offset, although the array crosses two word boundaries.  /com/rwmt
-(1989-04; `evidence/com/rwmt/rwmt.codegen.md`) shows this in the
-library's tfp_$vol_info_t.owner at +9 (`pea (0x161,A5)`, then a byte
-loop of 14), tfp_$file_info_t.file_set_id at +0x11, and system_code at
-+0x2D, with record_format after it at +0x3A.  The reference
-word-aligns "all objects longer than a byte", and it lets no
-byte-aligned field cross two word boundaries (3.10.5.5 p. 3-26).
+Every compiler era, not only these, places a char array in an
+unpacked record at an odd offset, although the array crosses two word
+boundaries (not gated on the date; the kernel's assembly is the same
+either way on all eight SAUs).  /com/rwmt (1989-04;
+`evidence/com/rwmt/rwmt.codegen.md`) shows this in the library's
+tfp_$vol_info_t.owner at +9 (`pea (0x161,A5)`, then a byte loop of 14),
+tfp_$file_info_t.file_set_id at +0x11, and system_code at +0x2D, with
+record_format after it at +0x3A; the same records in SR9.7's /com/rwmt
+(module 1987-10-13: owner at A5+0x165, `lea (357,A5),A0`) and in
+SR9.7-compat /com/rbak (linked 1988-04-08: owner at A5+0x1679,
+`cmpi.b #32,(5753,A5)` at 0xB4B4; `evidence/com/record-survey-
+chars.txt`).  The reference word-aligns "all objects longer than a
+byte", and it lets no byte-aligned field cross two word boundaries
+(3.10.5.5 p. 3-26).
 
 The reference does not leave this unclear; the images contradict it.
 3.10.5.5 aligns structured fields on words, 3.11.4.1 (p. 3-46) makes

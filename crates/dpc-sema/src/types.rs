@@ -1438,22 +1438,22 @@ impl TypeTable {
                 // Apollo's 1988-10 rule ([`Self::raised`]).
                 align = align.max(4);
             }
-            // Apollo's 1988-10 rule ([`Self::rule_1988`]) in the word
-            // environment: an array of `char` is byte aligned and may cross
-            // two word boundaries.  /com/rwmt (1989-04; Reported by
-            // ../source, evidence/com/rwmt/rwmt.codegen.md): the library's
-            // tfp_$vol_info_t.owner (14 characters) at +9 (`pea (0x161,A5)`,
-            // a byte loop of 14 from 0x161), tfp_$file_info_t.file_set_id
-            // (6) at +0x11 and system_code (13) at +0x2D, record_format
-            // after it at +0x3A.  The reference word-aligns "all objects
-            // longer than a byte" and lets no byte-aligned field cross two
-            // word boundaries (3.10.5.5 p. 3-26); the image wins for these
-            // compiler dates.  Whether the rule is older than 1988-10 is
-            // not known (no earlier image decides it); the natural
+            // In the word environment an array of `char` is byte aligned
+            // and may cross two word boundaries, in every compiler era
+            // (Reported by ../source, evidence/com/rwmt/rwmt.codegen.md and
+            // record-survey-chars.txt): the library's tfp_$vol_info_t.owner
+            // (14 characters) at +9, tfp_$file_info_t.file_set_id (6) at
+            // +0x11 and system_code (13) at +0x2D, record_format after it
+            // at +0x3A, in /com/rwmt of 1989-04 (`pea (0x161,A5)`), in
+            // SR9.7's /com/rwmt (module 1987-10-13: owner at A5+0x165,
+            // `lea (357,A5),A0`) and in SR9.7-compat /com/rbak (linked
+            // 1988-04-08: owner at A5+0x1679, `cmpi.b #32,(5753,A5)` at
+            // 0xB4B4).  The reference word-aligns "all objects longer than
+            // a byte" and lets no byte-aligned field cross two word
+            // boundaries (3.10.5.5 p. 3-26); the images win.  The natural
             // environment, where a char array is byte aligned already, is
             // not observed and keeps the crossing rule.
-            let odd_chars = self.rule_1988
-                && !natural
+            let odd_chars = !natural
                 && fi.attrs.align.is_none()
                 && matches!(&fi.kind, TypeKind::Array { elem, .. } if self.is_char(*elem));
             if odd_chars {

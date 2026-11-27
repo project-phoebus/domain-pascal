@@ -194,13 +194,18 @@ fn rwmt_char_arrays_at_odd_offsets() {
     assert_eq!(offset(&p, "file_t", "record_format"), 0x3A);
     assert_eq!(offset(&p, "file_t", "block_length"), 0x3C);
     assert_eq!(offset(&p, "r", "d"), 9);
-    // The word rules without a date.
-    let p = dated(None, src);
-    assert_eq!(offset(&p, "vol_t", "owner"), 0xA);
-    assert_eq!(offset(&p, "file_t", "file_set_id"), 0x12);
-    assert_eq!(offset(&p, "file_t", "system_code"), 0x2E);
-    assert_eq!(offset(&p, "file_t", "record_format"), 0x3B);
-    assert_eq!(offset(&p, "r", "d"), 10);
+    // The same without a date and before 1988-10: char arrays at odd
+    // offsets in every era (Reported by ../source: SR9.7's /com/rwmt,
+    // module 1987-10-13, owner at A5+0x165; SR9.7-compat /com/rbak, linked
+    // 1988-04-08, owner at A5+0x1679).
+    for date in [None, Some(19870101)] {
+        let p = dated(date, src);
+        assert_eq!(offset(&p, "vol_t", "owner"), 9);
+        assert_eq!(offset(&p, "file_t", "file_set_id"), 0x11);
+        assert_eq!(offset(&p, "file_t", "system_code"), 0x2D);
+        assert_eq!(offset(&p, "file_t", "record_format"), 0x3A);
+        assert_eq!(offset(&p, "r", "d"), 9);
+    }
 }
 
 /// Not raised: packed records (uid_$t at 2 mod 4 in /com/pst and the

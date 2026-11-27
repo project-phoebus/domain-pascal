@@ -297,7 +297,7 @@ moveq #1,%d1
 .balignw 4,0x2048
 2:
 lea (0,%a5,%d1.w),%a0
-move.b #0x71,(0x5d1,%a0)
+move.b #0x71,(0x5d0,%a0)
 addq.w #1,%d1
 dbf %d0,2b
 pea (.Lc3,%pc)
@@ -305,10 +305,10 @@ pea (0x5d0,%a5)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 pea (.Lc3,%pc)
-pea (0x9b8,%a5)
+pea (0x9b7,%a5)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
-pea (0x7c5,%a5)
+pea (0x7c4,%a5)
 jsr (EXEC_$LOG_C).l
 movea.l (-8,%fp),%a5
 unlk %fp
@@ -498,14 +498,14 @@ pea (%a5)
 lea (.Ldata).l,%a5
 subq.l #2,%sp
 move.w #0xa,-(%sp)
-pea (0x9bc,%a5)
+pea (0x9ba,%a5)
 bsr.w CFL_$SMEAR
 addq.w #8,%sp
-pea (0x9bc,%a5)
+pea (0x9ba,%a5)
 bsr.s CFL_$HOST
 addq.w #4,%sp
 pea (.Lc6,%pc)
-pea (0x9bc,%a5)
+pea (0x9ba,%a5)
 jsr (EXEC_$LOG_MEM).l
 movea.l (-4,%fp),%a5
 unlk %fp
@@ -568,4 +568,4 @@ rts
 .section ".bss.moddata.CFL","aw",@nobits
 .balign 4
 .Ldata:
-.space 2504
+.space 2500

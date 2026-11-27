@@ -13,7 +13,7 @@ mem ff 7f ff 7f a5 a5
 mem a5 a5 a5 a5 a5 a5 a5 a5 ff ff ff ff
 mem ff ff ff ff a5 a5 a5 a5 a5 a5 a5 a5
 -1
-mem a5 a5 71
+mem a5 71 71
 mem 71 71 a5
 113
 mem a5 a5 a5 a5 f9 ff f9 ff f9 ff a5 a5 00 00 01 00 00 00 01 00 00 00 01 00 78 78 78 78 78 a5 a5 ff ff a5 a5 a5
