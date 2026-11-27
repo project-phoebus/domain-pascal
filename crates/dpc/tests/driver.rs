@@ -4498,9 +4498,11 @@ end;
             "an `if` with a constant condition",
         ),
         (
+            // Best effort (as `repeat ... until false`): refused under the
+            // test's `--strict`.
             "const_while",
             "while true do w := 1;",
-            "a `while` loop with a constant condition",
+            "`while true` (compiled as `repeat ... until false`",
         ),
         (
             "const_while_f",

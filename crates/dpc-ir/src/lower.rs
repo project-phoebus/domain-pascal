@@ -5112,6 +5112,25 @@ impl Cx<'_> {
                 // codegen-patterns 7.4: test at the bottom, entered by a
                 // `bra` to the test.
                 SStmtKind::While { cond, body } => {
+                    if matches!(cond.value, Some(ConstValue::Bool(true))) {
+                        // `while true do`: as `repeat ... until false`, a
+                        // loop with no test (best effort: the two cannot
+                        // be told apart in the image, codegen-patterns 7.2;
+                        // Reported by ../source: /com/ios_test's source
+                        // rewritten to `repeat ... until false` for it).
+                        best_effort(
+                            cond.span,
+                            "`while true` (compiled as `repeat ... until false`, a loop with no \
+                             test; whether the original kept the opening `bra` is not seen, \
+                             codegen-patterns 7.2) is",
+                        )?;
+                        let body = self.seq(std::slice::from_ref(body))?;
+                        out.push(Stmt {
+                            kind: StmtKind::Repeat { body, until: None },
+                            span: s.span,
+                        });
+                        continue;
+                    }
                     if cond.value.is_some() {
                         // `while true do`: the image's loops with no test
                         // do not tell it from `repeat ... until false`

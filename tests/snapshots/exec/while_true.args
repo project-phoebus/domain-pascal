@@ -1,0 +1,1 @@
+tests/exec/while_true.pas -I tests/exec
