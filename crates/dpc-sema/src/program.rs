@@ -89,6 +89,11 @@ pub struct Program {
     /// forms that changed between builds (SR10.2 /com, the binaries' COFF
     /// link dates; ../source).  `None`: the latest forms.
     pub compiler_date: Option<u32>,
+    /// The driver's `--program-forms`: a module's routines take the forms
+    /// of a program's (`dpc_ir::Function::in_program`), for the module
+    /// units of SR10.2 /com programs, which the same compiler built
+    /// (../source; codegen-patterns 4, "Main programs").
+    pub program_forms: bool,
 }
 
 impl Program {

@@ -9616,6 +9616,13 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   pushing the value as an argument (no site), a right operand that
   calls a function (next item).  Golden `control/and_or`; exec test
   `bools`; dpc-ir test `plain_and_or_and_odd`.
+- **`--program-forms` (per unit):** the module units of SR10.2 /com
+  programs (uctnode's and ctnode's EDNS units, pst's rem_proc2, ...)
+  were built by the program compiler, but a module cannot be told from
+  a kernel module by its text; the option gives a module's routines
+  the program routines' forms (every rule below and elsewhere keyed on
+  "in a program", `dpc_ir::Function::in_program`).  Golden
+  `program/program_forms`.
 - **A plain `and`/`or` of comparisons in a program (Reported by
   ../source, from Apollo's own source of SR10.2 /com/siotf and siorf;
   implemented):** jumping code, as `and then`/`or else`, with no Scc:

@@ -9,7 +9,7 @@
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
 //!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
-//!            [--compiler-date=YYYY-MM-DD]
+//!            [--compiler-date=YYYY-MM-DD] [--program-forms]
 //!            [--target=TRIPLE]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
@@ -141,6 +141,14 @@
 //! A5-4; domain-c's Rev 8.89 modules too).  The kernel's modules address
 //! them absolutely, which stays the default.
 //!
+//! `--program-forms` (a per-unit build setting; 2026-11-26): a module's
+//! routines take the code forms of a program's routines (the forms
+//! codegen-patterns marks as /com programs': `and`/`or` of comparisons
+//! as jumping code, the last arm's tail kept by cross-jumping, a store's
+//! flags, `bclr`, the `for` guards, ...), for the module units of the
+//! SR10.2 /com programs (../source), which the program compiler built;
+//! without it a module's routines take the kernel's forms.
+//!
 //! `--compiler-date=YYYY-MM-DD` (a per-unit build setting; 2026-11-26):
 //! the date of the Apollo compiler build the unit's code follows, for the
 //! forms that changed between builds.  ../source takes it from the SR10.2
@@ -212,7 +220,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
-                     [--compiler-date=YYYY-MM-DD] \
+                     [--compiler-date=YYYY-MM-DD] [--program-forms] \
                      [--target=TRIPLE] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -259,6 +267,8 @@ struct Args {
     rev889_format_words: bool,
     /// `--compiler-date=YYYY-MM-DD`: [`dpc_sema::Program::compiler_date`].
     compiler_date: Option<u32>,
+    /// `--program-forms`: [`dpc_sema::Program::program_forms`].
+    program_forms: bool,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
     size_class_layout: bool,
     /// `--substitute-constants`: `dpc_ir::constprop`.
@@ -430,6 +440,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut module_extern_cells = false;
     let mut rev889_format_words = false;
     let mut compiler_date: Option<u32> = None;
+    let mut program_forms = false;
     let mut size_class_layout = false;
     let mut substitute_constants = false;
     let mut strict = false;
@@ -602,6 +613,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 compiler_date = Some(parts.concat().parse().unwrap());
             }
+            "--program-forms" => {
+                if program_forms {
+                    return Err("--program-forms given more than once".into());
+                }
+                program_forms = true;
+            }
             "--rev889-format-words" => {
                 if rev889_format_words {
                     return Err("--rev889-format-words given more than once".into());
@@ -702,6 +719,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         module_extern_cells,
         rev889_format_words,
         compiler_date,
+        program_forms,
         size_class_layout,
         substitute_constants,
         strict,
@@ -762,6 +780,7 @@ fn compile(
     program.module_extern_cells = args.module_extern_cells;
     program.rev889_format_words = args.rev889_format_words;
     program.compiler_date = args.compiler_date;
+    program.program_forms = args.program_forms;
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
         return Ok(());
@@ -1634,6 +1653,13 @@ mod tests {
         let a = args(&["m.pas", "-IDIR"]).unwrap();
         assert_eq!(a.include_dirs, [PathBuf::from("DIR")]);
         assert!(args(&["m.pas", "-CONFIG", "x"]).is_err());
+    }
+
+    #[test]
+    fn parses_program_forms() {
+        assert!(!args(&["m.pas"]).unwrap().program_forms);
+        assert!(args(&["--program-forms", "m.pas"]).unwrap().program_forms);
+        assert!(args(&["--program-forms", "--program-forms", "m.pas"]).is_err());
     }
 
     #[test]

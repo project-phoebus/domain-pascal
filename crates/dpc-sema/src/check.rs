@@ -867,6 +867,7 @@ impl<'t> Checker<'t> {
             fp_args: self.target.fp_arg_registers() > 0,
             rev889_format_words: false,
             compiler_date: None,
+            program_forms: false,
             code_section: self.code_section,
             data_section: self.data_section,
             types,
