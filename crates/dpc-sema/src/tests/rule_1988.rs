@@ -264,3 +264,25 @@ fn nested_raised_records() {
     assert_eq!(offset(&p, "ha", "a"), 4);
     assert_eq!(offset(&p, "ha", "z"), 20);
 }
+
+/// An alignment attribute on an array field of raised records wins over
+/// the 1988-10 rule (Reported by ../source: SR10.2 /com/ld's
+/// ios_dir_trait.pas, PRISM 8.7(226), `ops: [aligned(1)] array[1..11] of
+/// record uid: uid_$t; unimp: univ_ptr end` at +0x0A in the image's
+/// trait record); the element keeps its stride.
+#[test]
+fn aligned_array_of_raised_records_stays_on_its_word() {
+    let p = dated(
+        CMF,
+        "type
+  uid_t = record hi, lo: integer32 end;
+  t = record
+    op_cnt: integer;
+    trait_uid: [aligned(1)] uid_t;
+    ops: [aligned(1)] array[1..11] of record uid: uid_t; unimp: univ_ptr end;
+  end;
+",
+    );
+    assert_eq!(offset(&p, "t", "trait_uid"), 2);
+    assert_eq!(offset(&p, "t", "ops"), 0x0A);
+}

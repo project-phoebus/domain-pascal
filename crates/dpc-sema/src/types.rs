@@ -1462,8 +1462,14 @@ impl TypeTable {
                 None if natural => fi.natural_align,
                 None => fi.field_align,
             };
-            if self.raised(f.ty) {
-                // Apollo's 1988-10 rule ([`Self::raised`]).
+            // Apollo's 1988-10 rule ([`Self::raised`]), unless the field's
+            // type has an alignment attribute of its own: an
+            // `[aligned(1)]` array of raised records stays on its word
+            // (Reported by ../source: SR10.2 /com/ld's ios_dir_trait.pas,
+            // PRISM 8.7(226), `ops: [aligned(1)] array[1..11] of record
+            // uid: uid_$t; unimp: univ_ptr end` at +0x0A after a word and
+            // a UID, the image's trait record from .rwdi).
+            if self.raised(f.ty) && fi.attrs.align.is_none() {
                 align = align.max(4);
             }
             // In the word environment an array of `char` is byte aligned
