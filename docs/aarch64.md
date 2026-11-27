@@ -22,6 +22,7 @@ spelt `arm64-apple-darwin`, `aarch64-apple-macos` or `arm64-apple-macos`,
 with an optional OS version (`arm64-apple-macos14.0`).  Other triples
 (`aarch64-unknown-linux-gnu`, ...) are refused until their backends exist.
 A `program` gets a `_main` that calls its body and returns 0.
+`-g` adds DWARF line information ("Debug information" below).
 
 ## The owner's decisions (2026-11-12)
 
@@ -195,6 +196,73 @@ Refused on aarch64: `disable`, `enable`, `set_sr` (supervisor
 instructions, ref Appendix E); a call of an `internal` routine of
 another unit.
 
+## Debug information (`-g`; `crates/dpc-aarch64/src/dwarf.rs`)
+
+Owner, 2026-11-27: dpc emits DWARF line information, so that lldb sets
+breakpoints by Pascal source line and steps through the Pascal code.
+`-g` asks for it, as compilers do; without it the output has none.  The
+instructions are the same with and without `-g`: only directives and
+labels are added (`make debugtest-a64` checks it over the exec tests).
+The m68k output never has any (`-g` there only prints a note); the
+reference's `-db`/`-dbs` (ref 6.4.10, p. 6-18) ask for Apollo's own
+debugging tables, which dpc does not make.
+
+What `-g` writes:
+
+- **`.file N "path"`** for every source file, the main file first (1) and
+  each `%include`d file after it (2, 3, ...), with the path as dpc read
+  it (relative paths are relative to the compilation directory).
+- **`.loc N line column`** before the code of each statement (at the
+  statement's first token), not repeated while the position stays the
+  same; the assembler builds `__DWARF,__debug_line` from them.  A
+  routine's prologue takes its heading's line; its first statement's row
+  is marked `prologue_end` (where `b ROUTINE` stops); its epilogue takes
+  the line of its `end` (`epilogue_begin`), except a main program's, whose
+  span is only its name (its epilogue stays with the last statement).
+  After a loop's body, the step of a `for` and the test of a `while` take
+  the loop's line again, the test of a `repeat` the line its `until`
+  condition ends on.
+  The `_main` stub takes the program heading's line.
+- **A compile unit**, DWARF 4, in `__DWARF,__debug_abbrev` and
+  `__DWARF,__debug_info` (the assembler does not make one from `.loc`
+  alone): `DW_TAG_compile_unit` with the producer (`dpc VERSION`),
+  `DW_LANG_Pascal83`, the main file's name, the compilation directory
+  (dpc's working directory), `DW_AT_stmt_list` and the text's pc range;
+  a `DW_TAG_subprogram` per routine (its symbol, `SUM_TO`, its pc range,
+  frame base x29, declaration file and line; external for a global
+  routine) and one for `main`.  Strings are inline (`DW_FORM_string`).
+  The linker records the object in the executable's debug map (`N_OSO`),
+  where lldb reads the DWARF from (or `dsymutil` gathers it).
+
+The line table's version is the assembler's choice (clang makes DWARF 5
+by default for current macOS deployment targets, 4 for older ones); dpc
+writes its `.file` numbers from 1, which both take, and lldb reads the
+DWARF 4 unit with either.
+
+Use:
+
+```
+dpc --target=aarch64-apple-darwin -g -o m.s m.pas
+clang -arch arm64 m.s $(dpc --print-runtime=aarch64-apple-darwin) -o m
+lldb --batch -o 'b m.pas:26' -o run -o 'thread step-over' -o bt m
+```
+
+lldb prints `This version of LLDB has no plugin for the language
+"pascal83"`: it has no Pascal type system, which matters only for
+variables, and dpc describes none yet.  Limits: no variables, parameters
+or types (`frame variable` shows nothing; registers and memory through
+`register read`/`memory read`), and no call frame information (`.cfi_*`):
+lldb unwinds through the x29 frame records, which every routine sets up.
+
+`make debugtest-a64` (`tools/debugtest_a64.py`): the same instructions
+with and without `-g` for every exec test that compiles for aarch64
+(each `-g` output assembled too); the line rows of
+`tests/debug-a64/lines.pas`, which `%include`s `square.ins.pas`, through
+`dwarfdump --debug-line`, and its compile unit's subprograms through
+`dwarfdump --debug-info`; and, where lldb may run a program, a breakpoint
+at `lines.pas:26`, a step over to the loop's step at line 25 and the
+backtrace's `lines.pas` lines.
+
 ## Run time (`runtime/aarch64/dpcrt.c`)
 
 C, archived in `target/runtime/aarch64/libdpcrt.a` by `make build` on an
@@ -236,7 +304,6 @@ paths.
   passes every argument in x registers and reads its result from x0: a
   real value argument or result there does not use v registers
   (`Module::real_sigs` names only routines).
-- **No debug information** (DWARF line tables); held by the owner.
 - **Pointers and `integer32`.**  Kernel and Apollo code moves addresses
   through `integer32` (`integer32(p)`, `ptr_t(i)`); the type transfer
   needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64 (owner,

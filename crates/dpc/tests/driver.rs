@@ -4711,3 +4711,99 @@ end;
         assert!(!s.contains("(-4,%fp)"), "{cpu:?}: {s}");
     }
 }
+
+/// `-g` on aarch64 (docs/aarch64.md, "Debug information"): a `.file` per
+/// source file, the `%include`d one too, a `.loc` per statement, a
+/// compile unit; and the same instructions as without `-g`.  On the m68k
+/// `-g` changes nothing but a note.
+#[test]
+fn debug_line_information_on_aarch64() {
+    let dir = scratch("debug_line_information_on_aarch64");
+    std::fs::write(
+        dir.join("sq.ins.pas"),
+        "function sq(n: integer32): integer32;\nbegin\n  sq := n * n;\nend;\n",
+    )
+    .unwrap();
+    let src = dir.join("m.pas");
+    std::fs::write(
+        &src,
+        "program m;\nvar t: integer32;\n%include 'sq.ins.pas';\nbegin\n  t := 0;\n  \
+         while t < 10 do\n    t := t + sq(2);\nend.\n",
+    )
+    .unwrap();
+    let compile = |opts: &[&str]| {
+        let out = dir.join("m.s");
+        let run = dpc()
+            .args(opts)
+            .arg("-I")
+            .arg(&dir)
+            .arg("-o")
+            .arg(&out)
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        (
+            std::fs::read_to_string(&out).unwrap(),
+            String::from_utf8_lossy(&run.stderr).into_owned(),
+        )
+    };
+    let a64 = "--target=aarch64-apple-darwin";
+    let (plain, _) = compile(&[a64]);
+    let (g, _) = compile(&[a64, "-g"]);
+    assert!(
+        !plain.contains(".loc") && !plain.contains("__DWARF"),
+        "{plain}"
+    );
+    for want in [
+        format!("\t.file\t1 \"{}\"", src.display()),
+        format!("\t.file\t2 \"{}\"", dir.join("sq.ins.pas").display()),
+        // sq: its heading, its first statement, its `end`.
+        "\t.loc\t2 1 1".into(),
+        "\t.loc\t2 3 3 prologue_end".into(),
+        "\t.loc\t2 4 1 epilogue_begin".into(),
+        "\t.section\t__DWARF,__debug_info,regular,debug".into(),
+        "\t.section\t__DWARF,__debug_line,regular,debug".into(),
+    ] {
+        assert!(g.lines().any(|l| l == want), "no `{want}` in:\n{g}");
+    }
+    // The program: its heading, its statements, the `while` again for its
+    // test; the `_main` stub at the heading.
+    let locs: Vec<&str> = g.lines().filter(|l| l.starts_with("\t.loc\t1 ")).collect();
+    assert_eq!(
+        locs,
+        [
+            "\t.loc\t1 1 9",
+            "\t.loc\t1 5 3 prologue_end",
+            "\t.loc\t1 6 3",
+            "\t.loc\t1 7 5",
+            "\t.loc\t1 6 3",
+            "\t.loc\t1 1 9",
+        ],
+        "{g}"
+    );
+    // Without the directives, the labels for them and the __DWARF
+    // sections, the -g output is the plain one.
+    let mut stripped: Vec<&str> = g
+        .lines()
+        .take_while(|l| !l.starts_with("\t.section\t__DWARF,"))
+        .filter(|l| {
+            !l.starts_with("\t.loc\t")
+                && !l.starts_with("\t.file\t")
+                && !(l.starts_with('L') && (l.ends_with("_begin:") || l.ends_with("_end:")))
+        })
+        .collect();
+    while stripped.last() == Some(&"") {
+        stripped.pop();
+    }
+    assert_eq!(stripped, plain.trim_end().lines().collect::<Vec<_>>());
+    // m68k: no debug information, only a note.
+    let (m68k, _) = compile(&[]);
+    let (m68k_g, err) = compile(&["-g"]);
+    assert_eq!(m68k, m68k_g);
+    assert!(err.contains("note: -g: "), "{err}");
+}

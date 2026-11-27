@@ -7,6 +7,7 @@
 //! bytes, data is little-endian, arguments travel in x0-x7 and the stack
 //! and results in x0.
 
+pub mod dwarf;
 pub mod emit;
 
 use dpc_target::Target;

@@ -34,12 +34,17 @@ use dpc_ir::{
 };
 use dpc_syntax::{Diagnostic, Span};
 
+use crate::dwarf::{LineInfo, Loc, Subprogram};
+
 /// What the driver tells the emitter beyond the IR.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
     /// The symbol of a main program's routine (`dpc_sema::Program::main`):
     /// the output then defines `_main`, which calls it and returns 0.
     pub main: Option<String>,
+    /// `-g`: the source files for DWARF line information
+    /// ([`crate::dwarf`]; docs/aarch64.md, "Debug information").
+    pub debug: Option<LineInfo>,
 }
 
 type Res<T> = Result<T, Diagnostic>;
@@ -187,19 +192,55 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
         .map(|(i, a)| (a.section.clone(), format!("l_dpc.data.{i}")))
         .collect();
     let mut pool = Pool::default();
+    let dbg = opts.debug.as_ref();
+    let mut subprograms = Vec::new();
     out.push_str("\t.section\t__TEXT,__text,regular,pure_instructions\n");
+    if let Some(d) = dbg {
+        d.file_directives(&mut out);
+        out.push_str("Ldpc_text_begin:\n");
+    }
     for (i, f) in module.functions.iter().enumerate() {
         let mut g = FnGen::new(f, i, &data_labels, &mut pool);
+        g.dbg = dbg;
         match g.function() {
             Ok(text) => out.push_str(&text),
             Err(d) => errors.push(d),
         }
+        if let Some(d) = dbg {
+            let (file, line, _) = d.locate(f.span);
+            subprograms.push(Subprogram {
+                name: f.symbol.clone(),
+                begin: format!("L{i}_begin"),
+                end: format!("L{i}_end"),
+                global: f.global,
+                decl: (file, line),
+            });
+        }
     }
     if let Some(main) = &opts.main {
         out.push_str("\n\t.globl\t_main\n\t.p2align\t2\n_main:\n");
+        // `-g`: the stub takes the program heading's line.
+        let heading = module.functions.iter().find(|f| &f.symbol == main);
+        if let (Some(d), Some(f)) = (dbg, heading) {
+            let (file, line, col) = d.locate(f.span);
+            let _ = writeln!(out, "Lmain_begin:\n\t.loc\t{file} {line} {col}");
+            subprograms.push(Subprogram {
+                name: "main".into(),
+                begin: "Lmain_begin".into(),
+                end: "Lmain_end".into(),
+                global: true,
+                decl: (file, line),
+            });
+        }
         out.push_str("\tstp\tx29, x30, [sp, #-16]!\n\tmov\tx29, sp\n");
         let _ = writeln!(out, "\tbl\t{}", sym(main));
         out.push_str("\tmov\tw0, #0\n\tldp\tx29, x30, [sp], #16\n\tret\n");
+        if dbg.is_some() && heading.is_some() {
+            out.push_str("Lmain_end:\n");
+        }
+    }
+    if dbg.is_some() {
+        out.push_str("Ldpc_text_end:\n");
     }
     for (i, a) in module.data.iter().enumerate() {
         out.push_str("\n\t.section\t__DATA,__data\n\t.p2align\t3\n");
@@ -230,6 +271,9 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                 None => emit_bytes(&mut out, &c.bytes),
             }
         }
+    }
+    if let Some(d) = dbg {
+        d.sections(&mut out, &subprograms, "Ldpc_text_begin", "Ldpc_text_end");
     }
     if errors.is_empty() {
         Ok(out)
@@ -374,6 +418,13 @@ struct FnGen<'a> {
     save_base: i64,
     ret: String,
     span: Span,
+    /// `-g`: the source files, for `.loc` ([`crate::dwarf`]).
+    dbg: Option<&'a LineInfo>,
+    /// The position of the last `.loc` written.
+    last_loc: Option<Loc>,
+    /// The next `.loc` is the first of the routine's body: it carries
+    /// `prologue_end`, where a breakpoint on the routine goes.
+    prologue_end: bool,
 }
 
 impl<'a> FnGen<'a> {
@@ -417,6 +468,9 @@ impl<'a> FnGen<'a> {
             save_base: link_abs + big,
             ret: format!("L{idx}_ret"),
             span: f.span,
+            dbg: None,
+            last_loc: None,
+            prologue_end: false,
         }
     }
 
@@ -428,6 +482,27 @@ impl<'a> FnGen<'a> {
 
     fn label(&mut self, l: &str) {
         self.code.push(format!("{l}:"));
+    }
+
+    /// `-g`: a `.loc` for the code that follows, at `span`'s start, unless
+    /// the last one was there already.
+    fn loc(&mut self, span: Span) {
+        if let Some(d) = self.dbg {
+            self.loc_at(d.locate(span), "");
+        }
+    }
+
+    fn loc_at(&mut self, at: Loc, flags: &str) {
+        if self.last_loc == Some(at) {
+            return;
+        }
+        self.last_loc = Some(at);
+        let mut flags = flags.to_string();
+        if std::mem::take(&mut self.prologue_end) {
+            flags.push_str(" prologue_end");
+        }
+        let (file, line, col) = at;
+        self.code.push(format!("\t.loc\t{file} {line} {col}{flags}"));
     }
 
     fn new_label(&mut self) -> String {
@@ -612,7 +687,9 @@ impl<'a> FnGen<'a> {
         let f = self.f;
         // The body first: the prologue needs the registers it used.
         let body = f.body.clone();
+        self.prologue_end = true;
         self.stmts(&body)?;
+        self.prologue_end = false;
         let mut body_code = std::mem::take(&mut self.code);
 
         let nslots = arg_slots(f);
@@ -644,6 +721,11 @@ impl<'a> FnGen<'a> {
             let _ = writeln!(out, "\t.globl\t{}", sym(&f.symbol));
         }
         let _ = writeln!(out, "{}:", sym(&f.symbol));
+        if let Some(d) = self.dbg {
+            // `-g`: the prologue takes the heading's line.
+            let (file, line, col) = d.locate(f.span);
+            let _ = writeln!(out, "L{}_begin:\n\t.loc\t{file} {line} {col}", self.idx);
+        }
         let mut pro = Vec::new();
         std::mem::swap(&mut self.code, &mut pro);
         self.e(format!("sub\tsp, sp, #{}", home + 16));
@@ -703,6 +785,16 @@ impl<'a> FnGen<'a> {
         self.code.clear();
         let ret = self.ret.clone();
         self.label(&ret);
+        if let Some(d) = self.dbg {
+            // `-g`: the epilogue takes the line of the routine's `end`,
+            // when its span reaches one below the heading (a main
+            // program's span is its name: its epilogue stays with the
+            // last statement).
+            let end = d.end_of(f.span);
+            if end.1 > d.locate(f.span).1 {
+                self.loc_at(end, " epilogue_begin");
+            }
+        }
         if let (Some(res), Some(slot)) = (f.result, f.result_slot) {
             let av = Av {
                 base: Base::Fp,
@@ -724,6 +816,10 @@ impl<'a> FnGen<'a> {
         self.e("ldp\tx29, x30, [sp]");
         self.e(format!("add\tsp, sp, #{}", home + 16));
         self.e("ret");
+        if self.dbg.is_some() {
+            let end = format!("L{}_end:", self.idx);
+            self.code.push(end);
+        }
         for l in &self.code {
             out.push_str(l);
             out.push('\n');
@@ -1791,6 +1887,7 @@ impl<'a> FnGen<'a> {
         let base = self.depth;
         for s in body {
             self.span = s.span;
+            self.loc(s.span);
             self.stmt(s)?;
             debug_assert_eq!(self.depth, base, "a statement left values on the stack");
         }
@@ -2022,6 +2119,11 @@ impl<'a> FnGen<'a> {
                 self.stmts(body)?;
                 self.loops.pop();
                 self.label(&test);
+                // `-g`: the test takes the line the statement ends on,
+                // its `until` condition's.
+                if let Some(d) = self.dbg {
+                    self.loc_at(d.end_of(s.span), "");
+                }
                 match until {
                     Some(c) => self.jump_if(c, false, &top)?,
                     None => self.e(format!("b\t{top}")),
@@ -2038,6 +2140,8 @@ impl<'a> FnGen<'a> {
                 self.stmts(body)?;
                 self.loops.pop();
                 self.label(&test);
+                // `-g`: the test takes the `while`'s line again.
+                self.loc(s.span);
                 self.jump_if(cond, true, &top)?;
                 self.label(&exit);
             }
@@ -2212,6 +2316,7 @@ impl<'a> FnGen<'a> {
     }
 
     fn for_loop(&mut self, l: &ForLoop) -> Res<()> {
+        let at = self.span;
         let ity = l.index.ty;
         let idx = l.home.clone().unwrap_or(Addr::Frame(l.index.offset));
         let vf = self.bound64(&l.from)?;
@@ -2249,6 +2354,8 @@ impl<'a> FnGen<'a> {
         self.stmts(&l.body)?;
         self.loops.pop();
         self.label(&step);
+        // `-g`: the step takes the `for`'s line again.
+        self.loc(at);
         let av = self.addr(&idx)?;
         let t = self.load_reg(av)?;
         self.load(t, av, ity);

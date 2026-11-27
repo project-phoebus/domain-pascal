@@ -11,7 +11,7 @@
 //!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
 //!            [--data-temps=BYTES]
 //!            [--compiler-date=YYYY-MM-DD] [--program-forms]
-//!            [--target=TRIPLE]
+//!            [--target=TRIPLE] [-g]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
 //! The reference's compiler options (ref 6.4, Table 6-2, pp. 6-6..6-8:
@@ -205,6 +205,16 @@
 //! Refusals of constructs dpc does not implement stay errors either way.
 //! The conformance harness, the golden tests and `tools/srcsurvey.py` use
 //! `--strict`; `tools/linktest.py` and ../source's build do not.
+//!
+//! `-g` (owner, 2026-11-27): DWARF line information, so that a debugger
+//! sets breakpoints by Pascal source line and steps through the Pascal
+//! code: on `--target=aarch64-apple-darwin`, a `.file` per source file
+//! (the `%include`d ones too), a `.loc` per statement and a DWARF 4
+//! compile unit with a subprogram per routine (`dpc_aarch64::dwarf`;
+//! docs/aarch64.md, "Debug information").  The instructions are the same
+//! with and without it.  The m68k output has none (its output is the
+//! image's; a note says so).  Not the reference's `-db`/`-dbs` (ref
+//! 6.4.10, p. 6-18), which ask for Apollo's own debugging tables.
 
 mod refopts;
 
@@ -232,7 +242,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--program-forms] \
-                     [--target=TRIPLE] \
+                     [--target=TRIPLE] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
                      -b [pathname], -nb, -natural, -comchk, ... (docs/compiler-options.md)] \
@@ -291,6 +301,8 @@ struct Args {
     strict: bool,
     /// `--target=TRIPLE`: the machine the output is for.
     target: TargetName,
+    /// `-g`: DWARF line information (aarch64 only).
+    debug: bool,
 }
 
 /// The targets `--target=` names, as LLVM-style triples
@@ -459,6 +471,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut substitute_constants = false;
     let mut strict = false;
     let mut target: Option<TargetName> = None;
+    let mut debug = false;
     while let Some(arg) = argv.next() {
         // The reference's options first, by their exact spellings
         // (`refopts`; none is spelt like one of dpc's own).
@@ -686,6 +699,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 strict = true;
             }
+            "-g" => debug = true,
             "-h" | "--help" => return Err(String::new()),
             "--parse-only" => stop = Stop::AfterParse,
             "--dump-ast" => stop = Stop::DumpAst,
@@ -726,6 +740,14 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     if data_temps.is_some() && !size_class_layout {
         return Err("--data-temps needs --size-class-layout".into());
     }
+    let target = target.unwrap_or_default();
+    if debug && target == TargetName::M68k {
+        refs.notes.push(
+            "-g: dpc makes debug information for aarch64-apple-darwin only; \
+             the m68k output has none"
+                .into(),
+        );
+    }
     Ok(Args {
         include_dirs,
         refs,
@@ -752,7 +774,8 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         data_temps,
         substitute_constants,
         strict,
-        target: target.unwrap_or_default(),
+        target,
+        debug,
     })
 }
 
@@ -846,6 +869,12 @@ fn compile(
     let asm = if args.target == TargetName::Aarch64Darwin {
         let opts = dpc_aarch64::emit::Options {
             main: program.main.map(|m| program.routine(m).symbol.clone()),
+            debug: args.debug.then(|| {
+                let dir = std::env::current_dir()
+                    .map(|d| d.display().to_string())
+                    .unwrap_or_else(|_| ".".into());
+                dpc_aarch64::dwarf::LineInfo::new(sm, dir)
+            }),
         };
         dpc_aarch64::emit::emit(&module, &args.input.display().to_string(), &opts)?
     } else {
@@ -1684,6 +1713,17 @@ mod tests {
         let a = args(&["m.pas", "-IDIR"]).unwrap();
         assert_eq!(a.include_dirs, [PathBuf::from("DIR")]);
         assert!(args(&["m.pas", "-CONFIG", "x"]).is_err());
+    }
+
+    #[test]
+    fn parses_debug() {
+        assert!(!args(&["m.pas"]).unwrap().debug);
+        let a = args(&["-g", "--target=aarch64-apple-darwin", "m.pas"]).unwrap();
+        assert!(a.debug && a.refs.notes.is_empty());
+        // m68k: accepted, with a note; the output is unchanged.
+        let a = args(&["-g", "m.pas"]).unwrap();
+        assert!(a.debug);
+        assert!(a.refs.notes[0].starts_with("-g: "), "{:?}", a.refs.notes);
     }
 
     #[test]

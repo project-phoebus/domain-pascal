@@ -4,7 +4,7 @@
 CARGO   ?= cargo
 PYTHON  ?= python3
 
-PHONY_A64 := exectest-a64
+PHONY_A64 := exectest-a64 debugtest-a64
 .PHONY: all build runtime stable test exectest $(PHONY_A64) corpus conform snapshot snapshot-update linktest srcsurvey clean
 
 all: build
@@ -95,6 +95,7 @@ test:
 	@if [ -d tools/tests ]; then $(PYTHON) -m unittest discover -s tools/tests; fi
 	$(MAKE) exectest
 	$(MAKE) exectest-a64
+	$(MAKE) debugtest-a64
 	$(MAKE) corpus
 	$(MAKE) snapshot
 
@@ -113,6 +114,14 @@ exectest: build
 # an arm64 macOS host.  About 40 seconds.
 exectest-a64: build
 	$(PYTHON) tools/exectest_a64.py
+
+# DWARF line information on aarch64 (`dpc -g'; docs/aarch64.md, "Debug
+# information"): the same instructions with and without -g over the exec
+# tests, the line rows of tests/debug-a64/lines.pas (dwarfdump), and a
+# break, step and backtrace under lldb where it runs.  Skipped with a
+# notice off an arm64 macOS host.  A few seconds.
+debugtest-a64: build
+	$(PYTHON) tools/debugtest_a64.py
 
 # Front-end corpus test (bead domain-pascal-qia): dpc --check-only over
 # Apollo's SR10.2 inserts (sys/ins/*.ins.pas) and Pascal programs, from

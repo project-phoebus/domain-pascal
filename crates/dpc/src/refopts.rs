@@ -401,7 +401,8 @@ fn parse_known<I: Iterator<Item = String>>(
             o.claim("db", arg)?;
             o.note(
                 arg,
-                "dpc puts no debugging information in its output",
+                "dpc makes no Apollo debugging tables (DWARF line information on \
+                 aarch64: -g)",
                 "6.4.10, p. 6-18",
             );
             Ok(())
