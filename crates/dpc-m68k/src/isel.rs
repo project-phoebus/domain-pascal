@@ -17912,6 +17912,19 @@ impl Selector {
                 )?;
                 Src::Ea(Ea::Reg(Reg::A(self.addr_into_a(a)?)))
             }
+            // `addr(x)` of a large static (after the size classes, addressed
+            // absolutely): the link-time address as an immediate, `move.l
+            // #sym+off,<dst>` (Reported by ../source: SR10.2 /com/ld
+            // isa_dir, PRISM 8.7(226), `pool_ptr := addr(large_static)`).
+            Expr::AddrOf(Addr::Symbol { name, offset })
+                if self.large_statics.is_some() && *name == self.data_label =>
+            {
+                Src::Ea(Ea::ImmSym(if *offset == 0 {
+                    name.clone()
+                } else {
+                    format!("{name}+{offset}")
+                }))
+            }
             // `addr(x)` of an object of this unit's data or frame, or one
             // reached through a pointer or an index: `lea` into an address
             // register, then `move.l An,<dst>` ([`Self::addr_into_a`]).

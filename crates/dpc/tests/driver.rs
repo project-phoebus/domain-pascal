@@ -4885,3 +4885,23 @@ end;
     assert!(lines.contains(&"pea\t(-4,%a5)"), "{asm}");
     assert!(lines.iter().any(|l| l.starts_with(".long\tIOS_DUP")), "{asm}");
 }
+
+/// `addr` of a large static (after the size classes, addressed
+/// absolutely) stored: the link-time address as an immediate (Reported by
+/// ../source: SR10.2 /com/ld isa_dir, PRISM 8.7(226), `pool_ptr :=
+/// addr(large_static)` as `move.l #imm`).
+#[test]
+fn addr_of_large_static_is_an_immediate() {
+    let src = "program lg;
+var pool: array[1..40000] of char; pool_ptr: ^char;
+begin
+  pool_ptr := addr(pool[5]);
+end.
+";
+    let (_, asm, err) = compile_default("addr_large_static", src, &["--size-class-layout"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(
+        asm.lines().any(|l| l.trim().starts_with("move.l\t#.Ldata+")),
+        "{asm}"
+    );
+}
