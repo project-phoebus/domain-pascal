@@ -279,15 +279,15 @@ movea.l (0x1c,%a5,%d1.w),%a0
 cmpa.w #0,%a0
 bne.s 1f
 moveq #1,%d0
-5:
-move.l %d0,(0x60,%a5)
-clr.l (-8,%fp)
-bra.s 2f
+bra.s 5f
 1:
 tst.l (4,%a0)
 bne.s 3f
 moveq #2,%d0
-bra.s 5b
+5:
+move.l %d0,(0x60,%a5)
+clr.l (-8,%fp)
+bra.s 4f
 3:
 move.l (4,%a0),(-8,%fp)
 4:

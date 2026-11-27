@@ -36,14 +36,14 @@ move.w (%a1),%d0
 cmpi.w #1,%d0
 beq.s 2f
 cmpi.w #2,%d0
-beq.s 3f
+beq.s 4f
 cmpi.w #3,%d0
-beq.s 3f
+beq.s 4f
 bra.s 5f
 2:
 moveq #0xa,%d0
 bra.s 1f
-3:
+4:
 movea.l (%a0),%a0
 move.w #5,(4,%a0)
 moveq #0x14,%d0

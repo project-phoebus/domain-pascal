@@ -81,10 +81,7 @@ lsl.w #2,%d1
 tst.l (0x28,%a5,%d1.w)
 bne.s 1f
 moveq #1,%d0
-5:
-move.l %d0,(%a0)
-clr.l (-4,%fp)
-bra.s 2f
+bra.s 5f
 1:
 move.w %d0,%d1
 lsl.w #2,%d1
@@ -92,7 +89,10 @@ movea.l (0x28,%a5,%d1.w),%a1
 tst.l (4,%a1)
 bne.s 3f
 moveq #2,%d0
-bra.s 5b
+5:
+move.l %d0,(%a0)
+clr.l (-4,%fp)
+bra.s 4f
 3:
 clr.l (%a0)
 move.w %d0,%d1

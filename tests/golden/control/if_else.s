@@ -5,10 +5,7 @@ move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 movea.l (0xc,%fp),%a0
 tst.l (0x14,%a5)
-bne.s 1f
-9:
-clr.w (%a0)
-bra.s 2f
+beq.s 9f
 1:
 move.w #0x400,(%a0)
 cmpi.w #0x400,%d1
@@ -25,7 +22,10 @@ move.w #5,(%a0)
 cmpi.w #0x400,%d0
 bls.s 6f
 cmpi.w #0x400,%d1
-bhi.s 9b
+bls.s 7f
+9:
+clr.w (%a0)
+bra.s 8f
 7:
 move.w #1,(%a0)
 8:

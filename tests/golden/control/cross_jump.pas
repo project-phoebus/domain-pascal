@@ -8,7 +8,8 @@
   later arms branch back (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s
   0xE66C10'), MC68020 code the last's (golden m68020/cross_jump).  An
   arm that is nothing but the tail goes, its branches retargeted (LOG_$ADD
-  0xE176C8 `beq.s 0xE176D2'). }
+  0xE176C8 `beq.s 0xE176D2'); of two such arms the later keeps the copy
+  (RIP_$SERVER 0xE68AE0 `bne.s 0xE68B16': p_$arms's arms 2 and 3). }
 module cross_jump;
 type
   rec_t = record a: integer32; b: integer; end;

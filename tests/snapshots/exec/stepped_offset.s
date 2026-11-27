@@ -58,16 +58,16 @@ addq.l #8,%a2
 .balignw 4,0x2048
 2:
 cmpi.w #2,(0x18,%a2)
-bne.s 4f
+beq.s 8f
+4:
+cmpi.w #4,(0x18,%a2)
+bne.s 6f
 8:
 subq.l #2,%sp
 move.w (0x18,%a2),-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-bra.s 5f
-4:
-cmpi.w #4,(0x18,%a2)
-beq.s 8b
+bra.s 7f
 6:
 jsr (EXEC_$CLOBBER).l
 7:

@@ -9615,20 +9615,95 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   part is only a branch to the copy inside the inner `if` (the `beq` on
   the flags of the load at 0xE176C4, no `tst`) (lead: ../source
   pascal-translation-notes finding 18; 7.3 "Shared code" has the same
-  across `case` arms and separate statements).  But 0xE381A8 and 0xE381D2 are two `jsr 0xE825E4` ending the two parts of
-  one `if`, not shared, and 0xE1A9F0/0xE1AA00 two identical `move.w
-  0xE2E00E,D0` (of the 3324 forward `bra`s to a join reached by falling
-  through, 4 have the same instruction before the `bra` and before the
-  join).  **Implemented** (`crates/dpc-m68k/src/crossjump.rs`, on each
+  across `case` arms and separate statements).  **An absolute access
+  ends a shared tail (Verified at the SAU2 sites; one site against,
+  Uncertain there; bead domain-pascal-4t5e):** an instruction that reads
+  or writes memory at an absolute address (another unit's variable, a
+  device register) is never shared.  A scan of the SAU2 image's
+  compiled code (every forward `bra` whose previous instruction equals
+  the one falling into its target, a 0x2048 filler skipped, or equals
+  the one before another `bra` to the same target; ad-hoc script, not
+  kept) finds 5 + 2 such pairs of 3321, and every one is such an access
+  but one: TERM_$GET_REAL_LINE 0xE1A9F0/0xE1AA00 `move.w DTTY_$CTRL,D0`;
+  TERM_$CONTROL 0xE66A98, 0xE66AB8, 0xE66AD8 `move.w PROC1_$AS_ID,D0`,
+  three arms that share what follows it from 0xE66ADE `lsl.w #3,D0`;
+  FILE_$PRIV_LOCK 0xE5F6E4/0xE5F6FA `move.l NODE_$ME,(-36,A6)`;
+  RIP_$SERVER 0xE68DFC/0xE68E14 `addq.w #1,RIP_$STATS+10`; the one
+  other, GET_BUILD_TIME 0xE381A8/0xE381D2, is two `jsr 0xE825E4`,
+  which ../source's misc/get_build_time.pas reads as a call of
+  VFMT_$ENCODE5 and one of VFMT_$ENCODE2, two of the names the map gives
+  that address (so not the same call to the compiler; Uncertain).  Likewise
+  NET_IO_$CREATE_PORT 0xE5A5B0/0xE5A688 keeps both `move.w
+  PROC1_$AS_ID,(0,A5,Dn.l)` and shares the code after them from
+  0xE5A690, and SAU6 PEB_$INIT's nested routine keeps both `jsr
+  VFMT_$WRITE2; clr.l FP_$SAVEP; move.l #FIM_$UII,(0x2c).l`
+  (0x7803AB7A, 0x7803ABAA).  An address as a value is no access:
+  `movea.l #PROC2_$UID,A0` is shared at TERM_$CONTROL 0xE66AE0, and a
+  `jsr` is (RIP_$SEND_UPDATES).  Against (Uncertain): RIP_$SERVER
+  0xE68AE0 `bne.s 0xE68B16`, the first `if`'s `then` part, `return`
+  after the same four statements as the second's, gone into the
+  second's copy, which starts with `addq.w #1,RIP_$STATS+8`.  Why the
+  compiler treats absolute accesses so is not known.  **Implemented** (`crates/dpc-m68k/src/crossjump.rs`, on each
   routine's final code before the branches are sized): the identical
   straight-line suffixes of the arms reaching one join (the forward
   `bra`s to its label and the arm falling through) are merged, every
   arm but one ending in a `bra` into the kept copy.  The arm falling
   through to the join keeps its copy (the sites above; NETWORK_$REPORT_
   FAILURE 0xE10428 `moveq #1,D0; bra.s` to the other arm's `move.l
-  D0,(772,A5)`); with none, MC68010 code keeps the first arm's and the
-  later arm branches back (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s
-  0xE66C10`, one site), MC68020 code the last arm's (SAU9 SCSI_$C90_INT
+  D0,(772,A5)`); with none, in MC68010 code (Verified at the sites;
+  bead domain-pascal-4t5e):
+  - a copy that starts at a join inside its arm is kept: ACL_$COPY
+    0xE49520 `beq.s 0xE494F8`, the later arm, nothing but the call, into
+    the earlier arm's copy after its inner `if`'s join;
+  - of two arms that are nothing but the tail, one that can go without
+    a branch more (entered at a label, or after a conditional branch to
+    the code right after it, which inverts) goes, into a copy that stays
+    if there is one (FILE_$LOCAL_LOCK_VERIFY 0xE608B6, 0xE608CC `beq.s
+    0xE6086A`, two arms in a loop back to the arm before the loop, which
+    sits between `beq.s 0xE608D2` and the loop and so stays), else into
+    the last such copy (SIO_$K_SET_PARAM 0xE68258, 0xE68286, 0xE682AC
+    `bhi.s 0xE682D4`, four checks' status stores; RIP_$SERVER 0xE68AE0;
+    VTOC_$GET_NAME_DIRS 0xE39410 `beq.s 0xE39454`; FILE_$GET_ATTRIBUTES
+    0xE5D9A4/0xE5D9AC; MSG_$WAITI 0xE59C44; SAU3 PBU2_$ASSOC 0xE58C28
+    `bne.s 0xE58C50`).  Against (Uncertain): FILE_$PRIV_CREATE 0xE5D714
+    `beq.s 0xE5D6F4`, `if a then x := uid_$nil else if b then ... else
+    if c then x := uid_$nil else ...`, the later copy gone into the
+    earlier one; what separates it from FILE_$GET_ATTRIBUTES's `flags
+    := 1`, the earlier copy gone into the later, is not known;
+  - otherwise the arm branching to the innermost label of the join's
+    run keeps the copy (the end of an `else if` chain: DMA_$CHECK
+    0xE0A436 `bra.s 0xE0A43E`, the outer arm into the inner one, which
+    is nothing but the tail; DISK_INTERRUPT 0xE0AAE2 `bra.s 0xE0AAF2`,
+    PROC2_$DEBUG 0xE4168A, NET_$FIND_HANDLER 0xE5A15C), and of arms to
+    one label the first (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s
+    0xE66C10`; TTY_$I_RCV's `case` table at 0xE1B9C0, two entries to
+    0xE1BB32 inside an earlier arm, the later arm, nothing but the
+    tail, gone).
+  The labels' order in a run (innermost first) is dpc's emission order,
+  the end of the inner `if` before the outer one's.
+  Before (2026-11-26) dpc kept the first arm's copy at every such
+  join.  Measured (bead domain-pascal-4t5e; ../source's tree, every
+  SAU, ../source tools/pascal_progress.py similarity of each routine
+  whose code changed): SAU2 62 routines up, 13 down, SAU3 62/13, SAU4
+  66/11, SAU5 64/15, the MC68020 SAUs (absolute accesses only) 4/4,
+  4/2, 3/2, 3/2; the routines down are the sites above that go
+  against the rules (RIP_$SERVER, FILE_$PRIV_CREATE), routines whose code already differs
+  from the image's where the change is made (PARITY_$CHK reaches
+  PARITY_$INFO absolutely where the image uses A2; NET_IO_$CREATE_PORT
+  indexes by word), and small moves of similarity elsewhere (at most
+  0.015).  SR10.2 /com unchanged (programs keep the last arm's copy and
+  have no absolute accesses in their tails).  Of the routines that came
+  out smaller than the image with the adjacent-labels join:
+  TERM_$GET_REAL_LINE and SAU6 PEB_$INIT keep their two copies now (the
+  former 88 bytes to the image's 82 by its registers, the latter 328
+  to 324); LOCATE_SERVER's similarity 0.886 to 0.950 (its 6-byte gap
+  is the image's `move.l #k,D0` used twice, 0xE4A458); SAU3 PBU2_$ASSOC
+  keeps the image's copy; RING_8025_$INT's tails are longer than the
+  image's because dpc reloads `(0x430,A0)` where the image keeps it in
+  A3 (SAU7 0x3C499DFC), not a cross-jumping matter; REM_FILE_$CREATE_
+  TYPE and TPAD_$INQ_PUNCH_IMPACT have no join that the change of
+  05167b0 touched in today's tree (their sizes differ by registers and
+  alignment).  MC68020 code keeps the last arm's (SAU9 SCSI_$C90_INT
   0x3C4A5B36 `bra.s 0x3C4A5BA0`, six arms into the last's `move.l
   D4,-(SP); pea (A3); pea (A2); bsr.w; lea (16,SP),SP`; section 14) and
   a program's routines (Reported by ../source: SR10.2 /com/ppri's two
@@ -9639,10 +9714,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   retargeted (PARITY_$CHK_IO's `bne.s 0xE0B1AA`) and the condition's
   branch over it inverted (LOG_$ADD's `beq.s 0xE176D2`; SIO_$K_SET_PARAM
   0xE68258 `cmpi.w #3,(20,A2); bhi.s 0xE682D4`, three `in_range` checks
-  sharing one status store, golden `control/in_range_subrange`).  The 4
-  unmerged sites above are not explained (Uncertain).  Goldens
-  `control/cross_jump`, `m68020/cross_jump`; tests
-  `if_parts_share_the_pop`, `case_arms_share_the_pop`; srcsurvey:
+  sharing one status store, golden `control/in_range_subrange`).
+  Goldens `control/cross_jump`, `m68020/cross_jump`; tests
+  `if_parts_share_the_pop`, `case_arms_share_the_pop`,
+  `absolute_access_is_no_shared_tail`, `inner_arm_keeps_the_shared_copy`;
+  srcsurvey:
   MST_$FIND and PMAP_$PURGE_WS became byte-identical with it.
   *One join for adjacent labels* (2026-11-26): the end of an `else if`
   chain, where each nested `if` ends with a label of its own, is one

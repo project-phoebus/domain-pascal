@@ -1648,6 +1648,55 @@ end;",
     assert_eq!(b[4], "bra.s\t4f", "{b:?}");
 }
 
+/// An instruction that reads or writes memory at an absolute address is
+/// no part of a shared tail (codegen-patterns 7.1, "Identical ends of
+/// the two parts"; bead domain-pascal-4t5e): TERM_$GET_REAL_LINE
+/// 0xE1A9F0/0xE1AA00 keeps both `move.w DTTY_$CTRL,D0`, one ending the
+/// inner `then` part, the other falling into the join.
+#[test]
+fn absolute_access_is_no_shared_tail() {
+    let b = body(
+        "var ctl: extern integer;
+procedure t(k: integer); internal;
+var x: integer;
+begin
+  x := k;
+  if x = 1 then begin
+    if b then x := ctl else x := 1;
+  end
+  else if x = 0 then x := ctl;
+  r := x;
+end;",
+    );
+    let loads = b.iter().filter(|l| l.starts_with("move.w\t(CTL).l,")).count();
+    assert_eq!(loads, 2, "{b:?}");
+}
+
+/// The end of an `else if` chain with no arm falling through to it: the
+/// inner arm keeps the shared copy and the outer arm branches forward to
+/// it (DMA_$CHECK 0xE0A436 `bra.s 0xE0A43E`, PROC2_$DEBUG 0xE4168A,
+/// NET_$FIND_HANDLER 0xE5A15C; bead domain-pascal-4t5e).
+#[test]
+fn inner_arm_keeps_the_shared_copy() {
+    let b = body(
+        "type lp = ^integer32;
+procedure t(p: lp; k: integer); internal;
+begin
+  if k = 1 then begin w := 5; p^ := 16#8001D end
+  else if k = 2 then p^ := 16#8001D
+  else p^ := 0;
+end;",
+    );
+    let at = |s: &str| b.iter().position(|l| l == s).unwrap_or_else(|| panic!("{s}: {b:?}"));
+    let store = at("move.l\t#0x8001d,(%a0)");
+    assert_eq!(b.iter().filter(|l| l.contains("#0x8001d")).count(), 1, "{b:?}");
+    // The outer arm's `bra` is before the copy, which follows the inner
+    // test.
+    let w = at("move.w\t#5,(W).l");
+    assert!(b[w + 1].starts_with("bra.s\t") && b[w + 1].ends_with('f'), "{b:?}");
+    assert!(b[store - 2].starts_with("bne.s"), "{b:?}");
+}
+
 /// A `goto` from a program's routine to a label of the program body
 /// (codegen-patterns 6, "A `goto` to the program body"; ../source
 /// evidence/com/siotf: wait_ack's `goto LEAVE`): the routines on the call

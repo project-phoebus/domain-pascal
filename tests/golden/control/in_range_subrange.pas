@@ -7,8 +7,9 @@
   subq.l #0x1,D1; cmpi.l #0x2,D1; bhi' (0xE68278..0xE68286).  The
   checks' error stores are one copy, each check's `bhi.s 0xE682D4'
   going straight to it (cross-jumping, codegen-patterns 7.1 "Identical
-  ends", bead domain-pascal-k1da): here the inner check's store is the
-  outer's, `bhi.s 4b'. }
+  ends", bead domain-pascal-k1da): the outer check's `then' part,
+  nothing but the store, goes and its test branches forward to the inner
+  check's copy, as 0xE68258 does. }
 module in_range_subrange;
 type
   stop_bit_t = 1..3;
