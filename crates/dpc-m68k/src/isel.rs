@@ -162,9 +162,12 @@ thread_local! {
 fn relations_only(c: &IrCond) -> bool {
     match c {
         IrCond::And(a, b) | IrCond::Or(a, b) => relations_only(a) && relations_only(b),
+        IrCond::Not(x) if !boolean_leaf(c) => relations_only(x),
         _ => simple_relation(c),
     }
 }
+
+
 
 /// The operands of an `or` chain (plain `or` and `or else`), in the order
 /// a program tests them: a plain `or` whose left operand is compound (not
@@ -220,8 +223,14 @@ fn simple_relation(c: &IrCond) -> bool {
 /// (lusr do_who 0x84E0 `(not pgo_mode and no_one) or full`).
 fn boolean_leaf(c: &IrCond) -> bool {
     match c {
-        IrCond::Test(e @ Expr::Load { .. }) => !expr_calls(e),
-        IrCond::Not(x) => matches!(**x, IrCond::Test(Expr::Load { .. })) && boolean_leaf(x),
+        // A boolean variable, or a packed record's boolean field (Reported
+        // by ../source: cmf next_file_prep 0xA59E `btst #13; bne`, wbak
+        // backup_$write 0xDAE8 `btst #9; bne`, jumping beside a
+        // comparison).
+        IrCond::Test(e @ (Expr::Load { .. } | Expr::Bits { .. })) => !expr_calls(e),
+        IrCond::Not(x) => {
+            matches!(**x, IrCond::Test(Expr::Load { .. } | Expr::Bits { .. })) && boolean_leaf(x)
+        }
         _ => false,
     }
 }
@@ -13055,13 +13064,19 @@ impl Selector {
             // compute as a value): `or else`, a compound left operand
             // tested after a simple right one, which reaches the chain of
             // one variable loaded once (below).
+            // Two booleans alone are not settled: `not a and b` jumps at
+            // lusr do_one_node 0x8C36 and rwmt 0xAA78 but is values at lusr's
+            // body (`move.b D3,D0; not.b D0; and.b`), `a and b` values at
+            // ppri do_it (Reported by ../source's re-try); they stay values.
             IrCond::And(a, b) | IrCond::Or(a, b)
                 if self.in_program
                     && relations_only(a)
                     && relations_only(b)
                     && has_comparison(c) =>
             {
-                let (x, y) = if !simple_relation(a) && simple_relation(b) {
+                // A compound of booleans only (computed as a value) keeps
+                // its written place (acl 0x90AA, the `or` first).
+                let (x, y) = if !simple_relation(a) && has_comparison(a) && simple_relation(b) {
                     (b.clone(), a.clone())
                 } else {
                     (a.clone(), b.clone())

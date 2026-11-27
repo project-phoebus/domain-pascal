@@ -9919,12 +9919,19 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   0x83B2, 0x8442, 0x8748; wbak read_history_file 0x14BB4,
   pn_subset_match 0xF4D4, next_pn_component 0xF88A; top-level jumping
   code in lopstr 0x847A, lst 0x872C and 0x90D8, wbak, rwmt, pst, cpf;
-  golden `program/and_set_branches`); a boolean variable (or its `not`)
-  beside a comparison or set test is a simple operand of the jumping code
-  (lst 0x8862 `(bit6 in opts) and print`), while a condition of booleans
-  only is a value (`or.b`; lusr do_who 0x84E0 `(not pgo_mode and no_one)
-  or full`; golden `program/and_bool_branches`; Uncertain, ../source
-  re-trying its boolean sites), and an operand with a call is not settled
+  golden `program/and_set_branches`); a boolean variable or a packed
+  record's boolean field (or its `not`) beside a comparison or set test
+  is a simple operand of the jumping code (lst 0x8862 `(bit6 in opts) and
+  print`; cmf next_file_prep 0xA59E `tst.l; bne; btst #13; bne`, wbak
+  backup_$write 0xDAE8), and a compound of booleans only beside it keeps
+  its written place; a condition of booleans only is a value (`or.b`;
+  lusr do_who 0x84E0 `(not pgo_mode and no_one) or full`, do_one_node
+  0x8B1C; golden `program/and_bool_branches`).  Not settled: two
+  booleans alone (`not a and b` jumps at lusr do_one_node 0x8C36 and rwmt
+  0xAA78 but is values in lusr's body, `move.b D3,D0; not.b D0; and.b`;
+  `a and b` values at ppri do_it) and an `and` with an `or` of booleans
+  (acl 0x90AA, 0x96F0 jump): dpc keeps values.  An operand with a call is
+  not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value
   (below).  Golden `program/and_branches`.
