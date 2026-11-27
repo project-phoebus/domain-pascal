@@ -2557,7 +2557,8 @@ fn unsupported_conditions_and_loops() {
     assert!(one("if w = 0 then else w := 1;").contains("an `if` with an empty `then` part"));
     assert!(one("if true then w := 0;").contains("an `if` with a constant condition"));
     assert!(one("if false then w := 0 else w := 1;").contains("an `if` with a constant condition"));
-    assert!(one("while true do w := 0;").contains("a `while` loop with a constant condition"));
+    // `while true`: best effort, as `repeat ... until false`.
+    assert!(one("while true do w := 0;").contains("`while true` (compiled as"));
     assert!(one("while false do w := 0;").contains("a `while` loop with a constant condition"));
     assert!(one("repeat w := 0 until true;").contains("a constant `true` condition"));
     assert!(one("if b = true then w := 0;").contains("comparing boolean values"));
