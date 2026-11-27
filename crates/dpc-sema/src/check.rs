@@ -2235,18 +2235,22 @@ impl<'t> Checker<'t> {
     }
 
     /// A routine parameter (ref 5.4, p. 5-14): a routine pointer of the
-    /// parameter's signature, passed by value in a pointer's slot, the
-    /// routine's address.  Best effort (not byte-identical; bead
-    /// domain-pascal-338r, domain-c's gap 21; no kernel site).  Reported,
-    /// not checked here: the DOMAIN C compiler passes a top-level routine
-    /// with `move.l #routine,-(SP)` (c_syntax's cc_walk_it) and a nested
-    /// one with `pea` of a trampoline in its parent's frame
-    /// (debug_sym_dmp), which dpc refuses (the address of a nested routine).
+    /// parameter's signature, passed by address as an `in` parameter, the
+    /// address of a cell holding the routine's address; the callee calls
+    /// through two loads (Reported by ../source: SR10.2 /com/ios_test,
+    /// v2055, itestm's `do_sw_dup_repl(function f(...): ios_$id_t)` called
+    /// with ios_$dup: the caller `pea (-12,A5)`, ios_$dup's extern cell,
+    /// the callee `movea.l (8,A6),A0; movea.l (A0),A1; jsr (A1)`; the only
+    /// routine parameter in /com).  Not a routine parameter: the DOMAIN C
+    /// compiler's cc_walk_it argument (`move.l #routine,-(SP)`, a routine
+    /// pointer by value) and the kernel's DIR 0xE4C310 `pea
+    /// (0xe4c9e4,PC)` (the empty string's zero-length cell, ../source).
+    /// Best effort: one site (bead domain-pascal-iieb).
     fn routine_param(&mut self, sig: &ast::RoutineSig, span: Span) -> (TypeId, conv::ParamConv) {
         if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
             span,
-            "a routine parameter (ref 5.4; a routine pointer by value, no site) is not supported \
-             yet",
+            "a routine parameter (ref 5.4; the address of a cell holding the routine, one site) \
+             is not supported yet",
         )) {
             self.errors.push(d);
         }
@@ -2254,10 +2258,10 @@ impl<'t> Checker<'t> {
         let t = self.new_type(TypeKind::RoutinePointer(Box::new(s)));
         self.routine_param_types.insert(t);
         let c = conv::param_conv(
-            ParamMode::Value,
+            ParamMode::In,
             false,
             t,
-            true,
+            false,
             false,
             &self.types,
             self.target,

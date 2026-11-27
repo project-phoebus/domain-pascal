@@ -1430,10 +1430,14 @@ v,D0` (best effort; the image forms a boolean, 7.1).
     module), `move.l #sym,(d,A6)` 8 (MAC_OS 0xE0B9A8 `#MAC_$DEMUX`),
     `move.l #sym,(d,An)` / `(An)` 7 (PROC1_ 0xE14B7A
     `#PROC1_$TS_END_CALLBACK,(0x18,A2)`; OS_TERM_INIT 0xE32BCA), `move.l
-    #sym,Dn` 3 (OS 0xE339B4), and `pea (d,PC)` 9, all of the DIR
-    module-local 0xE4C9E4 (0xE4C310: a routine passed as a routine
-    parameter, ref 5.4, not `addr`).  So `addr(r)` (ref p. 4-145, C.3.5)
-    is the absolute symbol as an immediate.
+    #sym,Dn` 3 (OS 0xE339B4), and `pea (d,PC)` 9, all at the DIR
+    module-local 0xE4C9E4, which are not routine addresses: DIR_$DO_OP
+    (0xE4C310) passes the empty string `''` to dir_$do_op_add_entry's
+    `in link_data` (link_len 0), and the string's zero-length cell lies
+    where the next routine starts (Reported by ../source, do_op.pas:138
+    and :234; corrected 2026-11-27, formerly read as a routine
+    parameter).  So `addr(r)` (ref p. 4-145, C.3.5) is the absolute
+    symbol as an immediate.
   - **Reference.**  Routine options may follow a routine pointer type:
     p. 4-146 (checked in the PDF) declares `pptr : ^Procedure(IN i, j :
     integer; OUT a : char; VAR r : real); EXTERN;`, and Appendix B
@@ -1535,11 +1539,18 @@ v,D0` (best effort; the image forms a boolean, 7.1).
     slot the arguments also read (TTY_$I_ERR loads the slot once for
     both; `dpc` would load it twice), pointer results.  **Routine
     parameters** (5.4, p. 5-13; no kernel site): **best effort** (bead
-    domain-pascal-338r; refused under `--strict`), a routine pointer of
-    the parameter's signature by value in a pointer's slot; the routine
-    passed is its address (`move.l #sym,-(SP)`, as the DOMAIN C
-    compiler's callers of cc_walk_it, reported), a routine parameter
-    passed on its slot's value; called by its name through `jsr (An)`, a
+    domain-pascal-iieb; refused under `--strict`), passed by address as
+    an `in` parameter: the address of a cell holding the routine's
+    address, the callee calling through two loads (SR10.2 /com/ios_test,
+    v2055: itestm's do_sw_dup_repl called with ios_$dup, the caller `pea
+    (-12,A5)`, ios_$dup's extern cell, the callee `movea.l (8,A6),A0;
+    movea.l (A0),A1; jsr (A1)`; Reported by ../source, the only routine
+    parameter in /com).  dpc's cell for a routine of a bound unit is a
+    code-section `.long sym` (no site; an unbound program's extern cell
+    needs the program's call forms through cells, not done).  The DOMAIN
+    C compiler's cc_walk_it argument (`move.l #sym,-(SP)`) is a routine
+    pointer by value, not a routine parameter.  A routine parameter
+    passed on passes its slot's value; called by its name, a
     parameterless one also without parentheses (5.4's `A;` and `a * a *
     a`).  A routine matches when every parameter's convention does
     (5.4 gives a routine parameter's parameters no options; whether a
