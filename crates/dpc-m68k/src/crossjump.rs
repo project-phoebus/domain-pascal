@@ -52,9 +52,17 @@ use crate::Cpu;
 /// /com/ppri's two `then` arms sharing `pea; jsr pgm_$set_severity; bra`,
 /// the earlier arm branching into the later; sigp; edsd's write tails),
 /// else the first's (the MC68010 kernel's TERM_$CONTROL 0xE66C24).
+///
+/// `last` also (a program's routines) takes the arms ending in a `bra`
+/// back to one loop head as arms of a join there (Reported by ../source:
+/// SR10.2 /com/edacl's body, the 26 `makcmd` arms of a `case` in a
+/// `repeat ... until false` sharing `bsr.w makcmd; lea (16,SP),SP;
+/// move.w (264,A5),D2; bra.w <head>` at 0xADCE, each earlier arm a `bra`
+/// to it); the code falling into the head from before the loop is no
+/// arm of it.
 pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
     let mut emptied = Vec::new();
-    while merge_one(out, cpu.is_68020() || last, &mut emptied) {}
+    while merge_one(out, cpu.is_68020() || last, last, &mut emptied) {}
     invert_over_bra(out, &emptied);
     fix_directions(out);
 }
@@ -145,7 +153,7 @@ fn common_suffix(out: &[Insn], a: usize, b: usize) -> usize {
 /// arm when their tails agree; otherwise, in MC68010 code, into the
 /// earliest arm before it whose tail agrees (TERM_$CONTROL 0xE66C24), in
 /// MC68020 code into the latest arm after it (SCSI_$C90_INT 0x3C4A5B36).
-fn merge_one(out: &mut Vec<Insn>, last: bool, emptied: &mut Vec<u32>) -> bool {
+fn merge_one(out: &mut Vec<Insn>, last: bool, back: bool, emptied: &mut Vec<u32>) -> bool {
     let at: HashMap<u32, usize> = out
         .iter()
         .enumerate()
@@ -178,6 +186,9 @@ fn merge_one(out: &mut Vec<Insn>, last: bool, emptied: &mut Vec<u32>) -> bool {
     // falling through (`true`).
     let mut preds: HashMap<u32, Vec<(usize, bool)>> = HashMap::new();
     let mut order: Vec<u32> = Vec::new();
+    // The heads that `bra`s go back to (`back`): their arms are those
+    // `bra`s only, kept apart from the forward joins (`u32::MAX - head`).
+    let back_key = |l: u32| u32::MAX - canon[&l];
     for (k, i) in out.iter().enumerate() {
         let (l, ft) = match i {
             Insn::Branch {
@@ -185,6 +196,11 @@ fn merge_one(out: &mut Vec<Insn>, last: bool, emptied: &mut Vec<u32>) -> bool {
                 label,
                 ..
             } if at.get(label).is_some_and(|&p| p > k) => (canon[label], false),
+            Insn::Branch {
+                cond: Cond::T,
+                label,
+                ..
+            } if back && at.get(label).is_some_and(|&p| p < k) => (back_key(*label), false),
             Insn::Label(l)
                 if k > 0
                     && !terminator(&out[k - 1])
