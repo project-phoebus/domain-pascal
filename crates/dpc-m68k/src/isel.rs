@@ -1622,7 +1622,7 @@ fn select_body_once(
     // Branches to a `bra` go to its target, and a `bra` no longer
     // reached is replaced by a label nothing names (dropped below with
     // the other unused labels; codegen-patterns 7.1, "Branch threading").
-    thread_branches(&mut s.out, &mut s.next_label, &s.before_bra, f.span)?;
+    thread_branches(&mut s.out, &mut s.next_label, &s.before_bra, s.epilogue, f.span)?;
     // Labels nothing branches to (the join after a `then` part that ends
     // in `return`, ...) are dropped; they emit no bytes either way.
     // A `case` table's entries name their targets like branches (a
@@ -2876,14 +2876,18 @@ fn thread_past_tests(out: &mut Vec<Insn>, next_label: &mut u32, volatile: &[Insn
 ///
 /// The dropped `bra` becomes a fresh label that nothing names, so the
 /// indices into `out` stay valid; the unused labels go later.  Refused:
-/// a `dbf` or a `case` table entry whose target a `bra` follows (an arm
-/// of only `return`; no table entry in the image goes to the epilogue
-/// unless its default does; bead domain-pascal-r4yn), a cycle of `bra`s,
+/// a `dbf` whose target a `bra` follows, or a `case` table entry whose
+/// target a `bra` to the epilogue follows (an arm of only `return`; no
+/// table entry in the image goes to the epilogue unless its default does;
+/// bead domain-pascal-r4yn); an entry whose target another `bra` follows
+/// (an arm of only `exit`) goes where the `bra` goes, and the `bra` is
+/// dropped (/com/edacl), a cycle of `bra`s,
 /// any other branch that threading leaves pointing at the next
 /// instruction (not seen), and a loop head that falls into a `bra` (a `repeat` before a
 /// `while`; bead domain-pascal-tfae).  An `exit`, `next` or `goto` whose
 /// `bra` is dropped leaves its entry in `loop_jumps` / `goto_jumps`
 /// pointing at a label; [`select_body_with`] skips those.
+
 /// In a program's routine, `andi.<s> #mask,<mem>` whose mask clears one
 /// bit is `bclr` of that bit on the byte holding it, when no conditional
 /// branch or `scc` reads the flags after it (Reported by ../source:
@@ -2941,6 +2945,7 @@ fn thread_branches(
     out: &mut [Insn],
     next_label: &mut u32,
     before_bra: &[(u32, Span)],
+    epilogue: Option<u32>,
     span: Span,
 ) -> Res<()> {
     use std::collections::HashMap;
@@ -3004,6 +3009,16 @@ fn thread_branches(
                      `bra`; only branches are seen threaded, codegen-patterns 7.1) is",
                 )?;
             }
+            // An arm that only leaves (an `exit`, a `next`, a `goto`):
+            // the entry goes where its `bra` goes (Reported by ../source:
+            // SR10.2 /com/edacl, `opt_none: exit;`, the entry to the
+            // loop's end).
+            Insn::TableEntry { target, .. }
+                if succ.contains_key(target)
+                    && resolve(*target).is_some_and(|t| Some(t) != epilogue) =>
+            {
+                *target = resolve(*target).unwrap();
+            }
             Insn::TableEntry { target, .. } if succ.contains_key(target) => {
                 // Best effort (not byte-identical): the entry left on the
                 // arm, whose `bra` stays (no table entry in the image goes
@@ -3039,7 +3054,12 @@ fn thread_branches(
         let prev = out[..k].iter().rev().find(|i| {
             !matches!(i, Insn::Label(l) if !used.contains(l)) && !matches!(i, Insn::Align4)
         });
-        if matches!(prev, Some(Insn::Branch { cond: Cond::T, .. })) {
+        // Or after a `case` table, whose last entry no longer names the
+        // arm the `bra` ends (an arm of only `exit` threaded, above).
+        if matches!(
+            prev,
+            Some(Insn::Branch { cond: Cond::T, .. } | Insn::TableEntry { .. })
+        ) {
             dead.push(k);
         }
     }
