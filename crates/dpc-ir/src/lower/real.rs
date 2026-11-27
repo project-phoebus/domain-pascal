@@ -209,7 +209,7 @@ pub(super) fn end_stmt() {
 
 /// A temporary of `bytes` bytes for the statement being lowered: the free
 /// slot of that size freed last, or a new one below the others.
-fn pool_temp(bytes: u32) -> Addr {
+pub(super) fn pool_temp(bytes: u32) -> Addr {
     POOL.with(|p| {
         let mut p = p.borrow_mut();
         let k = match p.free.iter().rposition(|&k| p.slots[k].0 == bytes) {
@@ -239,7 +239,11 @@ pub(super) fn place_temps(body: &mut [Stmt], frame: u32) -> u32 {
     if slots.is_empty() {
         return frame;
     }
-    let top = frame.div_ceil(4) * 4;
+    // Word slots alone (a program's `or` of calls, `lower`'s
+    // `or_of_calls`): right below the frame's last word (/com/acl
+    // dolist_subs `link #-280`, the locals to -278, the slot at -280).
+    let align = if slots.iter().all(|s| s.0 == 2) { 2 } else { 4 };
+    let top = frame.div_ceil(align) * align;
     let total = slots.iter().map(|s| s.1).max().unwrap_or(0);
     for s in body.iter_mut() {
         frames_mut(s, &mut |o| {

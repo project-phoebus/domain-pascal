@@ -4993,7 +4993,13 @@ impl Cx<'_> {
                     // goes in code order (Reported by ../source: /com/obty,
                     // an `else if` chain's cells numbered innermost first
                     // before this).
-                    let c = cond_of(p, cond)?;
+                    let c = match or_of_calls(p, cond)? {
+                        Some((pre, c)) => {
+                            out.extend(pre);
+                            c
+                        }
+                        None => cond_of(p, cond)?,
+                    };
                     let mut chars = Vec::new();
                     compared_chars(&c, &mut chars);
                     let depth = COMPARED_CHARS.with(|v| {
@@ -10741,6 +10747,86 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         rhs: Box::new(operand(p, rhs, ty)?),
         ty,
     })
+}
+
+/// In a program, an `if`'s condition that is a plain `or` of boolean
+/// function calls (or its `not`), with no other operand: computed as a
+/// value, each call's result but the last kept in a byte temporary of the
+/// frame and combined from there, `move.b D0,(T1,A6); <call>; or.b
+/// (T1,A6),D0; move.b D0,(T2,A6); <call>; or.b (T2,A6),D0` (Reported by
+/// ../source: SR10.2 /com/dlf delete_file 0x8284; rwmt's six
+/// `cl_$get_flag(..) or cl_$get_flag(..)` `move.b D0,(-4,A6); ...;
+/// or.b (-4,A6),D0`; acl dolist_subs 0x8456, under `not`, through
+/// (-280,A6)).  Gives the statements before the test and the test.
+/// Not covered: rwmt's `move.b D0,D7` after the last `or.b`.
+fn or_of_calls(p: &Program, cond: &SExpr) -> Res<Option<(Vec<Stmt>, Cond)>> {
+    if !(p.is_program || p.program_forms) {
+        return Ok(None);
+    }
+    let (negated, inner) = match &cond.kind {
+        ExprKind::Unary { op: UnOp::Not, operand } => (true, &**operand),
+        _ => (false, cond),
+    };
+    fn ops<'a>(e: &'a SExpr, out: &mut Vec<&'a SExpr>) {
+        match &e.kind {
+            ExprKind::Binary { op: BinOp::Or, lhs, rhs } => {
+                ops(lhs, out);
+                ops(rhs, out);
+            }
+            _ => out.push(e),
+        }
+    }
+    let mut v = Vec::new();
+    ops(inner, &mut v);
+    if v.len() < 2
+        || !v
+            .iter()
+            .all(|e| matches!(e.kind, ExprKind::Call { .. }) && p.types.is_boolean(e.ty))
+    {
+        return Ok(None);
+    }
+    let bty = Scalar::BOOLEAN;
+    let mut pre = Vec::new();
+    let mut acc: Option<Addr> = None;
+    for (i, e) in v.iter().enumerate() {
+        let call = value_of(p, e)?;
+        let value = match acc.clone() {
+            None => call,
+            Some(t) => Expr::Test(Box::new(Cond::Or(
+                Box::new(Cond::Test(call)),
+                Box::new(Cond::Test(Expr::Load { addr: t, ty: bty })),
+            ))),
+        };
+        if i == v.len() - 1 {
+            let c = match value {
+                Expr::Test(c) => *c,
+                other => Cond::Test(other),
+            };
+            let c = if negated { Cond::Not(Box::new(c)) } else { c };
+            return Ok(Some((pre, c)));
+        }
+        // A word slot of the statement's temporaries below the frame
+        // ([`real::pool_temp`]), the byte in its high half: a new one for
+        // each result in the early-1988 build (dlf, v2050, linked
+        // 1988-04-06: -2, then -4), as its call temporaries
+        // ([`assign_temps`]'s `fresh`); one reused by the later builds
+        // (acl dolist_subs, 8.6(12): every step through (-280,A6), the
+        // frame's last word).
+        let fresh = p.compiler_date.is_some_and(|d| d < 19880816);
+        let t = match (&acc, fresh) {
+            (Some(t), false) => t.clone(),
+            _ => real::pool_temp(2),
+        };
+        pre.push(Stmt {
+            kind: StmtKind::Store {
+                addr: t.clone(),
+                value,
+            },
+            span: e.span,
+        });
+        acc = Some(t);
+    }
+    unreachable!()
 }
 
 /// Truncates [`COMPARED_CHARS`] back to its depth when dropped.

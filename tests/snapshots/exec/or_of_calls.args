@@ -1,0 +1,1 @@
+tests/exec/or_of_calls.pas -I tests/exec

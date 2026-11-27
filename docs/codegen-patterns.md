@@ -9954,9 +9954,14 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   parse_arguments 0xA046 `not (a and b)`, wbak resolve_acl
   `file_$neighbors(..) or (acl_uid = uid_$nil)`; Reported by ../source,
   its 19 call sites; golden `program/and_call_branches`); an `or` of
-  booleans and calls alone is a value (rwmt's six `cl_$get_flag(..) or
-  cl_$get_flag(..)` `move.b D0,D7; ...; or.b`, acl dolist_subs 0x8456
-  through a frame temporary; chn, cpt, dll, mvf, cpl, cpf, emt, dlf
+  booleans and calls alone is a value, each result but the last kept in
+  a word temporary of the frame (the byte in its high half) and combined
+  from there, `move.b D0,(T,A6); <call>; or.b (T,A6),D0` (dpc: an `if`
+  on such an `or`, or its `not`): a new temporary for each step in the
+  early-1988 build (dlf delete_file 0x8284, v2050: -2, then -4), one
+  reused later (acl dolist_subs 0x8456, 8.6(12): (-280,A6), the word
+  after the locals; rwmt's six `cl_$get_flag(..) or cl_$get_flag(..)`
+  through (-4,A6), then `move.b D0,D7`, not reproduced); chn, cpt, dll, mvf, cpl, cpf, emt, dlf
   (v2050), uctob (v2057): every revision), unless every operand is a
   negated call, `not (a and b)`, jumping (cmf 0xA046, ctnode 0x9CFE;
   ../source evidence/com/orcalls-tst-survey.txt).  In a kernel module an
