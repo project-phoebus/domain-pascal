@@ -19458,6 +19458,26 @@ impl Selector {
     /// (0x2c0,A0),A1`; also 0xE1B368, SIO_$I_TSTART 0xE1C932), which
     /// `dpc` does not do.
     fn call_target(&mut self, c: &Call, x: &Expr) -> Res<RegNo> {
+        // Position-independent: a routine's cell loaded into A0, the only
+        // register calls through cells use (Reported by ../source,
+        // evidence/com/pic-survey; send_alarm build_list `movea.l
+        // (-212,A5),A0; jsr (A0)` after the pushes, dpc's choice A1).
+        if self.pic {
+            if let Expr::Load {
+                addr: Addr::Static(o),
+                ..
+            } = x
+            {
+                if *o < 0 {
+                    self.out.push(Insn::Movea {
+                        size: Size::L,
+                        src: Ea::Disp(*o, DATA_BASE_A),
+                        dst: 0,
+                    });
+                    return Ok(0);
+                }
+            }
+        }
         if let Expr::Load {
             addr: Addr::Indirect { base, .. },
             ..

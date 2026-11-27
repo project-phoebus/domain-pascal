@@ -187,9 +187,13 @@ fn stmt(p: &Program, s: &SStmt, r: &mut Region, calls: &mut Vec<String>, defined
                 stmt(p, x, r, calls, defined);
             }
         }
+        // In code order: the body before the test at the bottom (the
+        // first calls' order, pass B; Reported by ../source:
+        // send_alarm's build_list, cl_$get_arg in the body at A5-212
+        // before cl_$get_flag in the test at A5-216).
         StmtKind::While { cond, body } => {
-            e(cond, r, calls);
             stmt(p, body, r, calls, defined);
+            e(cond, r, calls);
         }
         StmtKind::Repeat { body, cond } => {
             for x in body {
