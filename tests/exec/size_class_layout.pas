@@ -8,11 +8,11 @@
     longwords, a 6-byte clock, words, booleans and a char), a value
     parameter's 8-byte copy and the function result variable, a nested
     routine filling some of them through the static link;
-  - sc_$run: statics of every class, one with an initial value (laid out
-    where declared) and one `define`d after its `extern` declaration.
+  - sc_$run: statics of every class, one with an initial value (placed
+    by its class, as /com/cmf's) and one `define`d after its `extern`
+    declaration.
 
   dpc: --size-class-layout
-  warns: a static with an initial value under --size-class-layout
   call: SC_$RUN
   expect:
     11

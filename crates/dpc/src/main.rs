@@ -9,6 +9,7 @@
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
 //!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
+//!            [--data-temps=BYTES]
 //!            [--compiler-date=YYYY-MM-DD] [--program-forms]
 //!            [--target=TRIPLE]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
@@ -175,8 +176,17 @@
 //! /com/siotf and /com/siorf, checked against those binaries).  Statics
 //! with an initial value, routines' `static` variables and the members of
 //! overlay sections keep their declaration order (a best-effort warning
-//! for the first two).  The kernel's units are laid out in declaration
+//! for the first two).  Statics of more than 8192 bytes are large: laid
+//! out after the classes, in reverse declaration order, and addressed
+//! absolutely wherever they lie (Reported by ../source: /com/pst,
+//! ctnode, lst, fpat).  The kernel's units are laid out in declaration
 //! order, the default.
+//!
+//! `--data-temps=BYTES` (a per-unit build setting, with
+//! `--size-class-layout` only; decimal or 0x hex): that many bytes set
+//! aside, 4-aligned, between the size classes and the large statics: a
+//! stand-in for the compiler temporaries an SR10.2 /com program keeps in
+//! its data block, which dpc does not make (`dpc_sema::Options::data_temps`).
 //!
 //! `--substitute-constants` (a per-unit build setting, as
 //! `--merge-constant-stores` is; bead domain-pascal-pvy8): constants are
@@ -220,6 +230,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
+                     [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--program-forms] \
                      [--target=TRIPLE] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
@@ -271,6 +282,8 @@ struct Args {
     program_forms: bool,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
     size_class_layout: bool,
+    /// `--data-temps=BYTES`: [`dpc_sema::Options::data_temps`].
+    data_temps: Option<u32>,
     /// `--substitute-constants`: `dpc_ir::constprop`.
     substitute_constants: bool,
     /// `--strict`: every refusal is an error, also those with a
@@ -442,6 +455,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut compiler_date: Option<u32> = None;
     let mut program_forms = false;
     let mut size_class_layout = false;
+    let mut data_temps: Option<u32> = None;
     let mut substitute_constants = false;
     let mut strict = false;
     let mut target: Option<TargetName> = None;
@@ -625,6 +639,17 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 rev889_format_words = true;
             }
+            s if s.starts_with("--data-temps=") => {
+                if data_temps.is_some() {
+                    return Err("--data-temps given more than once".into());
+                }
+                let v = &s["--data-temps=".len()..];
+                let n = match v.strip_prefix("0x") {
+                    Some(h) => u32::from_str_radix(h, 16),
+                    None => v.parse(),
+                };
+                data_temps = Some(n.map_err(|_| format!("--data-temps wants a byte count, not `{v}`"))?);
+            }
             "--size-class-layout" => {
                 if size_class_layout {
                     return Err("--size-class-layout given more than once".into());
@@ -698,6 +723,9 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     if !module_routines.is_empty() && fragment.is_empty() {
         return Err("--module-routine needs --fragment-origin".into());
     }
+    if data_temps.is_some() && !size_class_layout {
+        return Err("--data-temps needs --size-class-layout".into());
+    }
     Ok(Args {
         include_dirs,
         refs,
@@ -721,6 +749,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         compiler_date,
         program_forms,
         size_class_layout,
+        data_temps,
         substitute_constants,
         strict,
         target: target.unwrap_or_default(),
@@ -775,6 +804,8 @@ fn compile(
     let sema = dpc_sema::Options {
         natural: args.refs.natural,
         size_class_layout: args.size_class_layout,
+        data_temps: args.data_temps.unwrap_or(0),
+        compiler_date: args.compiler_date,
     };
     let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
     program.module_extern_cells = args.module_extern_cells;
@@ -1733,6 +1764,24 @@ mod tests {
                 .size_class_layout
         );
         assert!(args(&["--size-class-layout", "--size-class-layout", "m.pas"]).is_err());
+    }
+
+    #[test]
+    fn parses_data_temps() {
+        assert_eq!(args(&["m.pas"]).unwrap().data_temps, None);
+        let a = args(&["--size-class-layout", "--data-temps=0x5C", "m.pas"]).unwrap();
+        assert_eq!(a.data_temps, Some(0x5C));
+        let a = args(&["--size-class-layout", "--data-temps=16", "m.pas"]).unwrap();
+        assert_eq!(a.data_temps, Some(16));
+        assert!(args(&["--data-temps=16", "m.pas"]).is_err());
+        assert!(args(&["--size-class-layout", "--data-temps=x", "m.pas"]).is_err());
+        assert!(args(&[
+            "--size-class-layout",
+            "--data-temps=4",
+            "--data-temps=4",
+            "m.pas"
+        ])
+        .is_err());
     }
 
     #[test]

@@ -46,6 +46,19 @@ pub struct Options {
     /// and 11 "Module data").  Default off: declaration order, as the
     /// kernel's units are laid out.
     pub size_class_layout: bool,
+    /// `--data-temps=BYTES` (a per-unit build setting, with
+    /// `size_class_layout` only): bytes set aside in the unit's data
+    /// section between the size classes and the large statics, a stand-in
+    /// for the compiler temporaries an SR10.2 /com program keeps there
+    /// (stepped element pointers of the action part, which `dpc` does not
+    /// make: bead domain-pascal-46wh), so that the large statics land
+    /// where the image has them (Reported by ../source: /com/pst's 0x5C
+    /// bytes at +0x35BC, /com/ctnode's 0x10 at +0x33C8).  Default 0.
+    pub data_temps: u32,
+    /// `--compiler-date=YYYY-MM-DD` as YYYYMMDD (`Program::compiler_date`):
+    /// with `size_class_layout`, which build's rule decides that a static
+    /// is large (`check.rs`, `LargeRule`).  `None`: the latest.
+    pub compiler_date: Option<u32>,
 }
 
 /// [`analyze`] with compiler options.
@@ -57,5 +70,7 @@ pub fn analyze_with(
     let mut c = check::Checker::new(target);
     c.set_natural(opts.natural);
     c.set_size_class_layout(opts.size_class_layout);
+    c.set_data_temps(opts.data_temps);
+    c.set_compiler_date(opts.compiler_date);
     c.unit(unit)
 }

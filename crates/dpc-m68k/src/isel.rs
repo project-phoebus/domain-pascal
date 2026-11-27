@@ -37,6 +37,7 @@ use crate::regs::{allocate_apart, call_results_first, RegClass, VRegs, DATA_BASE
 use crate::sched::Schedule;
 use crate::Cpu;
 
+mod large;
 mod merge;
 mod statics;
 mod with_bias;
@@ -541,7 +542,9 @@ pub fn select_in_unit(
 ) -> Result<Vec<Insn>, Diagnostic> {
     // For the driver's internal-error backstop (`diag::set_context`).
     let outer = dpc_syntax::diag::set_context(Some(f.span));
-    let insns = select_in_context(f, sched, overlays, merge, cpu);
+    // The unit's large statics through the block's label ([`large`]).
+    let f = large::absolute_large_statics(f);
+    let insns = select_in_context(&f, sched, overlays, merge, cpu);
     dpc_syntax::diag::set_context(outer);
     insns
 }
@@ -1205,6 +1208,7 @@ fn select_body_once(
     s.cse_plan = plan;
     s.overlays = overlays.to_vec();
     s.data_label = crate::emit::data_base_label(&f.data_section);
+    s.large_statics = f.large_statics_from;
     if f.loads_data_base {
         s.load_data_base();
     }
@@ -9085,6 +9089,10 @@ pub struct Selector {
     /// The label of the routine's data area, the block of its data
     /// section ([`crate::emit::data_base_label`]).
     data_label: String,
+    /// The offset of the unit's first large static, which the routine
+    /// reaches through [`Self::data_label`] as a symbol ([`large`];
+    /// [`Self::symbol_bias`]).
+    large_statics: Option<i32>,
     /// The unit's overlay sections, symbol and size ([`Self::symbol_bias`]).
     overlays: Vec<(String, u32)>,
     /// The loops being selected, innermost last: the label `next` goes to
@@ -9404,6 +9412,7 @@ impl Selector {
             const_form: ConstForm::Moveq,
             const_chain: Vec::new(),
             data_label: DATA_BASE_LABEL.into(),
+            large_statics: None,
             overlays: Vec::new(),
             out: Vec::new(),
             vregs: VRegs::new(),
@@ -17656,6 +17665,7 @@ impl Selector {
             abs_elem_update: _,
             other_bases: _,
             data_label: _,
+            large_statics: _,
             overlays: _,
             loops: _,
             stepped: _,
@@ -28861,7 +28871,7 @@ impl Selector {
                 // as for any other unit's array ([`once_elem_lea`]); within
                 // a byte, not seen.
                 let mut bias = self.symbol_bias(name, *o)?;
-                let overlay = bias != 0;
+                let overlay = bias != 0 && !self.is_large_static(name);
                 let mut disp = o + offset - bias;
                 if !overlay && self.cpu.is_68020() && !(-0x8000..0x8000).contains(&disp) {
                     // MC68020: a displacement beyond 16 bits (an array
@@ -29327,6 +29337,12 @@ impl Selector {
         Ok(d)
     }
 
+    /// Whether symbol `name` is the routine's data block reached as a
+    /// symbol: the unit's large statics ([`large`]).
+    fn is_large_static(&self, name: &str) -> bool {
+        self.large_statics.is_some() && name == self.data_label
+    }
+
     /// What the base register of an array at `offset` into another unit's
     /// object `name` adds to the symbol: the register is loaded with
     /// `movea.l #name+bias,An`, the displacements less `bias`
@@ -29352,7 +29368,28 @@ impl Selector {
     /// - An overlay section of 0x8000 bytes or less: 0 below 0x7C00 (every
     ///   load of such a section's base, codegen-patterns 11, "Overlay
     ///   sections"); refused from 0x7C00 (not seen).
+    /// - The unit's large statics ([`large`]): the start of their region
+    ///   (the first of them) plus the multiple of 60000 nearest the
+    ///   array's offset into it, as if the region were an overlay section
+    ///   of its own.
     fn symbol_bias(&self, name: &str, offset: i32) -> Res<i32> {
+        if let Some(from) = self.large_statics.filter(|_| self.is_large_static(name)) {
+            // Reported by ../source, checked here against the numbers:
+            // SR10.2 /com/pst's region at A5+0x3618 = 0x13AB8: proc_lists
+            // and names (at 16400) off `#0x13AB8`, names with displacement
+            // 0x3FC0 (16400 less its lower bound's 80); infos (at 98320)
+            // off `#0x30F78`, 0x13AB8 + 120000, displacement -0x56B0
+            // (98320 - 512 - 120000); l1_infos (at 1146896) off
+            // `#0x129FD8`, + 1140000, displacement 0x18F0.  /com/ctnode's
+            // region at A5+0x33D8 = 0x134F0: dirlist (at 57200) off
+            // `#0x21F50`, + 60000; on_list (at 114400) `#0x309B0`, +
+            // 120000, displacement -5600; from_list (at 171600) `#0x3F410`,
+            // + 180000.  /com/fpat's patterns and /com/lst's avg, each at
+            // its region's start, off that start (`#0x110F0`, `#0x157B4`).
+            // Nearest, not below: infos and on_list round up.
+            let k = (offset - from + OVERLAY_BIAS / 2).div_euclid(OVERLAY_BIAS);
+            return Ok(from + k * OVERLAY_BIAS);
+        }
         let Some(&(_, size)) = self.overlays.iter().find(|(n, _)| n == name) else {
             return Ok(0);
         };
@@ -29950,7 +29987,9 @@ impl Selector {
                 // /com/ctnode's lists at A5+0x11348.., `pea 0x2F3D0` at
                 // 0x9EF6 for an element; the image's indexed form, a base
                 // of the list's own loaded with `movea.l #0x309B0,A0` and
-                // negative displacements, 0x9CA0, is not reproduced).
+                // negative displacements, 0x9CA0, is not reproduced here;
+                // under `--size-class-layout` the large statics are reached
+                // as [`large`] says, those bases included).
                 if *o >= 0x8000 {
                     best_effort(
                         self.span,
@@ -30290,6 +30329,7 @@ mod tests {
             body_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            large_statics_from: None,
             fp_params: Vec::new(),
             real_result: None,
             param_copies: Vec::new(),

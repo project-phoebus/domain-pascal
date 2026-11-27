@@ -315,6 +315,13 @@ pub struct Function {
     /// [`dpc_sema::Program::compiler_date`]: the Apollo compiler build the
     /// unit's forms follow, YYYYMMDD; `None` for the latest.
     pub compiler_date: Option<u32>,
+    /// [`dpc_sema::Program::large_statics`] of [`Self::data_section`]:
+    /// the routine's [`Addr::Static`] data from this offset on is the
+    /// unit's large statics, which the target may address otherwise than
+    /// the rest of the block (m68k: absolutely, even below 0x8000;
+    /// codegen-patterns 2, "Size-class layout").  `None`: no large
+    /// statics (always without `--size-class-layout`).
+    pub large_statics_from: Option<i32>,
     /// The real value parameters that arrive in floating point registers
     /// (`dpc_target::Target::fp_arg_registers`; aarch64): each one's pseudo
     /// home ([`dpc_target::FP_ARG_HOME_BASE`] down, its `Addr::Frame`

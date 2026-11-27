@@ -57,6 +57,42 @@ const FRAME_BIG_ALIGN: u32 = 8;
 /// padding is the compiler's.
 const STATIC_MIN_ALIGN: u32 = 2;
 
+/// `--size-class-layout`: when a unit-level static is large, placed
+/// after the size classes and addressed absolutely
+/// (`Checker::place_static_classes`): of more than `threshold` bytes.
+/// The images settle the threshold only between `kept` (the largest
+/// static seen in the first class) and `seen` (the smallest seen after
+/// the classes), and differently for two compiler builds (Reported by
+/// ../source):
+/// - /com/pst (linked 1989-09-07): upids, 1024 x 6 = 6144 bytes, at
+///   +0xC68 in the first class; proc_lists, 2 x 0x2008 = 16400 bytes,
+///   after the classes at +0x3618;
+/// - /com/lst (linked 1988-05-11): lev_stats, 1000 x 20 = 20000 bytes,
+///   in the first class at +0x50 (`zero(A5+0x50, 20000)`); avg, 1000 x 40
+///   = 40000 bytes, after the classes at +0x571C.
+///
+/// /com/ctnode and /com/fpat (1988-10) fit both (5200 bytes kept, 57200
+/// after; 1024 kept, 76800 after).  [`LARGE_LATE`] is pst's, for
+/// `--compiler-date` from 1988-08-16 on or none; [`LARGE_EARLY`] lst's,
+/// before (the build change the guards of `for` loops show,
+/// codegen-patterns 7.4, assumed for this too: which build changed it is
+/// not known).  The thresholds are choices inside the ranges.
+struct LargeRule {
+    threshold: u32,
+    kept: u32,
+    seen: u32,
+}
+const LARGE_LATE: LargeRule = LargeRule {
+    threshold: 8192,
+    kept: 6144,
+    seen: 16400,
+};
+const LARGE_EARLY: LargeRule = LargeRule {
+    threshold: 32767,
+    kept: 20000,
+    seen: 40000,
+};
+
 /// What a name means.
 #[derive(Clone, Debug)]
 enum Sym {
@@ -253,6 +289,13 @@ pub(crate) struct Checker<'t> {
     /// overlay sections, in declaration order, allocated once the unit is
     /// complete ([`Checker::place_size_classes`]).
     deferred_statics: Vec<VarId>,
+    /// `--data-temps=BYTES` ([`crate::Options::data_temps`]).
+    data_temps: u32,
+    /// `--compiler-date` ([`crate::Options::compiler_date`]).
+    compiler_date: Option<u32>,
+    /// `--size-class-layout`: per data section, the offset of its first
+    /// large static ([`Program::large_statics`]).
+    large_statics: Vec<(String, u32)>,
 }
 
 fn upper(name: &str) -> String {
@@ -301,6 +344,9 @@ impl<'t> Checker<'t> {
             lenient_index: false,
             size_class_layout: false,
             deferred_statics: Vec::new(),
+            data_temps: 0,
+            compiler_date: None,
+            large_statics: Vec::new(),
         };
         c.predeclare();
         c
@@ -563,6 +609,12 @@ impl<'t> Checker<'t> {
     fn alloc_static(&mut self, section: &str, ty: TypeId, classes: bool) -> u32 {
         let size = self.types.get(ty).size;
         let align = self.static_align(ty, classes);
+        self.alloc_bytes(section, size, align)
+    }
+
+    /// `bytes` bytes at a multiple of `align` in data section `section`
+    /// (as [`Checker::alloc_static`]); returns their offset.
+    fn alloc_bytes(&mut self, section: &str, bytes: u32, align: u32) -> u32 {
         let idx = match self.sections.iter().position(|(n, _)| n == section) {
             Some(i) => i,
             None => {
@@ -571,7 +623,7 @@ impl<'t> Checker<'t> {
             }
         };
         let off = round_up(self.sections[idx].1, align);
-        self.sections[idx].1 = off.saturating_add(size);
+        self.sections[idx].1 = off.saturating_add(bytes);
         off
     }
 
@@ -615,16 +667,19 @@ impl<'t> Checker<'t> {
     fn size_class(&self, ty: TypeId, frame: bool) -> u8 {
         let i = self.types.get(ty);
         match i.size {
-            // In a frame, an array of word elements of 8 bytes or more
+            // In a frame, an array of word elements of exactly 8 bytes
             // goes with the 4..7 class (Reported by ../source: /com/help
             // dump_to_std_out's `connv: array[0..3] of stream_$id_t` at
             // -24, 4-aligned below `proc` at -16, where an 8-byte `uid_$t`
             // and character arrays take the first class; one site,
-            // Uncertain).  Not records of words (help's hunt_parent keeps
-            // its frame with them in the first class), nor among statics
-            // (help's data block keeps its offsets so).
-            s if frame
-                && s >= 8
+            // Uncertain).  One of 10 bytes stays in the first class
+            // (/com/cmf initialize_fd's `name_lens: array[1..5] of
+            // integer` at -0x20, between `names` and `tm`, both of the
+            // first class; Reported by ../source).  Not
+            // records of words (help's hunt_parent keeps its frame with
+            // them in the first class), nor among statics (help's data
+            // block keeps its offsets so).
+            8 if frame
                 && matches!(self.types.kind(ty), TypeKind::Array { elem, .. }
                     if self.types.get(*elem).size == 2) =>
             {
@@ -657,20 +712,99 @@ impl<'t> Checker<'t> {
     /// `--size-class-layout`: allocate the unit's deferred statics, in
     /// [`Checker::size_class_order`], after every static already
     /// allocated in its section (statics with an initial value and
-    /// routines' `static` variables, allocated where declared).
+    /// routines' `static` variables, allocated where declared); then the
+    /// stand-in for a program's data-block temporaries (`--data-temps`,
+    /// [`crate::Options::data_temps`]), 4-aligned in the unit's data
+    /// section; then the large statics ([`Checker::is_large_static`]), in
+    /// reverse declaration order, each at its own alignment (Reported by
+    /// ../source, evidence/com/{pst,ctnode,lst,fpat}: SR10.2 /com/pst's
+    /// byte class ends at +0x35BA, its temporaries take +0x35BC..+0x3617
+    /// and its four large arrays follow from +0x3618: proc_lists, 16400
+    /// bytes, then names +0x7628, infos +0x1B628, l1_infos +0x11B628;
+    /// /com/ctnode's temporaries at +0x33C8, its four 57200-byte lists
+    /// from +0x33D8; /com/fpat's patterns, 76800 bytes, at +0x1048 just
+    /// after its byte class; /com/lst's avg, 40000 bytes, at +0x571C just
+    /// after its last boolean, A5 0x10098, so at 0x157B4: not at a
+    /// multiple of 8, as the first class's objects are).  The order among
+    /// large statics is not settled (no shipped source declares two of
+    /// them): reverse declaration order, as within a class.  Each
+    /// section's first large static is recorded in
+    /// [`Program::large_statics`]: the code addresses them absolutely,
+    /// even below 0x8000 (pst's proc_lists at +0x3618, `movea.l
+    /// #0x13AB8`; codegen-patterns 2, "Size-class layout").
     fn place_static_classes(&mut self) {
         let vars = std::mem::take(&mut self.deferred_statics);
+        let (large, vars): (Vec<VarId>, Vec<VarId>) =
+            vars.into_iter().partition(|v| self.is_large_static(*v));
         for v in self.size_class_order(vars, false) {
-            let ty = self.vars[v.0 as usize].ty;
-            let Storage::Static { section, .. } = &self.vars[v.0 as usize].storage else {
-                unreachable!("a deferred static is static");
-            };
-            let section = section.clone();
-            let at = self.alloc_static(&section, ty, true);
-            if let Storage::Static { offset, .. } = &mut self.vars[v.0 as usize].storage {
-                *offset = at;
+            self.place_deferred(v, true);
+        }
+        if self.data_temps > 0 {
+            let section = self.data_section.clone();
+            self.alloc_bytes(&section, self.data_temps, 4);
+        }
+        for &v in large.iter().rev() {
+            let (section, at) = self.place_deferred(v, false);
+            if !self.large_statics.iter().any(|(s, _)| *s == section) {
+                self.large_statics.push((section, at));
             }
         }
+    }
+
+    /// Allocate deferred static `v` ([`Checker::place_static_classes`]):
+    /// its section and offset.  `classes`: at its size class's alignment
+    /// ([`Checker::static_align`]), else its own.
+    fn place_deferred(&mut self, v: VarId, classes: bool) -> (String, u32) {
+        let ty = self.vars[v.0 as usize].ty;
+        let Storage::Static { section, .. } = &self.vars[v.0 as usize].storage else {
+            unreachable!("a deferred static is static");
+        };
+        let section = section.clone();
+        let at = self.alloc_static(&section, ty, classes);
+        if let Storage::Static { offset, .. } = &mut self.vars[v.0 as usize].storage {
+            *offset = at;
+        }
+        (section, at)
+    }
+
+    /// `--size-class-layout`: whether deferred static `v` is large: placed
+    /// after the size classes and addressed absolutely
+    /// ([`Checker::place_static_classes`]), by the rule of the unit's
+    /// compiler date ([`LargeRule`]).  An object of a size the images do
+    /// not settle gets a best-effort warning: between the rule's `kept`
+    /// and `seen`, or, for a compiler date between lst's and pst's, between
+    /// pst's `seen` and lst's `kept`, where the two builds differ.
+    fn is_large_static(&mut self, v: VarId) -> bool {
+        let var = &self.vars[v.0 as usize];
+        let size = self.types.get(var.ty).size;
+        let early = self.compiler_date.is_some_and(|d| d < 19880816);
+        let rule = if early { &LARGE_EARLY } else { &LARGE_LATE };
+        let large = size > rule.threshold;
+        let between_builds = self
+            .compiler_date
+            .is_some_and(|d| d > 19880511 && d < 19890907)
+            && (LARGE_LATE.seen..=LARGE_EARLY.kept).contains(&size);
+        if (size > rule.kept && size < rule.seen) || between_builds {
+            let span = var.span;
+            let what = if large {
+                "after the size classes, addressed absolutely"
+            } else {
+                "in the first size class"
+            };
+            if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
+                span,
+                format!(
+                    "the place of a static of {size} bytes under --size-class-layout (placed \
+                     {what}; the images settle only up to {} bytes in the first class and from \
+                     {} after the classes for the compiler of 1989-09-07, /com/pst, and up to {} \
+                     and from {} for that of 1988-05-11, /com/lst) is not supported yet",
+                    LARGE_LATE.kept, LARGE_LATE.seen, LARGE_EARLY.kept, LARGE_EARLY.seen
+                ),
+            )) {
+                self.errors.push(d);
+            }
+        }
+        large
     }
 
     /// `--size-class-layout`: allocate the current routine's declared
@@ -710,8 +844,8 @@ impl<'t> Checker<'t> {
             span,
             format!(
                 "the place of {what} under --size-class-layout (allocated where declared, \
-                 ahead of the size-sorted statics; ../source evidence/com/siorf, siotf and \
-                 uctnode do not settle it) is not supported yet"
+                 ahead of the size-sorted statics; ../source evidence/com/siorf, siotf, cmf, \
+                 pst and lst do not settle it) is not supported yet"
             ),
         )) {
             self.errors.push(d);
@@ -729,20 +863,23 @@ impl<'t> Checker<'t> {
         ty: TypeId,
         overlay: bool,
         owner: Option<RoutineId>,
-        vd: &ast::VarDecl,
         name: &ast::Ident,
         defer: &mut bool,
     ) -> u32 {
         // An overlay section's members keep their declaration order:
         // another unit shares the section by position (ref 3.14 p. 3-52,
         // 7.2.4 p. 7-7).
+        // A static with an initial value is placed by its class as any
+        // other (Reported by ../source: /com/cmf's cmf_subs, `nl_ptr`
+        // +0x1AC0 first of the 4..7 class, `first`, `ff`, `nl` +0x1AD4..
+        // +0x1AD8 among the bytes, all four .rwdi; /com/pst's `extra`
+        // +0x34E0, /com/lst's `print` +0x5716).  /com/uctnode's edns.msg1
+        // (an older compiler, 1988-04-07) is the exception: its word
+        // `last_id` (initial value 100) at +0x00 ahead of `template` (8
+        // bytes or more) at +0x08, which no class order gives
+        // (codegen-patterns 2, "Size-class layout").
         if self.size_class_layout && !overlay {
-            if vd.init.is_some() {
-                // /com/uctnode's edns.msg1 block has the word `last_id`
-                // (initial value 100) at +0x00 and `template` (initial
-                // value, 8 bytes or more) at +0x08: not size classes.
-                self.unsettled_static(name.span, "a static with an initial value");
-            } else if owner.is_some() {
+            if owner.is_some() {
                 self.unsettled_static(name.span, "a routine's static variable");
             } else {
                 *defer = true;
@@ -876,6 +1013,7 @@ impl<'t> Checker<'t> {
             top_routines: top,
             unit_vars,
             data_sections: self.sections,
+            large_statics: self.large_statics,
             main,
             warnings: self.warnings,
         })
@@ -924,6 +1062,14 @@ impl<'t> Checker<'t> {
 
     pub(crate) fn set_size_class_layout(&mut self, on: bool) {
         self.size_class_layout = on;
+    }
+
+    pub(crate) fn set_data_temps(&mut self, bytes: u32) {
+        self.data_temps = bytes;
+    }
+
+    pub(crate) fn set_compiler_date(&mut self, date: Option<u32>) {
+        self.compiler_date = date;
     }
 
     fn pragma(&mut self, p: &ast::PragmaMark) {
@@ -2231,7 +2377,7 @@ impl<'t> Checker<'t> {
             let static_offset = match (kind, owner) {
                 (Some(ast::AllocKind::Define | ast::AllocKind::Static), _) | (None, None) => {
                     let overlaid = overlay.is_some();
-                    self.static_decl(&section, ty, overlaid, owner, vd, name, &mut defer)
+                    self.static_decl(&section, ty, overlaid, owner, name, &mut defer)
                 }
                 _ => 0,
             };
@@ -2500,16 +2646,11 @@ impl<'t> Checker<'t> {
                             self.overlay_allocs.push((section.clone(), v));
                         }
                         // `--size-class-layout`: allocated with the
-                        // unit's other statics, at the define (as
+                        // unit's other statics, initial value or not (as
                         // `static_decl`).
                         let offset = if self.size_class_layout && !overlay {
-                            if item.init.is_some() {
-                                self.unsettled_static(item.span, "a static with an initial value");
-                                self.alloc_static(&section, ty, true)
-                            } else {
-                                defer = true;
-                                0
-                            }
+                            defer = true;
+                            0
                         } else {
                             self.alloc_static(&section, ty, !overlay)
                         };
@@ -2539,10 +2680,6 @@ impl<'t> Checker<'t> {
                 self.vars[v.0 as usize].storage = new;
                 if defer {
                     self.deferred_statics.push(v);
-                } else if item.init.is_some() && self.deferred_statics.contains(&v) {
-                    // `var x: T;` then `define x := v;`: placed among the
-                    // size-sorted statics, initial value or not.
-                    self.unsettled_static(item.span, "a static with an initial value");
                 }
                 if let Some(init) = &item.init {
                     let mut stores = Vec::new();

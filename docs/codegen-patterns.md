@@ -2126,29 +2126,110 @@ module supplies the two run-time routines).
       `#-20` where dpc gives `#-8` and `#-12`); both have a `for` loop,
       but so do next_arg and convert, whose `link` sizes the rounding
       hides.
-    - Not settled for statics: those with an initial value (uctnode's
-      edns.msg1 block has the word `last_id`, initial value 100, at
-      +0x00 and its initialized 8+-byte `template` at +0x08, which no
-      size-class order gives) and routines' `static` variables (none in
-      either program).  dpc allocates both where they are declared,
-      ahead of the sorted statics, and an object of 8 bytes or more of
-      them at a multiple of 8 (msg1's `template`), with a best-effort
+    - Statics with an initial value are placed by their class like any
+      other (Reported by ../source, evidence/com/cmf: cmf_subs (A5
+      0x1013C, compiler 1989-07-28) has its four .rwdi statics where the
+      class rule puts them, `nl_ptr` +0x1AC0 first of the 4..7 class,
+      `first`, `ff`, `nl` +0x1AD4..+0x1AD8 among the bytes; /com/pst's
+      `extra` +0x34E0, /com/lst's `print` +0x5716 the same).  dpc with
+      the option gives cmf_subs's routines the same code whether the
+      four are initialised in their `var` part or in a `define` part (26
+      routines, mean similarity 0.78, against 0.74 when dpc placed them
+      ahead of the sorted statics).  The exception is /com/uctnode's
+      edns.msg1 (compiler 1988-04-07): the word `last_id`, initial value
+      100, at +0x00 and its initialised 8+-byte `template` at +0x08,
+      which no class order gives; the unit is not on the option in
+      ../source (with it, its TRANS_ID goes from identical to 0.75, mean
+      0.70 to 0.71; without it 0.83), and its edns.export block fits
+      declaration order too, so that compiler may not have sorted at all
+      (not settled).  Routines' `static` variables (none seen) are
+      allocated where they are declared, ahead of the sorted statics, an
+      object of 8 bytes or more at a multiple of 8, with a best-effort
       warning.  The members of overlay sections keep their declaration
       order and alignment (another unit shares them by position).
       Every object of the 4..7 class is at a multiple of 4, in the data
       block and in a frame (Reported by ../source: /com/cpt's 4-byte
       set `opts` at +0xC34 after the 6-byte clock at +0xC2C; /com/xsubs
       main's 6-byte `connv: array[0..2] of integer` at -560 below
-      `status` at -552).  In a frame an array of word elements of 8
-      bytes or more goes with the 4..7 class, not the first (/com/help
+      `status` at -552).  In a frame an array of word elements of
+      exactly 8 bytes goes with the 4..7 class, not the first (/com/help
       dump_to_std_out's 8-byte `connv` at -24, 4-aligned below `proc`
-      at -16; one site, Uncertain); a record of words keeps the first
-      class (help's hunt_parent keeps its frame only so), and so do
-      such arrays among statics (help's data block).
+      at -16; one site, Uncertain); one of 10 bytes stays in the first
+      class (Reported by ../source: /com/cmf initialize_fd's `name_lens:
+      array[1..5] of integer` at -0x20, between `names` and `tm`, both of
+      the first class; cmf_subs's initialize_fd 0.8064 to 0.8776 and
+      next_file_prep 0.7656 to 0.8486 with the rule); a record of words
+      keeps the first class (help's hunt_parent keeps its frame only
+      so), and so do such arrays among statics (help's data block).
+    - **Large statics (Reported by ../source, evidence/com/{pst,ctnode,
+      lst,fpat}; the bases checked here against the numbers).**  A
+      unit-level static above a size threshold is in none of the four
+      classes: the large statics come after the classes and after the
+      compiler temporaries a program keeps in its data block, each at its
+      own alignment (not at a multiple of 8: /com/lst's avg at +0x571C,
+      A5 0x10098, so 0x157B4, 4 mod 8), and the code reaches them
+      absolutely, never `(d,A5)`, even below A5+0x8000.
+      - /com/pst (A5 0x104A0, 1989-09-07): the byte class ends at
+        +0x35BA, 23 longwords of temporaries (the action part's stepped
+        element pointers) take +0x35BC..+0x3617, then proc_lists (2 x
+        0x2008 = 16400 bytes) +0x3618, names (81920) +0x7628, infos (1
+        MiB) +0x1B628, l1_infos (65536) +0x11B628, the block's end
+        +0x12B628; proc_lists is `movea.l #0x13AB8` and `clr.w 0x15AB8`
+        although it starts below 0x8000.  upids (1024 x 6 = 6144 bytes)
+        stays in the first class at +0xC68.
+      - /com/ctnode (A5 0x10118, 1988-10-13): temporaries at +0x33C8 (16
+        bytes), four 57200-byte lists from +0x33D8 (the first never
+        addressed), the block 0x3B198 bytes; node_list and ptrs (5200)
+        stay in the first class.  /com/fpat (1988-10-11): patterns
+        (76800) at +0x1048 just after the byte class, no temporaries.
+      - /com/lst (1988-05-11): avg (40000) at +0x571C just after the
+        byte class, but lev_stats (20000) in the first class at +0x50
+        (`zero(A5+0x50, 20000)`).  pst's compiler moves 16400 bytes, lst's
+        keeps 20000: no one threshold fits both.  dpc takes more than
+        8192 bytes as large (pst's range, 6144 kept, 16400 large) for
+        `--compiler-date` from 1988-08-16 on or none, and more than 32767
+        (lst's range, 20000 kept, 40000 large) before, the build change
+        the `for` guards show (7.4) assumed for this too: which build
+        changed it is not known.  A size inside the rule's unsettled
+        range, or between 16400 and 20000 for a date between lst's and
+        pst's, gets a best-effort warning.
+      - The bases: an element of a large array is formed off `movea.l
+        #region+k*60000,An`, the region the large statics' start and k
+        the multiple of 60000 nearest the array's offset into it, the
+        displacement the rest (lower bound and field included), as if
+        the region were an overlay section of its own (5.2, "Overlay
+        sections of more than 0x8000 bytes").  pst: proc_lists and names
+        off `#0x13AB8` (names at 16400, displacement 0x3FC0), infos (at
+        98320) off `#0x30F78` = 0x13AB8 + 120000 with -0x56B0, l1_infos
+        (at 1146896) off `#0x129FD8` = + 1140000 with 0x18F0; ctnode
+        (region 0x134F0): dirlist (at 57200) `#0x21F50`, on_list (at
+        114400) `#0x309B0`, from_list (at 171600) `#0x3F410`, + 60000,
+        120000 and 180000; fpat and lst the region's start (`#0x110F0`,
+        `#0x157B4`).  Nearest, not below: infos and on_list round up.  A
+        scalar, a field or a constant element is `(abs).l` (`clr.w
+        0x15AB8`, `pea 0x2F3D0`, `lea 0x12BCC8`); lst passes avg's address
+        as `move.l #0x157B4,-(SP)` where dpc gives `pea (abs).l`, as for
+        another unit's object (not modelled).
+      - Not settled: the order among large statics (no shipped source
+        declares two of them; dpc takes reverse declaration order, as
+        within a class), and the temporaries' size, which depends on
+        stepped pointers dpc does not make in the action part (bead
+        domain-pascal-46wh): the per-unit `--data-temps=BYTES` sets that
+        many bytes aside, 4-aligned, between the classes and the large
+        statics (pst 0x5C, ctnode 0x10).
+      - With the option and the data blocks redeclared by class (copies
+        in this repository's `tmp/`, not ../source's sources): pst's,
+        ctnode's, fpat's and lst's large statics and block sizes are the
+        images', and every base and displacement above is dpc's.  dpc:
+        `dpc-sema` `check.rs` (`place_static_classes`, `LargeRule`,
+        `Program::large_statics`), `dpc-ir` `Function::large_statics_from`
+        (and a `with` element's offset kept in its base), `dpc-m68k`
+        `isel/large.rs` and `Selector::symbol_bias`; exec test
+        `large_statics`.
     - `dpc-sema`, `check.rs` (`place_static_classes`,
       `place_local_classes`); tests `crates/dpc-sema/src/tests/
       size_class.rs`, golden `program/size_class`, exec
-      `size_class_layout`.
+      `size_class_layout`, `large_statics`.
 
   - **Untouched frames are ordinary (Verified counts; cause Uncertain).**
     Of the compiled routines that end in `rts` (survey as in 1.5), 306

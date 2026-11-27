@@ -170,13 +170,14 @@ fn program_statics_in_declaration_order_by_default() {
     assert_eq!(static_at(&p, "hostptr"), 0x244);
 }
 
-/// Statics with an initial value are allocated where declared (ahead of
-/// the sorted ones: /com/uctnode's edns.msg1, `last_id` +0x00 and
-/// `template` +0x08, does not follow the classes; not settled, a
-/// best-effort warning), still 8-aligned at 8 bytes and more.  Overlay
-/// sections keep their declaration order.
+/// Statics with an initial value are placed by their size class as any
+/// other (Reported by ../source: /com/cmf's cmf_subs, `nl_ptr` +0x1AC0
+/// first of the 4..7 class, `first`, `ff`, `nl` +0x1AD4..+0x1AD8 among the
+/// bytes), a `define`d `extern` with one too.  A routine's `static`
+/// variable is allocated where declared, with a best-effort warning (not
+/// settled).  Overlay sections keep their declaration order.
 #[test]
-fn initialized_and_overlay_statics_keep_declaration_order() {
+fn initialized_statics_by_class_overlays_in_declaration_order() {
     let src = "module m;
 type t14 = record a, b, c: integer32; d: integer; end;
 var
@@ -184,26 +185,54 @@ var
   last_id: integer := 100;
   template: t14 := [a := 1, b := 2, c := 3, d := 4];
   big: t14;
+  ext: extern integer32;
 var (shared)
   s1: boolean;
   s2: t14;
+define ext := 5;
+procedure q;
+var keep: static integer;
+begin keep := 1; end;
 ";
     let was = dpc_syntax::diag::set_strict(false);
     let p = compile(src, true);
     let warned = dpc_syntax::diag::take_best_effort();
     dpc_syntax::diag::set_strict(was);
     assert!(
-        warned.iter().any(|w| w
-            .message
-            .contains("a static with an initial value under --size-class-layout")),
+        !warned
+            .iter()
+            .any(|w| w.message.contains("a static with an initial value")),
         "{warned:#?}"
     );
-    assert_eq!(static_at(&p, "last_id"), 0x00);
-    assert_eq!(static_at(&p, "template"), 0x08);
-    assert_eq!(static_at(&p, "big"), 0x18);
-    assert_eq!(static_at(&p, "late"), 0x26);
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.message.contains("a routine's static variable")),
+        "{warned:#?}"
+    );
+    // `keep` (allocated where declared, ahead of the sorted statics) at
+    // 0; then the first class in reverse declaration order: big, template.
+    assert_eq!(static_at_owned(&p, "keep"), 0x00);
+    assert_eq!(static_at(&p, "big"), 0x08);
+    assert_eq!(static_at(&p, "template"), 0x18);
+    assert_eq!(static_at(&p, "ext"), 0x28);
+    assert_eq!(static_at(&p, "last_id"), 0x2C);
+    assert_eq!(static_at(&p, "late"), 0x2E);
     assert_eq!(static_at(&p, "s1"), 0x00);
     assert_eq!(static_at(&p, "s2"), 0x04);
+}
+
+/// The static offset of the routine's `static` variable `name`.
+fn static_at_owned(p: &Program, name: &str) -> u32 {
+    let v = p
+        .vars
+        .iter()
+        .find(|v| v.name == name)
+        .unwrap_or_else(|| panic!("no static {name}"));
+    match v.storage {
+        Storage::Static { offset, .. } => offset,
+        ref s => panic!("{name} is not static: {s:?}"),
+    }
 }
 
 /// /com/siorf's processfile (0x9A42, `link #-48`) and its nested
@@ -381,4 +410,201 @@ begin end.
     assert_eq!(frame_at(&p, "t", "big"), -16);
     assert_eq!(frame_at(&p, "t", "x"), -20);
     assert_eq!(frame_at(&p, "t", "v"), -28);
+}
+
+/// The first large static of the unit's `.data` ([`Program::large_statics`]).
+fn large_from(p: &Program) -> Option<u32> {
+    p.large_statics
+        .iter()
+        .find(|(n, _)| n == ".data")
+        .map(|&(_, o)| o)
+}
+
+/// Large statics (more than 8192 bytes) come after the four size classes,
+/// at their own alignment (Reported by ../source: /com/fpat's patterns,
+/// 75 x 1024 bytes, at +0x1048 just after its byte class; /com/lst's avg,
+/// 1000 records of 40 bytes, at +0x571C, A5 0x10098: 4 mod 8, just after
+/// its last boolean).
+#[test]
+fn large_statics_after_the_classes() {
+    let src = "program p;
+type rec40 = record sum, count: integer32; w: array[1..16] of integer; end;
+var
+  avg: array[0..999] of rec40;
+  patterns: array[1..75] of array[1..1024] of char;
+  buf: array[1..1024] of char;
+  n: integer32;
+  len: integer;
+  all: boolean;
+  found: boolean;
+begin end.
+";
+    let p = compile(src, true);
+    assert_eq!(static_at(&p, "buf"), 0x000);
+    assert_eq!(static_at(&p, "n"), 0x400);
+    assert_eq!(static_at(&p, "len"), 0x404);
+    assert_eq!(static_at(&p, "found"), 0x406);
+    assert_eq!(static_at(&p, "all"), 0x408);
+    // Reverse declaration order (not settled), each at its own alignment:
+    // patterns right after `all`, avg (a record with longwords: 4-aligned,
+    // as lst's) after it, at 4 mod 8.
+    assert_eq!(static_at(&p, "patterns"), 0x40A);
+    assert_eq!(static_at(&p, "avg"), 0x40A + 76800 + 2);
+    assert_eq!(large_from(&p), Some(0x40A));
+    assert_eq!(data_size(&p), 0x40A + 76800 + 2 + 40000);
+    // Without the option: declaration order, no large statics.
+    let q = compile(src, false);
+    assert_eq!(static_at(&q, "avg"), 0);
+    assert_eq!(static_at(&q, "patterns"), 40000);
+    assert!(q.large_statics.is_empty());
+}
+
+/// /com/pst's data block (A5 0x104A0; Reported by ../source,
+/// evidence/com/pst): the byte class ends at +0x35BA, the compiler's
+/// temporaries take 0x5C bytes from +0x35BC (`--data-temps`), and the four
+/// large arrays follow: proc_lists (2 x 0x2008 bytes) +0x3618, names
+/// (1024 x 80) +0x7628, infos (2 x 1024 x 0x200) +0x1B628, l1_infos
+/// (2 x 64 x 0x200) +0x11B628; upids (1024 x 6 = 6144 bytes) stays in the
+/// first class.  Declared here in the reverse of their order in the block.
+#[test]
+fn pst_large_statics_after_the_temporaries() {
+    let src = "program pst;
+type
+  upids_t = array[1..6] of char;
+  proc_list_t = record n: integer; pad: integer; l: array[1..2049] of integer32; end;
+  name_t = array[1..80] of char;
+  proc_reply_t = array[1..128] of integer32;
+var
+  l1_infos: array[0..1, 1..64] of proc_reply_t;
+  infos: array[0..1, 1..1024] of proc_reply_t;
+  names: array[1..1024] of name_t;
+  proc_lists: array[0..1] of proc_list_t;
+  ampm: char;
+  rest: array[1..1464] of char;
+  name_lens: array[1..1024] of upids_t;
+  upids: array[1..1024] of upids_t;
+begin end.
+";
+    let opts = crate::Options {
+        size_class_layout: true,
+        data_temps: 0x5C,
+        ..crate::Options::default()
+    };
+    let p = analyze_src_with(src, &M68kAbi, &opts).unwrap();
+    assert_eq!(static_at(&p, "upids"), 0x0000);
+    assert_eq!(static_at(&p, "name_lens"), 0x1800);
+    assert_eq!(static_at(&p, "rest"), 0x3000);
+    assert_eq!(static_at(&p, "ampm"), 0x35B8);
+    assert_eq!(static_at(&p, "proc_lists"), 0x3618);
+    assert_eq!(static_at(&p, "names"), 0x7628);
+    assert_eq!(static_at(&p, "infos"), 0x1B628);
+    assert_eq!(static_at(&p, "l1_infos"), 0x11B628);
+    assert_eq!(large_from(&p), Some(0x3618));
+    assert_eq!(data_size(&p), 0x12B628);
+}
+
+/// The threshold: 6144 bytes stays in the first class (/com/pst's upids),
+/// 16400 is large (pst's proc_lists); between, dpc takes more than 8192
+/// as large, with a best-effort warning.
+#[test]
+fn large_static_threshold() {
+    let src = "program p;
+var
+  a16400: array[1..16400] of char;
+  a8193: array[1..8193] of char;
+  a8192: array[1..8192] of char;
+  a6146: array[1..6146] of char;
+  a6144: array[1..6144] of char;
+begin end.
+";
+    let was = dpc_syntax::diag::set_strict(false);
+    let p = compile(src, true);
+    let warned = dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::set_strict(was);
+    let sized = |n: u32| {
+        warned
+            .iter()
+            .any(|w| w.message.contains(&format!("a static of {n} bytes")))
+    };
+    assert!(sized(8193) && sized(8192) && sized(6146), "{warned:#?}");
+    assert!(!sized(6144) && !sized(16400), "{warned:#?}");
+    assert_eq!(static_at(&p, "a6144"), 0);
+    assert_eq!(static_at(&p, "a6146"), 6144);
+    assert_eq!(static_at(&p, "a8192"), 12296);
+    assert_eq!(static_at(&p, "a8193"), 20488);
+    assert_eq!(static_at(&p, "a16400"), 20488 + 8194);
+    assert_eq!(large_from(&p), Some(20488));
+}
+
+/// The compiler of 1988-05-11 (/com/lst; Reported by ../source) keeps a
+/// 20000-byte static in the first class (lev_stats at +0x50) and places a
+/// 40000-byte one after the classes (avg at +0x571C): `--compiler-date`
+/// before 1988-08-16 takes more than 32767 bytes as large.  Between lst's
+/// and pst's dates, a size between pst's 16400 and lst's 20000 is not
+/// settled (a best-effort warning).
+#[test]
+fn large_static_threshold_before_august_1988() {
+    let src = "program p;
+var
+  avg: array[1..40000] of char;
+  lev_stats: array[1..20000] of char;
+  tot: array[1..40] of char;
+begin end.
+";
+    let opts = |date| crate::Options {
+        size_class_layout: true,
+        compiler_date: Some(date),
+        ..crate::Options::default()
+    };
+    let was = dpc_syntax::diag::set_strict(false);
+    let p = analyze_src_with(src, &M68kAbi, &opts(19880511)).unwrap();
+    let early = dpc_syntax::diag::take_best_effort();
+    let q = analyze_src_with(src, &M68kAbi, &opts(19881011)).unwrap();
+    let between = dpc_syntax::diag::take_best_effort();
+    let r = analyze_src_with(src, &M68kAbi, &opts(19890907)).unwrap();
+    let late = dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::set_strict(was);
+    assert!(early.is_empty() && late.is_empty(), "{early:#?} {late:#?}");
+    assert!(
+        between
+            .iter()
+            .any(|w| w.message.contains("a static of 20000 bytes")),
+        "{between:#?}"
+    );
+    assert_eq!(static_at(&p, "tot"), 0);
+    assert_eq!(static_at(&p, "lev_stats"), 40);
+    assert_eq!(static_at(&p, "avg"), 20040);
+    assert_eq!(large_from(&p), Some(20040));
+    // From 1988-08-16 on, pst's rule: both after the classes, in reverse
+    // declaration order.
+    for s in [&q, &r] {
+        assert_eq!(static_at(s, "lev_stats"), 40);
+        assert_eq!(static_at(s, "avg"), 20040);
+        assert_eq!(large_from(s), Some(40));
+    }
+}
+
+/// In a frame, a word array of 10 bytes stays in the first class
+/// (Reported by ../source: /com/cmf initialize_fd's `name_lens:
+/// array[1..5] of integer` at -0x20, between `names` and `tm`, both of the
+/// first class); only one of exactly 8 bytes takes the 4..7 class (help's
+/// `connv`, `word_arrays_in_frames_take_the_4_to_7_class`).
+#[test]
+fn ten_byte_word_array_in_a_frame_stays_first_class() {
+    let p = compile(
+        "program p;
+type uid_t = record high, low: integer32; end;
+procedure q;
+var names: array[1..16] of char; name_lens: array[1..5] of integer; tm: uid_t;
+  n: integer32;
+begin end;
+begin end.
+",
+        true,
+    );
+    // Reverse declaration order in the first class: tm, name_lens, names.
+    assert_eq!(frame_at(&p, "q", "tm"), -16);
+    assert_eq!(frame_at(&p, "q", "name_lens"), -32);
+    assert_eq!(frame_at(&p, "q", "names"), -48);
+    assert_eq!(frame_at(&p, "q", "n"), -52);
 }

@@ -2196,6 +2196,11 @@ fn lower_routine_in_context(
     if !errors.is_empty() {
         return Err(errors);
     }
+    let large_statics_from = p
+        .large_statics
+        .iter()
+        .find(|(s, _)| *s == data_section)
+        .and_then(|&(_, o)| i32::try_from(o).ok());
     Ok(Function {
         symbol: r.symbol.clone(),
         global: r.global,
@@ -2245,6 +2250,7 @@ fn lower_routine_in_context(
         body_statics: Vec::new(),
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
+        large_statics_from,
         fp_params: r
             .params
             .iter()
@@ -3947,6 +3953,18 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Whether offset `o` of the routine's own data block ([`Addr::Static`])
+/// lies among the unit's large statics (`dpc_sema::Program::large_statics`;
+/// [`crate::Function::large_statics_from`]).
+fn large_static(p: &Program, o: i32) -> bool {
+    DATA_SECTION.with(|d| {
+        let d = d.borrow();
+        p.large_statics.iter().any(|(s, from)| {
+            d.as_ref().is_none_or(|x| x == s) && i64::from(o) >= i64::from(*from)
+        })
+    })
+}
+
 /// Address `a` split into the address with no constant displacement and
 /// that displacement, for an array's base under a `with` element
 /// ([`Cx::with_stmt`]): a frame, data-area, symbol or pointer base.  An
@@ -5332,9 +5350,14 @@ impl Cx<'_> {
                         let total = i64::from(d) + i64::from(offset);
                         let fits = i16::try_from(total).is_ok()
                             && i16::try_from(total + rec_bytes).is_ok();
+                        // An array among the unit's large statics: the
+                        // offset kept in the base, which the target
+                        // addresses otherwise than the rest of the block
+                        // ([`large_static`]).
                         let fold = d != 0
                             && !at_for_index
-                            && !(matches!(b, Addr::Symbol { .. }) && biased());
+                            && !(matches!(b, Addr::Symbol { .. }) && biased())
+                            && !(matches!(b, Addr::Static(_)) && large_static(p, d));
                         // An element of a pointer's array indexed from far
                         // beyond 16 bits (the SAU9 MMAP through a pointer,
                         // `array[16#10000..16#1FFFF]` of 16-byte entries):

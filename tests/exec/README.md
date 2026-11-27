@@ -249,6 +249,7 @@ Expected values come from the Pascal semantics, never from dpc's output:
 | `results` | results with junk above them, booleans, A0 pointers, `f := g(...)`, a result held across a call |
 | `records` | 12-, 14- and 144-byte copies, through var parameters and pointers |
 | `size_class_layout` | `dpc: --size-class-layout` (codegen-patterns 2, "Size-class layout"): statics and locals of every size class, a value parameter's copy, the result variable, an initialized static and a `define`d `extern`, each object filled and read back |
+| `large_statics` | `dpc: --size-class-layout --data-temps=0x10` (codegen-patterns 2, "Size-class layout"): statics of more than 8192 bytes after the classes and the temporaries' stand-in, addressed absolutely (one below 0x8000, one 60000 bytes and more into the region, its base biased), through elements, fields, a `with`, `for` loops, an argument by address and a block copy |
 | `pointers` | routine pointers (`jsr (An)`), a linked list |
 | `pointer_targets` | bead domain-pascal-s9j: objects reached through a pointer passed by address (`p.f^` with the record held, a field through a slot, the enclosing routine's slot, a pointer local, a pointer in the unit's data) |
 | `pointer_targets_more` | review of bead domain-pascal-s9j: two pointer locals and two slots in one argument list, a call after a push through a held slot, a nested routine called by a sibling (static link in A1), `p^` of a pointer local, `p.f^` with a field of the same held record |

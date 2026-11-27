@@ -53,6 +53,14 @@ pub struct Program {
     /// Bytes allocated in each data section by this unit, in order of
     /// first use: (section, size).
     pub data_sections: Vec<(String, u32)>,
+    /// `--size-class-layout`: per data section with large statics (more
+    /// than 8192 bytes, `Checker::place_static_classes`), the offset of
+    /// the first of them.  They take the end of the section's block, from
+    /// that offset on, and the code addresses them absolutely, wherever
+    /// they lie (Reported by ../source: SR10.2 /com/pst's proc_lists at
+    /// +0x3618, `movea.l #0x13AB8`; codegen-patterns 2, "Size-class
+    /// layout").  Empty without the option.
+    pub large_statics: Vec<(String, u32)>,
     /// The routine of the main program's action part (`program` only), the
     /// last of [`Self::top_routines`].
     pub main: Option<RoutineId>,
