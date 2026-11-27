@@ -9910,8 +9910,17 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   #1,D0; bne.s; cmpi.w #6,(2,A3); bne.s`.  An operand that is itself an
   `and`/`or` is tested after a comparison beside it (rcv_rec's `a or e or
   n or h or g or z` tests z, g, h, n, a, e).  Only operands that are
-  comparisons without calls take this form; boolean operands are formed
-  as values (`or.b`), and an operand with a call is not settled
+  comparisons or set tests (`x in s`) without calls take this form, at
+  the top level of the condition; a plain `and` that is a non-last
+  operand of an `or` (or `or else`) is computed as values, Scc per
+  operand, `and.b`, `bmi` to the `or`'s target, the `or`'s last operand
+  jumping (../source evidence/com/setand-survey.txt: lst fu_$list_tuid
+  0x83B2, 0x8442, 0x8748; wbak read_history_file 0x14BB4,
+  pn_subset_match 0xF4D4, next_pn_component 0xF88A; top-level jumping
+  code in lopstr 0x847A, lst 0x872C and 0x90D8, wbak, rwmt, pst, cpf;
+  golden `program/and_set_branches`); boolean operands are formed as
+  values (`or.b`; boolean variables are not settled: lusr do_who 0x84E0
+  against lst 0x8862), and an operand with a call is not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value
   (below).  Golden `program/and_branches`.
