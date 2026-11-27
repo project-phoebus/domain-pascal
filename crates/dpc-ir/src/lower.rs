@@ -2212,6 +2212,7 @@ fn lower_routine_in_context(
         // Listed once every routine is lowered (`set_body_statics`).
         body_statics: Vec::new(),
         in_program: p.is_program,
+        compiler_date: p.compiler_date,
         fp_params: r
             .params
             .iter()

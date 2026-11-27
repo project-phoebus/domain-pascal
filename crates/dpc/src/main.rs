@@ -8,7 +8,7 @@
 //!            [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]...
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
-//!            [--module-extern-cells] [--rev889-format-words]
+//!            [--module-extern-cells] [--rev889-format-words] [--compiler-date=YYYY-MM-DD]
 //!            [--target=TRIPLE]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
@@ -140,6 +140,16 @@
 //! A5-4; domain-c's Rev 8.89 modules too).  The kernel's modules address
 //! them absolutely, which stays the default.
 //!
+//! `--compiler-date=YYYY-MM-DD` (a per-unit build setting; 2026-11-26):
+//! the date of the Apollo compiler build the unit's code follows, for the
+//! forms that changed between builds.  ../source takes it from the SR10.2
+//! /com binary's COFF link date.  Without it, the latest forms.  Today
+//! one form depends on it: before 1988-08-16 a word `for` loop from 0 or
+//! 1 to a run-time bound tests the count after `subq` (`subq.w #1,Dc;
+//! tst.w Dc; bmi`; help, fst, ulkob, siotf, uctnode, siorf, linked
+//! 1988-04-06..04-27), from then on it branches on the `subq` (lvolfs
+//! 1988-08-16 .. tctl 1989-10-05; codegen-patterns 7.4).
+//!
 //! `--rev889-format-words` (a per-unit build setting; 2026-11-26): the
 //! format words of `write`/`read` give a char the size field 1 and a
 //! character array 3, as the DOMAIN C compiler (Pascal Rev 8.89) does;
@@ -186,7 +196,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
-                     [--module-extern-cells] [--rev889-format-words] \
+                     [--module-extern-cells] [--rev889-format-words] [--compiler-date=YYYY-MM-DD] \
                      [--target=TRIPLE] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -231,6 +241,8 @@ struct Args {
     module_extern_cells: bool,
     /// `--rev889-format-words`: [`dpc_sema::Program::rev889_format_words`].
     rev889_format_words: bool,
+    /// `--compiler-date=YYYY-MM-DD`: [`dpc_sema::Program::compiler_date`].
+    compiler_date: Option<u32>,
     /// `--substitute-constants`: `dpc_ir::constprop`.
     substitute_constants: bool,
     /// `--strict`: every refusal is an error, also those with a
@@ -399,6 +411,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut merge_constant_stores = false;
     let mut module_extern_cells = false;
     let mut rev889_format_words = false;
+    let mut compiler_date: Option<u32> = None;
     let mut substitute_constants = false;
     let mut strict = false;
     let mut target: Option<TargetName> = None;
@@ -554,6 +567,22 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 merge_constant_stores = true;
             }
+            s if s.starts_with("--compiler-date=") => {
+                if compiler_date.is_some() {
+                    return Err("--compiler-date given more than once".into());
+                }
+                let v = &s["--compiler-date=".len()..];
+                let parts: Vec<&str> = v.split('-').collect();
+                let ok = parts.len() == 3
+                    && parts[0].len() == 4
+                    && parts[1].len() == 2
+                    && parts[2].len() == 2
+                    && parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_digit()));
+                if !ok {
+                    return Err(format!("--compiler-date wants YYYY-MM-DD, not `{v}`"));
+                }
+                compiler_date = Some(parts.concat().parse().unwrap());
+            }
             "--rev889-format-words" => {
                 if rev889_format_words {
                     return Err("--rev889-format-words given more than once".into());
@@ -647,6 +676,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         merge_constant_stores,
         module_extern_cells,
         rev889_format_words,
+        compiler_date,
         substitute_constants,
         strict,
         target: target.unwrap_or_default(),
@@ -704,6 +734,7 @@ fn compile(
     let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
     program.module_extern_cells = args.module_extern_cells;
     program.rev889_format_words = args.rev889_format_words;
+    program.compiler_date = args.compiler_date;
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
         return Ok(());
@@ -1576,6 +1607,19 @@ mod tests {
         let a = args(&["m.pas", "-IDIR"]).unwrap();
         assert_eq!(a.include_dirs, [PathBuf::from("DIR")]);
         assert!(args(&["m.pas", "-CONFIG", "x"]).is_err());
+    }
+
+    #[test]
+    fn parses_compiler_date() {
+        assert_eq!(args(&["m.pas"]).unwrap().compiler_date, None);
+        assert_eq!(
+            args(&["--compiler-date=1988-04-07", "m.pas"])
+                .unwrap()
+                .compiler_date,
+            Some(19880407)
+        );
+        assert!(args(&["--compiler-date=1988-4-7", "m.pas"]).is_err());
+        assert!(args(&["--compiler-date=1988-04-07", "--compiler-date=1989-01-01", "m.pas"]).is_err());
     }
 
     #[test]

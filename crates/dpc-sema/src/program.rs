@@ -84,6 +84,11 @@ pub struct Program {
     /// gives chars (1) and character arrays (3); the default is SR10.2
     /// /com's 0 for both (`dpc-ir` `lower/write.rs`).
     pub rev889_format_words: bool,
+    /// The driver's `--compiler-date=YYYY-MM-DD` as YYYYMMDD: the date of
+    /// the Apollo compiler build whose forms the unit reproduces, for the
+    /// forms that changed between builds (SR10.2 /com, the binaries' COFF
+    /// link dates; ../source).  `None`: the latest forms.
+    pub compiler_date: Option<u32>,
 }
 
 impl Program {

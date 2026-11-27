@@ -1199,6 +1199,7 @@ fn select_body_once(
 ) -> Result<Selected, Diagnostic> {
     let mut s = Selector::new(f.span);
     s.in_program = f.in_program;
+    s.compiler_date = f.compiler_date;
     s.cpu = cpu;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
@@ -8921,6 +8922,8 @@ pub struct Selector {
     held_statics: Vec<(i32, i32, Size, bool)>,
     /// The routine is a program's ([`Function::in_program`]).
     in_program: bool,
+    /// [`Function::compiler_date`].
+    compiler_date: Option<u32>,
     /// The `for` indices held in a register ([`Self::for_`]): frame
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
@@ -9403,6 +9406,7 @@ impl Selector {
             webs: Vec::new(),
             held_statics: Vec::new(),
             in_program: false,
+            compiler_date: None,
             for_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
@@ -11140,6 +11144,31 @@ impl Selector {
                     // From 0 or 1 the image's `bmi` (its edge, a `to` of
                     // -32768 less `c` wrapping, is the original's).
                     let exact = !(0..=1).contains(&from);
+                    if !tested && !unsigned_to && !exact {
+                        if let Some(date) = self.compiler_date.filter(|&d| d < 19880816) {
+                            // Before August 1988 the count is tested after
+                            // the `subq` (Reported by ../source: SR10.2
+                            // /com/siotf convert 0x835C `subq.w #1,D1;
+                            // tst.w D1; bmi.s`, ulkob 0x84EE, fst 0x828A,
+                            // linked 1988-04-06..04-27; none in lvolfs
+                            // 0x8388, linked 1988-08-16, or any later
+                            // binary, nor in the kernel, DIR_$NEXT_PAGE
+                            // 0xE4D7C8).
+                            if date > 19880427 {
+                                best_effort(
+                                    self.span,
+                                    "a `for` guard for a compiler date between 1988-04-27 and \
+                                     1988-08-16 (the `tst.w` after the `subq`, seen until the \
+                                     first, not from the second: which build dropped it is not \
+                                     known; codegen-patterns 7.4) is",
+                                )?;
+                            }
+                            self.out.push(Insn::Tst {
+                                size: Size::W,
+                                dst: Ea::Reg(Reg::D(t)),
+                            });
+                        }
+                    }
                     if !tested {
                         // An unsigned bound: `bcs`, `to < k` unsigned.
                         self.jump(
@@ -17514,6 +17543,7 @@ impl Selector {
             webs: _,
             held_statics: _,
             in_program: _,
+            compiler_date: _,
             for_regs: _,
             for_sizes: _,
             held_after: _,
@@ -30136,6 +30166,7 @@ mod tests {
             uplevel_refs: Vec::new(),
             body_statics: Vec::new(),
             in_program: false,
+            compiler_date: None,
             fp_params: Vec::new(),
             real_result: None,
             param_copies: Vec::new(),

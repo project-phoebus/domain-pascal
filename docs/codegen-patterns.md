@@ -11147,6 +11147,18 @@ bcc` back to the head, the count's start the same (SAU6 PBU2_$WIRE
 has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
 ../source findings 935, 440; golden `m68020/long_for`).  **Best effort
 (not byte-identical)**:
+- **The guard by compiler date (Reported by ../source; dpc
+  `--compiler-date`):** a word loop from 0 or 1 to a run-time bound
+  tests the count after the `subq` in /com binaries linked by 1988-04-27
+  (siotf convert 0x835C `subq.w #1,D1; tst.w D1; bmi.s`, ulkob 0x84EE,
+  fst 0x828A; help, uctnode, siorf), and branches on the `subq` in those
+  linked from 1988-08-16 on (lvolfs 0x8388, login 0x8226, fpat 0x83E4,
+  mtvol 0x8280; ctnode, linked 1988-08-19, the same EDNS source as
+  uctnode, linked 1988-03-30, drops the `tst` in every such guard) and
+  in the kernel (DIR_$NEXT_PAGE 0xE4D7C8).  Under `--compiler-date`
+  before 1988-08-16 dpc adds the `tst.w` (best effort between 1988-04-27
+  and 1988-08-16); without the option, the later form.  Golden
+  `program/for_guard_1988`.
 - the run-time guard is `to - from` (`from - to` for `downto`) into the
   count, then `blt` (in a program's routines `tst; bmi`, Reported by
   ../source: SR10.2 /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;

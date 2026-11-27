@@ -312,6 +312,9 @@ pub struct Function {
     /// merging program merges word constants off A5, /com/login 0x856A,
     /// where the kernel's modules never do).
     pub in_program: bool,
+    /// [`dpc_sema::Program::compiler_date`]: the Apollo compiler build the
+    /// unit's forms follow, YYYYMMDD; `None` for the latest.
+    pub compiler_date: Option<u32>,
     /// The real value parameters that arrive in floating point registers
     /// (`dpc_target::Target::fp_arg_registers`; aarch64): each one's pseudo
     /// home ([`dpc_target::FP_ARG_HOME_BASE`] down, its `Addr::Frame`

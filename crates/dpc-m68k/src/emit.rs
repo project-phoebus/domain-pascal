@@ -1664,6 +1664,7 @@ mod tests {
             uplevel_refs: Vec::new(),
             body_statics: Vec::new(),
             in_program: false,
+            compiler_date: None,
             fp_params: Vec::new(),
             real_result: None,
             param_copies: Vec::new(),
