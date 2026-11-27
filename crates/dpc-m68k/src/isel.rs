@@ -208,6 +208,32 @@ fn simple_relation(c: &IrCond) -> bool {
     match c {
         IrCond::Compare { .. } => !cond_has_call(c),
         IrCond::Test(Expr::SetMember { .. }) => !cond_has_call(c),
+        _ => boolean_leaf(c),
+    }
+}
+
+/// A boolean variable, or its `not`, with no call: a simple operand of a
+/// program's jumping code when the condition also holds a comparison or a
+/// set test ([`has_comparison`]; Reported by ../source,
+/// evidence/com/setand-survey.txt: lst 0x8862 `(bit6 in opts) and print`
+/// jumping), but a condition of booleans only is computed as a value
+/// (lusr do_who 0x84E0 `(not pgo_mode and no_one) or full`).
+fn boolean_leaf(c: &IrCond) -> bool {
+    match c {
+        IrCond::Test(e @ Expr::Load { .. }) => !expr_calls(e),
+        IrCond::Not(x) => matches!(**x, IrCond::Test(Expr::Load { .. })) && boolean_leaf(x),
+        _ => false,
+    }
+}
+
+/// Whether `c` holds a comparison or a set test (not only booleans).
+fn has_comparison(c: &IrCond) -> bool {
+    match c {
+        IrCond::And(a, b) | IrCond::Or(a, b) | IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+            has_comparison(a) || has_comparison(b)
+        }
+        IrCond::Not(x) => has_comparison(x),
+        IrCond::Compare { .. } | IrCond::Test(Expr::SetMember { .. }) => true,
         _ => false,
     }
 }
@@ -12974,6 +13000,7 @@ impl Selector {
             IrCond::Or(..) | IrCond::OrElse(..)
                 if self.in_program
                     && !cond_has_call(c)
+                    && has_comparison(c)
                     && (matches!(c, IrCond::OrElse(..)) || relations_only(c))
                     && {
                         let mut ops = Vec::new();
@@ -13013,7 +13040,10 @@ impl Selector {
             // tested after a simple right one, which reaches the chain of
             // one variable loaded once (below).
             IrCond::And(a, b) | IrCond::Or(a, b)
-                if self.in_program && relations_only(a) && relations_only(b) =>
+                if self.in_program
+                    && relations_only(a)
+                    && relations_only(b)
+                    && has_comparison(c) =>
             {
                 let (x, y) = if !simple_relation(a) && simple_relation(b) {
                     (b.clone(), a.clone())

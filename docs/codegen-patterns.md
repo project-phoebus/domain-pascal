@@ -9919,9 +9919,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   0x83B2, 0x8442, 0x8748; wbak read_history_file 0x14BB4,
   pn_subset_match 0xF4D4, next_pn_component 0xF88A; top-level jumping
   code in lopstr 0x847A, lst 0x872C and 0x90D8, wbak, rwmt, pst, cpf;
-  golden `program/and_set_branches`); boolean operands are formed as
-  values (`or.b`; boolean variables are not settled: lusr do_who 0x84E0
-  against lst 0x8862), and an operand with a call is not settled
+  golden `program/and_set_branches`); a boolean variable (or its `not`)
+  beside a comparison or set test is a simple operand of the jumping code
+  (lst 0x8862 `(bit6 in opts) and print`), while a condition of booleans
+  only is a value (`or.b`; lusr do_who 0x84E0 `(not pgo_mode and no_one)
+  or full`; golden `program/and_bool_branches`; Uncertain, ../source
+  re-trying its boolean sites), and an operand with a call is not settled
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value
   (below).  Golden `program/and_branches`.
