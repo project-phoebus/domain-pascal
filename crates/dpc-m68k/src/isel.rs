@@ -1615,6 +1615,9 @@ fn select_body_once(
             dst: 0,
         });
     }
+    if f.in_program {
+        clear_bits_with_bclr(&mut s.out);
+    }
     // Branches to a `bra` go to its target, and a `bra` no longer
     // reached is replaced by a label nothing names (dropped below with
     // the other unused labels; codegen-patterns 7.1, "Branch threading").
@@ -2880,6 +2883,59 @@ fn thread_past_tests(out: &mut Vec<Insn>, next_label: &mut u32, volatile: &[Insn
 /// `while`; bead domain-pascal-tfae).  An `exit`, `next` or `goto` whose
 /// `bra` is dropped leaves its entry in `loop_jumps` / `goto_jumps`
 /// pointing at a label; [`select_body_with`] skips those.
+/// In a program's routine, `andi.<s> #mask,<mem>` whose mask clears one
+/// bit is `bclr` of that bit on the byte holding it, when no conditional
+/// branch or `scc` reads the flags after it (Reported by ../source:
+/// Apollo's own source of SR10.2 /com/siorf, `& 16#7FFFFFFF` into a
+/// status's longword as `bclr #7` on its first byte).  The kernel clears
+/// a bit of memory with `andi.b` (SAU2 0xE025EC `andi.b #-9,(18,A2)`, 102
+/// such sites, none `andi.l #0x7fffffff` on memory) and keeps dpc's form.
+fn clear_bits_with_bclr(out: &mut [Insn]) {
+    for k in 0..out.len() {
+        let Insn::AluImm {
+            op: AluOp::And,
+            size,
+            imm,
+            dst,
+        } = &out[k]
+        else {
+            continue;
+        };
+        if matches!(dst, Ea::Reg(_)) {
+            continue;
+        }
+        let bits = match size {
+            Size::B => 8,
+            Size::W => 16,
+            Size::L => 32,
+        };
+        let all = (1u64 << bits) - 1;
+        let cleared = !(*imm as u64) & all;
+        if cleared == 0 || cleared & (cleared - 1) != 0 {
+            continue;
+        }
+        let reads = out[k + 1..]
+            .iter()
+            .find(|i| !matches!(i, Insn::Label(_)))
+            .is_some_and(|i| {
+                matches!(i, Insn::Branch { cond, .. } | Insn::Scc { cond, .. } if *cond != Cond::T)
+            });
+        if reads {
+            continue;
+        }
+        let b = cleared.trailing_zeros() as i32;
+        let off = bits / 8 - 1 - b / 8;
+        let byte = if off == 0 { Some(dst.clone()) } else { ea_plus(dst, off) };
+        if let Some(byte) = byte {
+            out[k] = Insn::BitImm {
+                op: BitOp::Clr,
+                bit: (b % 8) as u8,
+                dst: byte,
+            };
+        }
+    }
+}
+
 fn thread_branches(
     out: &mut [Insn],
     next_label: &mut u32,
