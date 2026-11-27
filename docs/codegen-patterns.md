@@ -7547,6 +7547,114 @@ same `bset #c mod 8` on the member's byte).
   (ref 9 p. 9-45, "Unmatched %PUSH_ALIGNMENT directive"), as is the
   reverse ("Alignment stack underflow").
 
+### 5.4.1 Records raised to longwords: Apollo's 1988-10 rule (Reported by ../source; implemented under `--compiler-date`, bead domain-pascal-5buv)
+
+../source's survey of the SR10.2 /com binaries
+(`evidence/com/record-survey.md`) found a record layout rule that the
+Dec 90 reference does not describe.  Apollo's inserts date it 10/04/88:
+mutex.ins.pas, "force mutex to remain 8 bytes after compiler alignment
+change"; base.ins.pas, "AT: alignment change" (10/04/88) and "make
+alignment insensitive" (10/14/88, `time_$clock_t` `[aligned(1)]` under
+`%WORD_ALIGNMENT`).  Images up to 1988-06 follow the word rules: the
+SR9.7 binder (1988-06), uctnode (1988-04).
+
+**The rule.**  An UNPACKED record that holds a naturally aligned
+longword is 4-aligned as a field of another record and as an array
+element, and there it takes its size rounded up to 4 (its *stride*).
+"Naturally aligned longword" means a field that the record allocation
+algorithm (ref 3.10.5.6 p. 3-27) allocates the record on a longword
+for, nested records included.  The record's own size stays the even
+end of its fields: `sizeof`, `new`, and the length of a copy of the
+record.  This holds even with an explicit `[ALIGNED(2)]`.
+
+| program (link date) | evidence (Reported by ../source) |
+|---|---|
+| cmf (1989-07) | `pos_t = record line: linteger; key: stream_$sk_t; eof: boolean end`, 18 bytes: copied as 18 (0x8926, four `move.l` and a `move.w`). It lies 0x14 apart in fd_t (+0x00 .. +0x50, then spare_n +0x64), in out_t (+0x00, +0x14, then strm +0x28) and in rematch_n's local array (`lea (0x14,A1),A1`). fd_t is 0x476 bytes and has the stride 0x478 (`muls.w #0x478`; 5 x 0x478 from data +0x438 to +0x1A90) (`evidence/com/cmf/cmf.codegen.md`) |
+| pst's rem_proc2 (1989-09) | SR10.2 name.ins.pas `name_$canonical_dir_entry_t = [ALIGNED(2)] RECORD`: sizeof 0x116 = 278 (cell 0xAD80), not Figure 3-21's 280 (ref 3.15.6.2 p. 3-67). The kernel's dir_$readu_entry_t is 0x116 too |
+| bind (1989-09) | sri_t, objio_map_t, objio_chan_t longwords on 4 where SR9.7's binder had 2 mod 4. `new` / rws_$alloc_rw sizes not rounded (114, 18, 30, 36, 2102) |
+| pst, lusr | packed records not raised: uid_$t at +0x82 and +0x0A (2 mod 4) |
+
+The same compilers place a char array in an unpacked record at an odd
+offset, although the array crosses two word boundaries.  /com/rwmt
+(1989-04; `evidence/com/rwmt/rwmt.codegen.md`) shows this in the
+library's tfp_$vol_info_t.owner at +9 (`pea (0x161,A5)`, then a byte
+loop of 14), tfp_$file_info_t.file_set_id at +0x11, and system_code at
++0x2D, with record_format after it at +0x3A.  The reference
+word-aligns "all objects longer than a byte", and it lets no
+byte-aligned field cross two word boundaries (3.10.5.5 p. 3-26).
+
+The reference does not leave this unclear; the images contradict it.
+3.10.5.5 aligns structured fields on words, 3.11.4.1 (p. 3-46) makes
+array elements contiguous, and Figure 3-21 pads an `[ALIGNED(2)]`
+record.  For these compiler dates the images win.  No
+reference-clarifications entry was made.
+
+**Implementation** (`crates/dpc-sema/src/types.rs`: `TypeTable::
+rule_1988`, `raised`, `stride`, `record_layout`, `layout_fields`,
+`attributed`; `check.rs` `set_compiler_date`; unit tests
+`crates/dpc-sema/src/tests/rule_1988.rs`; exec test
+`tests/exec/rule_1988.pas`, m68k and aarch64):
+
+- The rule is on only for `--compiler-date` of 1988-10-04 or later
+  (`RULE_1988_DATE`).  Without a date, which is how the kernel is built,
+  or with an earlier one, nothing changes: all eight kernels compile to
+  the same assembly.  The rule lives in `dpc-sema` and is
+  target-independent, so it applies on aarch64 too when a date is given.
+- A raised record's field alignment is 4 (`record_layout`: the record's
+  allocation, 3.10.5.6, of 4 or more).  The record's own alignment
+  attribute decides instead: `[ALIGNED(2)]` raises it, and
+  `[ALIGNED(1)]` keeps format records such as `time_$clock_t` on words.
+  Packed records are never raised.
+- `TypeTable::stride` gives the bytes a type takes as a field or an
+  array element: the size rounded up to the field alignment for a raised
+  record, otherwise the size.  The stride is used for the following:
+  - the next field's offset (`layout_fields`);
+  - a record's end (`record_end`, `record_layout`);
+  - an array's size (count x stride);
+  - index scaling: `ExprKind::Index::elem_size` is the stride, and every
+    IR address computation (scaled indices, stepped element pointers,
+    constant displacements, `Fill`) reads it;
+  - static initialisers of array elements;
+  - the check that refuses over-aligned elements.
+
+  The element's own type keeps its size, so a copy of `fd[i].save` is 18
+  bytes, and so are `sizeof` and `new`.
+- In the word environment, a char array (packed or not, without an
+  attribute) is byte aligned as a field and may cross word boundaries.
+- Measured on /com/cmf.  ../source's cmf.ins.pas has a
+  `%natural_alignment` stand-in for pos_t, which gives the image's
+  offsets but copies 20 bytes.  With the stand-in removed and the
+  rule on, cmf_subs's reposition becomes same-pcrel and write_line
+  same-placement.  save_pos rises from 0.39 to 0.63, rematch_2 from
+  0.76 to 0.94, rematch_n from 0.59 to 0.69 and edit from 0.84 to 0.85.
+  No routine drops.
+
+**Not observed, decided so (Uncertain):**
+- A raised record as the *last* field counts its stride towards the
+  enclosing record's end, as the field after one is placed past its
+  stride (out_t's strm).
+- A record raised by a field aligned on 8 (a `double`) is raised to 4
+  only.
+- An array of raised records is itself 4-aligned as a field, so that all
+  its elements are.  Under the date this also covers arrays of `aligned
+  record`s; reference-clarifications item 54 asks the same for the
+  kernel, and its answer is not assumed here.
+- A packed array of raised records takes the same stride.
+- The char-array exemption applies under the same date gate, but
+  whether it is older than 1988-10 is not known.  The natural
+  environment, where a char array is byte aligned already, is not
+  observed and keeps the crossing rule.
+
+**Open (not implemented):**
+- In bind's internal records (sri_t, objio_map_t, objio_chan_t),
+  longword *scalars* after a boolean or a word also land on 4.  Explicit
+  padding in Apollo's sources and natural placement of scalars both fit,
+  but format records keep longwords at 2 mod 4.
+- The kernel (built 1989-10-13) follows the rule as well.  ../source's
+  kernel sources carry fillers for it (time_$queue_elem_t,
+  ml_$exclusion_t, ...).  Moving the kernel to the rule is a later,
+  separate step of bead domain-pascal-5buv.
+
 ### 5.5 Volatile, atomic and device references (ref 3.15.1-3.15.3, 3.15.7; implemented, bead domain-pascal-t36)
 
 **The rules** (ref pp. 3-55..3-59, 3-76..3-77):

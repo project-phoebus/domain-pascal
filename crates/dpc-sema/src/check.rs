@@ -1070,6 +1070,10 @@ impl<'t> Checker<'t> {
 
     pub(crate) fn set_compiler_date(&mut self, date: Option<u32>) {
         self.compiler_date = date;
+        // Apollo's 1988-10 record alignment rule (`TypeTable::raised`):
+        // only for a unit that names such a compiler; without a date (the
+        // kernel's build) the reference's word rules stay.
+        self.types.rule_1988 = date.is_some_and(|d| d >= crate::types::RULE_1988_DATE);
     }
 
     fn pragma(&mut self, p: &ast::PragmaMark) {
@@ -1344,7 +1348,9 @@ impl<'t> Checker<'t> {
             } => {
                 let mut elem_ty = self.type_expr(elem);
                 if let Some(a) = self.types.attrs(elem_ty).align {
-                    if self.types.size(elem_ty) % a != 0 {
+                    // Under Apollo's 1988-10 rule a raised record's stride
+                    // pads it (`TypeTable::stride`).
+                    if self.types.stride(elem_ty) % a != 0 {
                         // Elements are contiguous (ref 3.15.6.2 p. 3-66);
                         // whether an over-aligned element is padded is not
                         // stated.
@@ -2863,7 +2869,7 @@ impl<'t> Checker<'t> {
                 }
                 TypeKind::Array { index, elem, .. } => {
                     let (lo, hi) = self.types.ordinal_range(index).unwrap_or((0, -1));
-                    let esize = self.types.size(elem);
+                    let esize = self.types.stride(elem);
                     // A packed array of 1-, 2- or 4-bit elements (ref
                     // 3.11.4.2, 3.15.5 p. 3-62): element k is the bits
                     // (k - lo) * n .. of the array from the most
@@ -4748,7 +4754,9 @@ impl<'t> Checker<'t> {
                 }
             }
         }
-        let elem_size = self.types.size(elem);
+        // The stride (`TypeTable::stride`): the element's size, rounded up
+        // for a record raised by Apollo's 1988-10 rule.
+        let elem_size = self.types.stride(elem);
         let elem_bits = self.types.packed_elem_bits(base.ty);
         Expr {
             kind: ExprKind::Index {

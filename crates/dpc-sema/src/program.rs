@@ -501,7 +501,10 @@ pub enum ExprKind {
         bits: Option<crate::types::BitPos>,
     },
     /// `base[index]` (one dimension; `a[i, j]` is `a[i][j]`).  The element
-    /// is at `(index - lo) * elem_size` bytes into the array, unless
+    /// is at `(index - lo) * elem_size` bytes into the array (`elem_size`
+    /// is the stride, [`crate::types::TypeTable::stride`]: the element
+    /// type's size, larger for a record raised by Apollo's 1988-10 rule,
+    /// whose own size a copy of the element still uses), unless
     /// `elem_bits` is given: the array is a packed array of 1-, 2- or 4-bit
     /// elements ([`crate::types::TypeTable::packed_elem_bits`]), the element
     /// is bits `(index - lo) * n ..` of it from the most significant bit of

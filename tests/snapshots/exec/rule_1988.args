@@ -1,0 +1,1 @@
+tests/exec/rule_1988.pas -I tests/exec --compiler-date=1989-07-28

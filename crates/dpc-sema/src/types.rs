@@ -383,7 +383,22 @@ pub struct TypeTable {
     /// and a whole-byte packed field at an odd byte is a whole object
     /// ([`BitPos::is_whole_object`]).
     pub unaligned_access: bool,
+    /// Apollo's record alignment rule of 1988-10 ([`Self::raised`],
+    /// [`Self::stride`]): on for a unit built with `--compiler-date` of
+    /// 1988-10-04 or later (`check.rs` `set_compiler_date`), off without
+    /// a date, as the kernel is built.  Target-independent: it applies to
+    /// every target given such a date.
+    pub rule_1988: bool,
 }
+
+/// The first `--compiler-date` (YYYYMMDD) whose compiler follows the
+/// record alignment rule of [`TypeTable::rule_1988`]: Apollo's inserts
+/// date the compiler change 10/04/88 (SR10.2 /sys/ins/mutex.ins.pas:
+/// "10/04/88 bls AT: force mutex to remain 8 bytes after compiler
+/// alignment change"; base.ins.pas: "AT: alignment change" 10/04/88,
+/// "make alignment insensitive" 10/14/88).  Images up to 1988-06 follow
+/// the word rules (../source evidence/com/record-survey.md).
+pub const RULE_1988_DATE: u32 = 19881004;
 
 /// Ids of the predeclared types.
 #[derive(Clone, Copy, Debug, Default)]
@@ -425,6 +440,7 @@ impl TypeTable {
             types: Vec::new(),
             builtins: Builtins::default(),
             unaligned_access: false,
+            rule_1988: false,
         };
         let b = Builtins {
             error: t.push_raw(TypeKind::Error, None, 0, 1, 1, 1),
@@ -652,6 +668,20 @@ impl TypeTable {
             if let TypeKind::Record(r) = &info.kind {
                 let a2 = a.max(2);
                 info.size = round_up(self.record_end(r), a2).max(2);
+                if self.rule_1988 {
+                    // Apollo's 1988-10 rule ([`Self::rule_1988`]): the
+                    // attribute places the record (as a field, an array
+                    // element: [`Self::stride`]) but does not pad its own
+                    // size.  SR10.2 /sys/ins/name.ins.pas
+                    // `name_$canonical_dir_entry_t = [ALIGNED(2)] RECORD`
+                    // ends at 277: sizeof 0x116 = 278 in /com/pst's
+                    // rem_proc2 (cell 0xAD80, Reported by ../source,
+                    // evidence/com/record-survey.md), not the 280 of
+                    // Figure 3-21 (ref 3.15.6.2 p. 3-67).  It may still
+                    // shrink: `[ALIGNED(1)]` on a naturally laid out
+                    // record drops its final padding (Figure 3-26).
+                    info.size = info.size.min(b.size);
+                }
                 info.align = a2;
                 info.field_align = a2;
                 info.natural_align = a2;
@@ -771,16 +801,84 @@ impl TypeTable {
     }
 
     /// The end of a record's last byte used by a field (bytes from its
-    /// start; a packed record's in whole 16-bit words, ref 3.10.7).
+    /// start; a packed record's in whole 16-bit words, ref 3.10.7).  A
+    /// field counts with the space it takes ([`Self::stride`]).
     fn record_end(&self, r: &RecordType) -> u32 {
         let mut end = 0u32;
         for f in r.all_fields() {
             end = end.max(match f.bits {
                 Some(b) => round_up(b.bit.saturating_add(b.width), 16) / 8,
-                None => f.offset.saturating_add(self.size(f.ty)),
+                None => f.offset.saturating_add(self.stride(f.ty)),
             });
         }
         end
+    }
+
+    /// Under Apollo's 1988-10 rule ([`Self::rule_1988`]): whether `id` is
+    /// a record raised to a longword as a field of a record and as an
+    /// array element, or an array of such records.
+    ///
+    /// The rule (Reported by ../source, evidence/com/record-survey.md):
+    /// an UNPACKED record that holds a naturally aligned longword (a
+    /// field the record allocation algorithm of ref 3.10.5.6 p. 3-27
+    /// allocates the record on a longword for: dpc's freestanding
+    /// alignment of the record, nested records included) is 4-aligned
+    /// as a field and as an array element, and takes its size rounded up
+    /// to 4 there ([`Self::stride`]); its own size (sizeof, `new`, the
+    /// length of a copy of the record) stays the even end of its fields.
+    /// /com/cmf (1989-07): `pos_t = record line: linteger; key:
+    /// stream_$sk_t; eof: boolean end` (18 bytes) lies 0x14 apart in
+    /// fd_t (+0x00, +0x14, +0x28, +0x3C, +0x50, then spare_n +0x64), in
+    /// out_t (+0x00, +0x14, then strm +0x28) and in rematch_n's local
+    /// array (`lea (0x14,A1),A1`), and is copied as 18 bytes (0x8926:
+    /// four `move.l` and a `move.w`); fd_t (0x476 bytes) has the stride
+    /// 0x478 (`muls.w #0x478`; 5 x 0x478 from data +0x438 to +0x1A90).
+    /// /com/bind (1989-09): longwords of sri_t, objio_map_t and
+    /// objio_chan_t on 4, `new` / rws_$alloc_rw sizes not rounded.  A
+    /// record's own alignment attribute decides instead (an `[ALIGNED(2)]`
+    /// record is raised, an `[ALIGNED(1)]` one is not: Apollo's format
+    /// records such as time_$clock_t keep the word layout so).  Packed
+    /// records are not raised (uid_$t and status_$t at 2 mod 4 in /com/pst
+    /// and the kernel).  This contradicts the reference, which aligns
+    /// "structured types" on words as fields (3.10.5.5 p. 3-26) and makes
+    /// arrays contiguous (3.11.4.1 p. 3-46); the images win for these
+    /// compiler dates.
+    ///
+    /// Not observed, decided so: the space a raised record takes as the
+    /// LAST field of a record counts towards that record's size (as the
+    /// field after it is placed past it: out_t's strm); a record raised
+    /// by a field aligned on 8 is raised to 4 only; an array of raised
+    /// records is itself 4-aligned as a field (its elements could not
+    /// all be otherwise).
+    pub fn raised(&self, id: TypeId) -> bool {
+        if !self.rule_1988 {
+            return false;
+        }
+        let info = self.get(id);
+        match &info.kind {
+            TypeKind::Record(r) => !r.packed && info.field_align >= 4,
+            TypeKind::Array { elem, .. } => self.raised(*elem),
+            _ => false,
+        }
+    }
+
+    /// The bytes an object of type `id` takes as a field of an unpacked
+    /// record or as an array element: its size, or for a record raised by
+    /// Apollo's 1988-10 rule ([`Self::raised`]) its size rounded up to its
+    /// alignment as a field (4, or its own alignment attribute's:
+    /// `name_$canonical_dir_entry_t`, 278 bytes, takes 280).  Array
+    /// indexing scales by it, and an array's size is its count of
+    /// strides.  Equal to the size without the rule.
+    pub fn stride(&self, id: TypeId) -> u32 {
+        let info = self.get(id);
+        if self.rule_1988 {
+            if let TypeKind::Record(r) = &info.kind {
+                if !r.packed {
+                    return round_up(info.size, info.field_align.max(1));
+                }
+            }
+        }
+        info.size
     }
 
     /// Layout of a new type: (size, align, field_align, natural_align).
@@ -848,7 +946,9 @@ impl TypeTable {
                     // the entire array1", 3 elements of 4 bits; "3 bytes"
                     // for 6 elements of 4 bits).
                     Some(b) => (n * u64::from(b)).div_ceil(8).min(u32::MAX as u64) as u32,
-                    None => (n * e.size as u64).min(u32::MAX as u64) as u32,
+                    // Apollo's 1988-10 rule: a raised record's elements
+                    // lie a stride apart ([`Self::stride`]).
+                    None => (n * self.stride(*elem) as u64).min(u32::MAX as u64) as u32,
                 };
                 // ref 3.11.4.1 p. 3-46: an array of an odd number of
                 // booleans gets a pad byte, so its size is even.  (Char
@@ -858,6 +958,10 @@ impl TypeTable {
                     size = size.saturating_add(1);
                 }
                 let fa = if size > 1 { 2 } else { 1 };
+                // Apollo's 1988-10 rule: an array of raised records is
+                // 4-aligned as a field, so each element is ([`Self::raised`];
+                // not observed).
+                let fa = if self.raised(*elem) { fa.max(4) } else { fa };
                 // Freestanding alignment of arrays is not stated by the
                 // reference; the element's, at least word for a
                 // multi-byte object, is assumed.  Uncertain.
@@ -1049,7 +1153,7 @@ impl TypeTable {
         let mut alloc = 2u32;
         for f in r.all_fields() {
             let fi = self.get(f.ty);
-            end = end.max(f.offset.saturating_add(fi.size));
+            end = end.max(f.offset.saturating_add(self.stride(f.ty)));
             if fi.natural_align > 0 && f.offset % fi.natural_align == 0 {
                 alloc = alloc.max(fi.natural_align);
             }
@@ -1067,7 +1171,14 @@ impl TypeTable {
         // A record field is word aligned: "The default alignment of the
         // beginning of a record is at least word aligned" (p. 3-26).
         let alloc = alloc.max(spec);
-        (size, alloc, spec, alloc)
+        // Apollo's 1988-10 rule ([`Self::raised`]): a record allocated on a
+        // longword is 4-aligned as a field too.
+        let field = if self.rule_1988 && alloc >= 4 {
+            spec.max(4)
+        } else {
+            spec
+        };
+        (size, alloc, field, alloc)
     }
 
     /// Size and alignments of a packed record whose fields' bits are set
@@ -1318,13 +1429,38 @@ impl TypeTable {
         let mut off = start;
         for f in fields {
             let fi = self.get(f.ty);
-            let align = match fi.attrs.align {
+            let mut align = match fi.attrs.align {
                 Some(a) => a,
                 None if natural => fi.natural_align,
                 None => fi.field_align,
             };
+            if self.raised(f.ty) {
+                // Apollo's 1988-10 rule ([`Self::raised`]).
+                align = align.max(4);
+            }
+            // Apollo's 1988-10 rule ([`Self::rule_1988`]) in the word
+            // environment: an array of `char` is byte aligned and may cross
+            // two word boundaries.  /com/rwmt (1989-04; Reported by
+            // ../source, evidence/com/rwmt/rwmt.codegen.md): the library's
+            // tfp_$vol_info_t.owner (14 characters) at +9 (`pea (0x161,A5)`,
+            // a byte loop of 14 from 0x161), tfp_$file_info_t.file_set_id
+            // (6) at +0x11 and system_code (13) at +0x2D, record_format
+            // after it at +0x3A.  The reference word-aligns "all objects
+            // longer than a byte" and lets no byte-aligned field cross two
+            // word boundaries (3.10.5.5 p. 3-26); the image wins for these
+            // compiler dates.  Whether the rule is older than 1988-10 is
+            // not known (no earlier image decides it); the natural
+            // environment, where a char array is byte aligned already, is
+            // not observed and keeps the crossing rule.
+            let odd_chars = self.rule_1988
+                && !natural
+                && fi.attrs.align.is_none()
+                && matches!(&fi.kind, TypeKind::Array { elem, .. } if self.is_char(*elem));
+            if odd_chars {
+                align = 1;
+            }
             off = round_up(off, align);
-            let byte_free = self.unaligned_access && fi.attrs.align == Some(1);
+            let byte_free = (self.unaligned_access && fi.attrs.align == Some(1)) || odd_chars;
             if align == 1 && fi.size > 1 && !byte_free {
                 // Word boundaries strictly inside the field.
                 let crossed = (off.saturating_add(fi.size) - 1) / 2 - off / 2;
@@ -1333,7 +1469,7 @@ impl TypeTable {
                 }
             }
             f.offset = off;
-            off = off.saturating_add(fi.size);
+            off = off.saturating_add(self.stride(f.ty));
         }
         off
     }

@@ -4,13 +4,15 @@
 //!   from `_Static_assert`s in `../source/domain_os`;
 //! - `table5_1`: the argument-passing conventions, row by row;
 //! - `checks`: name resolution, type checking, diagnostics;
-//! - `tst_lock`: the PROC1_$TST_LOCK module end to end.
+//! - `tst_lock`: the PROC1_$TST_LOCK module end to end;
+//! - `rule_1988`: Apollo's 1988-10 record alignment rule (`--compiler-date`).
 
 mod attrs;
 mod checks;
 mod layout;
 mod packed;
 mod packed_arrays;
+mod rule_1988;
 mod size_class;
 mod table5_1;
 mod tst_lock;
