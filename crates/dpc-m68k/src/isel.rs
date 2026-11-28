@@ -13588,7 +13588,7 @@ impl Selector {
                     // beq.b`).
                     Expr::SetMemberAt { elem, set, bytes } => {
                         self.set_member_at(elem, set, *bytes)?;
-                        let cc = Self::set_member_cc(set);
+                        let cc = self.set_member_cc(set, *bytes);
                         self.jump(if when { cc } else { cc.negate() }, l);
                         return Ok(());
                     }
@@ -21360,7 +21360,7 @@ impl Selector {
                 )?;
                 let r = self.set_member_at(elem, set, *bytes)?;
                 self.out.push(Insn::Scc {
-                    cond: Self::set_member_cc(set),
+                    cond: self.set_member_cc(set, *bytes),
                     dst: Ea::Reg(Reg::D(r)),
                 });
                 Ok(Val::Tmp(r))
@@ -27624,6 +27624,54 @@ impl Selector {
                 return self.wide_const_set_member(elem, set, top);
             }
         }
+        if self.unguarded_char_set(set, bytes) {
+            // The 1987 compilers' 256-bit constant set of chars: the
+            // element zero-extended first with `moveq #0`, then 255 in a
+            // register, no guard, the test on Z (Reported by ../source:
+            // SR9's /com/lbr FIX_ONAME, pas 7.3808, `moveq #0,D1; move.b
+            // (-1,A0,D0.w),D1; move.w #255,D3; sub.w D1,D3; lsr.w #3,D3;
+            // lea (tbl,PC),A1; btst D1,(0,A1,D3.w); beq.s`; bind_sr9.7
+            // binder.pas namechk, pas 7.3234, six tests).
+            let Expr::Convert { value, .. } = elem else {
+                unreachable!("a byte element (checked above)")
+            };
+            let src = match self.eval(value)? {
+                Val::Mem(ea) => ea,
+                Val::Reg(r @ Reg::D(_)) => Ea::Reg(r),
+                _ => unreachable!("a byte load is memory or a data register"),
+            };
+            let k = self.alloc_d()?;
+            // One unit for the scheduler: the image keeps this order.
+            let start = self.out.len();
+            self.out.push(Insn::Moveq { value: 0, dst: k });
+            self.out.push(Insn::Move {
+                size: Size::B,
+                src,
+                dst: Ea::Reg(Reg::D(k)),
+            });
+            let c = self.load_const(top, Width::Word)?;
+            self.out.push(Insn::Alu {
+                op: AluOp::Sub,
+                size: Size::W,
+                src: Ea::Reg(Reg::D(k)),
+                dst: c,
+            });
+            self.out.push(Insn::Shift {
+                op: ShiftOp::Lsr,
+                size: Size::W,
+                count: ShiftCount::Imm(3),
+                dst: c,
+            });
+            let src = self.large_set_ea(set)?;
+            let a = self.alloc_a()?;
+            self.out.push(Insn::Lea { src, dst: a });
+            self.out.push(Insn::Btst {
+                bit: k,
+                dst: Ea::Idx(0, a, c, false),
+            });
+            self.units.push((start, self.out.len()));
+            return Ok(c);
+        }
         let (k, c) = self.large_set_elem(elem, top)?;
         if let Addr::Const(_) = set {
             // A constant set in the code: guarded, `bcs` past the `btst`
@@ -27956,7 +28004,18 @@ impl Selector {
     /// a member: Z clear, `bne`; on a constant set, whose guard leaves N set
     /// by the borrow, `bgt` (UNMAP_CASE 0xE54178 `ble.s` for not a
     /// member).
-    fn set_member_cc(set: &Addr) -> Cond {
+    /// Whether a byte `in` on `set` takes the 1987 compilers' unguarded
+    /// form of a 256-bit constant set of chars ([`Self::set_member_at`]).
+    fn unguarded_char_set(&self, set: &Addr, bytes: u32) -> bool {
+        matches!(set, Addr::Const(_))
+            && bytes == 32
+            && self.compiler_date.is_some_and(|d| d < 19880101)
+    }
+
+    fn set_member_cc(&self, set: &Addr, bytes: u32) -> Cond {
+        if self.unguarded_char_set(set, bytes) {
+            return Cond::Ne;
+        }
         if let Addr::Const(_) = set {
             Cond::Gt
         } else {

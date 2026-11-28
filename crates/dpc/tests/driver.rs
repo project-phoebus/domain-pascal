@@ -5009,3 +5009,21 @@ end;
     let d = lines.iter().position(|l| l.contains(".moddata.PIC5.OTHER_DATA")).unwrap();
     assert!(lines[d..].iter().any(|l| l.starts_with(".long\tWORKER\t| cell")), "{asm}");
 }
+
+/// The 1987 compilers' constant set of chars: a 256-bit table tested
+/// unguarded on Z (SR9's /com/lbr FIX_ONAME, pas 7.3808; bind_sr9.7
+/// namechk, pas 7.3234); later compilers size it by its members, guarded.
+#[test]
+fn char_set_constant_of_1987() {
+    let src = "module cs;\nfunction f(c: char): integer;\nbegin\n  \
+               if c in ['a'..'z'] then f := 1 else f := 0;\nend;\n";
+    let asm = compile_with("cs.pas", src, &["--compiler-date=1987-10-21"]).unwrap();
+    let lines: Vec<&str> = asm.lines().map(|l| l.trim()).collect();
+    let i = lines.iter().position(|l| *l == "moveq\t#0,%d1").unwrap();
+    assert!(lines[i + 1].starts_with("move.b\t"), "{asm}");
+    assert_eq!(&lines[i + 2..i + 5], ["move.w\t#0xff,%d0", "sub.w\t%d1,%d0", "lsr.w\t#3,%d0"], "{asm}");
+    assert!(lines[i + 6].starts_with("btst\t%d1,") && lines[i + 7].starts_with("beq.s"), "{asm}");
+    assert!(!asm.contains("bcs.s"), "{asm}");
+    let later = compile_with("cs.pas", src, &[]).unwrap();
+    assert!(later.contains("moveq\t#0x7f,") && later.contains("bcs.s"), "{later}");
+}

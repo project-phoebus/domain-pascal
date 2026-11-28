@@ -4622,7 +4622,16 @@ model run against the bit model of Figure 3-6).
   the element to a longword (`moveq #0,Dz; move.w Dk,Dz`), widens the
   constant with `ext.l` and subtracts longwords; an element above the
   set's bits leaves a negative longword and `bgt` reads false (exec test
-  `in_wide_const_set`; bead domain-pascal-g6l7).  A constant set of
+  `in_wide_const_set`; bead domain-pascal-g6l7).  The 1987 compilers
+  (`--compiler-date` before 1988) size a constant set of chars by the
+  char type, 256 bits whatever its members, and test it unguarded: the
+  char zero-extended first with `moveq #0`, then 255, `beq`/`bne` on Z
+  (Reported by ../source: SR9's /com/lbr FIX_ONAME, pas 7.3808,
+  `moveq #0,D1; move.b (-1,A0,D0.w),D1; move.w #255,D3; sub.w D1,D3;
+  lsr.w #3,D3; lea (tbl,PC),A1; btst D1,(0,A1,D3.w); beq.s`, the
+  `['a'..'z']` and `['A'..'Z']` tables 32 bytes each; bind_sr9.7
+  binder.pas namechk, pas 7.3234, six tests, tables 32 bytes apart).
+  A constant set of
   a set type larger than a longword whose members all lie in 0..31 (an
   enumeration of 38 values against `[e1..e2, e14, ...]`): **best
   effort** (bead domain-pascal-338r, domain-c's gap 48; no kernel site),

@@ -9926,7 +9926,19 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         let Some(&hi) = members.iter().max() else {
             return Err(unsupported(e.span, "`in` on the constant `[]` is"));
         };
-        let size = 2 * ((hi as u32 + 1).div_ceil(16));
+        let mut size = 2 * ((hi as u32 + 1).div_ceil(16));
+        // The 1987 compilers size a constant set of chars by the char type,
+        // 256 bits, whatever its members (Reported by ../source: SR9's
+        // /com/lbr FIX_ONAME, pas 7.3808 dated 1987-10-21, `['a'..'z']` and
+        // `['A'..'Z']` tables 32 bytes apart tested `move.w #255,D3; sub.w
+        // D1,D3; lsr.w #3,D3; lea (tbl,PC),A1; btst D1,(0,A1,D3.w)`;
+        // bind_sr9.7 binder.pas namechk, pas 7.3234 1987-10, six tests, tables
+        // at 0x3D8, 0x3F8, 0x418, 0x438).
+        if p.compiler_date.is_some_and(|d| d < 19880101)
+            && matches!(p.types.kind(lhs.ty), TypeKind::Char)
+        {
+            size = 32;
+        }
         if size <= 4 {
             // Members 0..31 only, of a set type larger than a longword:
             // the element checked against 31, then tested in the members'
