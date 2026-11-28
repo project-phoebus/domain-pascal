@@ -2185,14 +2185,15 @@ fn builtin_misuse() {
         "module m; var w: integer; procedure p; begin w := discard(w) end;",
         "`discard` is a procedure",
     );
-    // "New", p. 4-117; "Dispose", p. 4-64: the short form only.
+    // "New", p. 4-117; "Dispose", p. 4-64: the long form's tags select
+    // variants of the record.
     assert_err(
         "module m; var w: integer; procedure p; begin new(w) end;",
         "`new` takes a pointer variable",
     );
     assert_err(
         "module m; type r = record a: integer; end; var q: ^r; procedure p; begin new(q, 1) end;",
-        "`new` with tag constants",
+        "the tags of `new` must select variants",
     );
     assert_err(
         "module m; type r = record a: integer; end; rp = ^r; procedure p(in q: rp); begin dispose(q) end;",

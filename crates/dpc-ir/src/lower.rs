@@ -5311,7 +5311,11 @@ impl Cx<'_> {
                     let TypeKind::Pointer { target } = p.types.kind(args[0].ty) else {
                         unreachable!("new/dispose of a pointer (dpc-sema)")
                     };
-                    let size = p.types.size(*target) as i64;
+                    // The long form's size, from its tags (`dpc-sema`).
+                    let size = match args.get(1).and_then(|a| a.value.as_ref()) {
+                        Some(v) => v.ordinal().expect("an integer size (dpc-sema)"),
+                        None => p.types.size(*target) as i64,
+                    };
                     let sym = if *b == Builtin::New {
                         "PAS_$NEW"
                     } else {

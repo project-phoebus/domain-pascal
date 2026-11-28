@@ -5027,3 +5027,27 @@ fn char_set_constant_of_1987() {
     let later = compile_with("cs.pas", src, &[]).unwrap();
     assert!(later.contains("moveq\t#0x7f,") && later.contains("bcs.s"), "{later}");
 }
+
+/// `new(p, tag)`, the long form (ref "New", pp. 4-117..4-118): the size of
+/// the fixed part and the selected variant (bind_sr9.7 binder.pas file_t,
+/// "268 or 56 bytes", `new(f, true)`).
+#[test]
+fn new_with_tag_constants() {
+    let src = "module nw;\ntype fp = ^ft;\n  ft = record\n    next: fp; chan: integer; len: integer32;\n    \
+               case member: boolean of\n      false: (name: array[1..256] of char);\n      \
+               true: (lib: fp; base: integer32; parent: fp; mod_name: array[1..32] of char);\n  end;\n\
+               procedure p;\nvar f: fp;\nbegin\n  new(f, true);\n  new(f, false);\n  new(f);\nend;\n";
+    let (code, asm, err) = compile_default("nw.pas", src, &[]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.unwrap();
+    let sizes: Vec<&str> = asm
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| l.starts_with("pea\t(0x") && l.ends_with(").w"))
+        .collect();
+    assert_eq!(sizes, ["pea\t(0x38).w", "pea\t(0x10c).w", "pea\t(0x10c).w"], "{asm}");
+    let bad = "module nw;\ntype fp = ^ft;\n  ft = record a: integer end;\nprocedure p;\nvar f: fp;\n\
+               begin\n  new(f, true);\nend;\n";
+    let (_, _, e) = compile_default("nw.pas", bad, &[]);
+    assert!(e.contains("the tags of `new` must select variants"), "{e}");
+}

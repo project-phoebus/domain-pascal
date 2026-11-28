@@ -252,6 +252,50 @@ pub struct VariantArm {
     pub variant: Option<Box<VariantPart>>,
 }
 
+impl TypeTable {
+    /// The bytes `new(p, tag1, ..., tagN)` allocates for record type `rec`
+    /// (ref "New", p. 4-118: the fixed part and the variant each tag
+    /// constant selects, "it allocates two bytes for the variant portion"
+    /// of `exempt`), rounded to a word as a record's size is; `None` when a
+    /// tag selects no arm or there are more tags than variant parts.
+    /// Reported by ../source: bind_sr9.7 binder.pas file_t, "268 or 56
+    /// bytes", `new(f, true)` of its `true` arm.
+    pub fn variant_size(&self, rec: TypeId, tags: &[i64]) -> Option<u32> {
+        let TypeKind::Record(r) = self.kind(self.canon(rec)) else {
+            return None;
+        };
+        let end = |f: &Field| f.offset + self.size(f.ty);
+        // The end of a variant part none of whose tags is given: its
+        // largest arm, as for the type itself.
+        fn whole(t: &TypeTable, v: &VariantPart) -> u32 {
+            let end = |f: &Field| f.offset + t.size(f.ty);
+            let mut hi = v.tag.as_ref().map_or(0, end);
+            for a in &v.arms {
+                hi = hi.max(a.fields.iter().map(end).max().unwrap_or(0));
+                if let Some(n) = &a.variant {
+                    hi = hi.max(whole(t, n));
+                }
+            }
+            hi
+        }
+        let mut hi = r.fields.iter().map(end).max().unwrap_or(0);
+        let mut part = r.variant.as_deref();
+        for &t in tags {
+            let v = part?;
+            if let Some(tag) = &v.tag {
+                hi = hi.max(end(tag));
+            }
+            let arm = v.arms.iter().find(|a| a.labels.contains(&t))?;
+            hi = hi.max(arm.fields.iter().map(end).max().unwrap_or(0));
+            part = arm.variant.as_deref();
+        }
+        if let Some(v) = part {
+            hi = hi.max(whole(self, v));
+        }
+        Some(hi.div_ceil(2) * 2)
+    }
+}
+
 impl RecordType {
     /// Look a field up by (folded) name, in the fixed part, the tag and
     /// every variant arm.  Field names are unique within a record.

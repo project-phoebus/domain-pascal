@@ -4377,18 +4377,8 @@ impl<'t> Checker<'t> {
                 // long form's tag constants (a variant record's size) are
                 // not supported yet.
                 Some(Sym::Builtin(b @ (Builtin::New | Builtin::Dispose))) => {
-                    if args.len() != 1 {
-                        if args.len() > 1 {
-                            self.error(
-                                e.span,
-                                format!(
-                                    "`{}` with tag constants (ref p. 4-117) is not supported yet",
-                                    id.name
-                                ),
-                            );
-                        } else {
-                            self.error(e.span, format!("`{}` takes a pointer variable", id.name));
-                        }
+                    if args.is_empty() {
+                        self.error(e.span, format!("`{}` takes a pointer variable", id.name));
                         return StmtKind::Empty;
                     }
                     let x = self.expr(&args[0]);
@@ -4407,10 +4397,40 @@ impl<'t> Checker<'t> {
                         self.error(args[0].span, "Assignment to IN argument");
                         return StmtKind::Empty;
                     }
-                    return StmtKind::Builtin {
-                        builtin: b,
-                        args: vec![x],
-                    };
+                    let mut out = vec![x];
+                    if args.len() > 1 {
+                        // The long form, `new(p, tag1, ..., tagN)` (ref
+                        // "New", pp. 4-117..4-118; "Dispose", p. 4-64): the
+                        // size of the fixed part and the variants the tag
+                        // constants select, passed on as a second argument.
+                        let target = match self.types.kind(out[0].ty) {
+                            TypeKind::Pointer { target } => *target,
+                            _ => unreachable!("checked above"),
+                        };
+                        let mut tags = Vec::new();
+                        for a in &args[1..] {
+                            let t = self.expr(a);
+                            match t.value.as_ref().and_then(|v| v.ordinal()) {
+                                Some(n) => tags.push(n),
+                                None if self.types.is_error(t.ty) => return StmtKind::Empty,
+                                None => {
+                                    self.error(a.span, "a tag of `new` must be a constant (ref p. 4-117)");
+                                    return StmtKind::Empty;
+                                }
+                            }
+                        }
+                        let Some(size) = self.types.variant_size(target, &tags) else {
+                            self.error(
+                                e.span,
+                                "the tags of `new` must select variants of the record it allocates \
+                                 (ref p. 4-118: no more tags than its tag fields)",
+                            );
+                            return StmtKind::Empty;
+                        };
+                        let int = self.types.builtins.integer32;
+                        out.push(self.konst(ConstValue::Int(size as i64), int, e.span));
+                    }
+                    return StmtKind::Builtin { builtin: b, args: out };
                 }
                 Some(Sym::Routine(r)) => {
                     if self.routines[r.0 as usize].kind == RoutineKind::Function {
