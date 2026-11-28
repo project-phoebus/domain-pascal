@@ -3705,7 +3705,13 @@ variables.  Each module's static data is a data segment, addressed off
     for main-section routines whose stubs are `lea`-form though
     internal, and its own extern cells).  A routine whose address is
     taken, or called from another code section, has a `lea`-form stub
-    (new_dispose, pasio, pbu; pmlib loader, pm).  Not done yet: the
+    (new_dispose, pasio, pbu; pmlib loader, pm).  A routine nothing
+    references keeps its stub in pass A, a bare `jmp` to the unit's
+    .text start minus 1, its code dropped (Reported by ../source: /com/ftp
+    glob.c's Gmatch between amatch's and Gcat's stubs, 4.3BSD's unused
+    static; tfp flopseq, libc ndbm, dialoglib anyfield and field); dpc
+    keeps every routine's code and has no option for this (no Pascal
+    source names such a routine).  Not done yet: the
     routine's symbol at its stub (the
     image's; dpc keeps it at the code), the unit's own variables beyond
     A5+32767 and the initialisers' references through cells, cells
