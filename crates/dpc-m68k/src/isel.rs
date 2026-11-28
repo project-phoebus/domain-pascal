@@ -21795,6 +21795,31 @@ impl Selector {
             BinOp::Or => AluOp::Or,
             _ => return Ok(false),
         };
+        // The 1987 compilers update an element by a constant beyond `addq`'s
+        // through a register, `moveq #k,Dn; add.b Dn,(ea)` (Reported by
+        // ../source: bind_sr9.7 binder.pas namechk, pas 7.3234, 0x348
+        // `moveq #32,D4; sub.b D4,(-1,A0,D1.w)` for `name[i] :=
+        // chr(ord(name[i]) - 32)`, 0x362 `moveq #32,D2; add.b
+        // D2,(-1,A0,D1.w)`).  One unit's two sites: the byte element only.
+        let c1987 = imm(*c, ty.width);
+        if self.compiler_date.is_some_and(|d| d < 19880101)
+            && matches!(addr, Addr::Index { .. })
+            && matches!(alu, AluOp::Add | AluOp::Sub)
+            && ty.width == Width::Byte
+            && !(1..=8).contains(&c1987)
+            && (-128..128).contains(&c1987)
+        {
+            let k = self.alloc_d()?;
+            self.out.push(Insn::Moveq { value: c1987 as i8, dst: k });
+            let dst = self.ea_of(addr)?;
+            self.out.push(Insn::AluToMem {
+                op: alu,
+                size: Size::B,
+                src: k,
+                dst,
+            });
+            return Ok(true);
+        }
         if let (
             Addr::Index {
                 base,

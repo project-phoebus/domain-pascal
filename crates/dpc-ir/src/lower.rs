@@ -11266,7 +11266,33 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
             })
         }
         // `chr(n)` (p. 4-39): "number & 16#FF", the low byte.
-        Builtin::Chr => Ok(convert(value_of(p, &args[0])?, ty)),
+        Builtin::Chr => {
+            let v = value_of(p, &args[0])?;
+            // The 1987 compilers compute `chr(ord(c) + k)` / `chr(ord(c) -
+            // k)` in the byte (Reported by ../source: SR9's /com/lbr
+            // FIX_ONAME, pas 7.3808, `move.b (-1,A0,D0.w),D3; subi.b #32,D3`
+            // and `moveq #32,D1; add.b (-1,A0,D0.w),D1`; bind_sr9.7 binder.pas
+            // namechk, pas 7.3234, `moveq #32,D4; sub.b D4,(-1,A0,D1.w)`).
+            if p.compiler_date.is_some_and(|d| d < 19880101) {
+                if let Expr::Binary { op: op @ (IrBinOp::Add | IrBinOp::Sub), lhs, rhs, .. } = &v {
+                    let byte = |x: &Expr| match x {
+                        Expr::Convert { value, .. } if value.ty().width == Width::Byte => {
+                            Some((**value).clone())
+                        }
+                        _ => None,
+                    };
+                    if let (Some(c), Expr::Const { value: k, .. }) = (byte(lhs), &**rhs) {
+                        return Ok(Expr::Binary {
+                            op: *op,
+                            lhs: Box::new(convert(c, ty)),
+                            rhs: Box::new(Expr::Const { value: *k, ty }),
+                            ty,
+                        });
+                    }
+                }
+            }
+            Ok(convert(v, ty))
+        }
         // Appendix E, p. E-5: the new status word, a word.
         Builtin::SetSr => {
             let w = Scalar::signed(Width::Word);

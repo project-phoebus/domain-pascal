@@ -5051,3 +5051,25 @@ fn new_with_tag_constants() {
     let (_, _, e) = compile_default("nw.pas", bad, &[]);
     assert!(e.contains("the tags of `new` must select variants"), "{e}");
 }
+
+/// The 1987 compilers' byte arithmetic for `chr(ord(c) +- k)`: in the byte
+/// (lbr FIX_ONAME `move.b; subi.b #32`, `moveq #32; add.b`), and in place
+/// on the element through a register (bind_sr9.7 namechk `moveq #32,D4;
+/// sub.b D4,(-1,A0,D1.w)`); later compilers in the word.
+#[test]
+fn chr_byte_arithmetic_of_1987() {
+    let src = "module ch;\ntype n_t = array[1..8] of char;\n\
+               procedure p(var a: n_t; in b: n_t; i: integer);\nbegin\n  \
+               a[i] := chr(ord(b[i]) - 32);\n  a[i] := chr(ord(b[i]) + 32);\n  \
+               a[i] := chr(ord(a[i]) - 32);\nend;\n";
+    let (code, asm, err) = compile_default("ch.pas", src, &["--compiler-date=1987-10-21"]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.unwrap();
+    let lines: Vec<&str> = asm.lines().map(|l| l.trim()).filter(|l| !l.starts_with('|')).collect();
+    let body = lines.join("\n");
+    assert!(body.contains("move.b\t(-1,%a1,%d0.w),%d1\nsubi.b\t#0x20,%d1\nmove.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
+    assert!(body.contains("moveq\t#0x20,%d1\nadd.b\t(-1,%a1,%d0.w),%d1\nmove.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
+    assert!(body.contains("moveq\t#0x20,%d1\nsub.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
+    let (_, later, _) = compile_default("ch.pas", src, &[]);
+    assert!(later.unwrap().contains("subi.w\t#0x20,%d1"));
+}
