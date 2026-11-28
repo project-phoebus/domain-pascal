@@ -3365,6 +3365,30 @@ fn lower_body(
         crate::visit_stmts(&out, &mut |s| {
             assigned |= matches!(s.kind, StmtKind::SetResult(_));
         });
+        // The result assigned only by elements or fields (`f[i] := x`,
+        // `f.a := x`; SR9's /com/lbr fix_oname): through a hidden address
+        // the stores reach the caller's object already; a result in a
+        // register is loaded from its variable at the end.  Best effort:
+        // where the original loads it is not seen.
+        if !assigned && assigns_result_part(&block.stmts, id) {
+            assigned = true;
+            if !is_hidden_result(r) {
+                if let (Some(v), Some(res)) = (r.result.as_ref().and_then(|x| x.var), result) {
+                    best_effort(
+                        r.span,
+                        "a function result assigned only by elements or fields (loaded from its \
+                         variable at the end; where the original loads it is not seen) is",
+                    )?;
+                    out.push(Stmt {
+                        kind: StmtKind::SetResult(Expr::Load {
+                            addr: var_addr(p, v, r.span)?,
+                            ty: res.ty,
+                        }),
+                        span: r.span,
+                    });
+                }
+            }
+        }
         // Ref 9 Diagnostic Messages: "No assignment to function variable"
         // is an error only under -std (p. 9-44: "NOTE: This is an error only
         // if you compile with the -std option"): otherwise compiled, the
@@ -7523,6 +7547,39 @@ fn is_record_result(r: &Routine) -> bool {
 
 /// Whether `r` returns its result through a hidden address
 /// ([`ResultReg::Hidden`]: a record of more than 4 bytes).
+/// Whether `stmts` assign an element or field of routine `id`'s result
+/// (an assignment target whose innermost base is its result variable).
+fn assigns_result_part(stmts: &[SStmt], id: RoutineId) -> bool {
+    fn base_is_result(e: &SExpr, id: RoutineId) -> bool {
+        match &e.kind {
+            ExprKind::Result { routine, .. } => *routine == id,
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => base_is_result(base, id),
+            _ => false,
+        }
+    }
+    fn st(s: &SStmt, id: RoutineId) -> bool {
+        match &s.kind {
+            SStmtKind::Assign { target, .. } => {
+                !matches!(target.kind, ExprKind::Result { .. }) && base_is_result(target, id)
+            }
+            SStmtKind::Labeled { stmt, .. } => st(stmt, id),
+            SStmtKind::Compound(b) => b.stmts.iter().any(|x| st(x, id)),
+            SStmtKind::If { then_branch, else_branch, .. } => {
+                st(then_branch, id) || else_branch.as_ref().is_some_and(|x| st(x, id))
+            }
+            SStmtKind::Case { arms, otherwise, .. } => {
+                arms.iter().any(|a| st(&a.stmt, id)) || otherwise.iter().flatten().any(|x| st(x, id))
+            }
+            SStmtKind::While { body, .. } | SStmtKind::For { body, .. } | SStmtKind::With { body, .. } => {
+                st(body, id)
+            }
+            SStmtKind::Repeat { body, .. } => body.iter().any(|x| st(x, id)),
+            _ => false,
+        }
+    }
+    stmts.iter().any(|s| st(s, id))
+}
+
 fn is_hidden_result(r: &Routine) -> bool {
     r.result
         .as_ref()
@@ -12439,6 +12496,21 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
             }
         }
         ExprKind::Field { base, offset, .. } => Ok(addr_of(p, base)?.offset_by(*offset as i32)),
+        // The result variable of the function, as the base of an element
+        // or field assigned (`f[i] := x`, `f.a := x`; Reported by
+        // ../source: SR9's /com/lbr fix_oname, bind_sr9.7): the variable's
+        // place, or the hidden result's object.
+        ExprKind::Result { routine, uplevel } => {
+            let Some(v) = p.routine(*routine).result.as_ref().and_then(|r| r.var) else {
+                return Err(unsupported(e.span, "this designator is"));
+            };
+            let a = var_addr(p, v, e.span)?;
+            match uplevel {
+                0 => Ok(a),
+                1 => Ok(enclosing(a)),
+                l => Ok(outer(a, *l, p.types.size(p.var(v).ty))),
+            }
+        }
         // The record of an enclosing `with` ([`Cx::with_stmt`]).
         ExprKind::WithRecord(w) => Ok(with_binding(*w).1),
         // `T(addr(x))^`, a view of `x` through a pointer type transfer:

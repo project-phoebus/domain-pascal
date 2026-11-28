@@ -4095,6 +4095,45 @@ impl<'t> Checker<'t> {
         }
     }
 
+    /// `target` as a designator of the result variable of an enclosing
+    /// function, or an element or field of it; `None` when its innermost
+    /// name is not such a function.
+    fn result_designator(&mut self, target: &ast::Expr) -> Option<Expr> {
+        match &target.kind {
+            ast::ExprKind::Name(id) => {
+                let Some(Sym::Routine(r)) = self.lookup(&id.name) else {
+                    return None;
+                };
+                let r = *r;
+                let inside = self.ctx.iter().any(|c| c.id == r);
+                let rt = &self.routines[r.0 as usize];
+                if !inside || rt.kind != RoutineKind::Function {
+                    return None;
+                }
+                let ty = rt.result.as_ref().map_or(self.types.builtins.error, |x| x.ty);
+                let uplevel = self.cur_level() - rt.level;
+                Some(Expr {
+                    kind: ExprKind::Result { routine: r, uplevel },
+                    ty,
+                    value: None,
+                    span: target.span,
+                })
+            }
+            ast::ExprKind::Index { base, indices } => {
+                let mut b = self.result_designator(base)?;
+                for ix in indices {
+                    b = self.index(b, ix, target.span);
+                }
+                Some(b)
+            }
+            ast::ExprKind::Field { base, field } => {
+                let b = self.result_designator(base)?;
+                Some(self.field(b, field, target.span))
+            }
+            _ => None,
+        }
+    }
+
     fn assign_target(&mut self, target: &ast::Expr) -> Expr {
         let err = self.types.builtins.error;
         if let ast::ExprKind::Name(id) = &target.kind {
@@ -4118,6 +4157,15 @@ impl<'t> Checker<'t> {
                 }
                 self.error(target.span, format!("cannot assign to `{}` here", id.name));
                 return self.error_expr(target.span);
+            }
+        }
+        // An element or field of the result of the enclosing function: `f[i]
+        // := x`, `f.a := x` (Reported by ../source: SR9's /com/lbr,
+        // pas 7.3808, fix_oname a function returning a char array assigned
+        // `fix_oname[i] := ...`; bind_sr9.7).
+        if matches!(target.kind, ast::ExprKind::Index { .. } | ast::ExprKind::Field { .. }) {
+            if let Some(t) = self.result_designator(target) {
+                return t;
             }
         }
         let t = self.expr(target);
