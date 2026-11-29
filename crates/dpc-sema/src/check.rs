@@ -4005,16 +4005,30 @@ impl<'t> Checker<'t> {
             }
             S::For {
                 var,
+                fields,
                 from,
                 dir,
                 to,
                 body,
             } => {
-                let v = self.name_expr(&ast::Expr {
+                let mut v = self.name_expr(&ast::Expr {
                     kind: ast::ExprKind::Name(var.clone()),
                     span: var.span,
                 });
-                if !matches!(v.kind, ExprKind::Var { .. }) && !self.types.is_error(v.ty) {
+                // A field as the index variable (ref p. 4-88: "Any variable
+                // declared as an ordinal type"; db's dbcmds `for
+                // os_cmds_$data.asid := ...`).
+                for f in fields {
+                    if self.types.is_error(v.ty) {
+                        break;
+                    }
+                    let span = Span::new(var.span.file, var.span.lo, f.span.hi);
+                    v = self.field(v, f, span);
+                }
+                if !(matches!(v.kind, ExprKind::Var { .. })
+                    || (!fields.is_empty() && v.is_designator()))
+                    && !self.types.is_error(v.ty)
+                {
                     self.error(var.span, "a for loop needs a variable");
                 } else if !self.types.is_ordinal(v.ty) && !self.types.is_error(v.ty) {
                     self.error(var.span, "a for loop variable must be ordinal");
@@ -4542,7 +4556,18 @@ impl<'t> Checker<'t> {
         let mut bound = Vec::new();
         let mut pushed = 0;
         for it in items {
-            let r = self.expr(&it.record);
+            // `with f do` inside function f: its result variable (Reported
+            // by ../source: db's eval find_add_symbol fills its record
+            // result so), as `f.a := x` ([`Self::result_designator`]).
+            let r = match &it.record.kind {
+                ast::ExprKind::Name(_) | ast::ExprKind::Index { .. } | ast::ExprKind::Field { .. } => {
+                    match self.result_designator(&it.record) {
+                        Some(r) => r,
+                        None => self.expr(&it.record),
+                    }
+                }
+                _ => self.expr(&it.record),
+            };
             let wid = WithId(self.next_with);
             self.next_with += 1;
             if self.in_param_part(&r) {
@@ -4563,7 +4588,12 @@ impl<'t> Checker<'t> {
                     "`with` over a type transfer of a variable or a field or element of one \
                      (whether it is a variable: open question 46, ref p. 4-197)",
                 );
-            } else if !r.is_designator() && !self.types.is_error(r.ty) {
+            } else if !r.is_designator()
+                && !self.types.is_error(r.ty)
+                && !(matches!(r.kind, ExprKind::Call(_)) && rec.is_some())
+            {
+                // A call's record result is accepted (db's asm `with
+                // find_add_symbol(...) do`; `dpc-ir` binds its temporary).
                 self.error(it.record.span, "with needs a record variable");
             }
             let mut scope = Scope::default();

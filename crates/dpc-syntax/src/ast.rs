@@ -577,6 +577,10 @@ pub enum StmtKind {
     },
     For {
         var: Ident,
+        /// Field selectors after `var`: `for r.f := ...` (Reported by
+        /// ../source: db's dbcmds `for os_cmds_$data.asid := ...`; ref
+        /// "For", p. 4-88: "Any variable declared as an ordinal type").
+        fields: Vec<Ident>,
         from: Expr,
         dir: ForDir,
         to: Expr,

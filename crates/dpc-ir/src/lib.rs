@@ -1757,3 +1757,155 @@ impl Addr {
         }
     }
 }
+
+/// Visit every frame offset (`Addr::Frame`) of `body`, nested statements
+/// included, mutably: [`stmt_exprs`]'s walk, for rewriting pseudo offsets
+/// once temporaries are placed (`lower.rs` `assign_temps`).
+pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
+    fn addr(a: &mut Addr, f: &mut dyn FnMut(&mut i32)) {
+        match a {
+            Addr::Frame(o) => f(o),
+            Addr::Indirect { base, .. } => expr(base, f),
+            Addr::Index { base, index, .. } => {
+                addr(base, f);
+                expr(index, f);
+            }
+            Addr::Volatile { addr: a, .. } => addr(a, f),
+            Addr::Enclosing(_)
+            | Addr::Symbol { .. }
+            | Addr::Const(_)
+            | Addr::Static(_)
+            | Addr::OtherStatic { .. } => {}
+        }
+    }
+    fn call(c: &mut Call, f: &mut dyn FnMut(&mut i32)) {
+        for a in &mut c.args {
+            match a {
+                Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, f),
+                Arg::Address { addr: a, .. } => addr(a, f),
+                Arg::Call { call: c, .. } => call(c, f),
+            }
+        }
+        if let Callee::Pointer(e) = &mut c.callee {
+            expr(e, f);
+        }
+    }
+    fn cond(c: &mut Cond, f: &mut dyn FnMut(&mut i32)) {
+        match c {
+            Cond::Compare { lhs, rhs, .. } => {
+                expr(lhs, f);
+                expr(rhs, f);
+            }
+            Cond::Test(e) | Cond::Odd(e) => expr(e, f),
+            Cond::Not(c) => cond(c, f),
+            Cond::AndThen(a, b) | Cond::OrElse(a, b) | Cond::And(a, b) | Cond::Or(a, b) => {
+                cond(a, f);
+                cond(b, f);
+            }
+            Cond::Block { lhs, rhs, .. } => {
+                addr(lhs, f);
+                addr(rhs, f);
+            }
+            Cond::SetEmpty { set, .. } => addr(set, f),
+        }
+    }
+    fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut i32)) {
+        match e {
+            Expr::Const { .. } => {}
+            Expr::Load { addr: a, .. } | Expr::Bits { addr: a, .. } | Expr::AddrOf(a) => addr(a, f),
+            Expr::BitElem { array, index, .. } => {
+                addr(array, f);
+                expr(index, f);
+            }
+            Expr::SetMember { elem, set, .. } => {
+                expr(elem, f);
+                expr(set, f);
+            }
+            Expr::SetMemberAt { elem, set, .. } => {
+                expr(elem, f);
+                addr(set, f);
+            }
+            Expr::SetOp { lhs, rhs, .. } | Expr::Binary { lhs, rhs, .. } => {
+                expr(lhs, f);
+                expr(rhs, f);
+            }
+            Expr::SetOf { elem: x, .. }
+            | Expr::Unary { operand: x, .. }
+            | Expr::Convert { value: x, .. }
+            | Expr::SetSr(x) => expr(x, f),
+            Expr::Call { call: c, .. } => call(c, f),
+            Expr::Test(c) => cond(c, f),
+        }
+    }
+    for s in body {
+        match &mut s.kind {
+            StmtKind::SetResult(e) | StmtKind::Discard(e) => expr(e, f),
+            StmtKind::Store { addr: a, value } | StmtKind::StoreBits { addr: a, value, .. } => {
+                addr(a, f);
+                expr(value, f);
+            }
+            StmtKind::StoreBitElem { array, index, .. } => {
+                addr(array, f);
+                expr(index, f);
+            }
+            StmtKind::StoreSetMember { set, elem, .. } => {
+                addr(set, f);
+                expr(elem, f);
+            }
+            StmtKind::StoreSetRange { set, lo, hi, .. } => {
+                addr(set, f);
+                expr(lo, f);
+                expr(hi, f);
+            }
+            StmtKind::StoreSetConst { set, .. } => addr(set, f),
+            StmtKind::Copy { dst, src, .. } => {
+                addr(dst, f);
+                addr(src, f);
+            }
+            StmtKind::Call(c) => call(c, f),
+            StmtKind::Fill { start, value, .. } => {
+                addr(start, f);
+                expr(value, f);
+            }
+            StmtKind::If { cond: c, then_, else_ } => {
+                cond(c, f);
+                frame_offsets_mut(then_, f);
+                frame_offsets_mut(else_, f);
+            }
+            StmtKind::While { cond: c, body, .. } => {
+                cond(c, f);
+                frame_offsets_mut(body, f);
+            }
+            StmtKind::Repeat { until, body, .. } => {
+                if let Some(c) = until {
+                    cond(c, f);
+                }
+                frame_offsets_mut(body, f);
+            }
+            StmtKind::For(l) => {
+                if let Some(h) = &mut l.home {
+                    addr(h, f);
+                }
+                expr(&mut l.from, f);
+                expr(&mut l.to, f);
+                frame_offsets_mut(&mut l.body, f);
+            }
+            StmtKind::Case { selector, arms, otherwise, .. } => {
+                expr(selector, f);
+                for a in arms {
+                    frame_offsets_mut(&mut a.body, f);
+                }
+                if let Some(o) = otherwise {
+                    frame_offsets_mut(o, f);
+                }
+            }
+            StmtKind::Exit
+            | StmtKind::Next
+            | StmtKind::Return
+            | StmtKind::Disable
+            | StmtKind::Enable
+            | StmtKind::Label(_)
+            | StmtKind::Goto(_) => {}
+        }
+    }
+}

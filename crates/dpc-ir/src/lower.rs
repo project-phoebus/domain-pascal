@@ -2045,7 +2045,9 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> 
     // the copies out of them.
     fn place(o: &mut i32, placed: &[Option<i32>]) {
         if let Some(k) = result_temp_index(*o) {
-            *o = placed[k].expect("a result temporary is placed with its call");
+            // The displacement of a field in it kept.
+            let d = *o - result_temp(k);
+            *o = placed[k].expect("a result temporary is placed with its call") + d;
         }
     }
     fn copies(body: &mut [Stmt], placed: &[Option<i32>]) {
@@ -2092,6 +2094,13 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> 
     }
     if !results.is_empty() {
         copies(body, &st.placed);
+        // Every other reference to a result temporary: the fields of a
+        // `with` over a call's record result (`Cx::with_stmt`).
+        crate::frame_offsets_mut(body, &mut |o| {
+            if result_temp_index(*o).is_some() {
+                place(o, &st.placed);
+            }
+        });
     }
     st.max
 }
@@ -5480,6 +5489,29 @@ impl Cx<'_> {
         let p = self.p;
         let _scope = WithScope(WITHS.with(|ws| ws.borrow().len()));
         for (wid, rec) in items {
+            // `with g(...) do` over a call's record result through a hidden
+            // address (Reported by ../source: db's asm, `with
+            // find_add_symbol(...) do`): the call into its frame temporary,
+            // the `with` bound to it.  Best effort: the image's call site
+            // is read as returning the record's address in A0 (asm
+            // 0x10E86), not settled.
+            if let Some(c) = hidden_call(p, rec) {
+                best_effort(
+                    rec.span,
+                    "`with` over a call's record result (bound to its result temporary; the \
+                     image's form not settled, asm 0x10E86) is",
+                )?;
+                let call = call(p, c, rec.span)?;
+                let Some(Arg::Address { addr: tmp, .. }) = call.args.first().cloned() else {
+                    unreachable!("`call` passes a hidden-address result's temporary first")
+                };
+                out.push(Stmt {
+                    kind: StmtKind::Call(call),
+                    span: rec.span,
+                });
+                WITHS.with(|ws| ws.borrow_mut().push((wid.0, rec.clone(), tmp)));
+                continue;
+            }
             let a = addr_of(p, rec)?;
             let bound = if self.with_static(&a) || self.with_stable(rec, body) {
                 a
@@ -7574,9 +7606,12 @@ fn assigns_result_part(stmts: &[SStmt], id: RoutineId) -> bool {
             SStmtKind::Case { arms, otherwise, .. } => {
                 arms.iter().any(|a| st(&a.stmt, id)) || otherwise.iter().flatten().any(|x| st(x, id))
             }
-            SStmtKind::While { body, .. } | SStmtKind::For { body, .. } | SStmtKind::With { body, .. } => {
-                st(body, id)
+            // `with f do ...` over the result: its fields assigned in the
+            // body (db's eval find_add_symbol).
+            SStmtKind::With { items, body } => {
+                items.iter().any(|(_, r)| base_is_result(r, id)) || st(body, id)
             }
+            SStmtKind::While { body, .. } | SStmtKind::For { body, .. } => st(body, id),
             SStmtKind::Repeat { body, .. } => body.iter().any(|x| st(x, id)),
             _ => false,
         }
@@ -7637,8 +7672,10 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Spaced 64 KB apart, so that a field of one (`with g(...) do`,
+/// [`Cx::with_stmt`]) still names its temporary ([`result_temp_index`]).
 fn result_temp(n: usize) -> i32 {
-    RESULT_TEMP_BASE - n as i32
+    RESULT_TEMP_BASE - (n as i32) * 0x10000
 }
 
 /// A new result temporary of `bytes` bytes ([`RESULT_TEMPS`]).
@@ -7653,8 +7690,8 @@ fn new_result_temp(bytes: u32) -> Addr {
 /// The number of the result temporary at pseudo offset `o`, if `o` is one
 /// ([`result_temp`]).
 fn result_temp_index(o: i32) -> Option<usize> {
-    (o <= RESULT_TEMP_BASE && o > RESULT_TEMP_BASE - 0x1000_0000)
-        .then(|| (RESULT_TEMP_BASE - o) as usize)
+    (o < RESULT_TEMP_BASE + 0x10000 && o > RESULT_TEMP_BASE - 0x1000_0000)
+        .then(|| ((i64::from(RESULT_TEMP_BASE) - i64::from(o) + 0xFFFF) / 0x10000) as usize)
 }
 
 /// `f := r` inside `f`, for a result through a hidden address

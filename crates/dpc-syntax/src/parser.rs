@@ -1905,6 +1905,10 @@ impl<'a> Parser<'a> {
     fn for_stmt(&mut self) -> PResult<StmtKind> {
         self.expect_kw(Kw::For)?;
         let var = self.ident()?;
+        let mut fields = Vec::new();
+        while self.eat(&T::Dot) {
+            fields.push(self.ident()?);
+        }
         self.expect(&T::Assign)?;
         let from = self.expr()?;
         let dir = if self.eat_kw(Kw::To) {
@@ -1919,6 +1923,7 @@ impl<'a> Parser<'a> {
         let body = Box::new(self.stmt()?);
         Ok(StmtKind::For {
             var,
+            fields,
             from,
             dir,
             to,

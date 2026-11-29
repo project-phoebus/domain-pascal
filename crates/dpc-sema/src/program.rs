@@ -577,7 +577,12 @@ impl Expr {
     /// field, element, dereference, with-record).
     pub fn is_designator(&self) -> bool {
         match &self.kind {
-            ExprKind::Var { .. } | ExprKind::WithRecord(_) | ExprKind::Deref(_) => true,
+            // A function's result variable arises only as an assignment
+            // target or a `with` record inside the function.
+            ExprKind::Var { .. }
+            | ExprKind::WithRecord(_)
+            | ExprKind::Deref(_)
+            | ExprKind::Result { .. } => true,
             ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => base.is_designator(),
             _ => false,
         }
