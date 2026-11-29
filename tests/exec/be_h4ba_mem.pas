@@ -63,7 +63,6 @@
   warns: best effort (not byte-identical): an element of a packed array of booleans that is not in the unit's data
   warns: best effort (not byte-identical): storing a value other than the constant `true` or `false`
   warns: best effort (not byte-identical): comparing records of 4 bytes
-  warns: best effort (not byte-identical): comparing records of 10 bytes
   warns: best effort (not byte-identical): comparing records of 2 bytes
   warns: best effort (not byte-identical): comparing records of 12 bytes
   warns: best effort (not byte-identical): the address of an element through a pointer at a displacement beyond 8 bits

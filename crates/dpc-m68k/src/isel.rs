@@ -13711,6 +13711,10 @@ impl Selector {
             s if string && (2..=128).contains(&s) => (Size::B, s),
             8 => (Size::L, 2),
             6 => (Size::W, 3),
+            // Two words beyond a multiple of 4: a `cmpm.w` loop (Reported
+            // by ../source: db's asm get_expr 0x112A2, two 50-byte records
+            // as 25 words).
+            s if s % 4 == 2 && (10..=256).contains(&s) => (Size::W, s / 2),
             s if s % 4 == 0 && (32..=512).contains(&s) => (Size::L, s / 4),
             // Best effort (not byte-identical): other sizes in a `cmpm`
             // loop of the largest unit that divides the size (longwords,

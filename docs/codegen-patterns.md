@@ -9115,11 +9115,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `lea (d,PC),An` (the module-local DISK_ routine at 0xE6C266..0xE6C27E
   `lea (2,A0),A1; lea (0x44,PC),A3; moveq #5,D2; cmpm.b (A3)+,(A1)+;
   dbne`, `apollo <> 'APOLLO'`).  Test `tests/exec/arr_cmp.pas`.
-  Refused: other sizes (12..28 bytes not seen), a string constant of
-  another length than the array's, records with bytes no field covers
-  (padding: the image compares every byte, and the reference gives no
-  rule for padding; packed records count their fields' bits), ordering
-  records.  Conformance unit `pacct_on.pas` (byte-identical); golden
+  Records with bytes no field covers compare every byte, padding
+  included, and a size two beyond a multiple of 4 is a `cmpm.w` loop
+  (Reported by ../source: db's asm get_expr 0x112A2, two 50-byte
+  opval_t holding a small set, `cmpm.w` ×25).  Refused: a string
+  constant of another length than the array's, ordering records; other
+  sizes are best effort.  Conformance unit `pacct_on.pas` (byte-identical); golden
   `control/compares_mixed`.
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not

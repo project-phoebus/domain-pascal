@@ -6628,13 +6628,10 @@ fn record_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) ->
     // be odd ([`check_even`]; ref 3.15.6.8 p. 3-76 for a parameter).
     check_even(p, lhs)?;
     check_even(p, rhs)?;
-    if !covers(p, lhs.ty, size) {
-        return Err(unsupported(
-            e.span,
-            "comparing records with bytes no field covers (padding; the reference gives no \
-             rule, codegen-patterns 7.1) is",
-        ));
-    }
+    // Bytes no field covers (padding) take part: the image compares the
+    // whole record (Reported by ../source: db's asm get_expr 0x112A2
+    // compares two 50-byte opval_t, a small set among their fields, as 25
+    // words with `cmpm.w`).  The reference gives no rule.
     Ok(Cond::Block {
         op: rel,
         lhs: addr_of(p, lhs)?,
@@ -6713,67 +6710,6 @@ fn array_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> 
         rhs,
         size,
     })
-}
-
-/// Whether every byte of an object of type `ty` (`size` bytes) belongs to
-/// some field or element: a record whose fields (all variants included)
-/// leave no gap, in bytes or, in a packed record (ref 3.10.7), in bits,
-/// and are covered themselves; an array of such elements with no room
-/// between them; or a scalar that fills its size.  Sets (whose unused
-/// bits are not values) are not taken to be covered.
-fn covers(p: &Program, ty: TypeId, size: u32) -> bool {
-    fn arms<'a>(v: &'a dpc_sema::types::VariantPart, out: &mut Vec<&'a dpc_sema::types::Field>) {
-        out.extend(v.tag.iter());
-        for arm in &v.arms {
-            out.extend(arm.fields.iter());
-            if let Some(w) = arm.variant.as_deref() {
-                arms(w, out);
-            }
-        }
-    }
-    match p.types.kind(ty) {
-        TypeKind::Record(r) => {
-            let mut fs: Vec<&dpc_sema::types::Field> = r.fields.iter().collect();
-            if let Some(v) = r.variant.as_deref() {
-                arms(v, &mut fs);
-            }
-            // Bit spans: a field of an unpacked record, or a whole object
-            // in a packed one, is covered when its type is; a bit field
-            // covers its bits.
-            let mut spans: Vec<(u32, u32)> = Vec::new();
-            for f in fs {
-                let n = p.types.size(f.ty);
-                let (bit, width) = match f.bits {
-                    Some(b) if !b.is_whole_object(n, p.unaligned_access) => (b.bit, b.width),
-                    Some(b) => (b.bit, n * 8),
-                    None => (f.offset * 8, n * 8),
-                };
-                if (f.bits.is_none() || width == n * 8) && !covers(p, f.ty, n) {
-                    return false;
-                }
-                spans.push((bit, bit + width));
-            }
-            spans.sort();
-            let mut end = 0;
-            for (a, b) in spans {
-                if a > end {
-                    return false;
-                }
-                end = end.max(b);
-            }
-            end >= size * 8
-        }
-        TypeKind::Array { elem, index, .. } => {
-            let n = p.types.size(*elem);
-            let count = p
-                .types
-                .ordinal_range(*index)
-                .map_or(0, |(lo, hi)| (hi - lo + 1) as u32);
-            count * n == size && covers(p, *elem, n)
-        }
-        TypeKind::Set { .. } | TypeKind::Varying { .. } | TypeKind::Error => false,
-        _ => true,
-    }
 }
 
 /// `s = t` and `s <> t` (ref "Set Operations", p. 4-176) for a

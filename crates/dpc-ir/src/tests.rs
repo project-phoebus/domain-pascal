@@ -2469,7 +2469,7 @@ fn conditions() {
 }
 
 /// `=` and `<>` of records (ref Table 4-1, p. 4-2): [`Cond::Block`] over
-/// the record's bytes; records with padding are refused.
+/// the record's bytes, padding included (db's asm get_expr 0x112A2).
 #[test]
 fn record_comparisons() {
     let src = |body: &str| {
@@ -2508,8 +2508,12 @@ end;
             size: 8
         }
     );
-    let e = errs(&src("if x = y then w := 0;"));
-    assert!(e[0].contains("bytes no field covers"), "{e:?}");
+    // Padding takes part (db's asm get_expr 0x112A2): compared whole.
+    let m = lower_src(&src("if x = y then w := 0;")).unwrap();
+    assert!(matches!(
+        &m.functions[0].body[0].kind,
+        StmtKind::If { cond: Cond::Block { op: Rel::Eq, .. }, .. }
+    ));
     let e = errs(&src("if a < b then w := 0;"));
     assert!(e[0].contains("ordering records"), "{e:?}");
     // Arrays (Table 4-1, "All types"): compared as records are, best
