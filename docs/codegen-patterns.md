@@ -3705,7 +3705,15 @@ variables.  Each module's static data is a data segment, addressed off
     for main-section routines whose stubs are `lea`-form though
     internal, and its own extern cells).  A routine whose address is
     taken, or called from another code section, has a `lea`-form stub
-    (new_dispose, pasio, pbu; pmlib loader, pm).  A routine nothing
+    (new_dispose, pasio, pbu; pmlib loader, pm).  The run time's
+    routines (PAS_$WRITE, PAS_$WRITELN, PAS_$NEW, M$ARITH's) are pass-B
+    cells at their first calls like any routine, the standard file
+    (`pas_$output`) a pass-A cell like an extern variable, a named
+    section one pass-A cell for its base (Reported by ../source: db's
+    rw.pas pas_$output A5-20, pas_$write -24, pas_$writeln -28;
+    asm_expression m$mis$lll -152 and m$dis$lll -156 after get_suffix
+    -148; os_cmds_$data, eval A5-72).  M$ARITH's calls are the
+    selector's, so `dpc` places their cells from a first compile.  A routine nothing
     references keeps its stub in pass A, a bare `jmp` to the unit's
     .text start minus 1, its code dropped (Reported by ../source: /com/ftp
     glob.c's Gmatch between amatch's and Gcat's stubs, 4.3BSD's unused

@@ -305,7 +305,7 @@ fn call(p: &Program, routine: &str, f: Format, ty: TypeId, file_arg: Arg, item_a
     args.extend([f.width, f.digits, names].into_iter().take(f.used));
     let bytes: u32 = args.iter().map(|a| a.slot()).sum();
     Call {
-        callee: Callee::External(routine.into()),
+        callee: runtime_callee(p, routine),
         args,
         pad: (4 - bytes % 4) % 4,
         link: None,
@@ -335,7 +335,7 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
     if newline {
         out.push(Stmt {
             kind: StmtKind::Call(Call {
-                callee: Callee::External("PAS_$WRITELN".into()),
+                callee: runtime_callee(p, "PAS_$WRITELN"),
                 args: vec![file(p, "PAS_$OUTPUT")],
                 pad: 0,
                 link: None,
@@ -393,7 +393,7 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
     if newline {
         out.push(Stmt {
             kind: StmtKind::Call(Call {
-                callee: Callee::External("PAS_$READLN".into()),
+                callee: runtime_callee(p, "PAS_$READLN"),
                 args: vec![file(p, "PAS_$INPUT")],
                 pad: 0,
                 link: None,

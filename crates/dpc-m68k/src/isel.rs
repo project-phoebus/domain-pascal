@@ -143,6 +143,13 @@ const TWO_CALLS: &str = "two function calls in one statement are";
 /// ([`DROPPED_PTRS`]).
 const DROP_PTR: &str = "internal: a free pointer local given back to its frame slot";
 
+/// The run-time routines called without a cell in the units selected so
+/// far under `--pic` ([`Selector::runtime_jsr`]), with their statements'
+/// spans, taken.
+pub fn take_pic_runtime_calls() -> Vec<(Span, String)> {
+    PIC_RUNTIME_CALLS.with(|c| c.take())
+}
+
 thread_local! {
     /// The routines of the unit being selected that load the data base
     /// themselves (`Function::loads_data_base`): in a position-independent
@@ -150,6 +157,16 @@ thread_local! {
     /// bsr`; [`Selector::call`]).
     pub(crate) static A5_ENTRIES: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
+    /// The cells of the region of the routine being selected, by symbol, in
+    /// a position-independent unit: a run-time call (M$ARITH's) goes
+    /// through its cell when it has one (`emit.rs` sets it per routine).
+    pub(crate) static PIC_CELLS: std::cell::RefCell<std::collections::HashMap<String, i32>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    /// The run-time routines called without a cell under `--pic`, with
+    /// the statement's span: the driver's hints for a second compile
+    /// ([`take_pic_runtime_calls`]).
+    static PIC_RUNTIME_CALLS: std::cell::RefCell<Vec<(Span, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// The free pointer locals ([`free_pointer_locals`]) of the routine
     /// being selected that stay in their frame slots because the body did
     /// not colour with them held.
@@ -23780,6 +23797,28 @@ impl Selector {
     /// call and its pop, then the outer pad); a second call while a
     /// result in D0 is still needed, except in [`CallMode::save`], where
     /// the result is copied out of D0 ([`Self::save_result`]).
+    /// `jsr` to the run time's routine `name`: in a position-independent
+    /// unit through its cell, `movea.l (-n,A5),A0; jsr (A0)`, a pass-B
+    /// cell at its first call like any routine's (Reported by ../source:
+    /// db's asm_expression, m$mis$lll A5-152, m$dis$lll A5-156); without a
+    /// cell yet (a first compile) absolute, and noted for the second.
+    fn runtime_jsr(&mut self, name: &str) {
+        if self.pic {
+            if let Some(o) = PIC_CELLS.with(|c| c.borrow().get(name).copied()) {
+                self.out.push(Insn::Movea {
+                    size: Size::L,
+                    src: Ea::Disp(o, DATA_BASE_A),
+                    dst: 0,
+                });
+                self.out.push(Insn::Jsr(Ea::Ind(0)));
+                return;
+            }
+            let span = self.span;
+            PIC_RUNTIME_CALLS.with(|c| c.borrow_mut().push((span, name.to_string())));
+        }
+        self.out.push(Insn::Jsr(Ea::AbsL(name.to_string(), 0)));
+    }
+
     fn marith(&mut self, name: &'static str, a: &Expr, b: &Expr) -> Res<()> {
         // Among another call's arguments: popped at once, as a function
         // call there ([`Self::call_value`]; best effort, not
@@ -23897,7 +23936,7 @@ impl Selector {
         } else {
             self.push_val(av, Width::Long)?;
         }
-        self.out.push(Insn::Jsr(Ea::AbsL(name.to_string(), 0)));
+        self.runtime_jsr(name);
         self.marith_calls.push((start, pushes, self.out.len() - 1));
         self.other_bases.clear();
         self.other_syms.clear();

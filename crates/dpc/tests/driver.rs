@@ -5106,3 +5106,55 @@ fn forms_of_8_7_127() {
     let k = k.unwrap_or_else(|| panic!("{e}"));
     assert!(k.contains("btst\t#15,") && k.contains("lsr.l\t#8,%d0\n\tlsr.l\t#8,%d0\n\tlsr.l\t#6,%d0"), "{k}");
 }
+
+/// --pic: the run time's routines through pass-B cells in call order and
+/// the standard file through a pass-A cell (db's rw.pas: pas_$output
+/// A5-20, pas_$write -24, pas_$writeln -28, then pgm_$exit); a named
+/// section through one cell for its base (db's os_cmds_$data).
+#[test]
+fn pic_runtime_and_section_cells() {
+    let src = "program wr;\nvar x: integer;\nprocedure pgm_$exit; extern;\nbegin\n  x := 3;\n  \
+               writeln('x = ', x);\n  pgm_$exit;\nend.\n";
+    let (code, asm, err) = compile_default("wr.pas", src, &["--pic"]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.unwrap();
+    let cells: Vec<&str> = asm
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| l.ends_with("| cell"))
+        .collect();
+    // Printed from the lowest address up: the last allocated first.
+    assert_eq!(
+        cells,
+        [
+            ".long\tPGM_$EXIT\t| cell",
+            ".long\tPAS_$WRITELN\t| cell",
+            ".long\tPAS_$WRITE\t| cell",
+            ".long\tPAS_$OUTPUT\t| cell"
+        ],
+        "{asm}"
+    );
+    assert!(!asm.contains("jsr\t(PAS_$WRITE"), "{asm}");
+    let src = "module ov;\nvar (os_cmds_$data) d: record asid: integer; apollo_10: boolean; end;\n\
+               procedure p;\nbegin\n  d.asid := 3;\n  if d.apollo_10 then d.asid := 4;\nend;\n";
+    let asm = compile_with("ov.pas", src, &["--pic"]).unwrap();
+    assert!(asm.contains(".long\tOS_CMDS_$DATA\t| cell"), "{asm}");
+    assert!(asm.contains("movea.l\t(-0x14,%a5),%a0\n\ttst.b\t(2,%a0)"), "{asm}");
+}
+
+/// --pic: M$ARITH's routines through pass-B cells at their first calls,
+/// placed by a second compile (db's asm_expression: get_suffix -148, then
+/// m$mis$lll -152, m$dis$lll -156).
+#[test]
+fn pic_marith_cells() {
+    let src = "module ma;\nvar x, y, z: integer32;\nprocedure get_suffix; extern;\nprocedure p;\nbegin\n  \
+               get_suffix;\n  z := x * y;\n  z := x div y;\nend;\n";
+    let asm = compile_with("ma.pas", src, &["--pic"]).unwrap();
+    let cells: Vec<&str> = asm.lines().map(|l| l.trim()).filter(|l| l.ends_with("| cell")).collect();
+    assert_eq!(
+        cells,
+        [".long\tM$DIS$LLL\t| cell", ".long\tM$MIS$LLL\t| cell", ".long\tGET_SUFFIX\t| cell"],
+        "{asm}"
+    );
+    assert!(!asm.contains("jsr\t(M$"), "{asm}");
+}

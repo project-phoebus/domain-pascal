@@ -91,6 +91,12 @@ pub struct Program {
     /// external, routines included, through a cell below the data base
     /// (implies [`Self::module_extern_cells`]).
     pub pic: bool,
+    /// Under [`Self::pic`]: the run-time routines the m68k selector calls
+    /// (M$ARITH's), each with the statement that calls it, from a first
+    /// compile; their cells go into pass B at those statements (Reported by
+    /// ../source: db's asm_expression, m$mis$lll A5-152 at its first call;
+    /// `dpc-ir` `lower/pic.rs`).  Empty on the first compile.
+    pub pic_runtime_calls: Vec<(dpc_syntax::Span, String)>,
     /// [`dpc_target::Target::fp_arg_registers`] is not 0: the target
     /// passes and returns reals in floating point registers.
     pub fp_args: bool,

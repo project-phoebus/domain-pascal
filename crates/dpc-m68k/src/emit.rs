@@ -486,6 +486,23 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             // For the driver's internal-error backstop
             // (`diag::set_context`): the routine, up to its pool cells.
             let outer = dpc_syntax::diag::set_context(Some(f.span));
+            // The cells of the routine's own section's region, by symbol
+            // (`isel::PIC_CELLS`: the run-time calls through them).
+            crate::isel::PIC_CELLS.with(|c| {
+                let mut c = c.borrow_mut();
+                c.clear();
+                if let Some((_, items)) =
+                    module.pic_regions.iter().find(|(s, _)| *s == f.data_section)
+                {
+                    let mut at = 0;
+                    for item in items {
+                        at += item.size();
+                        if let dpc_ir::RegionItem::Cell(sym) = item {
+                            c.insert(sym.clone(), -at);
+                        }
+                    }
+                }
+            });
             match isel::select_in_unit(
                 f,
                 opts.schedule,

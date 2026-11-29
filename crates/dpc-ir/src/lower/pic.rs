@@ -258,6 +258,13 @@ pub fn region(p: &Program) -> Regions {
 }
 
 fn stmt(w: &mut Walk, s: &SStmt) {
+    // The selector's run-time calls at this statement, from a first compile
+    // (`Program::pic_runtime_calls`): pass-B cells at their first call.
+    for (span, name) in &w.p.pic_runtime_calls {
+        if *span == s.span {
+            w.call_of(name.clone());
+        }
+    }
     match &s.kind {
         StmtKind::Empty | StmtKind::Goto(_) | StmtKind::Exit | StmtKind::Next | StmtKind::Return => {}
         StmtKind::Labeled { stmt: x, .. } => stmt(w, x),
@@ -266,9 +273,42 @@ fn stmt(w: &mut Walk, s: &SStmt) {
             expr(w, value);
         }
         StmtKind::Call(c) => call(w, c),
-        StmtKind::Builtin { args, .. } => {
+        // The run time's text I/O and heap calls (`lower/write.rs`, `new`):
+        // the standard file a pass-A cell like an extern variable, at the
+        // statement, the routines pass-B cells in call order (Reported by
+        // ../source: db's rw.pas, pas_$output A5-20, then pas_$write -24
+        // and pas_$writeln -28; eval.pas likewise).
+        StmtKind::Builtin { builtin, args } => {
+            use dpc_sema::Builtin as B;
+            let (file, item, line) = match builtin {
+                B::Write => (Some("PAS_$OUTPUT"), Some("PAS_$WRITE"), None),
+                B::Writeln => (Some("PAS_$OUTPUT"), Some("PAS_$WRITE"), Some("PAS_$WRITELN")),
+                B::Read => (Some("PAS_$INPUT"), Some("PAS_$READ"), None),
+                B::Readln => (Some("PAS_$INPUT"), Some("PAS_$READ"), Some("PAS_$READLN")),
+                B::New => (None, Some("PAS_$NEW"), None),
+                B::Dispose => (None, Some("PAS_$DISPOSE"), None),
+                _ => (None, None, None),
+            };
+            if let Some(f) = file {
+                w.cur().cell_once(f);
+            }
             for a in args {
                 expr(w, a);
+            }
+            // `write` items come as (value, width, digits) triples, `read`
+            // items one by one.
+            let items = match builtin {
+                B::Write | B::Writeln => args.len() / 3,
+                B::Read | B::Readln => args.len(),
+                _ => 1,
+            };
+            if let Some(r) = item {
+                if items > 0 {
+                    w.call_of(r.to_string());
+                }
+            }
+            if let Some(r) = line {
+                w.call_of(r.to_string());
             }
         }
         StmtKind::Compound(b) => {
@@ -356,6 +396,13 @@ fn expr(w: &mut Walk, x: &SExpr) {
         ExprKind::Var { var, .. } => match &p.var(*var).storage {
             Storage::Extern { symbol } => {
                 let s = symbol.clone();
+                w.cur().cell_once(&s);
+            }
+            // A variable of a named (overlay) section: one cell for the
+            // section's base, pass A (Reported by ../source: db's
+            // os_cmds_$data, eval A5-72, dbcmds and os_cmds A5-20).
+            Storage::Static { section, .. } if super::is_overlay(p, section) => {
+                let s = crate::overlay_symbol(section);
                 w.cur().cell_once(&s);
             }
             // The unit's own variable beyond A5+32767.

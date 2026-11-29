@@ -950,7 +950,18 @@ fn compile(
         merge_constant_stores: args.merge_constant_stores,
         cpu: args.refs.cpu,
     };
-    dpc_m68k::emit::emit(&module, &args.input.display().to_string(), &opts)?
+    let mut asm = dpc_m68k::emit::emit(&module, &args.input.display().to_string(), &opts)?;
+    // --pic: the run-time routines the selector called absolute for want of
+    // a cell (M$ARITH's) get their pass-B cells at their first calls in a
+    // second compile (`Program::pic_runtime_calls`).
+    let runtime = dpc_m68k::isel::take_pic_runtime_calls();
+    if program.pic && !runtime.is_empty() {
+        program.pic_runtime_calls = runtime;
+        module = dpc_ir::lower_with(&program, &args.data_base)?;
+        asm = dpc_m68k::emit::emit(&module, &args.input.display().to_string(), &opts)?;
+        dpc_m68k::isel::take_pic_runtime_calls();
+    }
+    asm
     };
     // -nb (ref 6.4.3, p. 6-9): compiled, but no output file.
     if args.refs.binary == Binary::Suppress {

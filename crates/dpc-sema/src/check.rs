@@ -1129,6 +1129,7 @@ impl<'t> Checker<'t> {
             compiler_revision: None,
             program_forms: false,
             pic: false,
+            pic_runtime_calls: Vec::new(),
             redundant_zero_test: false,
             code_section: self.code_section,
             data_section: self.data_section,

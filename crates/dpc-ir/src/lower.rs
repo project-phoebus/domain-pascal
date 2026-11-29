@@ -5333,7 +5333,7 @@ impl Cx<'_> {
                     };
                     out.push(Stmt {
                         kind: StmtKind::Call(Call {
-                            callee: Callee::External(sym.to_string()),
+                            callee: runtime_callee(p, sym),
                             args: vec![
                                 Arg::Address {
                                     addr: addr_of(p, &args[0])?,
@@ -13261,6 +13261,17 @@ fn pic_region_has(symbol: &str) -> bool {
 /// The load of routine `symbol`'s cell below the data base in a
 /// position-independent unit (`--pic`), for a call through it: `None`
 /// elsewhere, or where the routine has no data base to reach it by.
+/// A call of the run time's routine `symbol` (PAS_$WRITE, PAS_$NEW, ...):
+/// in a position-independent unit through its cell, a pass-B cell at its
+/// first call like any routine's (Reported by ../source: db's rw.pas,
+/// pas_$write A5-24 and pas_$writeln A5-28 in call order; `lower/pic.rs`).
+fn runtime_callee(p: &Program, symbol: &str) -> Callee {
+    match pic_routine_cell(p, symbol) {
+        Some(cell) => Callee::Pointer(Box::new(cell)),
+        None => Callee::External(symbol.to_string()),
+    }
+}
+
 fn pic_routine_cell(p: &Program, symbol: &str) -> Option<Expr> {
     if !p.pic {
         return None;
@@ -13340,10 +13351,24 @@ fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
             let offset = i32::try_from(*offset)
                 .map_err(|_| unsupported(span, "a static variable at this offset is"))?;
             if is_overlay(p, section) {
-                return Ok(Addr::Symbol {
-                    name: crate::overlay_symbol(section),
-                    offset,
-                });
+                let name = crate::overlay_symbol(section);
+                // In a position-independent unit through one cell for the
+                // section's base, a pass-A cell like an extern variable's,
+                // the field at its offset (Reported by ../source: db's
+                // os_cmds_$data, eval A5-72, dbcmds and os_cmds A5-20,
+                // `movea.l (-n,A5),An; (field,An)`).
+                if p.pic {
+                    if let Some(o) = pic_cell_offset(&name) {
+                        return Ok(Addr::Indirect {
+                            base: Box::new(Expr::Load {
+                                addr: Addr::Static(o),
+                                ty: ptr_scalar(p),
+                            }),
+                            offset,
+                        });
+                    }
+                }
+                return Ok(Addr::Symbol { name, offset });
             }
             let own = DATA_SECTION.with(|d| d.borrow().as_ref().is_none_or(|s| s == section));
             // A position-independent unit's own variable beyond A5+32767:
