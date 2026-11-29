@@ -14772,11 +14772,16 @@ impl Selector {
                     // part: refused in [`Self::if_`].
                     Some(Reg::D(d)) => {
                         if expr_has_call(rhs) {
-                            return Err(unsupported(
+                            // Best effort (Reported by ../source: db's mst,
+                            // `if (x > l*m) or else ...`): the variable stays
+                            // in its register across the call (one the call
+                            // preserves: M$ARITH keeps D1-D3/A1, 12.4 R3),
+                            // the value computed, then compared as below.
+                            best_effort(
                                 self.span,
                                 "a comparison of a variable with a value whose evaluation calls \
                                  (a function, M$ARITH, `min`/`max`: not catalogued) is",
-                            ));
+                            )?;
                         }
                         self.compare_two_computed(op, d, rhs, size, signed)
                     }

@@ -268,9 +268,12 @@ fn stmt(w: &mut Walk, s: &SStmt) {
     match &s.kind {
         StmtKind::Empty | StmtKind::Goto(_) | StmtKind::Exit | StmtKind::Next | StmtKind::Return => {}
         StmtKind::Labeled { stmt: x, .. } => stmt(w, x),
+        // The value's cells before the target's (Reported by ../source:
+        // db run 4, mst_assign_N takes my_mste's cell, the source, before
+        // uid's, the destination).
         StmtKind::Assign { target, value } => {
-            expr(w, target);
             expr(w, value);
+            expr(w, target);
         }
         StmtKind::Call(c) => call(w, c),
         // The run time's text I/O and heap calls (`lower/write.rs`, `new`):
