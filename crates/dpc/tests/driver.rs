@@ -5073,3 +5073,20 @@ fn chr_byte_arithmetic_of_1987() {
     let (_, later, _) = compile_default("ch.pas", src, &[]);
     assert!(later.unwrap().contains("subi.w\t#0x20,%d1"));
 }
+
+/// --pic: a routine's entry stub and pass-A cells at its defining heading,
+/// not a `forward` one before it (db's get, db_utils, eval, dump: ECB a,
+/// ECB b, cell x, allocated downward from the base).
+#[test]
+fn pic_ecb_at_defining_heading() {
+    let src = "module fw;\nvar x: extern integer;\nprocedure b; forward;\nprocedure a;\nbegin\n  b;\nend;\n\
+               procedure b;\nbegin\n  x := 1;\nend;\n";
+    let asm = compile_with("fw.pas", src, &["--pic"]).unwrap();
+    let order: Vec<&str> = asm
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| l.contains("| entry stub of") || l.ends_with("| cell"))
+        .collect();
+    assert!(order[0].starts_with(".long\tX"), "{asm}");
+    assert!(order[1].contains("entry stub of B") && order[2].contains("entry stub of A"), "{asm}");
+}

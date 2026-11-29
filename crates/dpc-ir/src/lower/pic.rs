@@ -200,10 +200,11 @@ pub fn region(p: &Program) -> Regions {
                 exported: rt.global,
             });
         }
-        for (k, c) in p.routines.iter().enumerate() {
-            if c.parent == Some(id) {
-                visit(w, RoutineId(k as u32));
-            }
+        // Nested routines in the order of their bodies (a `forward` one at
+        // its defining heading: Reported by ../source, db's get, db_utils,
+        // eval, dump).
+        for &c in &rt.nested {
+            visit(w, c);
         }
         w.data = rt.data_section.clone();
         w.code = rt.code_section.clone();
@@ -215,17 +216,19 @@ pub fn region(p: &Program) -> Regions {
         w.data = od;
         w.code = oc;
     }
-    for (k, rt) in p.routines.iter().enumerate() {
-        let id = RoutineId(k as u32);
-        if rt.parent.is_none() && Some(id) != p.main {
+    // A routine's ECB and pass-A cells at its DEFINING heading, not a
+    // `forward` or `extern` one before it (Reported by ../source, db run 1,
+    // evidence/com/db/core.codegen.md: `procedure b; forward;`, then `a`
+    // calling `b`, then `b`'s body naming extern `x` gives ECB a, ECB b,
+    // cell x): the routines in the order of their bodies.
+    for &id in &p.top_routines {
+        if Some(id) != p.main {
             visit(&mut w, id);
         }
     }
     if let Some(m) = p.main {
-        for (k, c) in p.routines.iter().enumerate() {
-            if c.parent == Some(m) {
-                visit(&mut w, RoutineId(k as u32));
-            }
+        for &c in &p.routine(m).nested {
+            visit(&mut w, c);
         }
         w.data = p.routine(m).data_section.clone();
         w.code = p.routine(m).code_section.clone();
