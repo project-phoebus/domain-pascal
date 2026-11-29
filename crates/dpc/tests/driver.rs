@@ -5090,3 +5090,19 @@ fn pic_ecb_at_defining_heading() {
     assert!(order[0].starts_with(".long\tX"), "{asm}");
     assert!(order[1].contains("entry stub of B") && order[2].contains("entry stub of A"), "{asm}");
 }
+
+/// db's compiler, 8.7(127): `15 in s` on a word set as `tst.w; bpl`, and a
+/// logical right shift of a longword by 16 or more as `clr.w; swap` and the
+/// rest (db run 3, the mmu units); the kernel `move.w; btst #15` and
+/// `lsr.l #8` steps.
+#[test]
+fn forms_of_8_7_127() {
+    let src = "module m;\ntype s_t = set of 0..15;\nvar s: s_t; w: integer; x, y: integer32;\n\
+               procedure p;\nbegin\n  if 15 in s then w := 1;\n  y := rshft(x, 22);\nend;\n";
+    let asm = compile_with("r127.pas", src, &["--compiler-revision=8.7.127"]).unwrap();
+    assert!(asm.contains("tst.w\t(%a5)\n\tbpl.s"), "{asm}");
+    assert!(asm.contains("clr.w\t%d0\n\tswap\t%d0\n\tlsr.l\t#6,%d0"), "{asm}");
+    let (_, k, e) = compile_default("r127.pas", src, &[]);
+    let k = k.unwrap_or_else(|| panic!("{e}"));
+    assert!(k.contains("btst\t#15,") && k.contains("lsr.l\t#8,%d0\n\tlsr.l\t#8,%d0\n\tlsr.l\t#6,%d0"), "{k}");
+}

@@ -2308,6 +2308,7 @@ fn lower_routine_in_context(
         body_statics: Vec::new(),
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
+        compiler_revision: p.compiler_revision.clone(),
         redundant_zero_test: p.redundant_zero_test,
         call_compare_scc: p.is_program || p.program_forms,
         pic: p.pic,

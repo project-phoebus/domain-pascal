@@ -1726,6 +1726,7 @@ mod tests {
             body_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            compiler_revision: None,
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,

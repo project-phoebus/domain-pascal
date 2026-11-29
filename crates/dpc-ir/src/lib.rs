@@ -379,6 +379,9 @@ pub struct Function {
     /// [`dpc_sema::Program::compiler_date`]: the Apollo compiler build the
     /// unit's forms follow, YYYYMMDD; `None` for the latest.
     pub compiler_date: Option<u32>,
+    /// [`dpc_sema::Program::compiler_revision`]: the Apollo compiler
+    /// revision the unit's forms follow (`--compiler-revision`).
+    pub compiler_revision: Option<String>,
     /// A program of Apollo's 8.7(10) compiler (`--compiler-revision=
     /// 8.7.10`): a word variable plus or minus a constant is computed in 32
     /// bits (lowering's `binary`), except for one held in a register.

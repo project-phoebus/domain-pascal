@@ -1378,6 +1378,7 @@ fn select_body_once(
     let mut s = Selector::new(f.span);
     s.in_program = f.in_program;
     s.compiler_date = f.compiler_date;
+    s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
     s.call_compare_scc = f.call_compare_scc;
@@ -9162,6 +9163,9 @@ pub struct Selector {
     in_program: bool,
     /// [`Function::compiler_date`].
     compiler_date: Option<u32>,
+    /// [`Function::compiler_revision`] is 8.7(127), db's compiler (link
+    /// 1989-10-02; the PRISM 226 build emits the same, ../source).
+    rev_8_7_127: bool,
     /// [`Function::wide_word_sums`].
     wide_word_sums: bool,
     /// [`Function::redundant_zero_test`].
@@ -9658,6 +9662,7 @@ impl Selector {
             held_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            rev_8_7_127: false,
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
@@ -18203,6 +18208,7 @@ impl Selector {
             held_statics: _,
             in_program: _,
             compiler_date: _,
+            rev_8_7_127: _,
             wide_word_sums: _,
             redundant_zero_test: _,
             call_compare_scc: _,
@@ -23973,6 +23979,20 @@ impl Selector {
                     ));
                 }
                 let mut n = *value as u8;
+                if sop == ShiftOp::Lsr && size == Size::L && n >= 16 && self.rev_8_7_127 {
+                    // A logical right shift of a longword by 16 or more
+                    // under db's compiler, 8.7(127): the high word brought
+                    // down, `clr.w; swap`, then the rest (Reported by
+                    // ../source: db run 3, the mmu units, `rshft(x, 22)` as
+                    // `clr.w; swap; lsr.l #6`).  The kernel shifts by 8s
+                    // (pmap `lsr.l #8; lsr.l #8`).
+                    self.out.push(Insn::Clr {
+                        size: Size::W,
+                        dst: Ea::Reg(Reg::D(d)),
+                    });
+                    self.out.push(Insn::Swap(d));
+                    n -= 16;
+                }
                 while n > 0 {
                     let k = n.min(8);
                     self.out.push(Insn::Shift {
@@ -27080,6 +27100,18 @@ impl Selector {
                 } else {
                     (ea, w)
                 };
+                if k == 15 && lw == Width::Word && !volatile && self.rev_8_7_127 {
+                    // Member 15 of a word set under db's compiler, 8.7(127):
+                    // the word's sign, `tst.w` and `bmi`/`bpl` (Reported by
+                    // ../source: db run 3, the mmu units, `15 in s` as
+                    // `tst.w; bpl`).  The kernel loads the word and tests
+                    // `btst #15` (pmap, ast, proc2, ...).
+                    self.out.push(Insn::Tst {
+                        size: Size::W,
+                        dst: ea,
+                    });
+                    return Ok((None, Cond::Mi));
+                }
                 if matches!(k, 7 | 15 | 31) {
                     // Best effort: `btst #k` like any other member.
                     dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
@@ -31038,6 +31070,7 @@ mod tests {
             body_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            compiler_revision: None,
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
