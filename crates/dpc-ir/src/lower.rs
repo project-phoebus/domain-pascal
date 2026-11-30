@@ -6215,6 +6215,24 @@ impl Cx<'_> {
                     in_place: false,
                 }
             }
+            // A signed byte (a `-128..127` field): widened by its sign to
+            // a word, as `case integer(x)` (Reported by ../source: db's
+            // disasm, `case w0.disp of 0: ...; -1: ...` on a packed
+            // -128..127 field, the source's `integer(...)` giving the
+            // image's code).  Best effort.  A boolean selector stays
+            // refused.
+            (Width::Byte, Sign::Signed) if !p.types.is_boolean(expr.ty) => {
+                best_effort(
+                    expr.span,
+                    "a signed byte (`-128..127`) `case` selector (widened by its sign, as \
+                     `case integer(x)`) is",
+                )?;
+                selector = Expr::Convert {
+                    value: Box::new(selector),
+                    ty: Scalar::signed(Width::Word),
+                    in_place: false,
+                }
+            }
             (Width::Byte, Sign::Signed) => {
                 return Err(unsupported(
                     expr.span,
@@ -7524,6 +7542,34 @@ fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr)
     }
     if !matches!(rel, Rel::Eq | Rel::Ne) {
         return Err(unsupported(e.span, "this comparison of sets is"));
+    }
+    // A computed set (`s * [0..15]`) against `[]`: each unit against 0,
+    // `and then` for `=`, `or else` for `<>` (Reported by ../source: db's
+    // disasm format_register_list, six such tests on a `set of 0..47`).
+    // Best effort: the image's form is not looked at.
+    let empty = |x: &SExpr| matches!(&x.value, Some(ConstValue::Set(m)) if m.is_empty());
+    if lhs.value.is_none() && !lhs.is_designator() && empty(rhs) {
+        best_effort(
+            e.span,
+            "comparing a computed set of more than a longword with `[]` (each unit against 0; \
+             the image's form not looked at) is",
+        )?;
+        let bytes = p.types.size(lhs.ty);
+        let mut c: Option<Cond> = None;
+        for (o, w) in large_set_units(bytes) {
+            let ty = Scalar::unsigned(w);
+            let unit = Cond::Compare {
+                op: rel,
+                lhs: large_set_unit(p, lhs, bytes, o, w)?,
+                rhs: Expr::Const { value: 0, ty },
+            };
+            c = Some(match c {
+                None => unit,
+                Some(prev) if rel == Rel::Eq => Cond::AndThen(Box::new(prev), Box::new(unit)),
+                Some(prev) => Cond::OrElse(Box::new(prev), Box::new(unit)),
+            });
+        }
+        return Ok(c.expect("a set has units"));
     }
     if lhs.value.is_some() || !lhs.is_designator() {
         return Err(unsupported(
