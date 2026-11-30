@@ -357,6 +357,18 @@ pub fn result_reg(
     {
         return Ok(ResultReg::Hidden);
     }
+    // A 3-byte array, likewise (Reported by ../source: db's dst,
+    // `yes_or_no(b): string3_t`, an `array[1..3] of char`: the caller
+    // passes a temporary's address at (8,A6), the callee writes the three
+    // bytes through it).  Other sizes below 4: not seen.
+    if matches!(types.kind(ty), TypeKind::Array { .. })
+        && types.size(ty) == 3
+        && !opts.a0_return
+        && !opts.d0_return
+        && !opts.c_param
+    {
+        return Ok(ResultReg::Hidden);
+    }
     // Sets, reals, other records: how they are returned is not yet
     // observed (codegen-patterns 3, Uncertain).
     Ok(ResultReg::Unknown)

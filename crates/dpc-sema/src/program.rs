@@ -435,6 +435,11 @@ pub enum StmtKind {
         dir: ForDir,
         to: Expr,
         body: Box<Stmt>,
+        /// A frame word for the loop's count when the body holds a label a
+        /// non-local `goto` reaches: the loop keeps index and count in the
+        /// frame, as pas_$nlg2 restores no register (Reported by ../source:
+        /// db's disk_$print_dvtbl 0x2624E..0x26524).
+        count: Option<i32>,
     },
     /// `with r1, r2 do body`: each record designator is evaluated once on
     /// entry and named by its [`WithId`]; field references inside the body

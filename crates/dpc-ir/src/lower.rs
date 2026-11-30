@@ -848,6 +848,9 @@ fn label_in_loop_or_with(stmts: &[SStmt], name: &str) -> bool {
                 .iter()
                 .find_map(|a| find(&a.stmt, name, inside))
                 .or_else(|| otherwise.iter().flatten().find_map(|x| find(x, name, inside))),
+            // A `for` whose count sema put in the frame keeps everything
+            // there (db's disk_$print_dvtbl; [`Cx::memory_for_loop`]).
+            SStmtKind::For { body, count: Some(_), .. } => find(body, name, inside),
             SStmtKind::While { body, .. } | SStmtKind::For { body, .. } => find(body, name, true),
             SStmtKind::Repeat { body, .. } => body.iter().find_map(|x| find(x, name, true)),
             SStmtKind::With { body, .. } => find(body, name, true),
@@ -3362,6 +3365,65 @@ fn lower_body(
         hidden_assigned: Default::default(),
     };
     let mut out = cx.seq(&block.stmts)?;
+    // A result slot a nested routine assigns (an uplevel object): the
+    // function's own assignments store into it too, and it is loaded into
+    // the result register at each `return` and at the end (db's fp,
+    // get_fp_input's result at -0x1B0, written by bad_spec).
+    if let (Some(res), Some(v)) = (result, r.result.as_ref().and_then(|x| x.var)) {
+        if let dpc_sema::Storage::Frame { offset } = p.var(v).storage {
+            if uplevel.iter().any(|&(o, _)| o == offset) && !is_hidden_result(r) && !is_record_result(r) {
+                fn rewrite(body: &mut Vec<Stmt>, slot: i32, ty: Scalar) {
+                    let load = || Expr::Load {
+                        addr: Addr::Frame(slot),
+                        ty,
+                    };
+                    let mut k = 0;
+                    while k < body.len() {
+                        match &mut body[k].kind {
+                            StmtKind::SetResult(e) => {
+                                let e = std::mem::replace(e, Expr::Const { value: 0, ty });
+                                body[k].kind = StmtKind::Store {
+                                    addr: Addr::Frame(slot),
+                                    value: e,
+                                };
+                            }
+                            StmtKind::Return => {
+                                let span = body[k].span;
+                                body.insert(k, Stmt { kind: StmtKind::SetResult(load()), span });
+                                k += 1;
+                            }
+                            StmtKind::If { then_, else_, .. } => {
+                                rewrite(then_, slot, ty);
+                                rewrite(else_, slot, ty);
+                            }
+                            StmtKind::Repeat { body: b, .. } | StmtKind::While { body: b, .. } => {
+                                rewrite(b, slot, ty)
+                            }
+                            StmtKind::For(l) => rewrite(&mut l.body, slot, ty),
+                            StmtKind::Case { arms, otherwise, .. } => {
+                                for a in arms {
+                                    rewrite(&mut a.body, slot, ty);
+                                }
+                                if let Some(o) = otherwise {
+                                    rewrite(o, slot, ty);
+                                }
+                            }
+                            _ => {}
+                        }
+                        k += 1;
+                    }
+                }
+                rewrite(&mut out, offset, res.ty);
+                out.push(Stmt {
+                    kind: StmtKind::SetResult(Expr::Load {
+                        addr: Addr::Frame(offset),
+                        ty: res.ty,
+                    }),
+                    span: r.span,
+                });
+            }
+        }
+    }
     let with_temps = cx.with_temps.into_inner();
     let elem_temps = cx.with_elem_temps.get();
     let result_temps = RESULT_TEMPS.with(|t| t.take());
@@ -4985,6 +5047,34 @@ impl Cx<'_> {
                         out.push(result_assignment(p, s, value, self.result)?);
                     }
                 }
+                // An enclosing function's result, from a nested routine:
+                // a store into its frame slot through the static link
+                // (Reported by ../source: db's fp, bad_spec's
+                // `get_fp_input := false` as `clr.b (-0x1B0,A2)`); the
+                // function keeps its result in that slot and loads it at
+                // its exits (`lower_body`).  A plain register result only.
+                SStmtKind::Assign { target, value }
+                    if matches!(target.kind, ExprKind::Result { uplevel, .. } if uplevel > 0)
+                        && {
+                            let ExprKind::Result { routine, .. } = target.kind else {
+                                unreachable!()
+                            };
+                            let r = p.routine(routine);
+                            !is_hidden_result(r)
+                                && !is_record_result(r)
+                                && real::prec_of(p, target.ty).is_none()
+                                && r.result.as_ref().and_then(|x| x.var).is_some_and(|v| {
+                                    matches!(p.var(v).storage, dpc_sema::Storage::Frame { .. })
+                                })
+                        } =>
+                {
+                    best_effort(
+                        target.span,
+                        "assigning an enclosing function's result from a nested routine (its \
+                         frame slot through the link, loaded at the function's exits) is",
+                    )?;
+                    out.push(store(p, s, target, value)?);
+                }
                 SStmtKind::Assign { target, .. }
                     if matches!(target.kind, ExprKind::Result { .. }) =>
                 {
@@ -5053,6 +5143,15 @@ impl Cx<'_> {
                     dir,
                     to,
                     body,
+                    count: Some(c),
+                } => out.extend(self.memory_for_loop(s, var, from, *dir, to, body, *c)?),
+                SStmtKind::For {
+                    var,
+                    from,
+                    dir,
+                    to,
+                    body,
+                    count: None,
                 } => out.push(self.for_loop(s, var, from, *dir, to, body)?),
                 SStmtKind::If {
                     cond,
@@ -5459,7 +5558,9 @@ impl Cx<'_> {
                 dst: addr_of(p, target)?,
                 src: tmp,
                 bytes,
-                chars: false,
+                // An array of char copied as one (db's dst, a 3-byte
+                // `string3_t` result).
+                chars: byte_copy(p, target.ty) == ByteCopy::Chars,
             },
             span: s.span,
         };
@@ -5709,6 +5810,85 @@ impl Cx<'_> {
             .any(|&(u, n)| u < o + 4 && o < u + n as i32)
             && !var_touched(std::slice::from_ref(body), var, true)
             && !var_touched(&block.stmts, var, false)
+    }
+
+    /// A `for` loop whose body holds a label that a nested routine's
+    /// non-local `goto` reaches (`count`, its frame word from `dpc-sema`):
+    /// pas_$nlg2 restores no register, so index and count stay in the
+    /// frame, the count set to the passes less one and stepped down to -1,
+    /// the `dbf` done in memory, the label landing before the step
+    /// (Reported by ../source: db's disk_$print_dvtbl 0x2624E `move.w
+    /// #9,(-86,A6); move.w #1,(-84,A6)`, the body, then at 0x26516 the
+    /// label, `addq.w #1,(-84,A6); subq.w #1,(-86,A6); cmpi.w
+    /// #-1,(-86,A6); bne`).  Constant bounds only (the site's); the
+    /// guard of run-time bounds is not seen.
+    #[allow(clippy::too_many_arguments)]
+    fn memory_for_loop(
+        &self,
+        s: &SStmt,
+        var: &SExpr,
+        from: &SExpr,
+        dir: ForDir,
+        to: &SExpr,
+        body: &SStmt,
+        count: i32,
+    ) -> Res<Vec<Stmt>> {
+        let p = self.p;
+        let (Some(f), Some(t)) = (
+            from.value.as_ref().and_then(|v| v.ordinal()),
+            to.value.as_ref().and_then(|v| v.ordinal()),
+        ) else {
+            return Err(unsupported(
+                s.span,
+                "a `for` loop over run-time bounds whose body a non-local `goto` reaches (the \
+                 guard not seen; db's disk_$print_dvtbl has constants) is",
+            ));
+        };
+        best_effort(
+            s.span,
+            "a `for` loop whose body a non-local `goto` reaches (index and count in the frame, \
+             one site: db's disk_$print_dvtbl) is",
+        )?;
+        let down = dir == ForDir::Downto;
+        let passes = if down { f - t + 1 } else { t - f + 1 };
+        if passes <= 0 {
+            return Ok(Vec::new());
+        }
+        let ty = scalar_of(p, var)?;
+        let word = Scalar::signed(Width::Word);
+        let idx = addr_of(p, var)?;
+        let cnt = Addr::Frame(count);
+        let set = |addr: Addr, value: Expr| Stmt {
+            kind: StmtKind::Store { addr, value },
+            span: s.span,
+        };
+        let step = |addr: &Addr, op: IrBinOp, ty: Scalar| Expr::Binary {
+            op,
+            lhs: Box::new(Expr::Load {
+                addr: addr.clone(),
+                ty,
+            }),
+            rhs: Box::new(Expr::Const { value: 1, ty }),
+            ty,
+        };
+        let mut inner = self.seq(std::slice::from_ref(body))?;
+        inner.push(set(idx.clone(), step(&idx, if down { IrBinOp::Sub } else { IrBinOp::Add }, ty)));
+        inner.push(set(cnt.clone(), step(&cnt, IrBinOp::Sub, word)));
+        Ok(vec![
+            set(cnt.clone(), Expr::Const { value: passes - 1, ty: word }),
+            set(idx, Expr::Const { value: f, ty }),
+            Stmt {
+                kind: StmtKind::Repeat {
+                    body: inner,
+                    until: Some(Cond::Compare {
+                        op: Rel::Eq,
+                        lhs: Expr::Load { addr: cnt, ty: word },
+                        rhs: Expr::Const { value: -1, ty: word },
+                    }),
+                },
+                span: s.span,
+            },
+        ])
     }
 
     /// A `for` statement (ref "For", pp. 4-88..4-90): the
@@ -7651,6 +7831,42 @@ fn hidden_result_assignment(p: &Program, r: &Routine, s: &SStmt, value: &SExpr) 
     let var = res
         .var
         .expect("a function with a body has a result variable");
+    // A string constant of an array of char's length: copied from its cell
+    // in the code (Reported by ../source: db's dst `yes_or_no :=
+    // 'yes'`, a 3-byte `string3_t` result).  Best effort: the copy's form
+    // there is not seen.
+    if let (Some(ConstValue::Str(text)), ByteCopy::Chars) = (&value.value, byte_copy(p, res.ty)) {
+        let bytes = p.types.size(res.ty);
+        if text.len() as u32 == bytes {
+            best_effort(
+                value.span,
+                "a string constant assigned to an array function result through the hidden \
+                 address (the copy's form not seen) is",
+            )?;
+            return Ok(Stmt {
+                kind: StmtKind::Copy {
+                    dst: var_addr(p, var, s.span)?,
+                    // The cell padded to a word (cells are laid out in
+                    // words).
+                    src: Addr::Const(PoolConst {
+                        bytes: {
+                            let mut b = text.clone();
+                            if b.len() % 2 != 0 {
+                                b.push(0);
+                            }
+                            b
+                        },
+                        key: res.ty.0,
+                        symbol: None,
+                        text: None,
+                    }),
+                    bytes,
+                    chars: true,
+                },
+                span: s.span,
+            });
+        }
+    }
     if !value.is_designator() || value.value.is_some() {
         return Err(unsupported(
             value.span,

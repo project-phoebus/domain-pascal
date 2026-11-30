@@ -23917,6 +23917,13 @@ impl Selector {
             let ends_in_call = match &self.out[start..a_end] {
                 [.., Insn::Jsr(Ea::AbsL(s, _)), Insn::Addq { .. }]
                 | [.., Insn::Jsr(Ea::AbsL(s, _))] => s.starts_with("M$"),
+                // Through its cell in a position-independent unit
+                // ([`Self::runtime_jsr`]; Reported by ../source: db's
+                // vol_subs fix_pv_label, `(p div spt) * spt`).
+                [.., Insn::Movea { src: Ea::Disp(o, DATA_BASE_A), dst: 0, .. }, Insn::Jsr(Ea::Ind(0)), Insn::Addq { .. }]
+                | [.., Insn::Movea { src: Ea::Disp(o, DATA_BASE_A), dst: 0, .. }, Insn::Jsr(Ea::Ind(0))] => {
+                    PIC_CELLS.with(|c| c.borrow().iter().any(|(n, v)| v == o && n.starts_with("M$")))
+                }
                 _ => false,
             };
             if b_code || !ends_in_call || !(is_d0(&av) || a_copied) {

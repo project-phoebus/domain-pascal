@@ -2662,8 +2662,8 @@ fn unsettled_case_statements_are_rejected() {
 }
 
 /// An assignment to an enclosing function's result from a nested
-/// routine is refused (the result variable is held in a register,
-/// codegen-patterns 3).
+/// routine is best effort (db's fp bad_spec: the function's frame slot
+/// through the link), so refused under --strict.
 #[test]
 fn enclosing_result_assignment_is_rejected() {
     let e = errs(
@@ -2681,7 +2681,7 @@ end;
     );
     assert!(
         e.iter()
-            .any(|m| m.contains("assignment to an enclosing function's result")),
+            .any(|m| m.contains("assigning an enclosing function's result from a nested routine")),
         "{e:?}"
     );
 }

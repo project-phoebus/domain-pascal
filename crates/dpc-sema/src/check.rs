@@ -205,6 +205,9 @@ struct RoutineCtx {
     /// order, allocated once the declarations are done
     /// ([`Checker::place_size_classes`]).
     deferred: Vec<VarId>,
+    /// [`Checker::label_gotos`]' length when the body began: the earlier
+    /// entries come from the declarations' nested routines (non-local).
+    nonlocal_mark: usize,
 }
 
 /// A frame object the compiler makes rather than the declarations.
@@ -3822,6 +3825,7 @@ impl<'t> Checker<'t> {
             big_bytes: 0,
             big_deferred: Vec::new(),
             deferred: Vec::new(),
+            nonlocal_mark: 0,
         });
         self.scopes.push(Scope::default());
 
@@ -3912,6 +3916,7 @@ impl<'t> Checker<'t> {
             self.place_local_classes();
         }
         self.place_pending(None);
+        self.ctx.last_mut().unwrap().nonlocal_mark = self.label_gotos.len();
         let block = self.block(&body.block);
 
         self.scopes.pop();
@@ -4052,12 +4057,51 @@ impl<'t> Checker<'t> {
                 self.loop_depth += 1;
                 let body = Box::new(self.stmt(body));
                 self.loop_depth -= 1;
+                // A label in the body that a nested routine's `goto`
+                // reaches: a frame word for the count (db's
+                // disk_$print_dvtbl `move.w #9,(-86,A6)`, the index at -84).
+                let mut labels = Vec::new();
+                fn collect(s: &Stmt, out: &mut Vec<String>) {
+                    match &s.kind {
+                        StmtKind::Labeled { label, stmt } => {
+                            out.push(label.clone());
+                            collect(stmt, out);
+                        }
+                        StmtKind::Compound(b) => b.stmts.iter().for_each(|x| collect(x, out)),
+                        StmtKind::If { then_branch, else_branch, .. } => {
+                            collect(then_branch, out);
+                            if let Some(e) = else_branch {
+                                collect(e, out);
+                            }
+                        }
+                        StmtKind::Case { arms, otherwise, .. } => {
+                            arms.iter().for_each(|a| collect(&a.stmt, out));
+                            otherwise.iter().flatten().for_each(|x| collect(x, out));
+                        }
+                        StmtKind::While { body, .. } | StmtKind::For { body, .. } | StmtKind::With { body, .. } => {
+                            collect(body, out)
+                        }
+                        StmtKind::Repeat { body, .. } => body.iter().for_each(|x| collect(x, out)),
+                        _ => {}
+                    }
+                }
+                collect(&body, &mut labels);
+                // A routine's body only (a program body's labels keep the
+                // refusal: no site).
+                let nonlocal = self.ctx.last().is_some_and(|cx| {
+                    let (id, mark) = (cx.id, cx.nonlocal_mark);
+                    self.label_gotos[..mark.min(self.label_gotos.len())]
+                        .iter()
+                        .any(|(owner, name, _)| *owner == Some(id) && labels.contains(name))
+                });
+                let count = nonlocal.then(|| self.alloc_local(self.types.builtins.integer16));
                 StmtKind::For {
                     var: v,
                     from: f,
                     dir: *dir,
                     to: t,
                     body,
+                    count,
                 }
             }
             S::With { items, body } => self.with(items, body),

@@ -103,8 +103,12 @@ pea (-8,%fp)
 bsr.w SWAP_CASE
 addq.w #8,%sp
 lea (-8,%fp),%a0
-move.l (%a0)+,(%a5)
-move.l (%a0)+,(4,%a5)
+lea (%a5),%a1
+moveq #7,%d0
+.balignw 4,0x2048
+1:
+move.b (%a0)+,(%a1)+
+dbf %d0,1b
 pea (%a5)
 bsr.s SHOW
 addq.w #4,%sp
