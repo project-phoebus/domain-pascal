@@ -5674,17 +5674,6 @@ impl Cx<'_> {
             | Addr::OtherStatic { .. }
             | Addr::Symbol { .. }
             | Addr::Enclosing(_) => true,
-            // A position-independent unit's cell (an extern or a named
-            // section reached through it): its value never changes, so the
-            // `with` reads it again, the image reloading it after a call
-            // (Reported by ../source: db run 5a, a `with` over
-            // os_cmds_$data, the section's cell reloaded after each call).
-            Addr::Indirect { base, .. }
-                if self.p.pic
-                    && matches!(&**base, Expr::Load { addr: Addr::Static(o), .. } if *o < 0) =>
-            {
-                true
-            }
             Addr::Indirect { base, .. } => {
                 matches!(&**base, Expr::Load { addr: Addr::Frame(o), .. }
                 if *o <= WITH_TEMP_BASE

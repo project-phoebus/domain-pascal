@@ -5139,7 +5139,12 @@ fn pic_runtime_and_section_cells() {
                procedure p;\nbegin\n  d.asid := 3;\n  if d.apollo_10 then d.asid := 4;\nend;\n";
     let asm = compile_with("ov.pas", src, &["--pic"]).unwrap();
     assert!(asm.contains(".long\tOS_CMDS_$DATA\t| cell"), "{asm}");
-    assert!(asm.contains("movea.l\t(-0x14,%a5),%a0\n\ttst.b\t(2,%a0)"), "{asm}");
+    // The cell kept in A0 across statements until a call (db run 5a's form
+    // B: get_a7, display_registers, set_machine_id).
+    assert!(
+        asm.contains("movea.l\t(-0x14,%a5),%a0\n\tmove.w\t#3,(%a0)\n\ttst.b\t(2,%a0)"),
+        "{asm}"
+    );
 }
 
 /// --pic: M$ARITH's routines through pass-B cells at their first calls,
@@ -5180,16 +5185,27 @@ fn or_chain_order_by_revision() {
     );
 }
 
-/// --pic: a `with` over a record reached through a cell (a named section)
-/// reads the cell again after a call instead of holding the address
-/// (db run 5a, os_cmds_$data).
+/// --pic: a `with` over a record reached through a cell holds its address
+/// in a callee-saved register across calls (db run 5a: find_frame A2,
+/// find_stacks, trace_stack A4).
 #[test]
 fn pic_with_over_a_cell() {
     let src = "module wo;\nvar (os_cmds_$data) d: record asid: integer; n: integer; end;\n\
                procedure g; extern;\nprocedure p;\nbegin\n  with d do begin\n    asid := 3;\n    g;\n    \
                n := asid;\n  end;\nend;\n";
     let asm = compile_with("wo.pas", src, &["--pic"]).unwrap();
-    let j = asm.find("jsr\t(%a0)").unwrap();
-    assert!(asm[j..].contains("movea.l\t(-0x14,%a5),"), "{asm}");
-    assert!(!asm.contains("movem.l\t%a2"), "{asm}");
+    assert!(asm.contains("movea.l\t(-0x14,%a5),%a2"), "{asm}");
+}
+
+/// --pic: a cell loaded into an address register is kept there across
+/// statements and loaded again after a call (db run 5a's form B: get_token,
+/// get_a7 0x19906..0x19956).
+#[test]
+fn pic_cell_kept_until_a_call() {
+    let src = "module fb;\nvar (os_cmds_$data) d: record a, b: integer32; c: integer; end;\n\
+               procedure g; extern;\nprocedure p;\nbegin\n  d.a := 0;\n  d.b := 0;\n  g;\n  \
+               d.c := 1;\nend;\n";
+    let asm = compile_with("fb.pas", src, &["--pic"]).unwrap();
+    assert!(asm.contains("movea.l\t(-0x14,%a5),%a0\n\tclr.l\t(%a0)\n\tclr.l\t(4,%a0)"), "{asm}");
+    assert_eq!(asm.matches("movea.l\t(-0x14,%a5),%a0").count(), 2, "{asm}");
 }

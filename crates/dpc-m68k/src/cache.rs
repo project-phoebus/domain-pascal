@@ -244,6 +244,7 @@ pub fn store_cache(
     exit: &[Reg],
     volatile: &[usize],
     skip: &[usize],
+    pic: bool,
 ) -> Vec<usize> {
     let frame_escaped = out.iter().any(|i| {
         matches!(
@@ -279,17 +280,57 @@ pub fn store_cache(
     };
     let mut prev_transfer = false;
     let mut self_loads: Vec<usize> = Vec::new();
+    // A position-independent unit's cells held in address registers: a
+    // cell's value never changes, and the image keeps it in A0/A1 across
+    // statements until a call (Reported by ../source: db run 5a, get_a7
+    // 0x19906, 0x1992E, 0x19956; display_registers 0x19438, 0x19470;
+    // set_machine_id A1 from 0x1A394), where a kernel pointer is loaded
+    // again.  Address register -> the cell's offset below A5.
+    let mut cells: HashMap<RegNo, i32> = HashMap::new();
     for k in 0..out.len() {
         if skip.contains(&k) {
             continue;
         }
         if prev_transfer {
             st.clear();
+            cells.clear();
         }
         prev_transfer = matches!(
             out[k],
             Insn::Branch { cond: Cond::T, .. } | Insn::Jmp(_) | Insn::Rts | Insn::TableJump { .. }
         );
+        if pic {
+            match &out[k] {
+                Insn::Label(l) if sources.contains_key(l) => cells.clear(),
+                Insn::Jsr(_) | Insn::Bsr { .. } => cells.clear(),
+                Insn::Movea {
+                    size: Size::L,
+                    src: Ea::Disp(d, A5),
+                    dst,
+                } if *d < 0 => {
+                    if cells.get(dst) == Some(d)
+                        && !matches!(
+                            out.get(k + 1),
+                            Some(Insn::Branch { .. } | Insn::Scc { .. } | Insn::Dbf { .. })
+                        )
+                    {
+                        self_loads.push(k);
+                        rewritten = true;
+                        continue;
+                    }
+                    let (d, dst) = (*d, *dst);
+                    cells.retain(|_, o| *o != d);
+                    cells.insert(dst, d);
+                }
+                other => {
+                    for r in access(other).defs {
+                        if let Reg::A(a) = r {
+                            cells.remove(&a);
+                        }
+                    }
+                }
+            }
+        }
         if let Insn::Label(l) = out[k] {
             if let Some(src) = sources.get(&l) {
                 st.entries.retain(|e| !src.iter().any(|&s| s < e.at || s > k));
