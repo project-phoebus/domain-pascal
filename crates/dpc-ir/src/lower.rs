@@ -14086,6 +14086,35 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                             }
                         };
                     }
+                    // In a position-independent unit, a pointer value that
+                    // is a cell's contents (`addr` of an extern or of an
+                    // own static beyond A5+32767) passed by address: the
+                    // cell itself (Reported by ../source: db run 8,
+                    // log_subs `pea (-68,A5)`), no frame temporary.
+                    let cell = match &value {
+                        Expr::Load {
+                            addr: Addr::Static(o),
+                            ty,
+                        } if ty.pointer => Some(*o),
+                        Expr::AddrOf(Addr::Indirect { base, offset: 0 }) => match &**base {
+                            Expr::Load {
+                                addr: Addr::Static(o),
+                                ..
+                            } => Some(*o),
+                            _ => None,
+                        },
+                        _ => None,
+                    };
+                    if let Some(o) = cell {
+                        if p.pic && o < 0 {
+                            args.push(Arg::Address {
+                                addr: Addr::Static(o),
+                                slot,
+                                writable: false,
+                            });
+                            continue;
+                        }
+                    }
                     args.push(Arg::Temp {
                         value,
                         offset: 0,

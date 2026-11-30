@@ -5262,3 +5262,16 @@ fn pic_marith_after_call_with_cell_operand() {
     );
     assert!(m < v, "M$ARITH's cell allocated after vtop's (printed lowest first): {asm}");
 }
+
+/// --pic: `addr` of a cell-reached object passed by address passes the
+/// cell itself, which holds the address (db run 8, log_subs `pea
+/// (-68,A5)`), with no frame temporary.
+#[test]
+fn pic_addr_passed_as_its_cell() {
+    let src = "module ac;\nvar big: array[1..20000] of integer32;\n    ext: extern integer32;\n\
+               procedure use(in p: univ_ptr); extern;\nprocedure q;\nbegin\n  use(addr(big));\n  \
+               use(addr(ext));\nend;\n";
+    let asm = compile_with("ac.pas", src, &["--pic", "--size-class-layout"]).unwrap();
+    assert!(asm.contains("link.w\t%fp,#0"), "{asm}");
+    assert!(asm.contains("pea\t(-0x14,%a5)") && asm.contains("pea\t(-0x18,%a5)"), "{asm}");
+}
