@@ -197,18 +197,21 @@ fn relations_only(c: &IrCond) -> bool {
 /// a comparison or set test, nor an `and` of them) and whose right operand
 /// is simple tests the right one first (SR10.2 /com/siotf rcv_rec's `a or
 /// e or n or h or g or z` tested z, g, h, n, a, e); `or else` keeps its
-/// order.
-fn or_chain_ops<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
+/// order.  `left_to_right`: db's compiler, 8.7(127), tests a plain `or`
+/// chain in written order (Reported by ../source: db run 5a, `(op =
+/// 16#61FF) or (op = 16#4EB9) or (op = 16#6100)` left to right; siotf is
+/// v2050's).
+fn or_chain_ops<'a>(c: &'a IrCond, left_to_right: bool, out: &mut Vec<&'a IrCond>) {
     match c {
         IrCond::Or(a, b)
-            if !simple_relation(a) && !and_of_simple(a) && simple_relation(b) =>
+            if !left_to_right && !simple_relation(a) && !and_of_simple(a) && simple_relation(b) =>
         {
             out.push(b);
-            or_chain_ops(a, out);
+            or_chain_ops(a, left_to_right, out);
         }
         IrCond::Or(a, b) | IrCond::OrElse(a, b) => {
-            or_chain_ops(a, out);
-            or_chain_ops(b, out);
+            or_chain_ops(a, left_to_right, out);
+            or_chain_ops(b, left_to_right, out);
         }
         _ => out.push(c),
     }
@@ -13214,12 +13217,12 @@ impl Selector {
                     && (matches!(c, IrCond::OrElse(..)) || relations_only(c))
                     && {
                         let mut ops = Vec::new();
-                        or_chain_ops(c, &mut ops);
+                        or_chain_ops(c, self.rev_8_7_127, &mut ops);
                         ops[..ops.len() - 1].iter().any(|o| and_of_simple(o))
                     } =>
             {
                 let mut ops = Vec::new();
-                or_chain_ops(c, &mut ops);
+                or_chain_ops(c, self.rev_8_7_127, &mut ops);
                 let n = ops.len();
                 let t = if when { l } else { self.new_label() };
                 for op in &ops[..n - 1] {
@@ -13259,7 +13262,16 @@ impl Selector {
             {
                 // A compound of booleans only (computed as a value) keeps
                 // its written place (acl 0x90AA, the `or` first).
-                let (x, y) = if !simple_relation(a) && has_comparison(a) && simple_relation(b) {
+                // db's compiler, 8.7(127), keeps a plain `or` in written
+                // order (Reported by ../source: db run 5a, `(op = 16#61FF)
+                // or (op = 16#4EB9) or (op = 16#6100)` left to right;
+                // siotf's right-first chain is v2050's).
+                let in_order = self.rev_8_7_127 && matches!(c, IrCond::Or(..));
+                let (x, y) = if !in_order
+                    && !simple_relation(a)
+                    && has_comparison(a)
+                    && simple_relation(b)
+                {
                     (b.clone(), a.clone())
                 } else {
                     (a.clone(), b.clone())

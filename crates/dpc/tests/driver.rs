@@ -5158,3 +5158,24 @@ fn pic_marith_cells() {
     );
     assert!(!asm.contains("jsr\t(M$"), "{asm}");
 }
+
+/// A program's plain `or` chain: 8.7(127), db's compiler, tests it in
+/// written order (db run 5a); v2050 tests a simple right operand first
+/// (siotf rcv_rec).
+#[test]
+fn or_chain_order_by_revision() {
+    let src = "module or3;\nvar w: integer;\nprocedure p(op: integer);\nbegin\n  \
+               if (op = 16#61FF) or (op = 16#4EB9) or (op = 16#6100) then w := 1;\nend;\n";
+    let order = |opts: &[&str]| -> Vec<String> {
+        let asm = compile_with("or3.pas", src, opts).unwrap();
+        asm.lines().map(|l| l.trim()).filter(|l| l.starts_with("cmpi.w")).map(String::from).collect()
+    };
+    assert_eq!(
+        order(&["--program-forms", "--compiler-revision=8.7.127"]),
+        ["cmpi.w\t#0x61ff,%d0", "cmpi.w\t#0x4eb9,%d0", "cmpi.w\t#0x6100,%d0"]
+    );
+    assert_eq!(
+        order(&["--program-forms"]),
+        ["cmpi.w\t#0x6100,%d0", "cmpi.w\t#0x61ff,%d0", "cmpi.w\t#0x4eb9,%d0"]
+    );
+}
