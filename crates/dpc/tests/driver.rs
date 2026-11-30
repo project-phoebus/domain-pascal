@@ -5209,3 +5209,18 @@ fn pic_cell_kept_until_a_call() {
     assert!(asm.contains("movea.l\t(-0x14,%a5),%a0\n\tclr.l\t(%a0)\n\tclr.l\t(4,%a0)"), "{asm}");
     assert_eq!(asm.matches("movea.l\t(-0x14,%a5),%a0").count(), 2, "{asm}");
 }
+
+/// --pic: a cell loaded once per statement (db's get_a7 0x1992E `movea.l
+/// (-20,A5),A1; move.l (12936,A1),D0; add.l (A1),D0`), and kept into an
+/// `else` part from the test (display_registers 0x1949E `pea (92,A0)`).
+#[test]
+fn pic_cell_reused_in_statement_and_else() {
+    let src = "module cr;\nvar (os_cmds_$data) d: record a, b: integer32; f: boolean; end;\n\
+               var x: integer32;\nprocedure g(i: integer32); extern;\nprocedure p;\nbegin\n  \
+               x := d.a + d.b;\n  if d.f then g(d.a) else g(d.b);\nend;\n";
+    let asm = compile_with("cr.pas", src, &["--pic"]).unwrap();
+    let body = &asm[asm.find("P:").unwrap()..];
+    assert_eq!(body.matches("movea.l\t(-0x14,%a5),").count(), 1, "{asm}");
+    assert!(body.contains("add.l\t(4,%a0),%d0"), "{asm}");
+    assert!(body.contains("1:\n\tpea\t(4,%a0)"), "{asm}");
+}

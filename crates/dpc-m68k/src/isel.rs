@@ -9181,6 +9181,9 @@ pub struct Selector {
     held_statics: Vec<(i32, i32, Size, bool)>,
     /// The routine is a program's ([`Function::in_program`]).
     in_program: bool,
+    /// Under `--pic`: cells loaded into address registers, (offset below
+    /// A5, register, index in `out` after the load) ([`Self::pic_base`]).
+    pic_bases: Vec<(i32, RegNo, usize)>,
     /// [`Function::compiler_date`].
     compiler_date: Option<u32>,
     /// [`Function::compiler_revision`] is 8.7(127), db's compiler (link
@@ -9681,6 +9684,7 @@ impl Selector {
             webs: Vec::new(),
             held_statics: Vec::new(),
             in_program: false,
+            pic_bases: Vec::new(),
             compiler_date: None,
             rev_8_7_127: false,
             wide_word_sums: false,
@@ -18243,6 +18247,7 @@ impl Selector {
             in_program: _,
             compiler_date: _,
             rev_8_7_127: _,
+            pic_bases: _,
             wide_word_sums: _,
             redundant_zero_test: _,
             call_compare_scc: _,
@@ -30626,6 +30631,22 @@ impl Selector {
 
     /// Evaluate a pointer into a new address register, or give the
     /// register a by-value parameter was loaded into at entry.
+    /// The register a cell at `o` below A5 was loaded into earlier in this
+    /// statement, if no call, label or write of it came since
+    /// ([`Self::pic_bases`]).
+    fn pic_base(&self, o: i32) -> Option<RegNo> {
+        let &(_, a, at) = self
+            .pic_bases
+            .iter()
+            .rev()
+            .find(|(c, _, at)| *c == o && *at > self.stmt_start)?;
+        let ok = self.out[at..].iter().all(|i| {
+            !matches!(i, Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Label(_))
+                && !crate::regs::access(i).defs.contains(&Reg::A(a))
+        });
+        ok.then_some(a)
+    }
+
     fn eval_a(&mut self, e: &Expr) -> Res<RegNo> {
         if let Expr::Load {
             addr: Addr::Frame(o),
@@ -30676,6 +30697,18 @@ impl Selector {
                 self.fresh.push((Reg::A(a), self.stmt_start, self.span));
                 Ok(a)
             }
+            // A position-independent unit's cell loaded already in this
+            // statement, with no call, label or write of its register since:
+            // that register (Reported by ../source: db's get_a7 0x1992E
+            // `movea.l (-20,A5),A1; move.l (12936,A1),D0; add.l (A1),D0`).
+            Expr::Load {
+                addr: Addr::Static(o),
+                ty: Scalar {
+                    width: Width::Long, ..
+                },
+            } if self.pic && *o < 0 && self.pic_base(*o).is_some() => {
+                Ok(self.pic_base(*o).unwrap())
+            }
             Expr::Load {
                 addr,
                 ty: Scalar {
@@ -30683,6 +30716,18 @@ impl Selector {
                 },
             } => {
                 let ea = self.ea_of(addr)?;
+                if let (true, Addr::Static(o)) = (self.pic, addr) {
+                    if *o < 0 {
+                        let a = self.alloc_a()?;
+                        self.out.push(Insn::Movea {
+                            size: Size::L,
+                            src: ea,
+                            dst: a,
+                        });
+                        self.pic_bases.push((*o, a, self.out.len()));
+                        return Ok(a);
+                    }
+                }
                 // TODO(codegen): the allocator lets a pointer chain reuse a
                 // dying base (`movea.l (d,A0),A0`); when the original did is
                 // not known (codegen-patterns 12.4 R2: 35 such loads into

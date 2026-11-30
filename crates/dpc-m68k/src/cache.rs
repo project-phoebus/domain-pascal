@@ -287,13 +287,23 @@ pub fn store_cache(
     // set_machine_id A1 from 0x1A394), where a kernel pointer is loaded
     // again.  Address register -> the cell's offset below A5.
     let mut cells: HashMap<RegNo, i32> = HashMap::new();
+    // The cells held where each forward branch leaves, by its target: a
+    // label keeps what every path into it agrees on (db's display_registers
+    // 0x1949E, `pea (92,A0)` in the `else` part from the test's A0).
+    let mut cell_snaps: HashMap<u32, HashMap<RegNo, i32>> = HashMap::new();
+    let meet = |a: &HashMap<RegNo, i32>, b: &HashMap<RegNo, i32>| -> HashMap<RegNo, i32> {
+        a.iter().filter(|(r, o)| b.get(r) == Some(o)).map(|(r, o)| (*r, *o)).collect()
+    };
     for k in 0..out.len() {
         if skip.contains(&k) {
             continue;
         }
+        let fallthrough = !prev_transfer;
         if prev_transfer {
             st.clear();
-            cells.clear();
+            if !matches!(out[k], Insn::Label(_)) {
+                cells.clear();
+            }
         }
         prev_transfer = matches!(
             out[k],
@@ -301,7 +311,35 @@ pub fn store_cache(
         );
         if pic {
             match &out[k] {
-                Insn::Label(l) if sources.contains_key(l) => cells.clear(),
+                Insn::Label(l) => {
+                    let forward = sources.get(l).is_none_or(|src| src.iter().all(|&b| b < k));
+                    let snap = cell_snaps.remove(l);
+                    cells = match (forward, fallthrough, snap) {
+                        (false, ..) => HashMap::new(),
+                        (true, true, Some(sn)) => meet(&cells, &sn),
+                        (true, true, None) => cells,
+                        (true, false, Some(sn)) => sn,
+                        (true, false, None) => HashMap::new(),
+                    };
+                }
+                Insn::Branch { label, .. } | Insn::DbfFwd { label, .. } => {
+                    let sn = match cell_snaps.get(label) {
+                        Some(prev) => meet(prev, &cells),
+                        None => cells.clone(),
+                    };
+                    cell_snaps.insert(*label, sn);
+                }
+                // A `case` table's targets: nothing known there.
+                Insn::TableJump { targets, .. } => {
+                    for t in targets {
+                        cell_snaps.insert(*t, HashMap::new());
+                    }
+                    cells.clear();
+                }
+                Insn::TableEntry { target, .. } => {
+                    cell_snaps.insert(*target, HashMap::new());
+                }
+                Insn::Jmp(_) | Insn::Rts => cells.clear(),
                 Insn::Jsr(_) | Insn::Bsr { .. } => cells.clear(),
                 Insn::Movea {
                     size: Size::L,
