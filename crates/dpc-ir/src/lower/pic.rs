@@ -110,6 +110,9 @@ struct Walk<'p> {
     /// The labels of the routine being walked (a `goto` to another is
     /// non-local).
     labels: Vec<String>,
+    /// The selector's run-time calls of the statement being walked not
+    /// placed yet (`Program::pic_runtime_calls`), in emission order.
+    pending: Vec<String>,
     /// The data and code sections of the routine being walked.
     data: String,
     code: String,
@@ -152,6 +155,7 @@ pub fn region(p: &Program) -> Regions {
         regions: Regions::default(),
         calls: Vec::new(),
         labels: Vec::new(),
+        pending: Vec::new(),
         data: p.data_section.clone(),
         code: String::new(),
         through: std::collections::HashSet::new(),
@@ -266,12 +270,26 @@ pub fn region(p: &Program) -> Regions {
 
 fn stmt(w: &mut Walk, s: &SStmt) {
     // The selector's run-time calls at this statement, from a first compile
-    // (`Program::pic_runtime_calls`): pass-B cells at their first call.
-    for (span, name) in &w.p.pic_runtime_calls {
-        if *span == s.span {
-            w.call_of(name.clone());
-        }
+    // (`Program::pic_runtime_calls`): pass-B cells at their first call,
+    // each at its 32-bit `*`, `div` or `mod` after the operands (`expr`;
+    // db's unwind_rfc 0x48DC6: mmu_$vtop's cell, then M$MIU$LLW's), the
+    // rest at the statement's end.
+    let mine: Vec<String> = w
+        .p
+        .pic_runtime_calls
+        .iter()
+        .filter(|(span, _)| *span == s.span)
+        .map(|(_, n)| n.clone())
+        .collect();
+    let outer = std::mem::replace(&mut w.pending, mine);
+    stmt_inner(w, s);
+    for n in std::mem::take(&mut w.pending) {
+        w.call_of(n);
     }
+    w.pending = outer;
+}
+
+fn stmt_inner(w: &mut Walk, s: &SStmt) {
     match &s.kind {
         // A non-local `goto` calls the run time's pas_$nlg2 through its
         // pass-B cell (Reported by ../source: db run 6, pbu 0x42758, disk
@@ -446,9 +464,17 @@ fn expr(w: &mut Walk, x: &SExpr) {
             expr(w, index);
         }
         ExprKind::Unary { operand, .. } => expr(w, operand),
-        ExprKind::Binary { lhs, rhs, .. } => {
+        ExprKind::Binary { op, lhs, rhs } => {
             expr(w, lhs);
             expr(w, rhs);
+            // An M$ARITH call of the selector's, after its operands.
+            if matches!(op, dpc_syntax::ast::BinOp::Mul | dpc_syntax::ast::BinOp::Div | dpc_syntax::ast::BinOp::Mod)
+                && w.p.types.size(x.ty) == 4
+                && !w.pending.is_empty()
+            {
+                let n = w.pending.remove(0);
+                w.call_of(n);
+            }
         }
         ExprKind::SetCons(items) => {
             for (a, b) in items {

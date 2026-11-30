@@ -23864,13 +23864,20 @@ impl Selector {
         let bv = self.eval(b)?;
         self.marith_depth -= 1;
         let (a_code, b_code) = (mid > start, self.out.len() > mid);
+        // `b`'s code only loads its address register (a cell under --pic):
+        // no computation of its own ([`Self::marith`]'s pad, db's
+        // unwind_rfc 0x48DC6).
+        let b_addr_only = b_code
+            && self.out[mid..]
+                .iter()
+                .all(|i| matches!(i, Insn::Movea { size: Size::L, .. }));
         // Best effort (bead domain-pascal-5kgg) where neither operand
         // calls: both values are in registers or operands of their own
         // (a call's D0 could be overwritten by the other operand).
         let calls = self.out[start..]
             .iter()
             .any(|i| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. }));
-        if a_code && b_code {
+        if a_code && b_code && !b_addr_only {
             const BOTH: &str =
                 "an M$ARITH call with both operands computed (evaluation order not settled) is";
             // Best effort with calls too (`a`, then `b`, then the pushes):
@@ -23936,7 +23943,13 @@ impl Selector {
                 // addq.w #8,SP; addq.l #5,D0; subq.l #2,SP; move.w
                 // #10,-(SP); move.l D0,-(SP); jsr M$DIU$LLW` (Reported by
                 // ../source, evidence/com/lvolfs/lvolfs.codegen.md).
-                let pad_after = calls && !b_code && is_d0(&av);
+                // ... and a second operand whose code only loads its
+                // address register (a cell under --pic), that code before
+                // the pad: db's unwind_rfc 0x48DC6 `jsr <mmu_$vtop>; addq.w
+                // #8,SP; movea.l (-72,A5),A1; subq.l #2,SP; move.w
+                // (12944,A1),-(SP); move.l D0,-(SP); jsr <M$MIU$LLW>`
+                // (Reported by ../source).
+                let pad_after = calls && (!b_code || b_addr_only) && is_d0(&av);
                 if !pad_after {
                     if calls && !self.call_mode().save {
                         return Err(unsupported(self.span, PAD));

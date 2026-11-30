@@ -5239,3 +5239,26 @@ fn pic_nonlocal_goto() {
     assert!(asm.contains(".long\tPAS_$NLG2\t| cell"), "{asm}");
     assert!(!asm.contains("jsr\t(PAS_$NLG2"), "{asm}");
 }
+
+/// --pic: a call's result times a word reached through a cell: the cell
+/// loaded, then the pad, the word, the result, M$ARITH's call (db's
+/// unwind_rfc 0x48DC6); its cell after the called function's in pass B.
+#[test]
+fn pic_marith_after_call_with_cell_operand() {
+    let src = "module ur;\nvar (os_cmds_$data) d: record page_size: 0..32767; end;\nvar pa: integer32;\n\
+               function vtop(va: integer32): integer32; extern;\nprocedure p(va: integer32);\nbegin\n  \
+               pa := vtop(va) * d.page_size;\nend;\n";
+    let (code, asm, err) = compile_default("ur.pas", src, &["--pic"]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.unwrap();
+    assert!(
+        asm.contains("addq.w\t#4,%sp\n\tmovea.l\t(-0x14,%a5),%a0\n\tsubq.l\t#2,%sp\n\tmove.w\t(%a0),-(%sp)\n\tmove.l\t%d0,-(%sp)"),
+        "{asm}"
+    );
+    let cells: Vec<&str> = asm.lines().map(|l| l.trim()).filter(|l| l.ends_with("| cell")).collect();
+    let (m, v) = (
+        cells.iter().position(|c| c.contains("M$MI")).unwrap(),
+        cells.iter().position(|c| c.contains("VTOP")).unwrap(),
+    );
+    assert!(m < v, "M$ARITH's cell allocated after vtop's (printed lowest first): {asm}");
+}
