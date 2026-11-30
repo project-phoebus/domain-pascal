@@ -5708,7 +5708,8 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       absolute or indexed operand anywhere in the sau2 or sau5 image, a
       scan of every `mul<s>.w <ea>,Dn`), an enclosing routine's by-value
       parameter; a word or longword product of an unsigned word by such
-      a constant.  Golden `nested/uplevel_index_mul`, exec test
+      a constant (a `.l` index of one: best effort `mulu.w`, the sign
+      rule's mnemonic; db's get_sym 0xB74C, 8.8b).  Golden `nested/uplevel_index_mul`, exec test
       `uplevel_index_mul`.  Refused (not
       settled): other computed values (`i + 1`, a mask; the masks above
       have the constant first, scheduled with the mask's own `moveq`;
@@ -13019,6 +13020,47 @@ program-form modules; `Function::wide_word_sums`; exec test
 `wide_word_sums`).  ../source counts 44
 signed and 23 unsigned sites and 34 word forms left (25 in /etc/chuvol),
 not all explained.
+
+### 8.8b 8.7(127) forms of db's amap (Reported by ../source, db run 11)
+
+Under `--compiler-revision=8.7.127` (SR10.2 /com/db, all its units),
+from evidence/com/db/amap.codegen.md:
+
+- `max`/`min` of a word sum or difference compare at the word's width
+  (the kernel widens it to 32 bits, 10.1), the other operand held in a
+  register, a constant or a variable alike (amap_find_addr 0xB47E..0xB49A
+  `subq.w #5,D4; move.w D4,D0; moveq #1,D4; cmp.w D4,D0; bge.s; move.w
+  D4,D0`; `addq.w #5,D3; move.w D3,D4; move.w (100,A5),D5; cmp.w D5,D4;
+  ble.s; move.w D5,D4`).  `dpc-ir` `min_max`, `isel.rs` `min_max`.
+- A sum or difference of two signed word values as the index of an array
+  of 1-byte (power-of-two) elements: each widened, `add.l`, a `.l` index
+  (get_name 0xA224..0xA230 `move.w (102,A5),D3; move.w D2,D4; ext.l D3;
+  ext.l D4; add.l D4,D3; move.b (-0x30,A1,D3.l),D0`, `map[index, name_col
+  + i - 1]`).  Other computed longword indices are narrowed as the
+  kernel's (disasm_d_mc68020 bit_stream_ptr 0x42A66 `add.w D0,D0; lea
+  (0,A5,D0.w),A0`).  Where the image strength-reduces the loop (dbcmds
+  0xBAB6..0xBAD4) the sum is not seen.  `dpc-ir` `addr_of`.
+- `chr(ord(c) ± k)` in the byte, as the 1987 compilers' (upcase 0x9F64
+  `subi.b #32,D3`); a char's ordinal used as a longword zero-extended to
+  it at once (parse_hex 0x9E7A..0x9E80 `clr.l D5; ...; move.b D4,D5;
+  subi.l #48,D5`).  `dpc-ir` `Builtin::Chr`, `isel.rs` `widen`.
+
+Not keyed (no kernel site): a signed word variable with a constant part
+as a `.l` index (an array whose bounds times the element size do not fit
+in 16 bits, the word zero-extended, 5.2 "The index's constant part")
+scaled by a constant done with a multiply calls `M$MIU$LLW`, the size
+argument 1 and the word argument 2 (amap_find_addr 0xB4AE..0xB4C2
+`subq.l #2,SP; move.w D6,-(SP); pea ($2E).w; jsr <M$MIU$LLW>; addq.w
+#8,SP; lea (0,A1,D0.l),A2` for `map[i + 1, c]`, in the loop's preheader;
+`isel.rs` `scaled_index`).
+
+Not modelled: a word expression passed by address to a 4-byte `univ`
+integer parameter takes a word temporary in amap_$find_name (0xB186
+`addq.w #1,D0; move.w D0,(-220,A6)`, `len + 1`) but a longword one in
+os_cmds1 print_num_int (0x1A782 `subq.l #1,D1; move.l D1,(-164,A6)`) and
+dst (packed fields, products): not settled.  get_sym's `mulu.w` for a
+signed `in` parameter's word held from a comparison (0xB74C) against
+the kernel's `muls.w` (5.2, 20 of 20).
 
 ### 8.9 Real arithmetic (no kernel site; single precision from the SR10.2 /com programs, bead domain-pascal-m1i5; the rest best effort, bead domain-pascal-338r)
 

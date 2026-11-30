@@ -23530,6 +23530,22 @@ impl Selector {
                     "`min(x, 0)` (not seen, codegen-patterns 10.1) is",
                 ))
             }
+            // Rev 8.7(127): `b` held in a register, a constant or a
+            // variable in memory alike (SR10.2 /com/db amap_find_addr
+            // 0xB484..0xB48A `moveq #1,D4; cmp.w D4,D0; bge.s; move.w
+            // D4,D0` for `max(mid - 5, 1)`, 0xB490..0xB498 `move.w
+            // (100,A5),D5; cmp.w D5,D4; ble.s; move.w D5,D4` for `min(mid +
+            // 5, nlines)`; Reported by ../source).
+            Expr::Const { value, .. } if self.rev_8_7_127 => {
+                let r = self.alloc_d()?;
+                self.const_into(imm(*value, w), w, r);
+                self.out.push(Insn::Cmp {
+                    size,
+                    src: Ea::Reg(Reg::D(r)),
+                    dst: d,
+                });
+                (Val::Reg(Reg::D(r)), keep)
+            }
             Expr::Const { value, .. } => {
                 let c = imm(*value, w);
                 self.out.push(Insn::Cmpi {
@@ -23540,7 +23556,11 @@ impl Selector {
                 (Val::Imm(c), keep)
             }
             _ => {
-                let v = self.eval(b)?;
+                let mut v = self.eval(b)?;
+                if self.rev_8_7_127 && matches!(v, Val::Mem(_)) {
+                    let r = self.in_tmp(v, w)?;
+                    v = Val::Reg(Reg::D(r));
+                }
                 let src = Self::ea_val(&v);
                 if matches!(src, Ea::Reg(Reg::A(_)) | Ea::Imm(_)) {
                     return Err(unsupported(
@@ -24647,6 +24667,18 @@ impl Selector {
     /// The widening of [`Self::convert`].
     fn widen(&mut self, value: &Expr, ty: Scalar) -> Res<Val> {
         let from = value.ty();
+        // Rev 8.7(127): a char's ordinal used as a longword is the byte
+        // zero-extended to the longword at once, not through the word
+        // (SR10.2 /com/db parse_hex 0x9E7A..0x9E80 `clr.l D5; ...; move.b
+        // D4,D5; subi.l #48,D5` for `v * 16 + (ord(c) - ord('0'))`, `v` a
+        // `linteger`; Reported by ../source).
+        if let (true, Width::Word, Width::Long, Expr::Convert { value: inner, .. }) =
+            (self.rev_8_7_127, from.width, ty.width, value)
+        {
+            if inner.ty().width == Width::Byte && inner.ty().sign == Sign::Unsigned {
+                return self.widen(inner, Scalar::unsigned(Width::Long));
+            }
+        }
         let unsigned = from.sign == Sign::Unsigned;
         match (from.width, ty.width) {
             // `abs` of a word widened: zero-extended into a new register,
@@ -30078,6 +30110,38 @@ impl Selector {
         ) {
             return self.wide_mul_index(&xw, scale as i64, between);
         }
+        if let (Width::Long, true, false, Expr::Convert { value, ty: cty, .. }) = (
+            w,
+            by_mul_insn(scale as i64),
+            self.cpu.long_mul_div(),
+            index,
+        ) {
+            if cty.sign == Sign::Unsigned
+                && value.ty().width == Width::Word
+                && value.ty().sign == Sign::Signed
+            {
+                // A signed word variable with a constant part, zero-extended
+                // into a `.l` index (`dpc-ir`: an array whose bounds times
+                // the element size do not fit in 16 bits), scaled by a
+                // constant done with a multiply: `M$MIU$LLW`, the size
+                // argument 1 and the word argument 2 (Reported by
+                // ../source: SR10.2 /com/db amap_find_addr 0xB4AE..0xB4C2
+                // `subq.l #2,SP; move.w D6,-(SP); pea ($2E).w; jsr
+                // <M$MIU$LLW>; addq.w #8,SP; lea (0,A1,D0.l),A2` for
+                // `map[i + 1, c]`, 46-byte lines, the `+ 1` in the
+                // displacement; that call is in the loop's preheader,
+                // so the order of the base's load is not seen).  The
+                // kernel has no such index (codegen-patterns 5.2).
+                let name = self.marith_name("MI", false, "LLW")?;
+                let a = Expr::Const {
+                    value: scale as i64,
+                    ty: Scalar::unsigned(Width::Long),
+                };
+                self.marith(name, &a, value)?;
+                between(self)?;
+                return Ok(self.marith_reg);
+            }
+        }
         let mut v = self.eval(index)?;
         if let (
             Val::Mem(_),
@@ -30127,14 +30191,22 @@ impl Selector {
         let signed = x.ty().is_signed();
         if c < 128 && const_first(x) {
             if !signed {
-                return Err(unsupported(
+                // Best effort (not byte-identical): `mulu.w`, the sign
+                // rule's mnemonic for an unsigned word (codegen-patterns
+                // 5.2).  The one `.l` product with the constant first
+                // seen as `mulu.w`, SR10.2 /com/db amap_$get_sym 0xB746..
+                // 0xB74C `moveq #46,D1; ...; mulu.w D0,D1` (Reported by
+                // ../source), is of a signed `in` parameter's word held
+                // from a comparison, not of an unsigned one.
+                best_effort(
                     self.span,
                     format!(
                         "a `.l` index of a `0..65535` variable scaled by {c} (`moveq #{c},Dn; \
                          mulu.w x,Dn`: the 20 such `.l` products of the image are `muls.w` of \
                          signed words; codegen-patterns 5.2) is"
                     ),
-                ));
+                )?;
+                return self.mul_const_first(x, c, false, between);
             }
             return self.mul_const_first(x, c, true, between);
         }

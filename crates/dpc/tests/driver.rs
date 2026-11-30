@@ -5107,6 +5107,39 @@ fn forms_of_8_7_127() {
     assert!(k.contains("btst\t#15,") && k.contains("lsr.l\t#8,%d0\n\tlsr.l\t#8,%d0\n\tlsr.l\t#6,%d0"), "{k}");
 }
 
+/// db run 11 (amap, 8.7(127)): a signed word with a constant part as a
+/// `.l` index scaled by 46 through `M$MIU$LLW` (the size argument 1, the
+/// word argument 2); a sum of two words as an index in 32 bits; `max`/`min`
+/// of a word difference at the word's width with the constant in a
+/// register; `chr(ord(c) - 32)` in the byte; a char's ordinal used as a
+/// longword `clr.l; move.b`.  The kernel's forms without the revision.
+#[test]
+fn amap_forms_of_8_7_127() {
+    let src = "module am;\ntype line = array[1..46] of char;\n\
+               var map: array[1..20000] of line; col, nlines: integer; v: integer32;\n\
+               procedure p(var c: char); extern;\n\
+               procedure f(lo, hi: integer; var c: char);\nvar i: integer;\nbegin\n  \
+               for i := lo to hi do\n    if i < hi then p(map[i + 1, col]);\n  \
+               c := map[lo, col + hi - 1];\n  \
+               lo := max(hi - 5, 1);\n  hi := min(hi + 5, nlines);\n  \
+               c := chr(ord(c) - 32);\n  v := v * 16 + (ord(c) - ord('0'));\nend;\n";
+    let (_, asm, e) = compile_default("am.pas", src, &["--compiler-revision=8.7.127"]);
+    let asm = asm.unwrap_or_else(|| panic!("{e}"));
+    assert!(
+        asm.contains("pea\t(0x2e).w\n\tjsr\t(M$MIU$LLW).l\n\taddq.w\t#8,%sp"),
+        "{asm}"
+    );
+    assert!(asm.contains("ext.l") && asm.contains("add.l") && asm.contains("%d0.l),(%a2)"), "{asm}");
+    assert!(asm.contains("subq.w\t#5,") && asm.contains("addq.w\t#5,"), "{asm}");
+    assert!(!asm.contains("cmpi.w\t#1,") && !asm.contains("cmpi.l\t#1,"), "{asm}");
+    assert!(asm.contains("subi.b\t#0x20,"), "{asm}");
+    assert!(asm.contains("clr.l"), "{asm}");
+    let (_, k, e) = compile_default("am.pas", src, &[]);
+    let k = k.unwrap_or_else(|| panic!("{e}"));
+    assert!(k.contains("jsr\t(M$MIU$LLW).l"), "{k}");
+    assert!(k.contains("cmpi.l\t#1,") && k.contains("subi.w\t#0x20,"), "{k}");
+}
+
 /// --pic: the run time's routines through pass-B cells in call order and
 /// the standard file through a pass-A cell (db's rw.pas: pas_$output
 /// A5-20, pas_$write -24, pas_$writeln -28, then pgm_$exit); a named

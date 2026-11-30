@@ -11509,7 +11509,11 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
             // FIX_ONAME, pas 7.3808, `move.b (-1,A0,D0.w),D3; subi.b #32,D3`
             // and `moveq #32,D1; add.b (-1,A0,D0.w),D1`; bind_sr9.7 binder.pas
             // namechk, pas 7.3234, `moveq #32,D4; sub.b D4,(-1,A0,D1.w)`).
-            if p.compiler_date.is_some_and(|d| d < 19880101) {
+            // Rev 8.7(127) too: SR10.2 /com/db upcase 0x9F64 `subi.b
+            // #32,D3` for `c := chr(ord(c) - 32)` (Reported by ../source).
+            if p.compiler_date.is_some_and(|d| d < 19880101)
+                || p.compiler_revision.as_deref() == Some("8.7.127")
+            {
                 if let Expr::Binary { op: op @ (IrBinOp::Add | IrBinOp::Sub), lhs, rhs, .. } = &v {
                     let byte = |x: &Expr| match x {
                         Expr::Convert { value, .. } if value.ty().width == Width::Byte => {
@@ -11785,8 +11789,16 @@ fn min_max(p: &Program, e: &SExpr, b: Builtin, x: &SExpr, y: &SExpr) -> Res<Expr
         matches!(v, Expr::Binary { op: IrBinOp::Add | IrBinOp::Sub | IrBinOp::Mul, ty, .. }
             if ty.width == Width::Word)
     };
+    // Rev 8.7(127) compares a word difference or sum at the word's width:
+    // SR10.2 /com/db amap_find_addr 0xB47E..0xB49A `move.w D3,D4; subq.w
+    // #5,D4; move.w D4,D0; moveq #1,D4; cmp.w D4,D0; bge` for `max(mid -
+    // 5, 1)`, `addq.w #5,D3; ...; cmp.w D5,D4; ble` for `min(mid + 5,
+    // nlines)` (Reported by ../source).
+    let word_sums_wide = p.compiler_revision.as_deref() != Some("8.7.127");
     let long = vals.iter().any(|v| {
-        v.ty().width == Width::Long || word_arith(v) || (!unsigned && v.ty().sign == Sign::Unsigned)
+        v.ty().width == Width::Long
+            || (word_sums_wide && word_arith(v))
+            || (!unsigned && v.ty().sign == Sign::Unsigned)
     });
     let cty = Scalar::integer(
         if long { Width::Long } else { Width::Word },
@@ -12945,6 +12957,37 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                     ix = convert(ix, Scalar::unsigned(Width::Word));
                 }
             }
+            // Rev 8.7(127): a sum or difference of two signed word values
+            // as an index is computed in 32 bits, each widened, and used
+            // as a `.l` index: SR10.2 /com/db get_name 0xA224..0xA230
+            // `move.w (102,A5),D3; move.w D2,D4; ext.l D3; ext.l D4; add.l
+            // D4,D3; move.b (-0x30,A1,D3.l),D0` for `map[index, name_col +
+            // i - 1]`, the `- 1` in the displacement (Reported by
+            // ../source; one site, an element size of 1: larger ones are
+            // left to the word rule).
+            let mut widened_127 = false;
+            if p.compiler_revision.as_deref() == Some("8.7.127") && (*elem_size).is_power_of_two() {
+                if let Expr::Binary {
+                    op: op @ (IrBinOp::Add | IrBinOp::Sub),
+                    lhs,
+                    rhs,
+                    ty,
+                } = &ix
+                {
+                    let sw = Scalar::signed(Width::Word);
+                    let runtime = |x: &Expr| x.ty() == sw && !matches!(x, Expr::Const { .. });
+                    if *ty == sw && runtime(lhs) && runtime(rhs) {
+                        let long = Scalar::signed(Width::Long);
+                        ix = Expr::Binary {
+                            op: *op,
+                            lhs: Box::new(convert((**lhs).clone(), long)),
+                            rhs: Box::new(convert((**rhs).clone(), long)),
+                            ty: long,
+                        };
+                        widened_127 = true;
+                    }
+                }
+            }
             if ix.ty().width == Width::Word {
                 // A word index is scaled at the word's width and used as
                 // `(d,An,Dn.w)`, which sign-extends it (MC68000 brief
@@ -13014,7 +13057,12 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                 // (`and.w`, then `muls.w D3,D5` and `.l`), is not this
                 // form.
                 let sign = ix.ty().sign;
-                if ix.ty().width == Width::Long {
+                // Not the sum of words rev 8.7(127) widens (above); its
+                // other computed longword indices are narrowed as the
+                // kernel's (SR10.2 /com/db disasm_d_mc68020
+                // bit_stream_ptr 0x42A66 `add.w D0,D0; lea (0,A5,D0.w),A0`
+                // for `buf.w[(pc - start) div 2]`).
+                if ix.ty().width == Width::Long && !widened_127 {
                     // Computed at the word's width where that gives the
                     // same low word ([`narrow`]): AST_$TOUCH_AREA SAU4
                     // 0xF803D0C `add.w D6,D4` for `ast_pmaps[seg_index,
