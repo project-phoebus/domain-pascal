@@ -5224,3 +5224,18 @@ fn pic_cell_reused_in_statement_and_else() {
     assert!(body.contains("add.l\t(4,%a0),%d0"), "{asm}");
     assert!(body.contains("1:\n\tpea\t(4,%a0)"), "{asm}");
 }
+
+/// --pic: a non-local `goto` pushes its label PC relative and calls
+/// pas_$nlg2 through a pass-B cell (db run 6: pbu 0x42758, disk 0x25ECC
+/// `pea (label,PC); ...; movea.l (-n,A5),A0; jsr (A0)`).
+#[test]
+fn pic_nonlocal_goto() {
+    let src = "module nl;\nprocedure p;\nlabel 9;\n  procedure q;\n  begin\n    goto 9;\n  end;\n\
+               begin\n  q;\n9:\nend;\n";
+    let (code, asm, err) = compile_default("nl.pas", src, &["--pic"]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.unwrap();
+    assert!(asm.contains("pea\t(.Lnlg.P.0,%pc)"), "{asm}");
+    assert!(asm.contains(".long\tPAS_$NLG2\t| cell"), "{asm}");
+    assert!(!asm.contains("jsr\t(PAS_$NLG2"), "{asm}");
+}

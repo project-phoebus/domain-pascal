@@ -20093,6 +20093,12 @@ impl Selector {
                 // `pea (d,PC)` in compiled code).  The emitter places the
                 // cell and resolves the label (`emit.rs`, `Pool::place`).
                 Addr::Const(c) => self.out.push(Insn::Pea(Ea::Pool(c.clone()))),
+                // A position-independent unit's non-local `goto` target:
+                // PC relative (db's pbu 0x42758, disk 0x25ECC `pea
+                // (label,PC)`).
+                Addr::Symbol { name, offset: 0 } if self.pic && name.starts_with(".Lnlg.") => {
+                    self.out.push(Insn::Pea(Ea::PcSym(name.clone())))
+                }
                 Addr::Symbol { name, offset: 0 } => self.out.push(Insn::Move {
                     size: Size::L,
                     src: Ea::ImmSym(name.clone()),

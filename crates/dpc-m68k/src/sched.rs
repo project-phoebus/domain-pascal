@@ -144,7 +144,9 @@ fn loc(ea: &Ea, size: Size) -> Option<Loc> {
         }
         Ea::AbsL(s, o) => Loc::Abs(s.clone(), *o, *o + n),
         Ea::AbsW(v) => Loc::Abs(String::new(), *v, *v + n),
-        Ea::Pool(_) | Ea::PoolLabel(_) | Ea::PoolEnd(_) | Ea::PoolLabelOff(..) => Loc::Const,
+        Ea::Pool(_) | Ea::PoolLabel(_) | Ea::PoolEnd(_) | Ea::PoolLabelOff(..) | Ea::PcSym(_) => {
+            Loc::Const
+        }
     })
 }
 
@@ -1263,7 +1265,7 @@ mod tests {
                 }
                 Ea::AbsL(_, o) => 0x3000 + *o as u32,
                 Ea::AbsW(v) => *v as u32,
-                Ea::Pool(_) | Ea::PoolLabel(_) | Ea::PoolEnd(_) | Ea::PoolLabelOff(..) => 0x5000,
+                Ea::Pool(_) | Ea::PoolLabel(_) | Ea::PoolEnd(_) | Ea::PoolLabelOff(..) | Ea::PcSym(_) => 0x5000,
                 _ => unreachable!("not memory: {ea:?}"),
             }
         }

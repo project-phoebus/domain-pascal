@@ -221,6 +221,10 @@ pub enum Ea {
     PoolEnd(dpc_ir::PoolConst),
     /// `(L+n,PC)`: a placed cell's label plus `n` bytes.
     PoolLabelOff(u32, i32),
+    /// `(sym,%pc)`: a code label PC relative, a position-independent
+    /// unit's non-local `goto` target (db's pbu 0x42758, disk 0x25ECC
+    /// `pea (label,PC)`).
+    PcSym(String),
     /// `#n`: an immediate.  The selector gives the number as the
     /// instruction size reads it: a byte immediate is 0..=255, so that gas
     /// writes the extension word the way the original did (`move.b
@@ -245,7 +249,8 @@ impl Ea {
             | Ea::Pool(_)
             | Ea::PoolLabel(_)
             | Ea::PoolEnd(_)
-            | Ea::PoolLabelOff(..) => 2,
+            | Ea::PoolLabelOff(..)
+            | Ea::PcSym(_) => 2,
             // The brief format with scale bits, or the full format with a
             // word base displacement (gas picks the brief one whenever the
             // displacement fits a byte, as the image's encodings have it:
@@ -317,6 +322,7 @@ impl fmt::Display for Ea {
                 c.bytes.len()
             ),
             Ea::PoolLabelOff(n, off) => write!(f, "({}+{off},%pc)", pool_label(*n)),
+            Ea::PcSym(s) => write!(f, "({s},%pc)"),
         }
     }
 }

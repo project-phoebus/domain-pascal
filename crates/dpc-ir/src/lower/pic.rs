@@ -107,6 +107,9 @@ struct Walk<'p> {
     /// Per data section, the routines called through cells in first-call
     /// order (pass B).
     calls: Vec<(String, Vec<String>)>,
+    /// The labels of the routine being walked (a `goto` to another is
+    /// non-local).
+    labels: Vec<String>,
     /// The data and code sections of the routine being walked.
     data: String,
     code: String,
@@ -148,6 +151,7 @@ pub fn region(p: &Program) -> Regions {
         p,
         regions: Regions::default(),
         calls: Vec::new(),
+        labels: Vec::new(),
         data: p.data_section.clone(),
         code: String::new(),
         through: std::collections::HashSet::new(),
@@ -209,9 +213,11 @@ pub fn region(p: &Program) -> Regions {
         w.data = rt.data_section.clone();
         w.code = rt.code_section.clone();
         if let Some(b) = &rt.body {
+            let ol = std::mem::replace(&mut w.labels, super::routine_labels(&b.stmts).unwrap_or_default());
             for s in &b.stmts {
                 stmt(w, s);
             }
+            w.labels = ol;
         }
         w.data = od;
         w.code = oc;
@@ -233,6 +239,7 @@ pub fn region(p: &Program) -> Regions {
         w.data = p.routine(m).data_section.clone();
         w.code = p.routine(m).code_section.clone();
         if let Some(b) = &p.routine(m).body {
+            w.labels = super::routine_labels(&b.stmts).unwrap_or_default();
             for s in &b.stmts {
                 stmt(&mut w, s);
             }
@@ -266,6 +273,12 @@ fn stmt(w: &mut Walk, s: &SStmt) {
         }
     }
     match &s.kind {
+        // A non-local `goto` calls the run time's pas_$nlg2 through its
+        // pass-B cell (Reported by ../source: db run 6, pbu 0x42758, disk
+        // 0x25ECC; a missing cell shifted every later one).
+        StmtKind::Goto(name) if !w.labels.iter().any(|l| l == name) => {
+            w.call_of("PAS_$NLG2".to_string());
+        }
         StmtKind::Empty | StmtKind::Goto(_) | StmtKind::Exit | StmtKind::Next | StmtKind::Return => {}
         StmtKind::Labeled { stmt: x, .. } => stmt(w, x),
         // The value's cells before the target's (Reported by ../source:

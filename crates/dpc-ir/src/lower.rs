@@ -4832,7 +4832,7 @@ impl Cx<'_> {
                     let slot = p.pointer_size;
                     return Ok(Stmt {
                         kind: StmtKind::Call(Call {
-                            callee: Callee::External("PAS_$NLG2".into()),
+                            callee: runtime_callee(p, "PAS_$NLG2"),
                             args: vec![
                                 Arg::Address {
                                     addr: frame,
@@ -4899,7 +4899,7 @@ impl Cx<'_> {
                 };
                 return Ok(Stmt {
                     kind: StmtKind::Call(Call {
-                        callee: Callee::External("PAS_$NLG2".into()),
+                        callee: runtime_callee(p, "PAS_$NLG2"),
                         args: vec![
                             Arg::Address {
                                 addr: frame,
