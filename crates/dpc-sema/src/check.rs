@@ -325,6 +325,9 @@ pub(crate) struct Checker<'t> {
     compiler_date: Option<u32>,
     /// `--compiler-revision` ([`crate::Options::compiler_revision`]).
     pub(crate) compiler_revision: Option<String>,
+    /// The spans of `sizeof`s of 32768..65535 bytes (an `integer`'s word,
+    /// [`Checker::check_assignable`]).
+    sizeof_words: std::collections::HashSet<Span>,
     /// `--size-class-layout`: per data section, the offset of its first
     /// large static ([`Program::large_statics`]).
     large_statics: Vec<(String, u32)>,
@@ -380,6 +383,7 @@ impl<'t> Checker<'t> {
             data_temps: 0,
             compiler_date: None,
             compiler_revision: None,
+            sizeof_words: Default::default(),
             large_statics: Vec::new(),
         };
         c.predeclare();
@@ -6921,6 +6925,9 @@ impl<'t> Checker<'t> {
                 (Some(ConstValue::Str(s)), _) => s.len() as u32,
                 _ => self.types.size(ty),
             };
+            if (32768..65536).contains(&n) {
+                self.sizeof_words.insert(span);
+            }
             return self.int_const(n as i64, span);
         }
         let first = b == Builtin::Firstof;
@@ -7198,6 +7205,25 @@ impl<'t> Checker<'t> {
                     x.value.as_ref().and_then(|v| v.ordinal()),
                     self.types.ordinal_range(dst),
                 ) {
+                    // `sizeof` "returns an integer value" (p. 4-181), an
+                    // `integer` being 16 bits (3.2.1): a size of 32768..65535
+                    // into an `integer` is its word (Reported by ../source:
+                    // db's log_$init passes sizeof(reply) = 33280 to an `in
+                    // resp_len: integer`, the image pushing the word
+                    // 16#8200 by reference).  Best effort.
+                    if self.sizeof_words.contains(&x.span)
+                        && matches!(self.types.kind(self.types.canon(dst)), TypeKind::Integer16)
+                    {
+                        if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
+                            span,
+                            "a `sizeof` of 32768..65535 bytes as an `integer` (its word, ref \
+                             p. 4-181 \"returns an integer value\"; db's log_$init) is not \
+                             supported yet",
+                        )) {
+                            self.errors.push(d);
+                        }
+                        return true;
+                    }
                     if k < lo || k > hi {
                         self.error(
                             span,

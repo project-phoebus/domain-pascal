@@ -5275,3 +5275,17 @@ fn pic_addr_passed_as_its_cell() {
     assert!(asm.contains("link.w\t%fp,#0"), "{asm}");
     assert!(asm.contains("pea\t(-0x14,%a5)") && asm.contains("pea\t(-0x18,%a5)"), "{asm}");
 }
+
+/// `sizeof` "returns an integer value" (ref p. 4-181): a size of
+/// 32768..65535 passed to an `integer` parameter is its word (db's
+/// log_$init, sizeof(reply) = 33280 pushed as 16#8200 by reference).
+#[test]
+fn sizeof_word_into_integer() {
+    let src = "module sz;\ntype reply_t = array[1..33280] of char;\nvar reply: reply_t;\n\
+               procedure get_info(in resp_len: integer); extern;\nprocedure p;\nbegin\n  \
+               get_info(sizeof(reply));\nend;\n";
+    let (code, asm, err) = compile_default("sz.pas", src, &[]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(asm.unwrap().contains(".short\t0x8200"), "{err}");
+    assert!(err.contains("a `sizeof` of 32768..65535 bytes as an `integer`"), "{err}");
+}
