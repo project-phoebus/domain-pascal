@@ -5179,3 +5179,17 @@ fn or_chain_order_by_revision() {
         ["cmpi.w\t#0x6100,%d0", "cmpi.w\t#0x61ff,%d0", "cmpi.w\t#0x4eb9,%d0"]
     );
 }
+
+/// --pic: a `with` over a record reached through a cell (a named section)
+/// reads the cell again after a call instead of holding the address
+/// (db run 5a, os_cmds_$data).
+#[test]
+fn pic_with_over_a_cell() {
+    let src = "module wo;\nvar (os_cmds_$data) d: record asid: integer; n: integer; end;\n\
+               procedure g; extern;\nprocedure p;\nbegin\n  with d do begin\n    asid := 3;\n    g;\n    \
+               n := asid;\n  end;\nend;\n";
+    let asm = compile_with("wo.pas", src, &["--pic"]).unwrap();
+    let j = asm.find("jsr\t(%a0)").unwrap();
+    assert!(asm[j..].contains("movea.l\t(-0x14,%a5),"), "{asm}");
+    assert!(!asm.contains("movem.l\t%a2"), "{asm}");
+}
