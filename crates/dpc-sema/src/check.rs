@@ -3459,6 +3459,24 @@ impl<'t> Checker<'t> {
         // (0xE13920..0xE1392A; codegen-patterns 6).  The reference does not
         // state this rule.
         let small_by_value = opts.small_by_value() || nested;
+        // The 8.6 and 8.7 compilers pass an `internal` routine's small `in`
+        // scalars by address unless it is also val_param (Reported by
+        // ../source: /lib/awslib, 8.7(127), binding.pas `check_addr(in
+        // addr: integer32; ...): boolean; internal;` reads it through
+        // (8,A6), 0xB88C; the disasm library's use_rn and
+        // determine_size_and_direction, 8.6(12) and 8.7(127), their
+        // callers `pea` the operand), its value-mode ones by value (db's
+        // disk_que print_csr `move.w (8,A6)`).  The reference's "Currently,
+        // however, internal routines are treated the same as val_param
+        // routines" (5.2 p. 5-4, December 1990) is the kernel's.
+        let early_internal_in = opts.internal
+            && !opts.val_param
+            && !opts.c_param
+            && !nested
+            && self
+                .compiler_revision
+                .as_deref()
+                .is_some_and(|r| r.starts_with("8.6") || r.starts_with("8.7"));
         let (code_section, data_section) = match parent {
             Some(p) => {
                 let pr = &self.routines[p.0 as usize];
@@ -3612,7 +3630,7 @@ impl<'t> Checker<'t> {
                             *mode,
                             *univ,
                             t,
-                            small_by_value,
+                            small_by_value && !(early_internal_in && *mode == ParamMode::In),
                             opts.c_param,
                             &self.types,
                             self.target,

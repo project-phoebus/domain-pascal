@@ -5289,3 +5289,18 @@ fn sizeof_word_into_integer() {
     assert!(asm.unwrap().contains(".short\t0x8200"), "{err}");
     assert!(err.contains("a `sizeof` of 32768..65535 bytes as an `integer`"), "{err}");
 }
+
+/// The 8.6 and 8.7 compilers pass an `internal` routine's small `in`
+/// scalars by address unless it is val_param (/lib/awslib check_addr,
+/// 8.7(127); the disasm library); its value-mode ones by value; the
+/// kernel's compiler (no revision) passes both by value (ref 5.2 p. 5-4).
+#[test]
+fn internal_in_by_address_on_8_7() {
+    let src = "module ia;\nvar r: boolean; v: integer32;\n\
+               function check_addr(in addr: integer32; k: integer): boolean; internal;\nbegin\n  \
+               check_addr := (addr > 0) and (k > 0);\nend;\nprocedure p;\nbegin\n  r := check_addr(v, 3);\nend;\n";
+    let asm = compile_with("ia.pas", src, &["--compiler-revision=8.7.127"]).unwrap();
+    assert!(asm.contains("move.w\t#3,-(%sp)\n\tpea\t(4,%a5)"), "{asm}");
+    let k = compile_with("ia.pas", src, &[]).unwrap();
+    assert!(k.contains("move.w\t#3,-(%sp)\n\tmove.l\t(4,%a5),-(%sp)"), "{k}");
+}
