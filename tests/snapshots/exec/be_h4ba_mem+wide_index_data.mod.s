@@ -2,7 +2,7 @@
 .globl WI_$FILL
 WI_$FILL:
 link.w %fp,#-0x1c
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 lea (%a5),%a0
 moveq #1,%d0
@@ -70,11 +70,9 @@ bra.s 17f
 .balignw 4,0x2048
 13:
 move.b %d1,(%a0)
-move.l %a0,%d2
+addq.l #1,%a0
 addq.l #1,%d0
-addq.l #1,%d2
 addq.w #1,%d1
-movea.l %d2,%a0
 cmpi.w #0xfb,%d1
 bne.s 16f
 17:
@@ -83,7 +81,7 @@ clr.w %d1
 14:
 cmpi.l #0x9c40,%d0
 ble.s 13b
-movem.l (-0x24,%fp),%d2/%a5
+movea.l (-0x20,%fp),%a5
 unlk %fp
 rts
 .balignw 4,0x2048

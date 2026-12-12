@@ -146,9 +146,10 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
     }
     set_body_statics(program, &mut functions);
     for f in &mut functions {
-        f.calls_abnormal |= crate::constprop::calls_any(&f.body, &abnormal)
+        let calls = crate::constprop::calls_any(&f.body, &abnormal)
             || calls_through_cells(&f.body, &f.data_section, &abnormal_cells);
-        if f.calls_abnormal {
+        f.calls_abnormal |= calls;
+        if calls {
             // A data result assigned before and after the call: kept in
             // its frame slot, each assignment a store there (Reported by
             // ../source: SR10.2 /lib/swtlib rgyc_cache_$lookup_name 0x1D8CA
@@ -170,7 +171,17 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
                 }
             }
             let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells);
+            let calls_at: Vec<usize> = (0..f.body.len())
+                .filter(|&k| {
+                    let one = std::slice::from_ref(&f.body[k]);
+                    crate::constprop::calls_any(one, &abnormal)
+                        || calls_through_cells(one, &f.data_section, &abnormal_cells)
+                })
+                .collect();
             f.scalar_locals.retain(|l| {
+                if overwritten_after(&f.body, &calls_at, &abnormal, &f.data_section, &abnormal_cells, l.offset, l.ty.width.bytes()) {
+                    return true;
+                }
                 let size = l.ty.width.bytes() as i32;
                 !keep.as_ref().is_none_or(|k| {
                     k.iter().any(|&(o, n)| o < l.offset + size && l.offset < o + n as i32)
@@ -806,9 +817,35 @@ fn lower_tree(
                 nlg.dedup();
                 f.frame_size = f.frame_size.div_ceil(2) * 2 + p.pointer_size;
                 f.data_base_slot = Some(-(f.frame_size as i32));
-                f.nonlocal_labels = nlg;
+                f.nonlocal_labels = nlg.clone();
                 f.calls_abnormal = true;
-                f.scalar_locals.clear();
+                // The locals mentioned at or after the first such label
+                // stay in the frame, the code there entered with the
+                // registers pas_$nlg2 leaves; the others may be held in
+                // registers (Reported by ../source: SR10.2 /lib/swtlib
+                // re_$make_pattern 0x11CCE keeps in the frame only what its
+                // nested routines reach, 81 frame references, its label 9
+                // reading parameters only; bead domain-pascal-jegn).  A
+                // label inside a statement: every local, as before.
+                let at = f.body.iter().position(|st| matches!(st.kind, StmtKind::Label(l) if nlg.contains(&l)));
+                let top = nlg.iter().all(|l| f.body.iter().any(|st| matches!(st.kind, StmtKind::Label(m) if m == *l)));
+                match (at, top) {
+                    (Some(at), true) => {
+                        let pick = |a: &Addr| match a {
+                            Addr::Frame(o) => Some(*o),
+                            _ => None,
+                        };
+                        let mut after = Vec::new();
+                        for st in &f.body[at..] {
+                            stmt_objects(st, &mut Sink { pick: &pick, out: &mut after });
+                        }
+                        f.scalar_locals.retain(|l| {
+                            let n = l.ty.width.bytes() as i32;
+                            !after.iter().any(|&(o, m)| o < l.offset + n && l.offset < o + m as i32)
+                        });
+                    }
+                    _ => f.scalar_locals.clear(),
+                }
             }
             if store_link {
                 f.body.insert(
@@ -2965,6 +3002,79 @@ fn live_across_abnormal(
         }
     }
     Some(keep)
+}
+
+/// Whether the scalar local at `o` (`n` bytes) is overwritten after each
+/// call of an `abnormal` routine before it is read: every such call is a
+/// statement of `body` itself (`calls_at`), outside any loop or other
+/// statement, and the first later statement of `body` that mentions the
+/// local stores into all of it a value that does not read it.  Its value
+/// at the call is then dead, and it may be held in a register (Reported
+/// by ../source: SR10.2 /lib/swtlib wild_$names, its scan index in D0
+/// before pfm_$cleanup, 0x13A6E `clr.w D0`, and in the frame after it;
+/// bead domain-pascal-jegn).
+fn overwritten_after(
+    body: &[Stmt],
+    calls_at: &[usize],
+    names: &std::collections::HashSet<String>,
+    data: &str,
+    cells: &std::collections::HashSet<(String, i32)>,
+    o: i32,
+    n: u32,
+) -> bool {
+    let pick = |a: &Addr| match a {
+        Addr::Frame(o) => Some(*o),
+        _ => None,
+    };
+    let hits = |objs: &[(i32, u32)]| objs.iter().any(|&(b, m)| b < o + n as i32 && o < b + m as i32);
+    let mentions = |st: &Stmt| {
+        let mut v = Vec::new();
+        stmt_objects(st, &mut Sink { pick: &pick, out: &mut v });
+        hits(&v)
+    };
+    // Every call of the body is one of `calls_at`.
+    let mut all = 0;
+    crate::visit_stmts(body, &mut |st| {
+        let one = std::slice::from_ref(st);
+        if matches!(st.kind, StmtKind::Call(_) | StmtKind::Store { .. })
+            && (crate::constprop::calls_any(one, names) || calls_through_cells(one, data, cells))
+        {
+            all += 1;
+        }
+    });
+    if calls_at.is_empty() || all != calls_at.len() {
+        return false;
+    }
+    // A `goto` between the call and the store could leave that path.
+    let jumps = |st: &Stmt| {
+        let mut g = false;
+        crate::visit_stmts(std::slice::from_ref(st), &mut |s| g |= matches!(s.kind, StmtKind::Goto(_)));
+        g
+    };
+    calls_at.iter().all(|&c| {
+        if mentions(&body[c]) || jumps(&body[c]) {
+            return false;
+        }
+        for st in &body[c + 1..] {
+            if !mentions(st) {
+                if jumps(st) {
+                    return false;
+                }
+                continue;
+            }
+            return match &st.kind {
+                StmtKind::Store { addr: Addr::Frame(p), value } if *p == o && value.ty().bytes() == n => {
+                    let mut v = Vec::new();
+                    let probe = Stmt { kind: StmtKind::Discard(value.clone()), span: st.span };
+                    stmt_objects(&probe, &mut Sink { pick: &pick, out: &mut v });
+                    !hits(&v)
+                }
+                _ => false,
+            };
+        }
+        // Not mentioned after the call at all: not live across it either.
+        true
+    })
 }
 
 /// Each assignment of the function result in `body` made a store into its

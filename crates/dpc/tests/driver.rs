@@ -5739,3 +5739,120 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(!asm.contains("(-0x46,%fp)"), "{asm}");
 }
+
+/// Reported by ../source, SR10.2 /lib/swtlib (bead domain-pascal-jegn):
+/// a pointer held in An stepped by `univ_ptr(integer32(p) + 1)` is
+/// `addq.l #1,An` (wild_$strcmp 0x12EA6); with --merge-constant-stores,
+/// consecutive `false` (or `true`) stores to one-bit fields of one byte
+/// are one `andi.b` (or `ori.b`) (wild_$names 0x13C1A, 0x13D12).
+#[test]
+fn swtlib_group6_forms() {
+    let src = "module pi;
+define f;
+type
+  str_t = array[1..1024] of char;
+function f(in s: univ str_t; n: integer): integer;
+var
+  p: ^char;
+  i: integer;
+begin
+  p := addr(s);
+  f := 0;
+  for i := 1 to n do begin
+    if p^ = '/' then f := i;
+    p := univ_ptr(integer32(p) + 1);
+  end;
+end;
+";
+    let (_, asm, err) = compile_default("ptr_step", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("addq.l\t#1,%a0"), "{asm}");
+    let src = "module pb;
+define f;
+type
+  r_t = packed record
+    n: integer;
+    a, b, c, d: boolean;
+  end;
+procedure f(in out r: r_t);
+begin
+  r.a := false; r.b := false; r.c := false; r.d := false;
+  r.b := true; r.c := true;
+end;
+";
+    let (_, asm, err) = compile_default("bit_runs", src, &["--merge-constant-stores"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("andi.b\t#0xf,(2,%a0)") && asm.contains("ori.b\t#0x60,(2,%a0)"), "{asm}");
+    assert!(!asm.contains("bclr") && !asm.contains("bset"), "{asm}");
+    let (_, asm, err) = compile_default("bit_runs_off", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert_eq!(asm.matches("bclr").count(), 4, "{asm}");
+}
+
+/// A local overwritten after a cleanup call before it is read may stay in
+/// a register; one read after it stays in the frame (swtlib wild_$names
+/// 0x13A6E; bead domain-pascal-jegn).  With a non-local `goto` from a
+/// nested routine, only the locals mentioned at or after its label stay
+/// in the frame (re_$make_pattern 0x11CCE).
+#[test]
+fn locals_dead_across_abnormal_and_nonlocal_goto() {
+    let src = "module ab;
+define f;
+type
+  crec_t = record pad: array[0..15] of integer32; end;
+  st_t = record all: integer32; end;
+  str_t = array[1..1024] of char;
+function pfm_$cleanup(out c: crec_t): st_t; options(abnormal, extern);
+function f(in s: univ str_t; in n: integer): integer;
+var
+  crec: crec_t;
+  st: st_t;
+  c: char;
+  t: integer;
+begin
+  t := 0;
+  c := s[n];
+  if c = '/' then t := 1;
+  st := pfm_$cleanup(crec);
+  if st.all <> 16#03040003 then return;
+  c := s[t];
+  if c = '.' then t := 2;
+  f := t;
+end;
+";
+    let (_, asm, err) = compile_default("dead_across", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.w\t#1,(-0x48,%fp)"), "{asm}");
+    assert!(!asm.contains("(-0x45,%fp)") && !asm.contains("(-0x46,%fp)"), "{asm}");
+    let src = "module ng;
+define f;
+procedure f(in n: integer; out k: integer);
+label
+  9;
+var
+  s: integer;
+  t: integer;
+  i: integer;
+  procedure g;
+  begin
+    if s > 100 then goto 9;
+  end;
+begin
+  s := 0;
+  t := 0;
+  for i := 1 to n do begin
+    t := t + i;
+    s := s + 1;
+    g;
+  end;
+  k := t;
+  return;
+9:
+  k := -1;
+end;
+";
+    let (_, asm, _) = compile_default("nonlocal_goto", src, &[]);
+    let asm = asm.expect("compiles");
+    assert!(asm.contains("clr.w\t(-2,%fp)"), "{asm}");
+    assert!(!asm.contains("(-4,%fp)"), "{asm}");
+}

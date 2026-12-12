@@ -90,7 +90,7 @@ pub(super) fn adjacent_stores(f: &Function, merge: bool) -> Res<Cow<'_, Function
     let ctx = Ctx::new(f, merge);
     let mut merged = Merged::new();
     let body = ctx.seq(&f.body, &mut merged)?;
-    if merged.is_empty() {
+    if merged.is_empty() && body == f.body {
         return Ok(Cow::Borrowed(f));
     }
     let mut g = f.clone();
@@ -315,6 +315,7 @@ impl<'f> Ctx<'f> {
             .iter()
             .map(|st| self.nested(st, merged))
             .collect::<Res<_>>()?;
+        let stmts = if self.merge { bit_runs(stmts) } else { stmts };
         // With the knob: the first statement of each merged pair, and the
         // statements merged into the one before.
         let mut merge_at: Vec<Option<i64>> = vec![None; stmts.len()];
@@ -726,4 +727,60 @@ fn mergeable_values(first: &Expr, second: &Expr, delta: i32, held: &[i32]) -> bo
         }
         _ => false,
     }
+}
+
+/// With the knob: consecutive stores of `false` (or of `true`) into
+/// one-bit fields of one byte, one `and` (or `or`) of the byte with their
+/// bits (Reported by ../source: SR10.2 /lib/swtlib wild_$names 0x13C1A
+/// `andi.b #3,(-3906,A2)` for six `false` stores to bits 7..2, 0x13D12
+/// `ori.b #48,(-3906,A2)` for two `true` stores; bead
+/// domain-pascal-jegn).  A single store stays `bclr`/`bset`.
+fn bit_runs(stmts: Vec<Stmt>) -> Vec<Stmt> {
+    use dpc_ir::{BinOp, Expr, Scalar, Width};
+    let key = |st: &Stmt| match &st.kind {
+        StmtKind::StoreBits { addr, field, value: Expr::Const { value, .. }, .. }
+            if field.unit == Width::Byte && field.width == 1 && !matches!(addr, Addr::Volatile { .. }) =>
+        {
+            Some((addr.clone(), *value != 0, field.mask()))
+        }
+        _ => None,
+    };
+    let mut out = Vec::with_capacity(stmts.len());
+    let mut k = 0;
+    while k < stmts.len() {
+        let Some((addr, set, mut mask)) = key(&stmts[k]) else {
+            out.push(stmts[k].clone());
+            k += 1;
+            continue;
+        };
+        let mut j = k + 1;
+        while let Some((a, s, m)) = stmts.get(j).and_then(key) {
+            if a != addr || s != set || mask & m != 0 {
+                break;
+            }
+            mask |= m;
+            j += 1;
+        }
+        if j - k < 2 {
+            out.push(stmts[k].clone());
+            k += 1;
+            continue;
+        }
+        let ty = Scalar::unsigned(Width::Byte);
+        let (op, c) = if set { (BinOp::Or, mask) } else { (BinOp::And, !mask & 0xff) };
+        out.push(Stmt {
+            kind: StmtKind::Store {
+                addr: addr.clone(),
+                value: Expr::Binary {
+                    op,
+                    lhs: Box::new(Expr::Load { addr, ty }),
+                    rhs: Box::new(Expr::Const { value: c, ty }),
+                    ty,
+                },
+            },
+            span: stmts[k].span,
+        });
+        k = j;
+    }
+    out
 }

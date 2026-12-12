@@ -662,6 +662,32 @@ fn displace(ea: &Ea, k: i32) -> Option<Ea> {
     })
 }
 
+/// `c` where `value` is the local at frame offset `o` plus the constant
+/// `c`, through same-width type transfers (`univ_ptr(integer32(p) + c)`).
+fn self_plus_const(value: &Expr, o: i32) -> Option<i64> {
+    fn strip(mut e: &Expr) -> &Expr {
+        while let Expr::Convert { value, ty, .. } = e {
+            if value.ty().width != ty.width {
+                break;
+            }
+            e = value;
+        }
+        e
+    }
+    match strip(value) {
+        Expr::Binary { op: BinOp::Add, lhs, rhs, .. } => match (strip(lhs), strip(rhs)) {
+            (Expr::Load { addr: Addr::Frame(p), .. }, Expr::Const { value, .. })
+            | (Expr::Const { value, .. }, Expr::Load { addr: Addr::Frame(p), .. })
+                if *p == o =>
+            {
+                Some(*value)
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Whether `value` narrowed to `ty` is read in place, its low bytes at
 /// the higher address ([`displace`], [`Selector::convert`]): a load of a
 /// non-volatile object one step wider (a longword as a word, a word as a
@@ -17711,6 +17737,21 @@ impl Selector {
                         self.pinned.push((*o, Reg::A(a)));
                     }
                     return Ok(());
+                }
+                // `p := univ_ptr(integer32(p) + c)`, `p` held in An: `addq.l
+                // #c,An` (Reported by ../source: SR10.2 /lib/swtlib
+                // wild_$strcmp 0x12EA6 `addq.l #1,A0`, `addq.l #1,A1`; bead
+                // domain-pascal-jegn).
+                if let Some(c) = self_plus_const(value, *o) {
+                    if (1..=8).contains(&c) && self.pinned(*o) == Some(Reg::A(a)) {
+                        self.ptr_defs.push((*o, self.out.len(), self.span));
+                        self.out.push(Insn::Addq {
+                            size: Size::L,
+                            value: c as u8,
+                            dst: Ea::Reg(Reg::A(a)),
+                        });
+                        return Ok(());
+                    }
                 }
                 let src = match value {
                     Expr::Load { addr: src, .. } => self.operand(src)?,

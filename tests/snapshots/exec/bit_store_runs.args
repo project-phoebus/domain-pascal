@@ -1,0 +1,1 @@
+tests/exec/bit_store_runs.pas -I tests/exec --merge-constant-stores

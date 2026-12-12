@@ -7203,6 +7203,15 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
 
 ### 5.3 Packed records (ref 3.10.7; layout Verified by cross-check, codegen Verified at the sites given; implemented, bead domain-pascal-xlm)
 
+**Runs of constant one-bit stores** (with `--merge-constant-stores`;
+Reported by ../source, bead domain-pascal-jegn): consecutive stores of
+`false` into one-bit fields of one byte are one `andi.b` of the byte
+with the other bits, and of `true` one `ori.b` with theirs (SR10.2
+/lib/swtlib wild_$names 0x13C1A `andi.b #3,(-3906,A2)` for six fields,
+bits 7..2; 0x13D12 `ori.b #48,(-3906,A2)` for two).  A single store
+stays `bclr`/`bset`; without the option each is its own (`isel/merge.rs`
+`bit_runs`).
+
 **Layout** (`crates/dpc-sema/src/types.rs`, `packed_field_bits`,
 `layout_packed_fields`, `packed_record_layout`; ref 3.10.7 pp. 3-35..3-37
 and Table 3-3 read in the PDF, the OCR scrambles the table):
@@ -11676,7 +11685,13 @@ scripts besides, not kept, are named as such below; re-check sites with
   the slots its loops use at entry, 0xE4A018/0xE4A01C, and the one used
   once outside them where it is needed, 0xE4A03C).
 - A pointer local assigned in a loop is held in an address register
-  (12.5, `loop_pointer_locals`).
+  (12.5, `loop_pointer_locals`).  Stepped by a constant of 1..8
+  (`p := univ_ptr(integer32(p) + 1)`), that register takes `addq.l #k,An`
+  (Reported by ../source: SR10.2 /lib/swtlib wild_$strcmp 0x12EA6
+  `addq.l #1,A0`; the kernel's ast_$allocate_pages 0xE00E4C `addq.l
+  #4,A4`; 422 `addq.l #k,An` in the SAU2 image and one step through a
+  data register, 0xE51ACA, of a call's A0 result; bead
+  domain-pascal-jegn).  Before it went through a data register.
 
 **Not supported yet** (positioned errors): run-time bounds other than
 the cases above, each with its own message (bead domain-pascal-jnsb):
@@ -13449,7 +13464,19 @@ stored.
   0xE17A92 `movea.l D0,A2`).  A body with a label keeps every local in
   the frame.  Reported by ../source: SR10.2 /lib/kslib
   mbx_openu_package 0xDB9A, `ch` and `mbx` read from the frame on the
-  handler path (0xDC30 `tst.w (-758,A6)`, 0xDC38).  A function's
+  handler path (0xDC30 `tst.w (-758,A6)`, 0xDC38).  A local the
+  statements after the call overwrite before reading it is not live
+  across it and may be held in a register (every abnormal call a
+  statement of the body itself, the first later statement mentioning the
+  local a whole store of a value that does not read it, no `goto`
+  between; Reported by ../source: SR10.2 /lib/swtlib wild_$names, its
+  scan index in D0 before pfm_$cleanup, 0x13A6E; bead
+  domain-pascal-jegn).  A routine that nested routines leave by a
+  non-local `goto` keeps in the frame only the locals mentioned at or
+  after the label (a label of the body itself; any other, every local),
+  the rest held in registers as usual (Reported: swtlib re_$make_pattern
+  0x11CCE, 81 frame references, its label 9 reading parameters only).
+  A function's
   result variable likewise: assigned before and after the call, it is
   kept in its frame slot, each assignment a store there and the slot
   read into D0 at the start of the epilogue (Reported by ../source:
