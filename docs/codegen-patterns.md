@@ -12238,7 +12238,10 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   `integer16`, makes the AND a longword's (ref 4.3.1); tested for `=` or
   `<>` against a constant of 0..16#FFFF it is made at the word's width,
   which gives the same result (MAC_OS_$ARP `andi.w #-256,D0; cmpi.w
-  #7680,D0`; ring_$set_hw_mask 0xE767F4 `andi.w #-130,D2; beq`).
+  #7680,D0`; ring_$set_hw_mask 0xE767F4 `andi.w #-130,D2; beq`; SAU5's
+  descriptor-controller win, reported by ../source: win_$check_disk_status
+  0xE19708 `move.w (118,A5),D1; andi.w #0xDCFF,D1; cmpi.w #0x0800,D1`,
+  WIN_$INT 0xE1A104 `andi.w #0xDCFF,D3; cmpi.w #0xC800,D3`).
   On a computed value: `andi` in place (0xE11024 after `lsr.w`).
 - **`!`, `xor` (Uncertain):** on a computed value, `ori`/`eori` in place
   (0xE03498 `andi.w #-0x4001,D1; ori.w #0x2000,D1`); with a variable both
