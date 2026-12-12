@@ -314,9 +314,17 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
         // and pas_$writeln -28; eval.pas likewise).
         StmtKind::Builtin { builtin, args } => {
             use dpc_sema::Builtin as B;
+            // A `text` variable named as the file: no standard file's cell.
+            let output = match builtin {
+                B::Write | B::Writeln if dpc_sema::write_args(args).0.is_some() => None,
+                _ => Some("PAS_$OUTPUT"),
+            };
             let (file, item, line) = match builtin {
-                B::Write => (Some("PAS_$OUTPUT"), Some("PAS_$WRITE"), None),
-                B::Writeln => (Some("PAS_$OUTPUT"), Some("PAS_$WRITE"), Some("PAS_$WRITELN")),
+                B::Write => (output, Some("PAS_$WRITE"), None),
+                B::Writeln => (output, Some("PAS_$WRITE"), Some("PAS_$WRITELN")),
+                B::Open => (None, Some("PAS_$OPEN"), None),
+                B::Rewrite => (None, Some("PAS_$REWRITE"), None),
+                B::Close => (None, Some("PAS_$CLOSE"), None),
                 B::Read => (Some("PAS_$INPUT"), Some("PAS_$READ"), None),
                 B::Readln => (Some("PAS_$INPUT"), Some("PAS_$READ"), Some("PAS_$READLN")),
                 B::New => (None, Some("PAS_$NEW"), None),
@@ -332,7 +340,7 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
             // `write` items come as (value, width, digits) triples, `read`
             // items one by one.
             let items = match builtin {
-                B::Write | B::Writeln => args.len() / 3,
+                B::Write | B::Writeln => dpc_sema::write_args(args).1.len() / 3,
                 B::Read | B::Readln => args.len(),
                 _ => 1,
             };

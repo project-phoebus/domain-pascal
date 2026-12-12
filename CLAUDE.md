@@ -57,7 +57,10 @@ compiler's output patterns**, not to produce good code.
   `read`/`readln` too (bead domain-pascal-54tf), the short PAS_$WRITE /
   PAS_$READ argument lists (bead domain-pascal-j714; the rest of the Rev
   8.89 form work stays held), and module extern cells as a per-unit
-  option, all best effort, kernel unchanged.
+  option, all best effort, kernel unchanged.  Owner, 2026-12-11 (via
+  the orchestrator): `text` file variables with `open`,
+  `rewrite`, `close` and `write`/`writeln` to them, for the /com
+  programs (bead domain-pascal-6t2v), best effort, kernel unchanged.
 
 ## 2. The language
 

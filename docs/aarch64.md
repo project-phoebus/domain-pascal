@@ -343,6 +343,8 @@ backtrace's `lines.pas` lines.
 
 C, archived in `target/runtime/aarch64/libdpcrt.a` by `make build` on an
 arm64 macOS host: `PAS_$WRITE`, `PAS_$WRITELN`, `PAS_$OUTPUT`,
+`PAS_$OPEN`, `PAS_$REWRITE`, `PAS_$CLOSE` (text files: `-STDOUT` and
+`-ERROUT` the standard output and error, another name a file),
 `PAS_$NEW`, `PAS_$DISPOSE` (runtime/README.md).
 
 ## Tests

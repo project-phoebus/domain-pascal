@@ -3659,7 +3659,9 @@ variables.  Each module's static data is a data segment, addressed off
     (-8,A5),-(SP); move.w #$0102,-(SP); jsr PAS_$READ`, then PAS_$READLN;
     domain-c's Rev 8.89 scan: an integer without a width `pea; move.l;
     move.w #$0A31`).  In a program the files PAS_$OUTPUT and PAS_$INPUT
-    come from their cells below A5, as other external variables do.
+    come from their cells below A5, as other external variables do.  A
+    `text` variable named first is the file instead, passed by address
+    (section 8.10).
     The format word's size field for chars and character arrays is 0
     (help `$0102`, `3`; edsd `$0142`, `$43` with a width); the DOMAIN C
     compiler's (Pascal Rev 8.89) 1 and 3 (`$0112`, `$33`) under the
@@ -13150,8 +13152,9 @@ aarch64 backend translates the words (`dpc-aarch64` `emit.rs`, `fpp`).
 
 ### 8.10 `write` and `writeln` (best effort; no kernel site; bead domain-pascal-338r)
 
-To the standard output only ("Write, Writeln", pp. 4-215..4-220; a first
-argument `output` is that file, another file is refused): one call of
+To the standard output or a `text` file variable ("Write, Writeln",
+pp. 4-215..4-220; a first argument `output` is the standard output, a
+`text` designator the file, below): one call of
 the Pascal run time's PAS_$WRITE per item and PAS_$WRITELN for the line,
 as the DOMAIN C compiler (Pascal Rev 8.89) compiles them (reported by
 domain-c: c_macro_utl, objio's check_init).  The headings are ../source's
@@ -13451,6 +13454,31 @@ occurs in compiled code; those are hand assembly (ML_$SPIN_UNLOCK
   every SR instruction as a barrier, so it does the same; the register
   allocator treats the SR instructions as using no register.
 
+
+**Text files** (best effort; owner 2026-12-11; bead
+domain-pascal-6t2v; `lower/write.rs` `file_op`).
+Reported by ../source (SR10.2 /com/siotf, /com/siorf, /com/bind,
+/com/bind_sr9.7; 2026-12-11), dpc's
+output the same instructions (siotf initialize and say_hello checked,
+A5 offsets aside):
+
+- `var f: text` is a 1-byte object, the file's buffer variable (the run
+  time's `pas_$output: extern char`; siotf's errout among the program's
+  1-byte objects, +0xC02).
+- `open(f, name, history, status)`: `subq.l #2,SP` (the buffer size
+  word, not written), `pea status`, `move.w #histlen`, `pea history`,
+  `move.w #namelen`, `pea name` (code constants), `pea (-1).w` (a text
+  file's size), `pea f`, `move.w #7` (nargs), `jsr pas_$open`, `lea
+  (28,SP),SP` (siotf initialize 0xA0DC..0xA104; bind +0x06002).
+- `rewrite(f)`: `pea (-1).w; pea f; jsr pas_$rewrite` (siotf 0xA108);
+  `close(f)`: `pea f; jsr pas_$close` (bind +0x0D3D2).
+- `write`/`writeln(f, ...)`: the item calls as for the standard output
+  with `pea f` as the file (siotf say_hello 0x877A `pea (0xC02,A5)`); a
+  `var f: text` parameter or `p^` of a `^text` passes the address it
+  holds, `move.l f,-(SP)` (bind +0x145B0, +0x14098).
+- Not supported: `file of T`, `reset`, `get`/`put`, `eof`/`eoln`, `page`,
+  `read` from a file, `open` without a status or with a buffer size, a
+  pathname or history in a variable (no site seen).
 ### 10.1 The other predeclared routines (bead domain-pascal-0wc)
 
 - **Folded in `dpc-sema`** (no code; the constant is then stored or used

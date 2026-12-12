@@ -313,20 +313,40 @@ fn call(p: &Program, routine: &str, f: Format, ty: TypeId, file_arg: Arg, item_a
     }
 }
 
-/// `write(...)` or `writeln(...)`: `args` the items as (value, width,
-/// digits) triples ([`Builtin::Write`]).
+/// A `text` file variable `f` as the run time's file argument: its
+/// address (Reported by ../source: SR10.2 /com/siotf say_hello 0x877A
+/// `pea (0xC02,A5)` for errout; /com/bind's `var f: text` parameter and
+/// `listing_file^` pushed as the address they hold, `move.l f,-(SP)`).
+fn file_var(p: &Program, f: &SExpr) -> Res<Arg> {
+    Ok(Arg::Address {
+        addr: addr_of(p, f)?,
+        slot: 4,
+        writable: true,
+    })
+}
+
+/// `write(...)` or `writeln(...)`: `args` the file, when one is named,
+/// and the items as (value, width, digits) triples ([`Builtin::Write`],
+/// [`dpc_sema::write_args`]).
 pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Res<Vec<Stmt>> {
     best_effort(
         st.span,
         "`write`/`writeln` (calls of the run time's PAS_$WRITE and PAS_$WRITELN; no kernel \
          site) is",
     )?;
+    let (file_expr, args) = dpc_sema::write_args(args);
+    let the_file = |p: &Program| -> Res<Arg> {
+        match file_expr {
+            Some(f) => file_var(p, f),
+            None => Ok(file(p, "PAS_$OUTPUT")),
+        }
+    };
     let mut out = Vec::new();
     for t in args.chunks(3) {
         let (v, w, d) = (&t[0], field(&t[1]), field(&t[2]));
         let f = format(p, v, w, d)?;
         let ty = p.types.canon(v.ty);
-        let c = call(p, "PAS_$WRITE", f, ty, file(p, "PAS_$OUTPUT"), item(p, v)?);
+        let c = call(p, "PAS_$WRITE", f, ty, the_file(p)?, item(p, v)?);
         out.push(Stmt {
             kind: StmtKind::Call(c),
             span: st.span,
@@ -336,7 +356,7 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
         out.push(Stmt {
             kind: StmtKind::Call(Call {
                 callee: runtime_callee(p, "PAS_$WRITELN"),
-                args: vec![file(p, "PAS_$OUTPUT")],
+                args: vec![the_file(p)?],
                 pad: 0,
                 link: None,
                 abi: None,
@@ -403,4 +423,88 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
         });
     }
     Ok(out)
+}
+
+/// `open(f, pathname, history, status)`, `rewrite(f)` and `close(f)` on a
+/// `text` file ("Open" p. 4-130, "Rewrite" p. 4-168, "Close" p. 4-41;
+/// best effort, owner 2026-12-11, bead domain-pascal-6t2v): calls of
+/// the run time's (headings: ../source lib/ftnlib/pasio.pas)
+///
+/// ```text
+/// procedure pas_$open(nargs: integer; var f: univ char; size: integer32;
+///     in name: univ chars_t; namelen: integer; in history: univ chars_t;
+///     histlen: integer; out st: status_$t; bufsize: integer);
+///     options(val_param);
+/// procedure pas_$rewrite(var f: univ char; size: integer32);
+///     options(val_param);
+/// procedure pas_$close(var f: univ char);
+/// ```
+///
+/// `nargs` the arguments passed after it (7: no buffer size), `size` -1
+/// for a text file, the buffer size's word reserved and not written.
+/// Reported by ../source (2026-12-11): SR10.2 /com/siotf
+/// initialize 0xA0DC `subq.l #2,SP; pea (-8,A6); move.w #7,-(SP); pea
+/// (d,PC); move.w #7,-(SP); pea (d,PC); pea (-1).w; pea (0xC02,A5);
+/// move.w #7,-(SP); jsr pas_$open`, then 0xA108 `pea (-1).w; pea
+/// (0xC02,A5); jsr pas_$rewrite`; /com/bind +0x0D3D2 `pea xref_file; jsr
+/// pas_$close`.
+pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Res<Vec<Stmt>> {
+    best_effort(
+        st.span,
+        "`open`/`rewrite`/`close` (calls of the run time's PAS_$OPEN, PAS_$REWRITE and \
+         PAS_$CLOSE; no kernel site) are",
+    )?;
+    let word = |v: i64| Arg::Value {
+        value: Expr::Const {
+            value: v,
+            ty: Scalar::signed(Width::Word),
+        },
+        slot: 2,
+    };
+    let text_size = Arg::Value {
+        value: Expr::Const {
+            value: -1,
+            ty: Scalar::signed(Width::Long),
+        },
+        slot: 4,
+    };
+    let f = file_var(p, &args[0])?;
+    let (routine, call_args) = match b {
+        Builtin::Open => {
+            let mut a = vec![word(7), f, text_size];
+            for x in &args[1..3] {
+                let v = x.value.as_ref().expect("sema: a string constant");
+                let len = match v {
+                    ConstValue::Str(t) => t.len() as i64,
+                    _ => 1,
+                };
+                a.push(Arg::Address {
+                    addr: Addr::Const(pool_const(p, v, x.ty, x.span)?),
+                    slot: 4,
+                    writable: false,
+                });
+                a.push(word(len));
+            }
+            a.push(Arg::Address {
+                addr: addr_of(p, &args[3])?,
+                slot: 4,
+                writable: true,
+            });
+            ("PAS_$OPEN", a)
+        }
+        Builtin::Rewrite => ("PAS_$REWRITE", vec![f, text_size]),
+        Builtin::Close => ("PAS_$CLOSE", vec![f]),
+        _ => unreachable!("not a file operation"),
+    };
+    let bytes: u32 = call_args.iter().map(|a| a.slot()).sum();
+    Ok(vec![Stmt {
+        kind: StmtKind::Call(Call {
+            callee: runtime_callee(p, routine),
+            args: call_args,
+            pad: (4 - bytes % 4) % 4,
+            link: None,
+            abi: None,
+        }),
+        span: st.span,
+    }])
 }

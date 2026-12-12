@@ -26,6 +26,7 @@ set_byte_updates expect little-endian memory dumps (register-sized sets)
 set_compares expect little-endian memory dumps (register-sized sets)
 sets expect little-endian memory dumps (register-sized sets)
 small_copies expect little-endian memory dumps
+textfiles expect -ERROUT is the standard error stream there, not the m68k runner's [name] lines
 
 be_l_stmts skip exec_$counter is the m68k runner's device register
 be_l_args expect a type transfer of a longword to a record of two words: little-endian fields

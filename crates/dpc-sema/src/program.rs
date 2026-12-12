@@ -633,6 +633,16 @@ impl Expr {
 /// The width or digits of a `write` item that has none ([`Builtin::Write`]).
 pub const NO_FIELD: i64 = i64::MIN;
 
+/// A `write`/`writeln` statement's arguments ([`Builtin::Write`]): the
+/// file, when one is named, and the (value, width, digits) triples.
+pub fn write_args(args: &[Expr]) -> (Option<&Expr>, &[Expr]) {
+    if args.len() % 3 == 1 {
+        (Some(&args[0]), &args[1..])
+    } else {
+        (None, args)
+    }
+}
+
 /// Predeclared routines implemented so far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
@@ -667,11 +677,21 @@ pub enum Builtin {
     /// `discard(exp)` ("Discard", p. 4-62): evaluate `exp`, drop its value.
     /// A procedure.
     Discard,
-    /// `write(...)` / `writeln(...)` ("Write, Writeln", p. 4-215) to the
-    /// standard output: the items as triples (value, width, digits), an
-    /// absent width or digits the constant [`NO_FIELD`].  A procedure.
+    /// `write(...)` / `writeln(...)` ("Write, Writeln", p. 4-215): the
+    /// items as triples (value, width, digits), an absent width or digits
+    /// the constant [`NO_FIELD`]; first the file, a `text` designator, when
+    /// one other than the standard output is named ([`write_args`]).  A
+    /// procedure.
     Write,
     Writeln,
+    /// `open(f, pathname, history, status)` ("Open", p. 4-130): the four
+    /// arguments, `pathname` and `history` string or character constants,
+    /// `status` an integer32 variable.  A procedure.
+    Open,
+    /// `rewrite(f)` ("Rewrite", p. 4-168).  A procedure.
+    Rewrite,
+    /// `close(f)` ("Close", p. 4-41).  A procedure.
+    Close,
     /// `read(...)` / `readln(...)` ("Read, Readln", p. 4-155) from the
     /// standard input: the items, variables.  A procedure (owner,
     /// 2026-11-26: best effort as `write` is; bead domain-pascal-54tf).

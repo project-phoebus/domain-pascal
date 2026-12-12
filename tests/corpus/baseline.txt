@@ -81,10 +81,10 @@ ok	domain_examples/streams/scramble/enscramble.pas
 diag	domain_examples/streams/scramble/scramble.pas	`_` does not match the routine pointer type routine pointer (ref p. N-N)
 ok	sys/source/bp1/sbp1_example.pas
 ok	sys/source/emt/emt.pas
-diag	sys/source/emt/rcv_pas_model.pas	undefined type `_`
-diag	sys/source/emt/send_pas_model.pas	undefined type `_`
-diag	sys/source/emt/siorf.pas	undefined type `_`
-diag	sys/source/emt/siotf.pas	undefined type `_`
+ok	sys/source/emt/rcv_pas_model.pas
+ok	sys/source/emt/send_pas_model.pas
+ok	sys/source/emt/siorf.pas
+ok	sys/source/emt/siotf.pas
 diag	systest/ssr_util/debug_gmr.pas	include file `_` not found
 ok	usr/X11/examples/dmwin/dmwin.pas
 diag	usr/X11/examples/pascal/xhw1.pas	an open array bound `_` is not supported yet

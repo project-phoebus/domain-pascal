@@ -409,6 +409,8 @@ impl<'t> Checker<'t> {
         put(self, "single", Sym::Type(b.real));
         put(self, "double", Sym::Type(b.double));
         put(self, "univ_ptr", Sym::Type(b.univ_ptr));
+        // ref 3.12 p. 3-48.
+        put(self, "text", Sym::Type(b.text));
         // ref 3.11, p. 3-38: "String is a predefined Domain Pascal array
         // type. ... string = array[1..80] of CHAR;".
         let index = self.new_type(TypeKind::Subrange {
@@ -477,6 +479,10 @@ impl<'t> Checker<'t> {
             ("writeln", Builtin::Writeln),
             ("read", Builtin::Read),
             ("readln", Builtin::Readln),
+            // "Open" p. 4-130, "Rewrite" p. 4-168, "Close" p. 4-41.
+            ("open", Builtin::Open),
+            ("rewrite", Builtin::Rewrite),
+            ("close", Builtin::Close),
             ("new", Builtin::New),
             ("dispose", Builtin::Dispose),
             ("sqrt", Builtin::Sqrt),
@@ -4346,20 +4352,39 @@ impl<'t> Checker<'t> {
                     };
                 }
                 // "Write, Writeln", pp. 4-215..4-220: to the standard
-                // output (a first argument `output` is that file; another
-                // file is not supported yet), each item with an optional
-                // field width and digits.  Best effort in the code (bead
-                // domain-pascal-338r, domain-c's gap 4).
+                // output (a first argument `output` is that file) or to a
+                // `text` file variable named first, each item with an
+                // optional field width and digits.  Best effort in the
+                // code (bead domain-pascal-338r, domain-c's gap 4; text
+                // files: owner 2026-12-11, bead domain-pascal-6t2v).
                 Some(Sym::Builtin(b @ (Builtin::Write | Builtin::Writeln))) => {
                     let mut items = args;
-                    if let Some(ast::Expr {
-                        kind: ast::ExprKind::Name(f),
-                        ..
-                    }) = items.first()
-                    {
-                        if f.name == "output" && self.lookup("output").is_none() {
+                    let mut file = None;
+                    let mut first = None;
+                    match items.first() {
+                        Some(ast::Expr {
+                            kind: ast::ExprKind::Name(f),
+                            ..
+                        }) if f.name == "output" && self.lookup("output").is_none() => {
                             items = &items[1..];
                         }
+                        Some(ast::Expr {
+                            kind: ast::ExprKind::FieldWidth { .. },
+                            ..
+                        }) => {}
+                        Some(a) => {
+                            let x = self.expr(a);
+                            if matches!(self.types.kind(self.types.canon(x.ty)), TypeKind::Text) {
+                                if !x.is_designator() {
+                                    self.error(a.span, "a file must be a `text` variable (ref 3.12)");
+                                }
+                                file = Some(x);
+                                items = &items[1..];
+                            } else {
+                                first = Some(x);
+                            }
+                        }
+                        None => {}
                     }
                     if b == Builtin::Write && items.is_empty() {
                         self.error(e.span, "`write` needs an item to write");
@@ -4371,7 +4396,7 @@ impl<'t> Checker<'t> {
                         value: Some(ConstValue::Int(NO_FIELD)),
                         span,
                     };
-                    let mut out = Vec::new();
+                    let mut out: Vec<Expr> = file.into_iter().collect();
                     for it in items {
                         let (v, w, d) = match &it.kind {
                             ast::ExprKind::FieldWidth {
@@ -4381,7 +4406,10 @@ impl<'t> Checker<'t> {
                             } => (&**value, Some(&**width), digits.as_deref()),
                             _ => (it, None, None),
                         };
-                        let x = self.expr(v);
+                        let x = match first.take() {
+                            Some(x) => x,
+                            None => self.expr(v),
+                        };
                         if !self.types.is_error(x.ty) && !self.writable_item(x.ty) {
                             self.error(
                                 v.span,
@@ -4408,6 +4436,79 @@ impl<'t> Checker<'t> {
                         builtin: b,
                         args: out,
                     };
+                }
+                // "Open" p. 4-130, "Rewrite" p. 4-168, "Close" p. 4-41 on a
+                // `text` file variable (ref 3.12 p. 3-48).  `open` in the
+                // form SR10.2 /com/siotf and /com/bind use, four
+                // arguments, the pathname and history string constants
+                // (Reported by ../source: the image passes them as code
+                // constants with their lengths); a name or history in a
+                // variable, and the buffer size, are not supported yet.
+                // Best effort, as `write` is (owner 2026-12-11, bead
+                // domain-pascal-6t2v).
+                Some(Sym::Builtin(b @ (Builtin::Open | Builtin::Rewrite | Builtin::Close))) => {
+                    let want = if b == Builtin::Open { 4 } else { 1 };
+                    if b == Builtin::Open && (args.len() == 3 || args.len() == 5) {
+                        self.unsupported(
+                            e.span,
+                            "`open` without an error status or with a buffer size (ref p. 4-130)",
+                        );
+                        return StmtKind::Empty;
+                    }
+                    if args.len() != want {
+                        self.error(e.span, format!("`{}` takes {want} argument(s)", id.name));
+                        return StmtKind::Empty;
+                    }
+                    let f = self.expr(&args[0]);
+                    if self.types.is_error(f.ty) {
+                        return StmtKind::Empty;
+                    }
+                    if !matches!(self.types.kind(self.types.canon(f.ty)), TypeKind::Text)
+                        || !f.is_designator()
+                    {
+                        let what = if matches!(self.types.kind(self.types.canon(f.ty)), TypeKind::Text) {
+                            "a `text` variable"
+                        } else {
+                            "a file variable (only `text` is supported)"
+                        };
+                        self.error(args[0].span, format!("`{}` takes {what} (ref 3.12)", id.name));
+                        return StmtKind::Empty;
+                    }
+                    let mut out = vec![f];
+                    if b == Builtin::Open {
+                        for a in &args[1..3] {
+                            let x = self.expr(a);
+                            if self.types.is_error(x.ty) {
+                                return StmtKind::Empty;
+                            }
+                            if !matches!(x.value, Some(ConstValue::Str(_) | ConstValue::Char(_))) {
+                                self.unsupported(
+                                    a.span,
+                                    "an `open` pathname or history other than a string constant \
+                                     (ref p. 4-130)",
+                                );
+                                return StmtKind::Empty;
+                            }
+                            out.push(x);
+                        }
+                        let st = self.expr(&args[3]);
+                        if self.types.is_error(st.ty) {
+                            return StmtKind::Empty;
+                        }
+                        if !st.is_designator()
+                            || !self.types.is_integer(st.ty)
+                            || self.types.size(st.ty) != 4
+                        {
+                            self.error(
+                                args[3].span,
+                                "the error status of `open` must be an integer32 variable (ref \
+                                 p. 4-131)",
+                            );
+                            return StmtKind::Empty;
+                        }
+                        out.push(st);
+                    }
+                    return StmtKind::Builtin { builtin: b, args: out };
                 }
                 // "Read, Readln", p. 4-155: from the standard input (a
                 // first argument `input` is that file; another file is not
@@ -6482,6 +6583,9 @@ impl<'t> Checker<'t> {
             | Builtin::Dispose
             | Builtin::Write
             | Builtin::Writeln
+            | Builtin::Open
+            | Builtin::Rewrite
+            | Builtin::Close
             | Builtin::Read
             | Builtin::Readln => {
                 self.error(span, format!("`{name}` is a procedure"));
@@ -6815,6 +6919,9 @@ impl<'t> Checker<'t> {
             | Builtin::Dispose
             | Builtin::Write
             | Builtin::Writeln
+            | Builtin::Open
+            | Builtin::Rewrite
+            | Builtin::Close
             | Builtin::Read
             | Builtin::Readln
             | Builtin::Sizeof
@@ -7178,6 +7285,12 @@ impl<'t> Checker<'t> {
                 return false;
             }
             return true;
+        }
+        if matches!(self.types.kind(self.types.canon(dst)), TypeKind::Text)
+            || matches!(self.types.kind(self.types.canon(src)), TypeKind::Text)
+        {
+            self.unsupported(span, "assigning or passing a `text` file by value");
+            return false;
         }
         if self.types.is_error(dst) || self.types.is_error(src) || self.same_type(dst, src) {
             return true;

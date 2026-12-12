@@ -19,6 +19,7 @@
      64-bit integer, is dpc's own).
    - PAS_$READ / PAS_$READLN / PAS_$INPUT: `read`/`readln` from the
      standard input (ref "Read, Readln", p. 4-155).
+   - PAS_$OPEN / PAS_$REWRITE / PAS_$CLOSE: text files written (below).
    - PAS_$NLG2: a non-local `goto` (p. 4-97).
    - PAS_$NEW / PAS_$DISPOSE: `new` and `dispose` (pp. 4-117, 4-64), the
      headings of ../source lib/ftnlib/new_dispose.pas: `pas_$new(out p:
@@ -35,10 +36,109 @@
 char PAS_$OUTPUT[16];
 char PAS_$INPUT[16];
 
+/* Text files ("Open" p. 4-130, "Rewrite" p. 4-168, "Close" p. 4-41;
+   owner 2026-12-11, bead domain-pascal-6t2v), the headings of
+   ../source lib/ftnlib/pasio.pas: `pas_$open(nargs; var f; size; in name;
+   namelen; in history; histlen; out st; bufsize); options(val_param)`,
+   `pas_$rewrite(var f; size)`, `pas_$close(var f)`.  dpc passes nargs 7
+   (no buffer size) and size -1 (a text file).  A file is known by its
+   variable's address.  The names -STDOUT and -ERROUT are the standard
+   output and error streams (p. 4-130; Table 8-1); another name a file,
+   created or emptied by REWRITE ('NEW' refused when it exists, 'OLD' when
+   it does not, p. 4-131).  REWRITE of a file never opened writes a
+   temporary file (p. 4-168).  The status is 0, or 1 on an error.  Reading
+   from these files is not supported. */
+static struct text_file {
+    const void *f;
+    FILE *fp;
+    int standard;
+    char *path;
+} text_files[16];
+
+static FILE *out;
+
+static void putc_out(int c) { putc(c, out); }
+
+static struct text_file *text_file_of(const void *f)
+{
+    for (int i = 0; i < 16; i++)
+        if (text_files[i].f == f) return &text_files[i];
+    return NULL;
+}
+
+/* The stream WRITE and WRITELN to `f' go to: the standard output for
+   PAS_$OUTPUT, else the open file's. */
+static FILE *file_out(const void *f)
+{
+    struct text_file *t = f == (const void *)PAS_$OUTPUT ? NULL : text_file_of(f);
+    if (t == NULL) return stdout;
+    if (t->fp == NULL) {
+        fprintf(stderr, "PAS_$WRITE: a file not open for writing\n");
+        abort();
+    }
+    return t->fp;
+}
+
+static int name_is(const char *s, int n, const char *want)
+{
+    return (int)strlen(want) == n && strncasecmp(s, want, n) == 0;
+}
+
+void PAS_$OPEN(int16_t nargs, void *f, int32_t size, const char *name, int16_t namelen,
+               const char *history, int16_t histlen, int32_t *st, int16_t bufsize)
+{
+    (void)size; (void)bufsize;
+    struct text_file *t = text_file_of(f);
+    if (t == NULL) t = text_file_of(NULL);
+    if (t == NULL) { fprintf(stderr, "PAS_$OPEN: too many files\n"); abort(); }
+    int status = 0;
+    memset(t, 0, sizeof *t);
+    if (name_is(name, namelen, "-STDOUT")) { t->fp = stdout; t->standard = 1; }
+    else if (name_is(name, namelen, "-ERROUT")) { t->fp = stderr; t->standard = 1; }
+    else {
+        t->path = strndup(name, namelen);
+        FILE *probe = fopen(t->path, "r");
+        if (probe) fclose(probe);
+        if ((probe && name_is(history, histlen, "NEW"))
+            || (!probe && name_is(history, histlen, "OLD")))
+            status = 1;
+    }
+    if (status) { free(t->path); t->path = NULL; }
+    else t->f = f;
+    if (nargs >= 7) *st = status;
+}
+
+void PAS_$REWRITE(void *f, int32_t size)
+{
+    (void)size;
+    struct text_file *t = text_file_of(f);
+    if (t == NULL) {
+        t = text_file_of(NULL);
+        if (t == NULL) { fprintf(stderr, "PAS_$REWRITE: too many files\n"); abort(); }
+        memset(t, 0, sizeof *t);
+        t->f = f;
+        t->fp = tmpfile();
+    } else if (!t->standard) {
+        if (t->fp) fclose(t->fp);
+        t->fp = fopen(t->path, "w");
+    }
+    if (t->fp == NULL) { fprintf(stderr, "PAS_$REWRITE: cannot write the file\n"); abort(); }
+}
+
+void PAS_$CLOSE(void *f)
+{
+    struct text_file *t = text_file_of(f);
+    if (t == NULL) return;
+    if (t->standard) fflush(t->fp);
+    else if (t->fp) fclose(t->fp);
+    free(t->path);
+    memset(t, 0, sizeof *t);
+}
+
 static void pad_out(int n)
 {
     while (n-- > 0)
-        putchar(' ');
+        putc_out(' ');
 }
 
 static int16_t rd16(const void *p) { int16_t v; memcpy(&v, p, 2); return v; }
@@ -52,7 +152,7 @@ void PAS_$WRITE(int16_t fmt16, void *f, const void *v, int16_t width,
     int w = form > 0 ? width : (int)(fmt >> 8);
     const uint8_t *b = v;
     char buf[128];
-    (void)f;
+    out = file_out(f);
     switch (kind) {
     case 0: case 1: case 8: case 9: case 11: {
         long x;
@@ -63,12 +163,12 @@ void PAS_$WRITE(int16_t fmt16, void *f, const void *v, int16_t width,
         else x = kind == 0 ? (long)rd16(b) : (long)(uint16_t)rd16(b);
         int n = snprintf(buf, sizeof buf, "%ld", x);
         pad_out(w - n);
-        fputs(buf, stdout);
+        fputs(buf, out);
         break;
     }
     case 2:
         pad_out(w - 1);
-        putchar(b[0]);
+        putc_out(b[0]);
         break;
     case 3: case 10: {
         int n = kind == 3 ? width : (uint16_t)rd16(b);
@@ -79,13 +179,13 @@ void PAS_$WRITE(int16_t fmt16, void *f, const void *v, int16_t width,
             else if (field > n) pad_out(field - n);
             else n = field;
         }
-        fwrite(c, 1, n, stdout);
+        fwrite(c, 1, n, out);
         break;
     }
     case 4: {
         const char *t = (int8_t)b[0] ? "TRUE" : "FALSE";
         pad_out(w - (int)strlen(t));
-        fputs(t, stdout);
+        fputs(t, out);
         break;
     }
     case 5: {
@@ -94,7 +194,7 @@ void PAS_$WRITE(int16_t fmt16, void *f, const void *v, int16_t width,
         for (uint32_t i = 0; i < u; i++) p += p[0] + 1;
         int n = p[0];
         pad_out(w - n);
-        fwrite(p + 1, 1, n, stdout);
+        fwrite(p + 1, 1, n, out);
         break;
     }
     case 6: case 7: {
@@ -107,7 +207,7 @@ void PAS_$WRITE(int16_t fmt16, void *f, const void *v, int16_t width,
             fprintf(stderr, "PAS_$WRITE: a real without digits is not supported\n");
             abort();
         }
-        printf("%*.*f", width, digits, d);
+        fprintf(out, "%*.*f", width, digits, d);
         break;
     }
     default:
@@ -118,8 +218,8 @@ void PAS_$WRITE(int16_t fmt16, void *f, const void *v, int16_t width,
 
 void PAS_$WRITELN(void *f)
 {
-    (void)f;
-    putchar('\n');
+    out = file_out(f);
+    putc_out('\n');
 }
 
 /* `read`/`readln` from the standard input (ref "Read, Readln", p. 4-155;

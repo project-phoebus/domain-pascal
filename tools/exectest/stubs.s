@@ -26,6 +26,16 @@ PAS_$WRITE:
 	.globl	PAS_$WRITELN
 PAS_$WRITELN:
 	illegal
+| Its OPEN, REWRITE and CLOSE of a text file (runner.c, run_pas_file).
+	.globl	PAS_$OPEN
+PAS_$OPEN:
+	illegal
+	.globl	PAS_$REWRITE
+PAS_$REWRITE:
+	illegal
+	.globl	PAS_$CLOSE
+PAS_$CLOSE:
+	illegal
 | The Pascal run time's READ and READLN (runner.c, run_pas_read).
 	.globl	PAS_$READ
 PAS_$READ:

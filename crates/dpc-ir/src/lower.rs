@@ -5393,6 +5393,11 @@ impl Cx<'_> {
                     builtin: b @ (Builtin::Write | Builtin::Writeln),
                     args,
                 } => out.extend(write::write(p, s, *b == Builtin::Writeln, args)?),
+                // "Open", "Rewrite", "Close" ([`write::file_op`]).
+                SStmtKind::Builtin {
+                    builtin: b @ (Builtin::Open | Builtin::Rewrite | Builtin::Close),
+                    args,
+                } => out.extend(write::file_op(p, s, *b, args)?),
                 // "Read, Readln", p. 4-155 ([`write::read`]).
                 SStmtKind::Builtin {
                     builtin: b @ (Builtin::Read | Builtin::Readln),

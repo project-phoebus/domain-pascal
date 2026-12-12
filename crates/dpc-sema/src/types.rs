@@ -97,6 +97,13 @@ pub enum TypeKind {
     UnivPtr,
     /// The type of `nil`.
     Nil,
+    /// `text`, a text file variable (ref 3.12, p. 3-48).  Its storage is
+    /// the file's one-character buffer variable: 1 byte, as the run
+    /// time's `pas_$output: extern char` (../source lib/ftnlib/pasio.pas)
+    /// and SR10.2 /com/siotf's errout among the program's 1-byte objects
+    /// (../source evidence/com/siotf/siotf.codegen.md).  `file of T` is
+    /// not supported.
+    Text,
     /// `^procedure (...)` / `^function (...): T` (ref 3.13.3, p. 3-50).
     RoutinePointer(Box<Signature>),
     /// The type of a string constant of `len` characters (`len` >= 2; a
@@ -463,6 +470,7 @@ pub struct Builtins {
     pub double: TypeId,
     pub univ_ptr: TypeId,
     pub nil: TypeId,
+    pub text: TypeId,
 }
 
 /// Largest object size the checker accepts: frame offsets are `i32`.
@@ -525,6 +533,8 @@ impl TypeTable {
                 2,
                 pointer_size,
             ),
+            // ref 3.12 p. 3-48 ([`TypeKind::Text`]): byte aligned.
+            text: t.push_raw(TypeKind::Text, Some("text"), 1, 1, 1, 1),
         };
         t.builtins = b;
         t
@@ -960,7 +970,7 @@ impl TypeTable {
             TypeKind::Integer16 => (2, 2, 2, 2),
             TypeKind::Integer32 => (4, 4, 2, 4),
             TypeKind::Integer64 => (8, 8, 2, 8),
-            TypeKind::Boolean | TypeKind::Char => (1, 1, 1, 1),
+            TypeKind::Boolean | TypeKind::Char | TypeKind::Text => (1, 1, 1, 1),
             TypeKind::Real { size } => (*size, *size, 2, *size),
             // ref 3.7.1 p. 3-13: one 16-bit word.
             TypeKind::Enum { .. } => (2, 2, 2, 2),
@@ -1402,6 +1412,7 @@ impl TypeTable {
             TypeKind::StringLit { .. } => {
                 return Err("a string constant type as a packed record field".into())
             }
+            TypeKind::Text => return Err("a `text` file as a packed record field".into()),
         })
     }
 
@@ -1745,6 +1756,7 @@ impl TypeTable {
             TypeKind::Pointer { target } => format!("^{}", self.display(*target)),
             TypeKind::UnivPtr => "univ_ptr".into(),
             TypeKind::Nil => "nil".into(),
+            TypeKind::Text => "text".into(),
             TypeKind::RoutinePointer(_) => "routine pointer".into(),
             TypeKind::StringLit { len } => format!("string of {len} characters"),
             TypeKind::Forward { name } => name.clone(),

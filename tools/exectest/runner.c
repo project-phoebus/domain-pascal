@@ -150,6 +150,7 @@ static void wr32(uint32_t a, uint32_t v) { wr16(a, v >> 16); wr16(a + 2, v); }
 
 unsigned int m68k_read_memory_8(unsigned int a)  { check(a, 1, "read.b");  return rd8(a); }
 static uint32_t counter_addr = 0xffffffffu;   /* EXEC_$COUNTER */
+static uint32_t output_addr = 0xffffffffu;    /* PAS_$OUTPUT */
 static uint32_t counter;
 unsigned int m68k_read_memory_16(unsigned int a)
 {
@@ -233,6 +234,11 @@ static struct stub stubs[] = {
     { "PAS_$WRITELN" },   /* its WRITELN */
     { "PAS_$READ" },      /* its READ (below) */
     { "PAS_$READLN" },    /* its READLN */
+    { "PAS_$OPEN" },      /* its OPEN, REWRITE and CLOSE of a text file */
+    { "PAS_$REWRITE" },   /* (below) */
+    { "PAS_$CLOSE" },
+    { "PAS_$OUTPUT" },    /* data, not a routine: the standard output's
+                             file variable, whose address WRITE gets */
     { "EXEC_$COUNTER" },  /* data, not a routine: a word "device register";
                              each read.w returns the next value, a write.w
                              sets it */
@@ -393,10 +399,71 @@ static void run_fpp(const char *entry)
    digits (form 2). */
 static void pad_out(int n) { while (n-- > 0) putchar(' '); }
 
+/* Text files other than the standard output (owner 2026-12-11,
+   bead domain-pascal-6t2v; headings from ../source lib/ftnlib/pasio.pas):
+   pas_$open(nargs: word; var f; size: long; in name; namelen: word; in
+   history; histlen: word; out st; bufsize: word), pas_$rewrite(var f;
+   size: long), both val_param, and pas_$close(var f).  The model checks
+   the arguments dpc passes (nargs 7, size -1 for a text file) and keeps
+   each open file by its variable's address; WRITE and WRITELN to one
+   that was not opened and rewritten fail.  Its lines go to stdout, each
+   begun with `[name] ', so a test sees which file a write reached. */
+static struct tfile { uint32_t f; int rewritten, bol; char name[32]; } tfiles[8];
+
+static struct tfile *tfile_of(uint32_t f)
+{
+    for (int i = 0; i < 8; i++)
+        if (tfiles[i].f == f && f) return &tfiles[i];
+    return NULL;
+}
+
+static void run_pas_file(const char *name)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    if (!strcmp(name, "PAS_$OPEN")) {
+        uint32_t nargs = rd16(sp + 4), f = rd32(sp + 6), size = rd32(sp + 10);
+        uint32_t nm = rd32(sp + 14), nlen = rd16(sp + 18), st = rd32(sp + 26);
+        if (nargs != 7) fail("PAS_$OPEN: nargs %u, not 7", nargs);
+        if (size != 0xffffffffu) fail("PAS_$OPEN: size 0x%x, not -1 (text)", size);
+        if (tfile_of(f)) fail("PAS_$OPEN: 0x%06x is open already", f);
+        struct tfile *t = NULL;
+        for (int i = 0; i < 8 && !t; i++) if (!tfiles[i].f) t = &tfiles[i];
+        if (!t) fail("PAS_$OPEN: too many files");
+        t->f = f; t->rewritten = 0; t->bol = 1;
+        if (nlen >= sizeof t->name) nlen = sizeof t->name - 1;
+        for (uint32_t i = 0; i < nlen; i++) t->name[i] = (char)rd8(nm + i);
+        t->name[nlen] = 0;
+        wr32(st, 0);
+    } else if (!strcmp(name, "PAS_$REWRITE")) {
+        uint32_t f = rd32(sp + 4), size = rd32(sp + 8);
+        struct tfile *t = tfile_of(f);
+        if (size != 0xffffffffu) fail("PAS_$REWRITE: size 0x%x, not -1 (text)", size);
+        if (!t) fail("PAS_$REWRITE: 0x%06x is not open", f);
+        t->rewritten = 1;
+    } else {
+        struct tfile *t = tfile_of(rd32(sp + 4));
+        if (!t) fail("PAS_$CLOSE: 0x%06x is not open", rd32(sp + 4));
+        printf("[%s] closed\n", t->name);
+        memset(t, 0, sizeof *t);
+    }
+}
+
+/* The file argument `f' of WRITE or WRITELN: the standard output, or an
+   open file whose line prefix is printed at a line's start. */
+static void pas_file_out(uint32_t f, const char *who)
+{
+    if (f == output_addr) return;
+    struct tfile *t = tfile_of(f);
+    if (!t || !t->rewritten) fail("%s: file 0x%06x is not open for writing", who, f);
+    if (t->bol) printf("[%s] ", t->name);
+    t->bol = 0;
+}
+
 static void run_pas_write(void)
 {
     uint32_t sp = reg(M68K_REG_A7);
     uint32_t fmt = rd16(sp + 4), v = rd32(sp + 10);
+    pas_file_out(rd32(sp + 6), "PAS_$WRITE");
     int width = (int16_t)rd16(sp + 14), digits = (int16_t)rd16(sp + 16);
     uint32_t names = rd32(sp + 18);
     int form = (fmt >> 6) & 3, size = (fmt >> 4) & 3, kind = fmt & 15;
@@ -510,10 +577,19 @@ static void run_stub(struct stub *s)
         return;
     }
     if (!strcmp(s->name, "PAS_$WRITE") || !strcmp(s->name, "PAS_$WRITELN")
-        || !strcmp(s->name, "PAS_$READ") || !strcmp(s->name, "PAS_$READLN")) {
+        || !strcmp(s->name, "PAS_$READ") || !strcmp(s->name, "PAS_$READLN")
+        || !strcmp(s->name, "PAS_$OPEN") || !strcmp(s->name, "PAS_$REWRITE")
+        || !strcmp(s->name, "PAS_$CLOSE")) {
         uint32_t sp = reg(M68K_REG_A7);
         if (!strcmp(s->name, "PAS_$WRITE")) run_pas_write();
-        else if (!strcmp(s->name, "PAS_$WRITELN")) putchar('\n');
+        else if (!strcmp(s->name, "PAS_$WRITELN")) {
+            uint32_t f = rd32(sp + 4);
+            pas_file_out(f, "PAS_$WRITELN");
+            putchar('\n');
+            if (tfile_of(f)) tfile_of(f)->bol = 1;
+        }
+        else if (!strcmp(s->name, "PAS_$OPEN") || !strcmp(s->name, "PAS_$REWRITE")
+                 || !strcmp(s->name, "PAS_$CLOSE")) run_pas_file(s->name);
         else if (!strcmp(s->name, "PAS_$READ")) run_pas_read();
         else { int c; while ((c = getchar()) != EOF && c != '\n') ; }
         setreg(M68K_REG_D0, garbage());
@@ -657,7 +733,8 @@ static long max_steps = 2000000;
 static struct stub *stub_at(uint32_t pc)
 {
     for (struct stub *s = stubs; s->name; s++)
-        if (s->defined && s->addr == pc && s->addr != counter_addr) return s;
+        if (s->defined && s->addr == pc && s->addr != counter_addr && s->addr != output_addr)
+            return s;
     return NULL;
 }
 
@@ -886,6 +963,7 @@ int main(int argc, char **argv)
             st->addr = (uint32_t)strtoul(eq + 1, NULL, 0);
             st->defined = 1;
             if (!strcmp(st->name, "EXEC_$COUNTER")) counter_addr = st->addr;
+            if (!strcmp(st->name, "PAS_$OUTPUT")) output_addr = st->addr;
         }
         else if (!strcmp(argv[i], "--call") && i + 1 < argc && ncalls < 64) calls[ncalls++] = argv[++i];
         else usage();

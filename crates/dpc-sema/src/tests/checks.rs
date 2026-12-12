@@ -2448,3 +2448,54 @@ fn parameterless_procedure_pointer_is_generic() {
         "does not match the routine pointer type",
     );
 }
+
+// ---------------------------------------------------------------------
+// Text files (ref 3.12; bead domain-pascal-6t2v)
+// ---------------------------------------------------------------------
+
+/// `text` is a 1-byte object (its buffer variable; SR10.2 /com/siotf's
+/// errout among the program's 1-byte objects), and the file operations
+/// take it in the forms /com/siotf and /com/bind use.
+#[test]
+fn text_files() {
+    let p = ok("module m; var f: text; g: ^text; st: integer32;
+         procedure w(var t: text); begin writeln(t, 'x', st:3); write(t, 'y') end;
+         procedure p; begin
+           open(f, '-ERROUT', 'UNKNOWN', st); rewrite(f);
+           writeln(f); writeln(f, 'a', 1); write(f, 'b':-1);
+           g := addr(f); writeln(g^, 'c'); w(f);
+           writeln(output, 'd'); writeln(output); close(f)
+         end;");
+    assert_eq!(p.types.size(var(&p, "f").ty), 1);
+    // A routine parameter or field named `text` hides the type.
+    ok("module m; procedure p(in text: integer); begin end;");
+}
+
+#[test]
+fn text_file_refusals() {
+    assert_err(
+        "module m; var f, g: text; procedure p; begin f := g end;",
+        "assigning or passing a `text` file by value is not supported yet",
+    );
+    assert_err(
+        "module m; var f: text; procedure p; begin open(f, 'x', 'NEW') end;",
+        "`open` without an error status or with a buffer size (ref p. 4-130) is not supported yet",
+    );
+    assert_err(
+        "module m; var f: text; n: array [1..4] of char; st: integer32;
+         procedure p; begin open(f, n, 'NEW', st) end;",
+        "pathname or history other than a string constant",
+    );
+    assert_err(
+        "module m; var f: text; st: integer; procedure p; begin open(f, 'x', 'NEW', st) end;",
+        "the error status of `open` must be an integer32 variable",
+    );
+    assert_err(
+        "module m; var c: char; procedure p; begin rewrite(c) end;",
+        "`rewrite` takes a file variable (only `text` is supported)",
+    );
+    assert_err(
+        "module m; var f: text; procedure p; begin close(f, f) end;",
+        "`close` takes 1 argument(s)",
+    );
+}
