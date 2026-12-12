@@ -148,7 +148,18 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         let main = program.main.map(|m| program.routine(m).symbol.as_str());
         let runtime: std::collections::HashSet<Span> =
             program.pic_runtime_calls.iter().map(|(span, _)| *span).collect();
-        if let Err(d) = set_loads_data_base(&mut functions, &data, db, main, &runtime) {
+        // Position-independent: each cell of a routine, with the data
+        // section whose region holds it (`lower/pic.rs`).
+        let celled: std::collections::HashSet<(String, String)> = pic_regions
+            .iter()
+            .flat_map(|(sec, items)| {
+                items.iter().filter_map(move |it| match it {
+                    crate::RegionItem::Cell(sym) => Some((sec.clone(), sym.clone())),
+                    _ => None,
+                })
+            })
+            .collect();
+        if let Err(d) = set_loads_data_base(&mut functions, &data, db, main, &runtime, &celled) {
             errors.extend(d);
         }
     }
@@ -2444,12 +2455,28 @@ fn set_call_sections(p: &Program, caller_section: &str, caller_data: &str, body:
 /// /lib/kslib cal_$weekday 0x13550 `movem.l D2-D3/A5,-(SP); movea.l
 /// A0,A5`, its only A5 uses the two `mod`s' `movea.l (-200,A5),A0; jsr
 /// (A0)` (M$OIS$WLW).
+///
+/// Position-independent, `celled`: the cells of routines, with the data
+/// section whose region holds each.  A routine with a cell in the region
+/// of another data section is called through it from a routine of that
+/// section, its stub putting its own data section's base in A0: an
+/// `internal` one is an entry like those above and sets A5 from A0, and
+/// a routine of its own section calling it sets its own A5 to pass
+/// (Reported by ../source: SR10.2 /lib/kslib close_handle 0x14412
+/// `movea.l A0,A5`, internal in fork_code and called from mbx_$close in
+/// .text through its cell; its fork_code callers mbx_$close_fork 0x1492C
+/// and mbx_$release 0x14958 set their own and pass it, `movea.l A5,A0;
+/// bsr`).  A cell in its own data section's region (a call from another
+/// code section with the same data section) does not make it an entry:
+/// SR10.2 /lib/awslib rm's init_rm 0x9C4C, in another code section than
+/// its caller, keeps the inherited A5 (`movea.l (-296,A5),A0` at entry).
 fn set_loads_data_base(
     fs: &mut [Function],
     data: &[DataArea],
     db: &DataBaseOptions,
     main: Option<&str>,
     runtime: &std::collections::HashSet<Span>,
+    celled: &std::collections::HashSet<(String, String)>,
 ) -> Result<(), Vec<Diagnostic>> {
     let fsr: &[Function] = fs;
     let mut errors = Vec::new();
@@ -2583,7 +2610,14 @@ fn set_loads_data_base(
     // codegen-patterns 4: 0xE14B12 in WIRED_PROC, from PROC1_$INIT
     // 0xE2F9EC in OS_INIT_PROC, loads PROC1_'s WIRED_DATA block 0xE254E8;
     // 0xE0250C, from AST_$ACTIVATE_ASTE_CANNED, loads AST_'s 0xE1DC80).
-    let mut entry = vec![false; fsr.len()];
+    let mut entry: Vec<bool> = fsr
+        .iter()
+        .map(|f| {
+            f.pic
+                && f.nesting.is_none()
+                && celled.iter().any(|(sec, sym)| *sym == f.symbol && *sec != f.data_section)
+        })
+        .collect();
     for (i, cs) in callees.iter().enumerate() {
         for sym in cs {
             if let Some(j) = index(sym) {
@@ -2678,11 +2712,13 @@ fn set_loads_data_base(
     loop {
         let mut changed = false;
         for i in 0..fs.len() {
-            if !fs[i].pic || !fs[i].global || fs[i].loads_data_base || absolute[i] {
+            if !fs[i].pic || !(fs[i].global || entry[i]) || fs[i].loads_data_base || absolute[i] {
                 continue;
             }
             let passes = callees[i].iter().any(|sym| {
-                fs.iter().position(|g| g.symbol == *sym).is_some_and(|j| fs[j].global && fs[j].loads_data_base)
+                fs.iter()
+                    .position(|g| g.symbol == *sym)
+                    .is_some_and(|j| (fs[j].global || entry[j] || always[j]) && fs[j].loads_data_base)
             });
             if passes {
                 fs[i].loads_data_base = true;

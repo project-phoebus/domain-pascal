@@ -5362,3 +5362,51 @@ end;
     assert_eq!(lines[call + 1], "jsr\t(%a0)", "{asm}");
     assert!(lines[call + 2..].iter().any(|l| l.ends_with(",%fp),%a5")), "{asm}");
 }
+
+/// `--pic`: an `internal` routine of another section called through its
+/// cell sets A5 from A0, and a routine of its own section calling it
+/// sets its own and passes it (Reported by ../source: SR10.2 /lib/kslib
+/// close_handle 0x14412 `movea.l A0,A5`; mbx_$close_fork 0x1492C and
+/// mbx_$release 0x14958 `movea.l A0,A5`, then `movea.l A5,A0; bsr`).
+#[test]
+fn pic_celled_internal_sets_a5() {
+    let src = "module fk;
+define p, q;
+var
+  v: extern integer32;
+
+[section(fork_code, fork_pure_data$)]
+procedure r(x: integer32);
+  options(val_param);
+  internal;
+begin
+  v := x;
+end;
+
+procedure p;
+begin
+  r(1);
+end;
+
+[section(fork_code, fork_pure_data$)]
+procedure q;
+begin
+  r(2);
+end;
+";
+    for extra in [&[][..], &["--a5-always=R"][..]] {
+        let mut args = vec!["--pic"];
+        args.extend_from_slice(extra);
+        let (_, asm, err) = compile_default("pic_celled_internal", src, &args);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+        let at = |s: &str| lines.iter().position(|l| *l == s).unwrap_or_else(|| panic!("{s}\n{asm}"));
+        let r = at("R:");
+        assert_eq!(lines[r + 2], "pea\t(%a5)", "{asm}");
+        assert_eq!(lines[r + 3], "movea.l\t%a0,%a5", "{asm}");
+        let q = at("Q:");
+        assert_eq!(lines[q + 3], "movea.l\t%a0,%a5", "{asm}");
+        let call = q + lines[q..].iter().position(|l| *l == "bsr.s\tR").unwrap();
+        assert_eq!(lines[call - 1], "movea.l\t%a5,%a0", "{asm}");
+    }
+}
