@@ -146,7 +146,9 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
     }
     if errors.is_empty() {
         let main = program.main.map(|m| program.routine(m).symbol.as_str());
-        if let Err(d) = set_loads_data_base(&mut functions, &data, db, main) {
+        let runtime: std::collections::HashSet<Span> =
+            program.pic_runtime_calls.iter().map(|(span, _)| *span).collect();
+        if let Err(d) = set_loads_data_base(&mut functions, &data, db, main, &runtime) {
             errors.extend(d);
         }
     }
@@ -2434,11 +2436,20 @@ fn set_call_sections(p: &Program, caller_section: &str, caller_data: &str, body:
 /// routine in the `absolute` list (not seen); an absolute routine that
 /// does not address the data, or reaches it through a callee that
 /// inherits A5 (which would see the caller's A5).
+///
+/// Position-independent (`--pic`): a statement the target compiles with a
+/// run-time call (M$ARITH's), whose cell is below A5, uses the data base
+/// too; `runtime` holds those statements' spans, from a first compile
+/// (`Program::pic_runtime_calls`).  Reported by ../source: SR10.2
+/// /lib/kslib cal_$weekday 0x13550 `movem.l D2-D3/A5,-(SP); movea.l
+/// A0,A5`, its only A5 uses the two `mod`s' `movea.l (-200,A5),A0; jsr
+/// (A0)` (M$OIS$WLW).
 fn set_loads_data_base(
     fs: &mut [Function],
     data: &[DataArea],
     db: &DataBaseOptions,
     main: Option<&str>,
+    runtime: &std::collections::HashSet<Span>,
 ) -> Result<(), Vec<Diagnostic>> {
     let fsr: &[Function] = fs;
     let mut errors = Vec::new();
@@ -2545,7 +2556,13 @@ fn set_loads_data_base(
     // that inherit it; a fixpoint over the call graph.
     let direct: Vec<bool> = fs
         .iter()
-        .map(|f| f.body.iter().any(stmt_uses_static))
+        .map(|f| {
+            let mut calls_runtime = false;
+            if f.pic && !runtime.is_empty() {
+                crate::visit_stmts(&f.body, &mut |s| calls_runtime |= runtime.contains(&s.span));
+            }
+            calls_runtime || f.body.iter().any(stmt_uses_static)
+        })
         .collect();
     let callees: Vec<Vec<String>> = fs
         .iter()

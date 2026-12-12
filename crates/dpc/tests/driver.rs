@@ -5337,3 +5337,28 @@ fn internal_in_by_address_on_8_7() {
     let k = compile_with("ia.pas", src, &[]).unwrap();
     assert!(k.contains("move.w\t#3,-(%sp)\n\tmove.l\t(4,%a5),-(%sp)"), "{k}");
 }
+
+/// `--pic`: a routine whose only use of A5 is an M$ARITH call through its
+/// cell sets A5 from A0 and restores it (Reported by ../source: SR10.2
+/// /lib/kslib cal_$weekday 0x13550 `movem.l D2-D3/A5,-(SP); movea.l
+/// A0,A5`, then `movea.l (-200,A5),A0; jsr (A0)` for M$OIS$WLW).
+#[test]
+fn pic_marith_only_sets_a5() {
+    let src = "module a5mod;
+define f;
+function f(in y: integer): integer;
+begin
+  f := (y + 9) mod 12;
+end;
+";
+    let (_, asm, err) = compile_default("pic_marith_a5", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let pos = |s: &str| lines.iter().position(|l| *l == s).unwrap_or_else(|| panic!("{s}\n{asm}"));
+    let set = pos("movea.l\t%a0,%a5");
+    assert_eq!(lines[set - 1], "pea\t(%a5)", "{asm}");
+    let call = lines.iter().position(|l| l.starts_with("movea.l\t(-") && l.ends_with(",%a5),%a0")).unwrap();
+    assert!(set < call, "{asm}");
+    assert_eq!(lines[call + 1], "jsr\t(%a0)", "{asm}");
+    assert!(lines[call + 2..].iter().any(|l| l.ends_with(",%fp),%a5")), "{asm}");
+}
