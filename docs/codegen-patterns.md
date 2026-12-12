@@ -3689,7 +3689,11 @@ variables.  Each module's static data is a data segment, addressed off
     sites, prf_dia set_proc_name), one whose only use is to pass A5 does
     (remote_$netstat 0x890C); a call of a routine of the same unit that
     sets its A5 so is `movea.l A5,A0; bsr`, the `movea` right before the
-    `bsr`, after every argument; internal routines neither load nor save
+    `bsr`, after every argument, and so is a call of an exported routine
+    of the unit compiled after the caller, whether or not it sets A5
+    (Reported: /lib/swtlib portlib, swtu_$makpat 0xB060 11 calls, its 3
+    forward ones passing A5; not of a later `internal` routine, dialoglib
+    0xA162; bead domain-pascal-2m4r); internal routines neither load nor save
     A5 (../source evidence/com/pic-survey).  The region below A5 is one
     sequence allocated downward, the first item ending at A5: in pass A,
     in source-text order, the program's own entry stub (16 bytes), each

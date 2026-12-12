@@ -5856,3 +5856,42 @@ end;
     assert!(asm.contains("clr.w\t(-2,%fp)"), "{asm}");
     assert!(!asm.contains("(-4,%fp)"), "{asm}");
 }
+
+/// --pic: a call of an exported routine of the unit compiled after the
+/// caller passes A5 in A0 even when that routine never touches A5; a call
+/// of one compiled before does not, nor of a later `internal` one
+/// (Reported by ../source: SR10.2 /lib/swtlib portlib; /lib/dialoglib
+/// appgpr 0xA162; bead domain-pascal-2m4r).
+#[test]
+fn pic_forward_call_passes_a5() {
+    let src = "module fw;
+define f, g, k;
+function g(in a: integer): integer; extern;
+function m(in a: integer): integer; options(internal); forward;
+function k(in a: integer): integer;
+begin
+  k := a + 2;
+end;
+procedure f(in x: integer; out y, z, w: integer);
+begin
+  y := g(x);
+  z := k(x);
+  w := m(x);
+end;
+function g;
+begin
+  g := a + 1;
+end;
+function m;
+begin
+  m := a + 3;
+end;
+";
+    let (_, asm, err) = compile_default("pic_forward", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let f = &asm[asm.find("\nF:").expect("F")..];
+    let f = &f[..f.find("rts").expect("rts")];
+    assert!(f.contains("movea.l\t%a5,%a0\n\tbsr.s\tG"), "{f}");
+    assert!(!f.contains("movea.l\t%a5,%a0\n\tbsr.s\tK"), "{f}");
+    assert!(f.contains("bsr.s\tM") && !f.contains("movea.l\t%a5,%a0\n\tbsr.s\tM"), "{f}");
+}

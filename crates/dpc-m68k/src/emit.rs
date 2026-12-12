@@ -515,7 +515,10 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     // (cross-jumping, `crate::crossjump`), on the final
                     // code and before the branches are sized.
                     if f.pic {
-                        crate::crossjump::pass_a5_in_a0(&mut i);
+                        let at = module.functions.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0);
+                        let later: std::collections::HashSet<String> =
+                            module.functions[at + 1..].iter().filter(|g| g.global).map(|g| g.symbol.clone()).collect();
+                        crate::crossjump::pass_a5_in_a0(&mut i, &later);
                     }
                     if f.in_program {
                         crate::crossjump::fold_result_copies(&mut i, f);

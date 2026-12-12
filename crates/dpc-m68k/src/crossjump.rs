@@ -77,7 +77,16 @@ pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool, back: bool) {
 /// /com/send_alarm's remote_$netstat 0x890C `...; move.l (8,A6),-(SP);
 /// movea.l A5,A0; bsr remote_$inet_netstat`).  On the final code, so that
 /// the scheduler does not move it among the pushes.
-pub fn pass_a5_in_a0(out: &mut Vec<Insn>) {
+///
+/// Also before the `bsr` of any exported routine of the unit compiled
+/// after the caller (`later`), whether or not it sets its A5 (Reported by
+/// ../source: SR10.2 /lib/swtlib portlib, forward calls `movea.l A5,A0;
+/// bsr` of routines that never touch A5, e.g. swt_$putint's, and no
+/// backward call passing it: swtu_$makpat 0xB060, 11 calls, the 3 forward
+/// ones passing A5; bead domain-pascal-2m4r).  Not of an `internal` one:
+/// /lib/dialoglib appgpr$am$locator_stop_event 0xA162 is a bare `bsr.w`
+/// to the later appgpr$$update_task_pos (0xA816).
+pub fn pass_a5_in_a0(out: &mut Vec<Insn>, later: &std::collections::HashSet<String>) {
     use crate::insn::{Ea, Reg, Size};
     // A `bsr` right after the entry's `movea.l A0,A5`, A0 still holding A5:
     // no `movea` (Reported by ../source, evidence/com/pic-survey: db
@@ -94,7 +103,9 @@ pub fn pass_a5_in_a0(out: &mut Vec<Insn>) {
             }
         );
         if let Insn::Bsr { target, .. } = &out[k] {
-            if crate::isel::A5_ENTRIES.with(|e| e.borrow().contains(target)) && !a0_is_a5 {
+            if (crate::isel::A5_ENTRIES.with(|e| e.borrow().contains(target)) || later.contains(target))
+                && !a0_is_a5
+            {
                 out.insert(
                     k,
                     Insn::Movea {
