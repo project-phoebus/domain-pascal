@@ -13401,7 +13401,21 @@ stored.
   at 0xE0BB26 for the statements before the call, then at 0xE0BBB2,
   0xE0BC2A, 0xE0BC3E), a `with` element address is stored to a frame
   slot (0xE0BB44, read at 0xE0BB9E).  `dpc` models the parameters, not the
-  `with` address (bead domain-pascal-muf4).  The reference (5.5.6, 5.5.9) only says that
+  `with` address (bead domain-pascal-muf4).  **Locals (Verified;
+  implemented, `lower.rs` `live_across_abnormal`, bead
+  domain-pascal-jqw8):** a scalar local mentioned both before and after
+  the call (a loop around it counting as both) stays in its frame slot,
+  so the handler path, re-entered with the registers of the call, reads
+  the value the local had at the fault: XNS_ERROR_$SEND 0xE17A2E `clr.b
+  (-58,A6)` before FIM_$CLEANUP and `st (-58,A6)` after; RING_$SVC_WRITE
+  0xE76F9E `move.w (4,A1),(-134,A6)` before it.  One first set after the
+  call may be held in a register (XNS_ERROR_$SEND's header pointer in A2,
+  0xE17A92 `movea.l D0,A2`).  A body with a label keeps every local in
+  the frame.  Reported by ../source: SR10.2 /lib/kslib
+  mbx_openu_package 0xDB9A, `ch` and `mbx` read from the frame on the
+  handler path (0xDC30 `tst.w (-758,A6)`, 0xDC38).  Under `--pic` the
+  call goes through the routine's cell, which `dpc` follows to the
+  `abnormal` routine.  The reference (5.5.6, 5.5.9) only says that
   optimisation is suppressed and that the return sequence after a
   `noreturn` call is dropped (compare CRASH_SYSTEM call sites; the
   AREA_$DEACTIVATE_ASTE quirk in `../source/docs/original-quirks.md`).

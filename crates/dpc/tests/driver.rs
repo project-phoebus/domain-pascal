@@ -5472,3 +5472,58 @@ end;
         "{asm}"
     );
 }
+
+/// A local live across a call of an `abnormal` routine (`pfm_$cleanup`,
+/// whose handler path returns with the registers of the call) stays in
+/// the frame; one first set after the call may live in a register
+/// (Reported by ../source: SR10.2 /lib/kslib mbx_openu_package 0xDB9A
+/// `tst.w (-758,A6)` on the handler path; the kernel's XNS_ERROR_$SEND
+/// 0xE17A2E `clr.b (-58,A6)` before FIM_$CLEANUP, its header pointer
+/// set after it in A2).  Under `--pic` the call goes through a cell.
+#[test]
+fn locals_live_across_abnormal_call_stay_in_frame() {
+    let src = "module cln;
+type
+  rec_t = array[1..6] of integer32;
+function cleanup(out r: rec_t): integer32; options(abnormal, extern);
+function f: integer; extern;
+procedure q(in n: integer); extern;
+procedure cln;
+var
+  crec: rec_t;
+  cst: integer32;
+  ch: integer;
+  late: integer;
+begin
+  ch := 0;
+  cst := cleanup(crec);
+  if cst <> 16#120035 then begin
+    if ch <> 0 then q(1);
+    return;
+    end;
+  ch := f;
+  late := f;
+  if late > 5 then q(1);
+  if late > 7 then q(2);
+  if ch = 0 then return;
+  q(3);
+end;
+";
+    for pic in [false, true] {
+        let args: &[&str] = if pic { &["--pic"] } else { &[] };
+        let (_, asm, err) = compile_default("cln_abnormal", src, args);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+        let body: Vec<&str> = lines[lines.iter().position(|l| *l == "CLN:").unwrap()..].to_vec();
+        // Every callee-saved register saved (codegen-patterns 9).
+        assert!(body[2].starts_with("movem.l\t%d2-%d7/%a2-%a"), "{asm}");
+        // `ch` in its frame slot: cleared, tested on the handler path,
+        // set from `f`, tested again.
+        let slot = body.iter().find_map(|l| l.strip_prefix("clr.w\t(")).unwrap_or_else(|| panic!("{asm}"));
+        let slot = format!("({slot}");
+        assert!(body.contains(&format!("tst.w\t{slot}").as_str()), "{asm}");
+        assert!(body.contains(&format!("move.w\t%d0,{slot}").as_str()), "{asm}");
+        // `late`, set after the call only, is held in a register.
+        assert!(body.iter().any(|l| l.starts_with("move.w\t%d0,%d")), "{asm}");
+    }
+}

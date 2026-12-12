@@ -102,8 +102,28 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         lower_family(program, id, &mut functions, &mut errors);
     }
     let extern_cells = EXTERN_CELLS.with(|c| c.take());
-    let pic_regions: Vec<(String, Vec<crate::RegionItem>)> = PIC_REGION
-        .with(|r| r.take())
+    let abnormal: std::collections::HashSet<String> = program
+        .routines
+        .iter()
+        .filter(|r| r.options.abnormal)
+        .map(|r| r.symbol.clone())
+        .collect();
+    let regions = PIC_REGION.with(|r| r.take());
+    // Position-independent: the cells of `abnormal` routines, by data
+    // section and offset, so a call through one is seen as a call of the
+    // routine (below; `pfm_$cleanup`, Reported by ../source: SR10.2
+    // /lib/kslib mbx_open's mbx_openu_package 0xDB9A).
+    let abnormal_cells: std::collections::HashSet<(String, i32)> = regions
+        .iter()
+        .flat_map(|r| r.sections.iter())
+        .flat_map(|(sec, g)| {
+            g.cells
+                .iter()
+                .filter(|(sym, _)| abnormal.contains(*sym))
+                .map(move |(_, &o)| (sec.clone(), o))
+        })
+        .collect();
+    let pic_regions: Vec<(String, Vec<crate::RegionItem>)> = regions
         .map(|r| r.sections.into_iter().map(|(s, r)| (s, r.items)).collect())
         .unwrap_or_default();
     if !extern_cells.is_empty() && !data.iter().any(|a| a.section == program.data_section) {
@@ -125,14 +145,18 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         }
     }
     set_body_statics(program, &mut functions);
-    let abnormal: std::collections::HashSet<String> = program
-        .routines
-        .iter()
-        .filter(|r| r.options.abnormal)
-        .map(|r| r.symbol.clone())
-        .collect();
     for f in &mut functions {
-        f.calls_abnormal |= crate::constprop::calls_any(&f.body, &abnormal);
+        f.calls_abnormal |= crate::constprop::calls_any(&f.body, &abnormal)
+            || calls_through_cells(&f.body, &f.data_section, &abnormal_cells);
+        if f.calls_abnormal {
+            let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells);
+            f.scalar_locals.retain(|l| {
+                let size = l.ty.width.bytes() as i32;
+                !keep.as_ref().is_none_or(|k| {
+                    k.iter().any(|&(o, n)| o < l.offset + size && l.offset < o + n as i32)
+                })
+            });
+        }
     }
     if errors.is_empty() {
         if let Err(d) = set_body_links(program, &mut functions) {
@@ -2789,6 +2813,159 @@ fn local_callees(s: &Stmt, out: &mut Vec<String>) {
             out.push(sym.clone());
         }
     }
+}
+
+/// The frame objects (offset, size) that must stay in the frame because a
+/// call of an `abnormal` routine may return again, through a cleanup
+/// handler, with the registers it had when called (ref 5.5.6, p. 5-19:
+/// "careful about optimizing around any cleanup handler"): those
+/// mentioned both before and after such a call, a loop around the call
+/// counting as both.  `None`: every local (a label in the body, whose
+/// jumps this does not follow).  A local not mentioned before the call
+/// has no value there for the handler path to see.
+///
+/// The kernel: across a call of FIM_$CLEANUP no register holds a value
+/// but its D0 result, in all 23 compiled routines that call it
+/// (codegen-patterns 9, "abnormal"), and a local first set after the
+/// call is held in a register: XNS_ERROR_$SEND 0xE17A2E keeps the byte
+/// set before the call in the frame (`clr.b (-58,A6)` 0xE17A4C, `st
+/// (-58,A6)`) but the header pointer set after it in A2 (0xE17A92
+/// `movea.l D0,A2`).  Reported by ../source: SR10.2 /lib/kslib
+/// mbx_openu_package 0xDB9A reads `ch` (-758,A6) and `mbx` (-748,A6)
+/// from the frame at every use, its handler path testing them (0xDC30
+/// `tst.w (-758,A6)`, 0xDC38).
+fn live_across_abnormal(
+    body: &[Stmt],
+    data: &str,
+    names: &std::collections::HashSet<String>,
+    cells: &std::collections::HashSet<(String, i32)>,
+) -> Option<Vec<(i32, u32)>> {
+    // Per position: the frame objects mentioned there; the calls'
+    // positions, each with the range of positions of its outermost
+    // enclosing loop (or its own position).
+    struct W<'a> {
+        data: &'a str,
+        names: &'a std::collections::HashSet<String>,
+        cells: &'a std::collections::HashSet<(String, i32)>,
+        objs: Vec<Vec<(i32, u32)>>,
+        calls: Vec<(usize, usize, usize)>,
+        label: bool,
+    }
+    impl W<'_> {
+        fn calls(&self, s: &Stmt) -> bool {
+            let one = std::slice::from_ref(s);
+            crate::constprop::calls_any(one, self.names) || calls_through_cells(one, self.data, self.cells)
+        }
+        fn frame(s: &Stmt, own: bool) -> Vec<(i32, u32)> {
+            let pick = |a: &Addr| match a {
+                Addr::Frame(o) => Some(*o),
+                _ => None,
+            };
+            let mut out = Vec::new();
+            if own {
+                // The statement's own conditions and addresses, not those
+                // of the statements nested in it.
+                let shallow = Stmt {
+                    kind: match &s.kind {
+                        StmtKind::If { cond, .. } => StmtKind::If { cond: cond.clone(), then_: vec![], else_: vec![] },
+                        StmtKind::While { cond, .. } => StmtKind::While { cond: cond.clone(), body: vec![] },
+                        StmtKind::Repeat { until, .. } => StmtKind::Repeat { body: vec![], until: until.clone() },
+                        StmtKind::For(l) => StmtKind::For(crate::ForLoop { body: vec![], ..l.clone() }),
+                        StmtKind::Case { selector, .. } => StmtKind::Case {
+                            selector: selector.clone(),
+                            arms: vec![],
+                            otherwise: None,
+                        },
+                        k => k.clone(),
+                    },
+                    span: s.span,
+                };
+                stmt_objects(&shallow, &mut Sink { pick: &pick, out: &mut out });
+            } else {
+                stmt_objects(s, &mut Sink { pick: &pick, out: &mut out });
+            }
+            out
+        }
+        fn seq(&mut self, body: &[Stmt], in_loop: bool) {
+            for s in body {
+                if matches!(s.kind, StmtKind::Label(_)) {
+                    self.label = true;
+                }
+                let nested = !s.kind.bodies().is_empty();
+                if !self.calls(s) {
+                    self.objs.push(Self::frame(s, false));
+                    continue;
+                }
+                let loops = matches!(s.kind, StmtKind::While { .. } | StmtKind::Repeat { .. } | StmtKind::For(_));
+                let start = self.objs.len();
+                self.objs.push(Self::frame(s, nested));
+                let first_call = self.calls.len();
+                if nested {
+                    for b in s.kind.bodies() {
+                        self.seq(b, in_loop || loops);
+                    }
+                    // A loop's condition is evaluated again after its body.
+                    if loops {
+                        self.objs.push(Self::frame(s, true));
+                    }
+                } else {
+                    self.calls.push((start, start, start));
+                }
+                if loops && !in_loop {
+                    let end = self.objs.len() - 1;
+                    for c in &mut self.calls[first_call..] {
+                        c.1 = start;
+                        c.2 = end;
+                    }
+                }
+            }
+        }
+    }
+    let mut w = W { data, names, cells, objs: Vec::new(), calls: Vec::new(), label: false };
+    w.seq(body, false);
+    if w.label {
+        return None;
+    }
+    let mut keep: Vec<(i32, u32)> = Vec::new();
+    for &(p, lo, hi) in &w.calls {
+        let before: Vec<(i32, u32)> = w.objs[..=hi].iter().enumerate()
+            .filter(|&(k, _)| k <= p || (lo..=hi).contains(&k))
+            .flat_map(|(_, o)| o.iter().copied())
+            .collect();
+        for (k, objs) in w.objs.iter().enumerate() {
+            if k < p && !(lo..=hi).contains(&k) {
+                continue;
+            }
+            for &(o, n) in objs {
+                if before.iter().any(|&(b, m)| b < o + n as i32 && o < b + m as i32) {
+                    keep.push((o, n));
+                }
+            }
+        }
+    }
+    Some(keep)
+}
+
+/// Whether `body` calls through one of `cells` of its data section `data`
+/// (a position-independent unit's call of an `abnormal` routine).
+fn calls_through_cells(
+    body: &[Stmt],
+    data: &str,
+    cells: &std::collections::HashSet<(String, i32)>,
+) -> bool {
+    if cells.is_empty() {
+        return false;
+    }
+    let mut found = false;
+    crate::visit_stmts(body, &mut |s| {
+        let mut calls = Vec::new();
+        stmt_calls(s, &mut calls);
+        found |= calls.iter().any(|c| {
+            matches!(c.pointer(), Some(Expr::Load { addr: Addr::Static(o), .. })
+                if cells.contains(&(data.to_string(), *o)))
+        });
+    });
+    found
 }
 
 /// Every call `s` makes, statement calls and function calls in
