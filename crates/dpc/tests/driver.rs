@@ -1644,17 +1644,6 @@ end;
 ",
         "a test right after `nil` into an address register",
     );
-    // The only assignment, not last: no site.
-    refused(
-        "nil_lone",
-        "function f(k: integer): recp; val_param;
-begin
-  f := nil;
-  ml_$lock(k);
-end;
-",
-        "`nil` as the only assignment of a pointer result",
-    );
     // Overwritten before any branch or use: no site.
     refused(
         "nil_dead",
@@ -5979,4 +5968,33 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("link.w\t%fp,#-4\n"), "{asm}");
     assert!(!asm.contains("(-4,%fp)"), "{asm}");
+}
+
+/// `f := nil` as a pointer function's only assignment, not its last
+/// statement: the result's frame slot cleared and reloaded into A0 at the
+/// end (Reported by ../source: SR10.2 /lib/swtlib aclm_$init 0x1569A
+/// `link #-4; clr.l (-4,A6)`, `movea.l (-4,A6),A0`; bead
+/// domain-pascal-8bqw).
+#[test]
+fn nil_first_pointer_result_in_its_slot() {
+    let src = "module nr;
+type
+  rec_t = record a: integer32; end;
+  ptr_t = ^rec_t;
+define f;
+function f(out n: integer): ptr_t;
+begin
+  f := nil;
+  n := 0;
+end;
+";
+    for opts in [&[][..], &["--pic"][..]] {
+        let (_, asm, err) = compile_default("nil_first", src, opts);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        assert!(
+            asm.contains("link.w\t%fp,#-4\n\tclr.l\t(-4,%fp)")
+                && asm.contains("movea.l\t(-4,%fp),%a0\n\tunlk"),
+            "{asm}"
+        );
+    }
 }

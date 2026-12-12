@@ -2590,6 +2590,11 @@ module supplies the two run-time routines).
     TIME_$VT_INT 0xE16426, where `f := nil` is the only assignment and
     the body's last statement, after calls; the frame slot (`link #-0x10`,
     the result variable below the locals) is not written.
+  - *`nil` as the only assignment, before other statements* (Reported
+    by ../source: SR10.2 /lib/swtlib aclm_$init 0x1569A `link #-4; clr.l
+    (-4,A6)`, `movea.l (-4,A6),A0` before the epilogue; no kernel site):
+    the result slot cleared and reloaded at the end, as below
+    (implemented; bead domain-pascal-8bqw; refused before).
   - *The result slot cleared*, 3: NET_$FIND_HANDLER 0xE5A178 `clr.l
     (-0x10,A6)` (both of its `nil`s, the last statements of two paths of
     its final `if`, as one), then `movea.l (-0x10,A6),A0` at the join

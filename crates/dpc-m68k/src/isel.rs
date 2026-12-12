@@ -1295,10 +1295,14 @@ fn pointer_result_in_slot(
     let Some(res) = f.result else {
         return Ok((None, false));
     };
+    // `f := nil` as the only assignment, not the last statement: kept in
+    // the slot (Reported by ../source: swtlib aclm_$init 0x1569A `clr.l
+    // (-4,A6)`; bead domain-pascal-8bqw).
+    let nil_first = pos.all == 1 && pos.last != pos.all;
     if mode == SlotMode::Off
         || res.class != ResultClass::Address
         || pos.all == 0
-        || pos.last != pos.all
+        || (pos.last != pos.all && !nil_first)
     {
         return Ok((None, false));
     }
@@ -1310,6 +1314,10 @@ fn pointer_result_in_slot(
             call |= a0_call(e).is_some();
         }
     });
+    if nil_first && values != [PointerValue::Nil] {
+        // The only assignment, not last, of another value: as before.
+        return Ok((None, false));
+    }
     if call || values.contains(&PointerValue::Other) {
         // Best effort (not byte-identical): the register-held variable, as
         // before bead domain-pascal-yqsm (no site of these shapes; the
@@ -1319,7 +1327,7 @@ fn pointer_result_in_slot(
         return Ok((None, false));
     }
     if mode == SlotMode::Auto && !values.contains(&PointerValue::Memory) {
-        let local = values.contains(&PointerValue::Local);
+        let local = values.contains(&PointerValue::Local) || nil_first;
         return Ok((None, local && f.result_slot.is_some()));
     }
     match f.result_slot {
@@ -21036,10 +21044,23 @@ impl Selector {
                 });
                 return Ok(());
             }
-            if pos.all == 1 {
+            if pos.all == 1 && self.slot_allowed {
                 // The only assignment, not last (`f := nil` before other
-                // statements, no other value): no site; each of the 14
-                // `suba.l` functions has another assignment.
+                // statements): the result's frame slot cleared and
+                // reloaded into A0 at the end (Reported by ../source:
+                // SR10.2 /lib/swtlib aclm_$init 0x1569A `clr.l (-4,A6)`,
+                // `link #-4`, `movea.l (-4,A6),A0` before the epilogue;
+                // open_uid_int 0x156D2 and aclm_$open 0x15866 keep theirs
+                // in the frame too; bead domain-pascal-8bqw), the body
+                // selected again so ([`pointer_result_in_slot`]).
+                self.slot_wanted = Some(SlotMode::Force);
+                return Err(unsupported(self.span, "a result slot asked for is"));
+            }
+            if pos.all == 1 {
+                // The only assignment, not last, with no slot to keep it
+                // in (`f := nil` before other statements, no other value):
+                // no site; each of the 14 `suba.l` functions has another
+                // assignment.
                 return Err(unsupported(
                     self.span,
                     "`nil` as the only assignment of a pointer result, other than as the last \
