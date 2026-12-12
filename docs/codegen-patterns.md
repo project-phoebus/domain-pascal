@@ -9892,7 +9892,13 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   part is only a branch to the copy inside the inner `if` (the `beq` on
   the flags of the load at 0xE176C4, no `tst`) (lead: ../source
   pascal-translation-notes finding 18; 7.3 "Shared code" has the same
-  across `case` arms and separate statements).  **An absolute access
+  across `case` arms and separate statements).  So is a `then` part
+  that begins with a label of its own after the condition's branch over
+  it (the last test of an `or`): the test branches straight to the copy,
+  with the opposite sense, no `bra` (PROC1_$GET_INFO `cmpi.w #64,D2;
+  bhi.s`, AREA_$COPY, DISK_$LV_UID, FILE_$IMPORT_LK; ../source's
+  /lib/streams pad_$create_icon 0x23EBA `cmpi.w #1023,D2; bgt.s`; bead
+  domain-pascal-23bf).  **An absolute access
   ends a shared tail (Verified at the SAU2 sites; one site against,
   Uncertain there; bead domain-pascal-4t5e):** an instruction that reads
   or writes memory at an absolute address (another unit's variable, a

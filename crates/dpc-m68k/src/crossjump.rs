@@ -230,6 +230,15 @@ fn drop_bra_to_next(out: &mut Vec<Insn>) {
 fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
     let mut k = 0;
     while k + 2 < out.len() {
+        // Labels no branch names may stand between the two branches: an
+        // emptied arm's own label (Reported by ../source: SR10.2
+        // /lib/streams pad_$create_icon 0x23EBA `cmpi.w #1023,D2; bgt.s`
+        // straight to the shared part, the last test of an `or` whose
+        // `then` part a later identical one took; bead domain-pascal-23bf).
+        let mut j = k + 1;
+        while matches!(&out[j], Insn::Label(m) if !named(out, *m)) && j + 2 < out.len() {
+            j += 1;
+        }
         if let (
             Insn::Branch {
                 cond, label: l1, ..
@@ -240,7 +249,7 @@ fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
                 ..
             },
             Insn::Label(l),
-        ) = (&out[k], &out[k + 1], &out[k + 2])
+        ) = (&out[k], &out[j], &out[j + 1])
         {
             if *cond != Cond::T && l1 == l && emptied.contains(l) {
                 let (c, l2) = (cond.negate(), *l2);
@@ -250,12 +259,22 @@ fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
                     short: true,
                     back: false,
                 };
-                out.remove(k + 1);
+                out.drain(k + 1..=j);
                 continue;
             }
         }
         k += 1;
     }
+}
+
+/// Whether any branch, loop instruction or table names label `l`.
+fn named(out: &[Insn], l: u32) -> bool {
+    out.iter().any(|i| match i {
+        Insn::Branch { label, .. } => *label == l,
+        Insn::Dbf { label, .. } | Insn::DbfFwd { label, .. } => *label == l,
+        Insn::TableEntry { table, target, .. } => *table == l || *target == l,
+        _ => false,
+    })
 }
 
 /// Whether `i` may be part of a shared tail.
@@ -619,8 +638,13 @@ fn apply(
     // An arm that was nothing but the tail, entered by falling through
     // its condition's branch over it: that branch inverts
     // ([`invert_over_bra`]).
+    // Past the arm's own labels (bead domain-pascal-23bf).
+    let mut before = start.checked_sub(1);
+    while let Some(t) = before.filter(|&t| matches!(out[t], Insn::Label(_))) {
+        before = t.checked_sub(1);
+    }
     if let (Some(Insn::Branch { cond, label: x, .. }), Some(Insn::Label(y))) =
-        (start.checked_sub(1).map(|t| &out[t]), out.get(start + 1))
+        (before.map(|t| &out[t]), out.get(start + 1))
     {
         if *cond != Cond::T && x == y {
             emptied.push(*x);

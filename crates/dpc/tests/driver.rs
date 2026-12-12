@@ -6304,3 +6304,35 @@ end;
     assert!(asm.contains("bmi."), "{asm}");
     assert!(asm.contains("bhi."), "{asm}");
 }
+
+// The last test of an `or` whose `then` part a later identical one took
+// branches straight to it, no inversion round a `bra` (../source
+// /lib/streams pad_$create_icon 0x23EBA; bead domain-pascal-23bf).
+#[test]
+fn shared_then_part_branched_to_straight() {
+    let src = "module sb;
+define p;
+procedure p(in a, b: integer; out s: integer32);
+begin
+  if a <> 0 then
+    if (a > 10) or (a < 0) then begin
+      s := 7;
+      return;
+    end;
+  if (b > 10) or (b < 0) then begin
+    s := 7;
+    return;
+  end;
+  s := 0;
+end;
+";
+    let (_, asm, err) = compile_default("sb", src, &["--program-forms"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    for w in lines.windows(3) {
+        assert!(
+            !(w[0].starts_with('b') && w[1].ends_with(':') && w[2].starts_with("bra")),
+            "{asm}"
+        );
+    }
+}
