@@ -79,9 +79,10 @@ Compiler work:
 
 - **No libc.**  The kernel needs none of the run time's I/O.  What it
   needs is small:
-  - the non-local `goto` (`PAS_$NLG2`);
-  - possibly `PAS_$NEW`/`PAS_$DISPOSE`, if the kernel uses `new` (to be
-    checked; it has its own allocators).
+  - the non-local `goto` (`PAS_$NLG2`).
+
+  It does not need `PAS_$NEW`/`PAS_$DISPOSE`: the kernel's Pascal never
+  calls `new` or `dispose` (checked by ../source, 2026-12-12).
 
   The run time would split into a freestanding core (assembly or
   freestanding C) and the hosted part over libc.  The m68k kernel's
@@ -117,7 +118,7 @@ dpc's GOT form.
 | Part | Hosted (Linux, macOS) | Bare metal |
 |---|---|---|
 | text I/O, files (`PAS_$WRITE`, `PAS_$OPEN`, ...) | libdpcrt over libc | not needed by the kernel |
-| `new`/`dispose` | malloc | the kernel's own allocator, if used at all |
+| `new`/`dispose` | malloc | not needed: the kernel never calls them |
 | non-local `goto` (`PAS_$NLG2`) | libdpcrt | the same few instructions, in assembly |
 | reals (libm calls) | libm | not needed by the kernel |
 | integer arithmetic | inline | inline (no M$ARITH) |
