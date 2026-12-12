@@ -7220,6 +7220,38 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         (l, r)
     };
     let (l, r) = widen_operands(e, l, r)?;
+    // A 2-byte non-negative subrange of `integer` (`0..127`, `0..8191`)
+    // ordered against a constant in its range or another such subrange:
+    // unsigned words (ref 4.3.3, pp. 4-6..4-7: `<`, `<=`, `>`, `>=` are
+    // unsigned when both operands are unsigned, a non-negative subrange
+    // being unsigned, 'Max' p. 4-111).  Image: SOCK_$OPEN 0xE15DFA
+    // `cmpi.w #32,D1; bcs.s` (a `0..8191` socket number), SAU7
+    // PBU2_$DMA_START 0x3C4B6CE6 `cmpi.w #4,D2; bcs.s`, SAU9 SYSBUS_$INT
+    // 0x3C40C47A `cmpi.w #8,D2; bcc.s` and the four SYSBUS_ routines after
+    // it; ../source's /lib/streams ios_$validate_id 0x9E78 `cmpi.w
+    // #127,(A1); bls.s` on Apollo's `ios_$id_t = 0..127`.  Only the
+    // comparison: such a word keeps its sign when widened, divided or
+    // compared with a signed value (bead domain-pascal-4x2).
+    let nonneg16 = |x: &SExpr| match p.types.kind(x.ty) {
+        TypeKind::Subrange { base, lo, .. } => {
+            matches!(p.types.kind(*base), TypeKind::Integer16)
+                && *lo >= 0
+                && p.types.size(x.ty) == 2
+        }
+        _ => false,
+    };
+    let nonneg_const = |x: &SExpr| matches!(&x.value, Some(ConstValue::Int(v)) if *v >= 0);
+    let (l, r) = if !matches!(rel, Rel::Eq | Rel::Ne)
+        && l.ty() == Scalar::signed(Width::Word)
+        && r.ty() == Scalar::signed(Width::Word)
+        && ((nonneg16(lhs) && (nonneg16(rhs) || nonneg_const(rhs)))
+            || (nonneg16(rhs) && nonneg_const(lhs)))
+    {
+        let u = Scalar::integer(Width::Word, Sign::Unsigned);
+        (reinterpret(l, u), reinterpret(r, u))
+    } else {
+        (l, r)
+    };
     let (l, r) = if matches!(rel, Rel::Eq | Rel::Ne) {
         word_masked(l, r)
     } else {
@@ -13983,10 +14015,11 @@ fn in_place(e: &SExpr) -> bool {
 /// The reference says nothing of a transfer as a variable (an assignment
 /// target, a `var` argument, `addr`, a `with` record; open question 46 in
 /// docs/reference-clarifications.md): `dpc-sema` keeps such a selection a
-/// value ([`SExpr::is_designator`] is false), so it is refused there, and
-/// passing one by address (in place, or a copy as for an expression:
-/// codegen-patterns 1.5) is refused here, no site being known
-/// ([`call`]).  Refused too: a transfer of a value that is not
+/// value ([`SExpr::is_designator`] is false), so it is refused there.
+/// Passed by address, `T(v)` to an `in` parameter is `v`'s address when
+/// `v` is reached through a pointer (/lib/streams stream_$get_ec), a copy
+/// when it is the routine's own (SMD_$UNMAP_DISPLAY_U; [`call`]); a field
+/// or element of one is passed in place, best effort.  Refused too: a transfer of a value that is not
 /// in memory (a function result, an expression: its temporary is not
 /// seen), of another size (the integer-subrange exception, p. 4-197: the
 /// bytes kept are then not `x`'s own), and of a volatile or device
@@ -14844,6 +14877,36 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         "a field or element of a type transfer passed by address (in place or \
                          as a copy: no site known) is",
                     )?;
+                }
+                // `T(v)` itself to an `in` parameter, `v` of the same size
+                // reached through a pointer (a by-address parameter, `q^`):
+                // `v`'s address, no copy (Reported by ../source: SR10.2
+                // /lib/streams stream_$get_ec 0x116F8, `ios_$get_ec(strid,
+                // ios_$ec_key_t(key), ...)` is `pea (A3)`, the by-address
+                // key passed on as it is).  A transfer changes no bits (ref
+                // "Type Transfer Functions", p. 4-197), as for `T(v).f`
+                // ([`transfer_view`]).  A variable of the routine's own
+                // frame or data keeps the copy of an expression:
+                // SMD_$UNMAP_DISPLAY_U 0xE6F9CE `move.l D2,(-8,A6); pea
+                // (-8,A6)` for `integer32(va)`, the local `va` held in D2.
+                // Other modes and sizes: the copy too (no site).
+                if let ExprKind::Transfer(x) = &a.expr.kind {
+                    if mode == ParamMode::In
+                        && in_place(x)
+                        && p.types.size(x.ty) == p.types.size(a.expr.ty)
+                        && volatile_access(p, x).is_none()
+                        && bit_field(p, x)?.is_none()
+                    {
+                        let addr = addr_of(p, x)?;
+                        if matches!(addr, Addr::Indirect { .. }) {
+                            args.push(Arg::Address {
+                                addr,
+                                slot,
+                                writable: false,
+                            });
+                            continue;
+                        }
+                    }
                 }
                 if let ExprKind::Call(ic) = &a.expr.kind {
                     refuse_unknown_result(p, ic, a.expr.span)?;

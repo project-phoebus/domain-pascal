@@ -4171,7 +4171,22 @@ but the image cannot tell a `0..100` word from a `0..65535` one (after a
 word compare: 518 unsigned ordered branches, 336 signed, `ord`), and
 what the original did for such a word against an `integer` (both
 widened to longwords, as for `0..65535`, or a word compare, as the
-range allows) is not catalogued (bead domain-pascal-4x2).  A lead:
+range allows) is not catalogued (bead domain-pascal-4x2).  **Ordered
+against a constant in its range, or another such word (Verified at
+typed sites; implemented, ../source's streams gap 3):** unsigned, as
+the "Max" entry and 4.3.3 (pp. 4-6..4-7) say: /lib/streams
+ios_$validate_id 0x9E78 `cmpi.w #127,(A1); bls.s` on Apollo's own
+`ios_$id_t = 0..127` (`/sys/ins/ios.ins.pas`), pad_$get_ec 0xE93A the
+same; SOCK_$OPEN 0xE15DFA `cmpi.w #32,D1; bcs.s` (the descriptor's
+`number: 0..8191`); SAU7 PBU2_$DMA_START 0x3C4B6CE6 `bcs.s`; SAU9
+SYSBUS_$INT 0x3C40C47A `bcc.s` and the four SYSBUS_ routines after it.
+An `integer` against the same constant stays signed (/lib/streams
+stream_$get_conditional 0x1154E `bmi`, then `cmpi.w #127; ble`).  One
+binary disagrees through ../source's own typing: /lib/pmlib
+find_cache_ent 0xE740 `blt` on `n_cache`, which ../source declares
+`0..max_cache` (its count loop is the signed `subq.w; bmi` too), so the
+original's type is likely `integer`.  Only the comparison: such a word
+still widens, divides and meets an `integer` as signed.  A lead:
 `abs` of a word (section 8, "abs"), whose values the compiler knows to
 be 0..32767, is compared unsigned with a constant (TPAD_$DATA 0xE69674
 `bls`), zero-extended, and compared with an `integer` as a word, signed
@@ -6734,6 +6749,17 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   the value computed in a data register as above, then `movea.l Dn,An`,
   the shape the survey above finds most; for each use the operand order
   is not checked against the image.  Test `tests/exec/be_ptr_views.pas`.
+- **A type transfer of a variable passed by address (Verified at two
+  binaries, one kernel counter-site; implemented, ../source's streams gap
+  1).**  `T(v)` to an `in` parameter, `v` of the same size reached
+  through a pointer (a by-address parameter, a field of `q^`), is `v`'s
+  address: /lib/streams stream_$get_ec 0x116F8 `pea (A3)` for
+  `ios_$ec_key_t(key)`, `key` its by-address `in` parameter; /lib/awslib
+  do_damage 0x165D8 `pea (12,A3)`.  A variable of the routine's own frame
+  or data keeps the copy of an expression: SMD_$UNMAP_DISPLAY_U 0xE6F9CE
+  `move.l D2,(-8,A6); pea (-8,A6)` for `integer32(va)`, the local `va`
+  held in D2.  Other parameter modes and sizes keep the copy (no site).
+  `dpc-ir` `lower.rs` `call`.
 - **Fields of a type-transferred variable (Verified at three sites;
   implemented, bead domain-pascal-w0rj).**  `T(v).f`, `T(v)[i]`: a
   field or element selected from a type transfer of a variable, e.g.

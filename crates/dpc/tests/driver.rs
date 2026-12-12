@@ -6085,3 +6085,61 @@ end;
     assert!(asm.contains("move.l\t#0x726d7420,(-0x10,%fp)\n\tmove.l\t#0x20202020,(-0xc,%fp)"), "{asm}");
     assert!(!asm.contains("%pc),%a"), "{asm}");
 }
+
+/// Source's streams gap 1: `T(v)` passed to an `in` parameter, `v` a
+/// by-address parameter, is `v`'s address (stream_$get_ec 0x116F8 `pea
+/// (A3)`); a local keeps the copy (SMD_$UNMAP_DISPLAY_U 0xE6F9CE).
+#[test]
+fn transfer_of_by_address_variable_passed_in_place() {
+    let src = "module tt;
+define p, r;
+type
+  a_t = (a0, a1);
+  b_t = (b0, b1);
+procedure q(in x: b_t); extern;
+procedure p(in y: a_t);
+begin
+  q(b_t(y));
+end;
+procedure r;
+var
+  y: a_t;
+begin
+  y := a1;
+  q(b_t(y));
+end;
+";
+    let (_, asm, err) = compile_default("tt", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let p = &asm[asm.find("\nP:").unwrap()..asm.find("\nR:").unwrap()];
+    assert!(p.contains("move.l\t(8,%fp),-(%sp)\n\tjsr"), "{asm}");
+    assert!(!p.contains("(-2,%fp)"), "{asm}");
+    let r = &asm[asm.find("\nR:").unwrap()..];
+    assert!(r.contains("pea\t(-"), "{asm}");
+}
+
+/// Source's streams gap 3: a 2-byte non-negative subrange of `integer`
+/// ordered against a constant is unsigned (ios_$validate_id 0x9E78 `bls`,
+/// SOCK_$OPEN 0xE15DFE `bcs`); an `integer` stays signed.
+#[test]
+fn word_subrange_ordered_unsigned() {
+    let src = "module uc;
+define p, q;
+type
+  id_t = 0..127;
+function p(in id: id_t): boolean;
+begin
+  p := id > 127;
+end;
+function q(in id: integer): boolean;
+begin
+  q := id > 127;
+end;
+";
+    let (_, asm, err) = compile_default("uc", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let p = &asm[asm.find("\nP:").unwrap()..asm.find("\nQ:").unwrap()];
+    assert!(p.contains("shi\t%d0"), "{asm}");
+    let q = &asm[asm.find("\nQ:").unwrap()..];
+    assert!(q.contains("sgt\t%d0"), "{asm}");
+}

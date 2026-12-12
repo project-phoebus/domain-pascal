@@ -87,8 +87,7 @@ pea (-8,%fp)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
 movea.l (0xa4,%a5),%a0
-move.l (0x22,%a0),(-8,%fp)
-pea (-8,%fp)
+pea (0x22,%a0)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
 move.l (0x5e,%a5),(-8,%fp)
@@ -150,10 +149,8 @@ unlk %fp
 rts
 .globl PCK_$IS_NONE
 PCK_$IS_NONE:
-link.w %fp,#-8
-movea.l (8,%fp),%a0
-move.l (%a0),(-8,%fp)
-pea (-8,%fp)
+link.w %fp,#-4
+move.l (8,%fp),-(%sp)
 jsr (EXEC_$ID_P).l
 cmpa.l #-1,%a0
 seq %d0

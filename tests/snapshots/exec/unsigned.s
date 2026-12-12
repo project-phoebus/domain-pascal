@@ -93,7 +93,7 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.w %d3,(8,%a5)
 cmp.w %d3,%d2
-ble.s 1f
+bls.s 1f
 subq.l #2,%sp
 move.w #7,-(%sp)
 jsr (EXEC_$MARK).l
