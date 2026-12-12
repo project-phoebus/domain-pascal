@@ -43,10 +43,8 @@ move.b (8,%a5),%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-lea (.Lc1,%pc),%a0
-lea (0xa,%a5),%a1
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
+move.l #0x61626320,(0xa,%a5)
+move.l #0x20202020,(0xe,%a5)
 subq.l #2,%sp
 clr.w %d0
 move.b (0xa,%a5),%d0
@@ -86,7 +84,7 @@ move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 pea (-1).w
-pea (.Lc2,%pc)
+pea (.Lc1,%pc)
 bsr.w SHOW
 movea.l (-4,%fp),%a5
 unlk %fp
@@ -95,8 +93,6 @@ rts
 .short 0x6578,0x7465,0x726e,0x6465,0x6600
 .balignw 4,0x2048
 .Lc1:
-.short 0x6162,0x6320,0x2020,0x2020
-.Lc2:
 .short 0x4150,0x2020
 .balignw 4,0x2048
 .section ".bss.moddata.STRING_PACKED","aw",@nobits

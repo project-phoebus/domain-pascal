@@ -28,12 +28,8 @@ CVP_$RUN:
 link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
-lea (%a5),%a0
-move.l #0x61626364,(%a0)+
-move.b #0x65,(%a0)+
-move.l #0x20202020,%d0
-move.b %d0,(%a0)+
-move.w %d0,(%a0)+
+move.l #0x61626364,(%a5)
+move.l #0x65202020,(4,%a5)
 pea (%a5)
 bsr.s TRIMMED_LENGTH
 addq.w #4,%sp

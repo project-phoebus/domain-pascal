@@ -5633,14 +5633,20 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     - A one-character constant assigns like a string of one, though it is
       a `char` (`move.b #'.'` /com/lst 0x9094): the reference's p. 4-26
       names strings only, and the image settles it.
-    - *A whole array of 2, 4 or 6 bytes in the frame or the data, at an
-      even offset,* is stored by displacement, the text padded with
+    - *A whole array of 2, 4, 6 or 8 bytes in the frame or the data, at
+      an even offset,* is stored by displacement, the text padded with
       blanks: `move.w #'  ',(-50,A6)` /com/lusr 0x8D48; `move.l
       #'    ',(-2190,A6)` /com/calendar 0x883C, `move.l #'1200',(8840,A5)`
       /com/tctl 0x9E9E; `move.l #'Seve',(8840,A5); move.w #'n ',(8844,A5)`
       /com/tctl 0xA108, /com/rwmt 0x9F28, /com/wbak 0x91A4 (implemented).
-      8 bytes by displacement occur only in `/com/db`, one of the binaries
-      with no `.aptv`.  **Uncertain, best effort:** a 2- or 4-byte array
+      8 bytes are two `move.l` (Verified; implemented, bead
+      domain-pascal-6sdq, ../source's gap 49): 36 sites in SR10.2's /com
+      and /lib (/com/db 24, /lib/gprlib 6, /lib/tfp 4, /lib/swtlib's
+      rloc_marker_in 0x1A474 and rloc_marker_out 0x1A4EA, `'ABRAABRA'`),
+      and 5 of all blanks (/com/db 0x3A55E, /lib/gprlib 0x4327E,
+      /lib/swtlib login 0x21376); none of 8 bytes is copied from a cell,
+      and no run of 10 bytes or more is stored as immediates
+      (`tools/str8survey.py`, every COFF binary in /com and /lib).  **Uncertain, best effort:** a 2- or 4-byte array
       anywhere else (through a pointer: no site); it takes the byte form.
       `MC68020` follows the longword form (Uncertain; /com is `68010`).
     - *A text ending in a NUL* (`'text'(0)`) is any text, the NUL one of

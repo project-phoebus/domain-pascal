@@ -15993,8 +15993,8 @@ impl Selector {
     /// - A text of one repeated character, 3 or longer, is a fill from a
     ///   longword of it, loaded first (acl 0x8292; all blanks, /com/lopstr
     ///   0x8368): that form in longwords for other than blanks is not seen.
-    /// - An array of 2, 4 or 6 bytes in the frame or the data takes none of
-    ///   this: it is stored by displacement (below).
+    /// - An array of 2, 4, 6 or 8 bytes in the frame or the data takes none
+    ///   of this: it is stored by displacement (below).
     fn string_store(&mut self, dst: &Addr, src: &Addr, cell: &dpc_ir::PoolConst, bytes: u32) -> Res<()> {
         let mut text = cell.bytes.as_slice();
         if let Some(n) = cell.text {
@@ -16003,12 +16003,16 @@ impl Selector {
         } else if let [rest @ .., 0] = text {
             text = rest;
         }
-        // A whole array of 2, 4 or 6 bytes in the frame or the data, by
+        // A whole array of 2, 4, 6 or 8 bytes in the frame or the data, by
         // displacement, the padded text as immediates: `move.w` /com/lusr
         // 0x8D48, `move.l` /com/calendar 0x883C, /com/tctl 0x9E9E, `move.l`
-        // and `move.w` /com/tctl 0xA108 ('Seven'), /com/rwmt 0x9F28.
+        // and `move.w` /com/tctl 0xA108 ('Seven'), /com/rwmt 0x9F28; two
+        // `move.l` for 8 bytes, swtlib rloc_marker_in 0x1A474 ('ABRAABRA'),
+        // /lib/tfp 0x833C ('rmt tape'), /com/db 0x398E6, all blanks /com/db
+        // 0x3A55E (41 sites, none copied from a cell; no run of 10 bytes or
+        // more is stored as immediates: `tools/str8survey.py`).
         if matches!(dst, Addr::Frame(o) | Addr::Static(o) if o % 2 == 0)
-            && matches!(bytes, 2 | 4 | 6)
+            && matches!(bytes, 2 | 4 | 6 | 8)
         {
             let at = |k: i32| match dst {
                 Addr::Frame(o) => Addr::Frame(o + k),

@@ -94,10 +94,8 @@ AFR_$RUN:
 link.w %fp,#-0xc
 pea (%a5)
 lea (.Ldata).l,%a5
-lea (.Lc3,%pc),%a0
-lea (%a5),%a1
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
+move.l #0x68656c6c,(%a5)
+move.l #0x6f212121,(4,%a5)
 pea (%a5)
 pea (-8,%fp)
 bsr.w SWAP_CASE
@@ -127,17 +125,14 @@ lea (8,%a5),%a1
 move.l (%a0)+,(%a1)+
 move.l (%a0)+,(%a1)+
 move.l (%a0)+,(%a1)+
-pea (.Lc4,%pc)
+pea (.Lc3,%pc)
 pea (8,%a5)
 jsr (EXEC_$LOG_MEM).l
 movea.l (-0x10,%fp),%a5
 unlk %fp
 rts
-.Lc4:
-.short 0x000c
-.balignw 4,0x2048
 .Lc3:
-.short 0x6865,0x6c6c,0x6f21,0x2121
+.short 0x000c
 .balignw 4,0x2048
 .section ".bss.moddata.AFR","aw",@nobits
 .balign 4

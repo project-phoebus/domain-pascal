@@ -6059,3 +6059,29 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("move.l\t(%a0),-(%sp)") || asm.contains("move.l\t(%a2),-(%sp)"), "{asm}");
 }
+
+/// Source's gap 49: a whole 8-byte array of char from a string constant
+/// is two `move.l` immediates by displacement (swtlib rloc_marker_in
+/// 0x1A474, /lib/tfp 0x833C, /com/db 0x398E6), not a copy from a cell.
+#[test]
+fn eight_byte_char_array_constant_as_immediates() {
+    let src = "module t8;
+define f;
+type
+  tag_t = array[1..8] of char;
+procedure f(out t: tag_t);
+var
+  x, y: tag_t;
+begin
+  x := 'ABRAABRA';
+  y := 'rmt';
+  t := x;
+  t := y;
+end;
+";
+    let (_, asm, err) = compile_default("t8", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.l\t#0x41425241,(-8,%fp)\n\tmove.l\t#0x41425241,(-4,%fp)"), "{asm}");
+    assert!(asm.contains("move.l\t#0x726d7420,(-0x10,%fp)\n\tmove.l\t#0x20202020,(-0xc,%fp)"), "{asm}");
+    assert!(!asm.contains("%pc),%a"), "{asm}");
+}
