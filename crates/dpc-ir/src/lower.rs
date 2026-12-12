@@ -7220,8 +7220,8 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         (l, r)
     };
     let (l, r) = widen_operands(e, l, r)?;
-    // A 2-byte non-negative subrange of `integer` (`0..127`, `0..8191`)
-    // ordered against a constant in its range or another such subrange:
+    // A 1- or 2-byte non-negative subrange of `integer` (`0..127`,
+    // `0..8191`, a byte's `0..255`) ordered against a constant in its range or another such subrange:
     // unsigned words (ref 4.3.3, pp. 4-6..4-7: `<`, `<=`, `>`, `>=` are
     // unsigned when both operands are unsigned, a non-negative subrange
     // being unsigned, 'Max' p. 4-111).  Image: SOCK_$OPEN 0xE15DFA
@@ -7231,12 +7231,17 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     // it; ../source's /lib/streams ios_$validate_id 0x9E78 `cmpi.w
     // #127,(A1); bls.s` on Apollo's `ios_$id_t = 0..127`.  Only the
     // comparison: such a word keeps its sign when widened, divided or
-    // compared with a signed value (bead domain-pascal-4x2).
+    // compared with a signed value (bead domain-pascal-4x2).  A byte too
+    // (../source's /lib/streams stream_$seek `st.modc <= 40` `bhi`; bead
+    // domain-pascal-ofa7): REM_FILE_$SERVER `cmpi.w #42; bcs`,
+    // RIP_$TABLE `cmpi.w #7; bhi`, ROUTE_$PROCESS `cmpi.w #16; bcs`,
+    // XNS_IDP_$OS_DEMUX `cmpi.w #15; bcs`, every branch after the 23
+    // compares this changes in SAU2 unsigned or an equality.
     let nonneg16 = |x: &SExpr| match p.types.kind(x.ty) {
         TypeKind::Subrange { base, lo, .. } => {
             matches!(p.types.kind(*base), TypeKind::Integer16)
                 && *lo >= 0
-                && p.types.size(x.ty) == 2
+                && matches!(p.types.size(x.ty), 1 | 2)
         }
         _ => false,
     };

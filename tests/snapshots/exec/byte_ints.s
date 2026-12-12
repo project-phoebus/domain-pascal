@@ -111,7 +111,7 @@ addq.w #4,%sp
 clr.w %d0
 move.b (1,%a5),%d0
 cmpi.w #0xc7,%d0
-ble.s 2f
+bls.s 2f
 subq.l #2,%sp
 move.w #2,-(%sp)
 jsr (EXEC_$MARK).l

@@ -91,8 +91,7 @@ move.b (%a5),%d0
 tst.w (6,%a5)
 smi %d1
 or.b %d1,%d0
-not.b %d0
-bpl.s 5f
+bmi.s 5f
 move.w #0x1f,(0xa,%a5)
 5:
 subq.l #2,%sp

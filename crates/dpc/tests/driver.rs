@@ -3973,7 +3973,7 @@ end;
         ),
         (
             "cr_not",
-            "if not ((k > 0) or (k > n)) then u := 0;",
+            "while not ((k > 0) or (k > n)) do u := 0;",
             "outside a condition, or under `not`",
         ),
     ];
@@ -6279,4 +6279,28 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("andi.w\t#-0xc1,(2,%a"), "{asm}");
     assert!(asm.contains("andi.b\t#-0x40,(3,%a") || asm.contains("andi.b\t#0xc0,(3,%a"), "{asm}");
+}
+
+// `not (a or b)` branched on past the `then` part: the `or` itself, `bmi`,
+// no `not.b` (MST_$MAP_CANNED_AT 0xE31052; bead domain-pascal-tcj6).  A
+// non-negative byte subrange ordered against a constant: unsigned
+// (bead domain-pascal-ofa7).
+#[test]
+fn not_or_branch_and_byte_subrange_unsigned() {
+    let src = "module nb;
+define p;
+type
+  r_t = record a, b: boolean; m: 0..255; end;
+procedure p(in x: r_t; out n: integer);
+begin
+  n := 0;
+  if not (x.a or x.b) then n := 1;
+  if x.m <= 40 then n := 2;
+end;
+";
+    let (_, asm, err) = compile_default("nb", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("not.b"), "{asm}");
+    assert!(asm.contains("bmi."), "{asm}");
+    assert!(asm.contains("bhi."), "{asm}");
 }

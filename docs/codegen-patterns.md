@@ -4199,7 +4199,12 @@ ios_$validate_id 0x9E78 `cmpi.w #127,(A1); bls.s` on Apollo's own
 same; SOCK_$OPEN 0xE15DFA `cmpi.w #32,D1; bcs.s` (the descriptor's
 `number: 0..8191`); SAU7 PBU2_$DMA_START 0x3C4B6CE6 `bcs.s`; SAU9
 SYSBUS_$INT 0x3C40C47A `bcc.s` and the four SYSBUS_ routines after it.
-An `integer` against the same constant stays signed (/lib/streams
+A one-byte such subrange too (bead domain-pascal-ofa7): ../source's
+/lib/streams stream_$seek `st.modc <= 40` on `status_$t`'s `modc: 0..255`,
+`bhi`; in SAU2 every branch after the 23 such compares (REM_FILE_$SERVER
+`cmpi.w #42; bcs`, `#119; bhi`; RIP_$TABLE `#7; bhi`; ROUTE_$PROCESS `#16;
+bcs`; XNS_IDP_$OS_DEMUX `#15; bcs`; FILE_$PRIV_LOCK `#1; bls`) is
+unsigned or an equality.  An `integer` against the same constant stays signed (/lib/streams
 stream_$get_conditional 0x1154E `bmi`, then `cmpi.w #127; ble`).  One
 binary disagrees through ../source's own typing: /lib/pmlib
 find_cache_ent 0xE740 `blt` on `n_cache`, which ../source declares
@@ -10160,7 +10165,13 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   nested plain `and`/`or`), then `and.b`/`or.b` of the right one (a
   boolean variable as it is, in memory or in its register; anything
   else formed in a register of its own); in a condition `bmi`/`bpl` on
-  its flags, `not (a or b)` with `not.b`; stored with `move.b Dn,<dst>`;
+  its flags, `not (a or b)` with `not.b` only where the branch is taken
+  when the `not` is true (0xE0AED6), else the `and`/`or` itself branched
+  on with the opposite sense, `bmi` past the `then` part (MST_$MAP_CANNED_AT
+  0xE31052 `and.b D3,D4; bmi.s`; DISK_$LV_ASSIGN, FILE_$CREATE_IT,
+  OS_$INIT, NETWORK_$REQUEST_SERVER, ACL_$SET_ACL_CHECK, SIO_$K_SET_PARAM,
+  SAU7 RING8_$INT, SAU6 GPU_$DIAG_ACQUIRE and PBU_$SETUP; ../source's
+  /lib/streams ios_$equal; bead domain-pascal-tcj6); stored with `move.b Dn,<dst>`;
   into a register-held local formed apart and moved.  A comparison's
   `s<cc>` reuses only a register the comparison itself loaded or
   computed (0xE4BC64..0xE4BC6E `clr.w D1; move.b (9,A6),D1; cmpi.w

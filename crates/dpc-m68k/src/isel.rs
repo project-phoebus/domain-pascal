@@ -13240,8 +13240,14 @@ impl Selector {
             // Not in a program: SR10.2 /com branches on the `or` itself
             // with the opposite sense (Reported by ../source: ppri, lusr
             // `or.b; bmi`), as any `not` of a condition (below).
+            // Only for the branch taken when the `not` is true: the one
+            // taken when it is false branches on the `and`/`or` itself,
+            // `bmi` (MST_$MAP_CANNED_AT 0xE31052 `and.b D3,D4; bmi.s` past
+            // the `then` part of a `not (a and b)`; ../source's /lib/streams
+            // ios_$equal `or.b (0x2E,A4),D3; bmi`, `if not (a or b) then`;
+            // bead domain-pascal-tcj6).
             IrCond::Not(x)
-                if matches!(**x, IrCond::And(..) | IrCond::Or(..)) && !self.in_program =>
+                if matches!(**x, IrCond::And(..) | IrCond::Or(..)) && !self.in_program && when =>
             {
                 let d = self.logic_value(x)?;
                 self.out.push(Insn::Unary {
@@ -13249,8 +13255,7 @@ impl Selector {
                     size: Size::B,
                     dst: Ea::Reg(Reg::D(d)),
                 });
-                let cc = if when { Cond::Mi } else { Cond::Pl };
-                self.jump(cc, l);
+                self.jump(Cond::Mi, l);
                 Ok(())
             }
             IrCond::Not(x) => self.branch(x, !when, l),
