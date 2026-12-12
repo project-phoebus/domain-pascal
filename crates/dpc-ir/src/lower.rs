@@ -14193,9 +14193,15 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     // of no scalar size: a temporary of the expression's
                     // own size (NETLOG_$SEND_PAGE 0xE71D2E..0xE71D44
                     // `move.l D1,(-0x20,A6); pea (-0x20,A6)`, `lshft(...)`
-                    // for NET_IO_$SEND's 16-byte `univ` data_pages).
+                    // for NET_IO_$SEND's 16-byte `univ` data_pages).  A
+                    // pointer expression (`addr(x)`) the same way
+                    // (Reported by ../source: SR10.2 /lib/kslib mbx_util
+                    // mwt 0x851E..0x8526 `lea (40,An),A1; move.l
+                    // A1,(-n,A6); pea (-n,A6)` for ec2_$wait_slow_io's
+                    // 8-byte `univ` list; mbx_misc start_helper 0xD5F2,
+                    // pgm_$invoke_uid's 512-byte argv).
                     let own = (univ
-                        && p.types.is_integer(a.expr.ty)
+                        && (p.types.is_integer(a.expr.ty) || p.types.is_pointer(a.expr.ty))
                         && width_of_type(&p.types, prm_ty).is_none()
                         && p.types.size(prm_ty) > p.types.size(a.expr.ty))
                     .then(|| width_of_type(&p.types, a.expr.ty))

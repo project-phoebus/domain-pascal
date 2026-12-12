@@ -5439,3 +5439,36 @@ end;
     assert!(lines.contains(&"mulu.w\t#0xc8,%d0"), "{asm}");
     assert!(!lines.iter().any(|l| l.starts_with("muls")), "{asm}");
 }
+
+/// `addr(x)` to an `in` formal of a larger `univ` type: stored into a
+/// frame temporary of a pointer's size, whose address is pushed
+/// (Reported by ../source: SR10.2 /lib/kslib mbx_misc start_helper
+/// 0xD5F2, pgm_$invoke_uid's 512-byte argv).
+#[test]
+fn addr_to_larger_univ_in_formal() {
+    let src = "module argv;
+define f;
+type
+  argv_t = array[0..127] of univ_ptr;
+  arg_t = record
+    len: integer;
+    chars: array[1..128] of char;
+    end;
+procedure g(in argv: univ argv_t); extern;
+procedure f;
+var
+  arg: arg_t;
+begin
+  g(addr(arg));
+end;
+";
+    let (_, asm, err) = compile_default("argv_univ", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let k = lines.iter().position(|l| *l == "lea\t(-0x88,%fp),%a0").unwrap_or_else(|| panic!("{asm}"));
+    assert_eq!(
+        lines[k + 1..k + 4],
+        ["move.l\t%a0,(-0x8c,%fp)", "pea\t(-0x8c,%fp)", "jsr\t(G).l"],
+        "{asm}"
+    );
+}
