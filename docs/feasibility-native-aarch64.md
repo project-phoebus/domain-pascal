@@ -238,10 +238,11 @@ data target (2.2 b).**
     runs.
 
 **If a Linux-hosted kernel is the first step,** big-endian is not
-available there.  Use 4-byte pointers with (a), limiting the attribute
-to the external-format and overlay types that dpc's check (section 3)
-finds.  The same annotated source would also build for a big-endian
-bare-metal target later, where the attribute does nothing.
+available there.  Use 4-byte pointers with big-endian data as a compiler
+mode on the little-endian target (C1 in section 6): one source for every
+target, no annotations, and the same bytes as `aarch64_be`.  The
+per-type attribute of (a) is the fallback if the owner does not want
+that mode.
 
 Either way, keep 8-byte pointers only for code that must share memory
 with a 64-bit C world.  The kernel does not.
