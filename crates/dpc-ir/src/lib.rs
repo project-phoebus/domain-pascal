@@ -1169,7 +1169,9 @@ pub enum Cond {
     /// `lhs = rhs` or `lhs <> rhs` (`op` is [`Rel::Eq`] or [`Rel::Ne`])
     /// of two records or arrays of `size` bytes, compared in memory (ref
     /// Table 4-1, p. 4-2: `=` and `<>` apply to "All types";
-    /// codegen-patterns 7.1, "Records").
+    /// codegen-patterns 7.1, "Records").  An ordering `op` (`<`, `>`,
+    /// ...; only two arrays of `char`) compares byte by byte as unsigned
+    /// numbers, the first difference deciding (bead domain-pascal-6t2v).
     Block {
         op: Rel,
         lhs: Addr,

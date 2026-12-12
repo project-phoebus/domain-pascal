@@ -1504,6 +1504,30 @@ impl<'a> FnGen<'a> {
                 self.e(format!("b.ne\t{top}"));
                 self.pop(rb);
                 self.pop(ra);
+                // An ordering (two arrays of `char`): equal here, and at
+                // `ne` the flags of the first differing bytes, unsigned.
+                if !matches!(op, Rel::Eq | Rel::Ne) {
+                    let (on_equal, cc) = match op {
+                        Rel::Lt => (false, "lo"),
+                        Rel::Le => (true, "lo"),
+                        Rel::Gt => (false, "hi"),
+                        _ => (true, "hi"),
+                    };
+                    let (on_equal, cc) = if sense {
+                        (on_equal, cc)
+                    } else {
+                        (!on_equal, if cc == "lo" { "hs" } else { "ls" })
+                    };
+                    if on_equal {
+                        self.e(format!("b\t{target}"));
+                    } else {
+                        self.e(format!("b\t{done}"));
+                    }
+                    self.label(&ne);
+                    self.e(format!("b.{cc}\t{target}"));
+                    self.label(&done);
+                    return Ok(());
+                }
                 // Equal here, different at `ne`.
                 let want_eq = (*op == Rel::Eq) == sense;
                 if want_eq {

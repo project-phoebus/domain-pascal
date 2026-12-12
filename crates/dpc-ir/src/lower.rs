@@ -6861,6 +6861,32 @@ fn array_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> 
             (Some(ConstValue::Str(_)), TypeKind::StringLit { .. })
         )
     };
+    if !string(lhs) && !string(rhs) && !matches!(rel, Rel::Eq | Rel::Ne) {
+        // Ordering two arrays of `char` of one length (ref Table 4-1, p.
+        // 4-2, "Non-pointer types"): the first differing character
+        // decides, by its ISO Latin-1 code, unsigned.  Reported by
+        // ../source: SR10.2 /com/bind_sr9.7 quick_name (mod0 0x2818..
+        // 0x2826) `moveq #31,D1; lea (40,A4),A1; cmpm.b (A1)+,(A3)+;
+        // dbne D1,*-2; bls` for two 32-character names, `>`.  Best effort
+        // (no kernel site; bead domain-pascal-6t2v).
+        let chars = |x: &SExpr| match p.types.kind(p.types.canon(x.ty)) {
+            TypeKind::Array { elem, .. } => p.types.is_char(*elem),
+            _ => false,
+        };
+        let size = p.types.size(lhs.ty);
+        if !chars(lhs) || !chars(rhs) || p.types.size(rhs.ty) != size || lhs.value.is_some()
+            || rhs.value.is_some()
+        {
+            return Err(unsupported(e.span, "ordering records or arrays other than of `char` is"));
+        }
+        best_effort(e.span, "ordering arrays of `char` (no kernel site) is")?;
+        return Ok(Cond::Block {
+            op: rel,
+            lhs: addr_of(p, lhs)?,
+            rhs: addr_of(p, rhs)?,
+            size,
+        });
+    }
     if !string(lhs) && !string(rhs) {
         // Two arrays: in longwords from 32 bytes as DISK_IO's (0xE3D846);
         // otherwise in the record forms, whose unit (`cmpm.w` for 6 bytes,

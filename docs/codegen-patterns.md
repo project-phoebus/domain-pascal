@@ -3783,7 +3783,10 @@ variables.  Each module's static data is a data segment, addressed off
       0x8260, into a temporary passed by address as any `addr` of an `in`
       parameter's argument.  args forms both temporaries before its loop
       (0x8258..0x8264) where dpc forms each at its call: not modelled, as
-      other hoisting.
+      other hoisting.  Passed by value (a routine taking the pointer by
+      value): `pea (d,PC)` of the cell (Reported by ../source: /com/bind
+      read_module_info, add_maker(m, addr(unknown_maker), 11), the map's
+      p=0,4,2; bead domain-pascal-6t2v).
     - *Not a rule:* args has `arg`, 1024 bytes, at `(16,A5)` after a 12-byte
       `sk` at `(A5)`.  Aligning static objects of 8 bytes or more to 8, as
       frames do, breaks the kernel (SAU2 mean 0.78383 to 0.77587, 235
@@ -9129,9 +9132,20 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   Records with bytes no field covers compare every byte, padding
   included, and a size two beyond a multiple of 4 is a `cmpm.w` loop
   (Reported by ../source: db's asm get_expr 0x112A2, two 50-byte
-  opval_t holding a small set, `cmpm.w` ×25).  Refused: a string
-  constant of another length than the array's, ordering records; other
-  sizes are best effort.  Conformance unit `pacct_on.pas` (byte-identical); golden
+  opval_t holding a small set, `cmpm.w` ×25).  Reported by ../source,
+  SR10.2 /com/bind and /com/bind_sr9.7 (best effort, no kernel site;
+  bead domain-pascal-6t2v): an array of `char` of more than 128
+  characters against a string constant (padded to its length) compares
+  longwords, the count by `move.w` (bind CMND +0x4C3C `lea (-2056,A6),A1;
+  lea (d,PC),A3; move.w #255,D4; cmpm.l (A3)+,(A1)+; dbne`, 1024
+  characters; 129..1020 not seen); ordering two arrays of `char` of one
+  length (`<`, `>`, ...) is a `cmpm.b` loop then the unsigned branch,
+  left minus right (bind_sr9.7 quick_name mod0 0x2818..0x2826 `moveq
+  #31,D1; lea (40,A4),A1; cmpm.b (A1)+,(A3)+; dbne; bls` leaving `if a >
+  b`), as a value `s<cc>` (hi, ls, cs, cc) into the count's register
+  (not seen).  Test `tests/exec/char_array_forms.pas`.  Refused: a string
+  constant of another length than the array's, ordering records and
+  other arrays; other sizes are best effort.  Conformance unit `pacct_on.pas` (byte-identical); golden
   `control/compares_mixed`.
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not

@@ -13722,6 +13722,16 @@ impl Selector {
         when: bool,
         l: u32,
     ) -> Res<()> {
+        if let Some(cc) = Self::block_order(op) {
+            // Ordering two arrays of `char` (dpc-ir's `array_compare`):
+            // bytes, then the unsigned branch on the last `cmpm.b`'s
+            // flags, left minus right (Reported by ../source: SR10.2
+            // /com/bind_sr9.7 quick_name mod0 0x2820..0x2826 `cmpm.b
+            // (A1)+,(A3)+; dbne D1,*-2; bls` to leave `if a > b`).
+            self.block_flags_in(lhs, rhs, size, l, true)?;
+            self.jump(if when { cc } else { cc.negate() }, l);
+            return Ok(());
+        }
         // Whether `l` is taken when the two are equal.
         let on_equal = (op == Rel::Eq) == when;
         let cc = if on_equal { Cond::Eq } else { Cond::Ne };
@@ -13739,14 +13749,48 @@ impl Selector {
     /// the unrolled form the first `bne` goes to `differ`; gives the count
     /// register and whether the form is unrolled.
     fn block_flags(&mut self, lhs: &Addr, rhs: &Addr, size: u32, differ: u32) -> Res<(RegNo, bool)> {
+        self.block_flags_in(lhs, rhs, size, differ, false)
+    }
+
+    /// The unsigned condition an ordering of a block comparison branches
+    /// on, `None` for `=` and `<>`.
+    fn block_order(op: Rel) -> Option<Cond> {
+        match op {
+            Rel::Eq | Rel::Ne => None,
+            Rel::Lt => Some(Cond::Cs),
+            Rel::Le => Some(Cond::Ls),
+            Rel::Gt => Some(Cond::Hi),
+            Rel::Ge => Some(Cond::Cc),
+        }
+    }
+
+    /// [`Self::block_flags`], in bytes when `bytes` (an ordering: a
+    /// `cmpm.b` loop whatever the size).
+    fn block_flags_in(
+        &mut self,
+        lhs: &Addr,
+        rhs: &Addr,
+        size: u32,
+        differ: u32,
+        bytes: bool,
+    ) -> Res<(RegNo, bool)> {
         let string = matches!(lhs, Addr::Const(_)) || matches!(rhs, Addr::Const(_));
         let (unit, n) = match size {
+            s if bytes && (2..=0x8000).contains(&s) => (Size::B, s),
             // An array of `char` against a string constant's cell (the
             // only constant compared in memory, dpc-ir's `array_compare`):
             // a `cmpm.b` loop, the module-local DISK_ routine at 0xE6C266
             // `moveq #5,D2; cmpm.b (A3)+,(A1)+; dbne` for `apollo <>
             // 'APOLLO'` (bead domain-pascal-yqf6).
             s if string && (2..=128).contains(&s) => (Size::B, s),
+            // A longer array of `char` against a string constant padded
+            // to its size, a multiple of 4: a `cmpm.l` loop, its count
+            // loaded by `move.w` (Reported by ../source: SR10.2 /com/bind
+            // CMND +0x4C3C..+0x4C4E, `typ = 'LONG'` for a 1024-character
+            // typ: `lea (-2056,A6),A1; lea (d,PC),A3; move.w #255,D4;
+            // cmpm.l (A3)+,(A1)+; dbne D4,*-2; beq.s`).  Sizes from 129
+            // to 1020 are not seen.  No kernel site (refused before).
+            s if string && s % 4 == 0 && s > 128 && s / 4 <= 0x8000 => (Size::L, s / 4),
             8 => (Size::L, 2),
             6 => (Size::W, 3),
             // Two words beyond a multiple of 4: a `cmpm.w` loop (Reported
@@ -13788,10 +13832,19 @@ impl Selector {
         };
         let (dst, src) = self.block_addresses(lhs, rhs, BlockUse::Compare)?;
         let count = self.alloc_d()?;
-        self.out.push(Insn::Moveq {
-            value: (n - 1) as i8,
-            dst: count,
-        });
+        if n - 1 <= 127 {
+            self.out.push(Insn::Moveq {
+                value: (n - 1) as i8,
+                dst: count,
+            });
+        } else {
+            // A count beyond `moveq`'s reach (the /com/bind form above).
+            self.out.push(Insn::Move {
+                size: Size::W,
+                src: Ea::Imm((n - 1) as i64),
+                dst: Ea::Reg(Reg::D(count)),
+            });
+        }
         self.note_block_count();
         let cmpm = Insn::Cmpm {
             size: unit,
@@ -20004,6 +20057,21 @@ impl Selector {
                         }
                         self.out.push(Insn::Pea(ea));
                     }
+                    // `addr` of a string constant (its cell in the code):
+                    // `pea (d,PC)`, as a constant passed by address is.
+                    // Reported by ../source: SR10.2 /com/bind
+                    // read_module_info (PROCEDURE$+0xC8C), add_maker(m,
+                    // addr(unknown_maker), 11) pushes `pea` of the
+                    // constant at 0xEF0, add_maker taking the pointer by
+                    // value (the map's p=0,4,2).  No kernel site (refused
+                    // before).
+                    Expr::AddrOf(a @ Addr::Const(_)) => {
+                        return self.push(&Arg::Address {
+                            addr: a.clone(),
+                            slot: 4,
+                            writable: false,
+                        });
+                    }
                     Expr::AddrOf(_) => {
                         return Err(unsupported(self.span, "this argument value is"))
                     }
@@ -24907,12 +24975,13 @@ impl Selector {
             // `seq D0`, 0xE56C20 `seq D1`, 0xE60F76 `seq D4`, each the
             // count's register).
             let differ = self.new_label();
-            let (count, unrolled) = self.block_flags(lhs, rhs, *size, differ)?;
+            let order = Self::block_order(*op);
+            let (count, unrolled) = self.block_flags_in(lhs, rhs, *size, differ, order.is_some())?;
             if unrolled {
                 self.place(differ);
             }
             self.out.push(Insn::Scc {
-                cond: if *op == Rel::Eq { Cond::Eq } else { Cond::Ne },
+                cond: order.unwrap_or(if *op == Rel::Eq { Cond::Eq } else { Cond::Ne }),
                 dst: Ea::Reg(Reg::D(count)),
             });
             return Ok(count);
