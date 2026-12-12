@@ -10004,9 +10004,34 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
                 // (0x1c,A2),D0; and.w (0x1a,A0),D0`; compared with `[]`,
                 // 0xE45270 `clr.w D1; move.b (27,A4),D1; tst.w D1`; a
                 // word value argument, 0xE45360 `clr.w D0; move.b
-                // (0x18,A4),D0; move.w D0,-(SP)`.  Into a longword set:
-                // no site, refused below.
+                // (0x18,A4),D0; move.w D0,-(SP)`.
                 return Ok(convert(v, ty));
+            }
+            // A longword set used as a byte or word set: its low byte or
+            // word (members 0..7 or 0..15), read in place from memory at
+            // the higher address (big-endian) or from its register; a
+            // byte or word set used as a longword set: zero-extended.
+            // Reported by ../source, SR10.2 /lib/kslib acl (an entry's
+            // rights a `set of 0..31`, the protection record's bytes):
+            // `move.b (27,A0),(135,A2)` for `world_rights :=
+            // entry.rights` (rights at +24), `move.b D2,(132,A2)` from a
+            // register, `clr.l D0; move.b (132,A3),D0; move.l D0,(24,A2)`
+            // for `entry.rights := prot.owner_rights`, `clr.w D5; move.b
+            // (28,A3),D5; and.w (26,A1),D5` (find_rights, a byte set `*`
+            // a longword's low word), `move.b (199,A3),D3; or.b
+            // D3,(136,A2)` (a union into a byte set).
+            if v.ty().width != ty.width && (v.ty().width == Width::Long || ty.width == Width::Long) {
+                let unsigned = |t: Scalar| Scalar { sign: Sign::Unsigned, ..t };
+                if ty.bytes() > v.ty().bytes() {
+                    let from = unsigned(v.ty());
+                    let v = match v {
+                        Expr::Load { addr, .. } => Expr::Load { addr, ty: from },
+                        v => v,
+                    };
+                    return Ok(convert(v, unsigned(ty)));
+                }
+                let in_place = matches!(v, Expr::Load { ref addr, .. } if !matches!(addr, Addr::Volatile { .. }));
+                return Ok(Expr::Convert { value: Box::new(v), ty, in_place });
             }
             if v.ty().width != ty.width {
                 return Err(unsupported(

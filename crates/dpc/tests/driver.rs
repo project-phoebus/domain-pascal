@@ -5550,3 +5550,41 @@ end;
     assert!(asm.contains("M$OIU$WLW"), "{asm}");
     assert!(!asm.contains("M$OIS$"), "{asm}");
 }
+
+/// Sets of 4 bytes mixed with sets of 1 and 2 bytes: the low byte or word
+/// read in place, or zero-extended (Reported by ../source: SR10.2
+/// /lib/kslib acl `move.b (27,A0),(135,A2)` for a longword set's low
+/// byte at +24; `clr.l D0; move.b (132,A3),D0; move.l D0,(24,A2)`).
+#[test]
+fn mixed_size_sets() {
+    let src = "module r;
+type
+  l_t = set of 0..31;
+  w_t = set of 0..15;
+  rec_t = record
+    b: [byte] set of 0..7;
+    c: [byte] set of 0..7;
+  end;
+procedure a1(var p: rec_t; in l: l_t); begin p.b := l; end;
+procedure a2(var p: rec_t; in l: l_t); begin p.b := p.b + l; end;
+procedure a3(var p: rec_t; in l: l_t; out w: w_t); begin w := p.b * l; end;
+procedure a4(var p: rec_t; in l: l_t; var w: w_t); begin w := w + l; end;
+procedure a5(var p: rec_t; in w: w_t); begin p.b := w; end;
+procedure a6(var p: rec_t; out l: l_t); begin l := p.b; end;
+procedure a7(var p: rec_t; out w: w_t); begin w := p.b; end;
+procedure a8(in w: w_t; out l: l_t); begin l := w; end;
+procedure a9(in l: l_t; out w: w_t); begin w := l; end;
+";
+    let (_, asm, err) = compile_default("mixed_sets", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let body = |name: &str| -> Vec<&str> {
+        let k = lines.iter().position(|l| *l == format!("{name}:")).unwrap_or_else(|| panic!("{asm}"));
+        lines[k + 1..].iter().take_while(|l| **l != "rts").copied().collect()
+    };
+    assert!(body("A1").contains(&"move.b\t(3,%a0),(%a1)"), "{asm}");
+    assert!(body("A9").contains(&"move.w\t(2,%a0),(%a1)"), "{asm}");
+    let a6 = body("A6");
+    let k = a6.iter().position(|l| *l == "clr.l\t%d0").unwrap_or_else(|| panic!("{asm}"));
+    assert_eq!(a6[k + 1], "move.b\t(%a0),%d0", "{asm}");
+}

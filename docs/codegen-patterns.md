@@ -4923,6 +4923,18 @@ image cannot show that the fields were declared so: a `[byte] 0..255`
 with `&` would give the same code for most of them; the `btst`/`bset`
 forms are the set forms of the word sets above):
 
+- **Mixed with a longword set** (Reported by ../source, SR10.2
+  /lib/kslib acl, whose entries' rights are `set of 0..31`; implemented,
+  `lower.rs` `set_value`, bead domain-pascal-8m30): a longword set used
+  as a byte or word set is its low byte or word, read in place in
+  memory at the higher address (`move.b (27,A0),(135,A2)`, rights at
+  +24; `and.w (26,A1),D5`) or from its register (`move.b D2,(132,A2)`);
+  a byte or word set used as a longword set is zero-extended (`clr.l
+  D0; move.b (132,A3),D0; move.l D0,(24,A2)`).  A union into a byte set
+  is `move.b (199,A3),D3; or.b D3,(136,A2)`.  The image's operand order
+  in `clr.w D5; move.b (28,A3),D5; and.w (26,A1),D5` (find_rights) is
+  not reproduced (dpc loads the longword's word first).  Exec test
+  `set_mixed_sizes`.
 - **`k in s`, a constant member:** `btst #k` on the byte, the "constant
   member in memory" rule above, whose low-order byte is here the whole
   set: ACL_$MIN_RIGHTS 0xE46922, 0xE46934, 0xE46946 `btst.b
