@@ -1000,7 +1000,19 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     followed by an argument naming the same cell, none pushed with a
     second `pea` (`tools/pcsurvey.py dups`).  Other addresses repeated
     are pushed both ways (`pea (An)` twice ×10, `pea (d,A6)` then `move.l
-    (SP),-(SP)` ×7), not implemented.
+    (SP),-(SP)` ×7), not implemented.  **Equal constants of different
+    types in adjacent arguments** whose formals have the same size share
+    the right one's cell, so the second is the repeated push (`dpc-ir`
+    `share_adjacent_cells`; bead domain-pascal-f6tp): TERM_$SEND_KBD_STRING
+    0xE1AB10 (KBD_$PUT's `pinteger` and `integer` 0), SAU7 TONE_$ENABLE
+    0x3C41EF44, SAU9 0x3C41D894; Reported by ../source in SR10.2
+    /lib/streams (stream_$get_prior_rec, two enumerations' 0;
+    case_hm_$import, two enumerations and `[]`), and found in clib
+    unix_disk_$get_infou 0xC7BA, pbulib get_ddf 0x82E4, dialoglib heap_$map
+    0xF974 and color_mgr_rem 0x2236A.  A boolean's cell (one byte, `0000`
+    for `false`) is not shared with a word's beside it: SAU7 WIN7_$DINIT
+    0x3C41AEF6..0x3C41AEFA and CT_SCSI_OPEN 0x3C486438..0x3C48643C `pea`
+    both.  Cells named by later routines stay keyed by type.
   - **Implemented** (`dpc-ir` `pool_const`, `Addr::Const`; `dpc-m68k`
     `Selector::push`, `Selector::call`, `emit.rs` `Pool::place`):
     scalar constants of 1, 2 or 4 bytes (integers, enumerations,
@@ -3337,7 +3349,10 @@ module supplies the two run-time routines).
   (0xE469F2), read by DIR's caller as `move.w D0w,D2w` (0xE4CF6x);
   PROC2_$SIGBLOCK's `set of 0..31` `move.l D2,D0` (0xE3F6B4), with no
   hidden argument.  A one-byte set assigned to a word result is widened
-  (acl_$eval_acl_entries).  Larger sets stay unknown.  Also (same bead):
+  (acl_$eval_acl_entries).  Through a routine pointer the same (Reported
+  by ../source, SR10.2 /lib/streams old_flags, `ios_$obj_flag_set`:
+  `jsr (A4); addq.w #8,SP; move.l D0,D2`; bead domain-pascal-f6tp; exec
+  test `set_result_ptr`).  Larger sets stay unknown.  Also (same bead):
   an integer32 `a0_return` result (ref 5.5.11) is returned as a pointer
   result is (TTY_$I_GET_DESC 0xE667B0), and any A0 result used in an
   expression is parked in D0, `move.l A0,D0` (PROC2_$GET_CR_REC

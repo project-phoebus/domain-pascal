@@ -19471,7 +19471,8 @@ impl Selector {
             // address again with `move.l (SP),-(SP)` (TERM_$SEND_KBD_STRING
             // 0xE1AB10 after `pea (0x18,PC)`; all 33 `pea (d,PC)` followed
             // by an argument naming the same cell in compiled code,
-            // codegen-patterns 1.5, `tools/pcsurvey.py dups`).
+            // codegen-patterns 1.5, `tools/pcsurvey.py dups`; equal
+            // constants of different types: `dpc-ir` `share_adjacent_cells`).
             if let (
                 Arg::Address {
                     addr: Addr::Const(c),

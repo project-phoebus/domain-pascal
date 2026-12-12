@@ -11221,7 +11221,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
 /// discarded (`discard`): such a result may need caller-provided storage,
 /// so even a bare call could be wrong code.  Through a routine pointer the
 /// template's result type decides, as `dpc_sema::conv::result_reg` does
-/// for a routine (pointers and ordinals are known; a 4-byte record, known
+/// for a routine (pointers, ordinals and sets of 2 or 4 bytes are known; a 4-byte record, known
 /// for a routine, is refused through a pointer: no site).
 /// A 4-byte array result, in D0 as a 4-byte record (`dpc_sema::conv::
 /// result_reg`): best effort (not byte-identical; bead domain-pascal-338r,
@@ -11280,8 +11280,21 @@ fn refuse_unknown_result(p: &Program, c: &SCall, span: Span) -> Res<()> {
                         "a record result of a call through a routine pointer (no site seen) is",
                     ));
                 }
+                // A set of one word or one longword: in D0, as from a
+                // routine (`dpc_sema::conv::result_reg`; Reported by
+                // ../source: SR10.2 /lib/streams ios_$inq_flags, the
+                // manager's inq_obj_flags through its vector, `jsr (A4);
+                // addq.w #8,SP; move.l D0,D2`).
+                let reg_set = |t: TypeId| {
+                    matches!(p.types.kind(t), TypeKind::Set { .. })
+                        && matches!(p.types.size(t), 2 | 4)
+                        && !sig.options.a0_return
+                };
                 sig.result.filter(|&t| {
-                    !p.types.is_pointer(t) && !p.types.is_ordinal(t) && !p.types.is_error(t)
+                    !p.types.is_pointer(t)
+                        && !p.types.is_ordinal(t)
+                        && !p.types.is_error(t)
+                        && !reg_set(t)
                 })
             }
             _ => None,
@@ -15149,6 +15162,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
     // On a target whose record results follow the platform's C convention
     // the address travels apart (aarch64: x8; [`CallAbi::hidden`]), and
     // a call through a routine pointer returns a record as a routine does.
+    share_adjacent_cells(p, &mut args, &params);
     if let Some(ty) = hidden_result_ty(p, c) {
         let slot = match &c.callee {
             // On the m68k, 4: what the routine's arguments take beyond its
@@ -15178,6 +15192,51 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
         link: None,
         abi,
     })
+}
+
+/// Equal constants passed by address in adjacent arguments whose formals
+/// have the same size share the cell of the right one, which is pushed
+/// first, so that the selector pushes its address again with `move.l
+/// (SP),-(SP)` (codegen-patterns 1.5, "The same cell twice in a row"),
+/// though their types differ.  Reported by ../source, SR10.2 /lib/streams:
+/// stream_$get_prior_rec's `seek^(h, ios_$relative, ios_$rec_seek, -1,
+/// S)`, two enumerations' 0, and case_hm_$import's `stream_$open_uid(uid,
+/// stream_$read, stream_$no_conc_write, [], ...)`, two enumerations and an
+/// empty word set; the kernel's TERM_$SEND_KBD_STRING 0xE1AB10 for
+/// KBD_$PUT's `pinteger` and `integer` 0, SAU7 TONE_$ENABLE 0x3C41EF44.
+/// A boolean (one byte, in the high byte of its word) keeps its own cell
+/// beside an equal-looking word: WIN7_$DINIT 0x3C41AEF6..0x3C41AEFA `pea`
+/// of an integer 0's cell, then `pea` of `false`'s, both `0000`;
+/// CT_SCSI_OPEN 0x3C486438 the same.  Cells used again by later routines
+/// stay keyed by type ([`PoolConst::key`]).
+fn share_adjacent_cells(p: &Program, args: &mut [Arg], params: &[(ParamMode, bool, TypeId)]) {
+    let size = |k: usize| params.get(k).map(|q| p.types.size(q.2));
+    for i in (0..args.len().saturating_sub(1)).rev() {
+        let (left, right) = args.split_at_mut(i + 1);
+        if let (
+            Arg::Address {
+                addr: Addr::Const(a),
+                ..
+            },
+            Arg::Address {
+                addr: Addr::Const(b),
+                ..
+            },
+        ) = (&mut left[i], &right[0])
+        {
+            if a != b
+                && a.bytes == b.bytes
+                && a.symbol.is_none()
+                && b.symbol.is_none()
+                && a.text.is_none()
+                && b.text.is_none()
+                && size(i).is_some()
+                && size(i) == size(i + 1)
+            {
+                *a = b.clone();
+            }
+        }
+    }
 }
 
 /// The type of the result of call `c` when it goes through a hidden

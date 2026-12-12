@@ -6194,3 +6194,60 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("jsr\t(Q).l\n\taddq.w\t#8,%sp"), "{asm}");
 }
+
+// A set result of 2 or 4 bytes through a routine pointer comes back in D0,
+// as a direct call's does (Reported by ../source, SR10.2 /lib/streams
+// old_flags: `jsr (A4); addq.w #8,SP; move.l D0,D2`; bead
+// domain-pascal-f6tp).
+#[test]
+fn set_result_through_routine_pointer() {
+    let src = "module sp;
+define g;
+type
+  s_t = set of 0..31;
+  f_t = ^function(in k: integer): s_t;
+function g(in f: f_t; in k: integer): boolean;
+var
+  s: s_t;
+begin
+  s := f^(k);
+  g := 2 in s;
+end;
+";
+    let (_, asm, err) = compile_default("sp", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("jsr\t(%a"), "{asm}");
+    assert!(asm.contains("btst\t#2,%d"), "{asm}");
+}
+
+// Equal constants passed by address in adjacent arguments whose formals
+// have the same size share a cell, the second pushed with `move.l
+// (SP),-(SP)`, though their types differ (TERM_$SEND_KBD_STRING 0xE1AB10;
+// ../source /lib/streams stream_$get_prior_rec; bead domain-pascal-f6tp);
+// a boolean's cell is not shared with a word's (WIN7_$DINIT 0x3C41AEF6).
+#[test]
+fn equal_adjacent_constants_share_a_cell() {
+    let src = "module sc;
+define p;
+type
+  a_t = (a0, a1);
+  b_t = (b0, b1);
+procedure q(in a: a_t; in b: b_t; in c: boolean; in d: integer); extern;
+procedure p;
+begin
+  q(a0, b0, false, 0);
+end;
+";
+    let (_, asm, err) = compile_default("sc", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let pushes: Vec<&str> = asm
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("pea\t(.Lc") || l.starts_with("move.l\t(%sp),-(%sp)"))
+        .collect();
+    assert_eq!(pushes.len(), 4, "{asm}");
+    assert!(pushes[0].starts_with("pea"), "{asm}");
+    assert!(pushes[1].starts_with("pea"), "{asm}");
+    assert!(pushes[2].starts_with("pea"), "{asm}");
+    assert_eq!(pushes[3], "move.l\t(%sp),-(%sp)", "{asm}");
+}
