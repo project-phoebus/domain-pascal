@@ -6251,3 +6251,32 @@ end;
     assert!(pushes[2].starts_with("pea"), "{asm}");
     assert_eq!(pushes[3], "move.l\t(%sp),-(%sp)", "{asm}");
 }
+
+// A field of two or more bits in a word's low byte cleared to 0 goes
+// through the word (SUMA_$RCV 0xE1AD62 `andi.w #-193,(30,A5)`; ../source
+// /lib/streams prot_utils; bead domain-pascal-k4ux); merged with a value
+// it keeps its byte.
+#[test]
+fn low_byte_field_cleared_through_the_word() {
+    let src = "module lb;
+define p;
+type
+  r_t = record
+    a: integer;
+    x: packed record
+      s: set of 0..7;
+      f: 0..3;
+      u: 0..63;
+    end;
+  end;
+procedure p(out d: r_t; in v: integer);
+begin
+  d.x.f := 0;
+  d.x.u := v;
+end;
+";
+    let (_, asm, err) = compile_default("lb", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("andi.w\t#-0xc1,(2,%a"), "{asm}");
+    assert!(asm.contains("andi.b\t#-0x40,(3,%a") || asm.contains("andi.b\t#0xc0,(3,%a"), "{asm}");
+}

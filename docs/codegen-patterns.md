@@ -7382,7 +7382,20 @@ from the SR10.2 customer inserts, section 0.1):
 unpacked field (`status.all`, `status.code`, `uid.high`, a char).  Any
 other is a **bit field**, reached through a *unit*: the byte it lies in;
 else the word at an even address; else the longword at the even address
-at or below its first byte.  Survey (ad-hoc scripts over the compiled
+at or below its first byte.  **Exception, a clear (Verified; bead
+domain-pascal-k4ux):** a field of two or more bits in a word's low byte
+(an odd displacement from an address register) stored 0 is cleared
+through the word, `andi.w` at the even displacement: SUMA_$RCV 0xE1AD62
+`andi.w #-193,(30,A5)`, 0xE1AD68 `andi.w #-4,(30,A5)`; SAU3 SM_C_$FORMAT
+0xE6F6D6, 0xE6F6E2; SAU6 WIN6_$DO_IO 0x7801B26A; SAU7 0x3C454140,
+0x3C4B8216, ct_scsi_open 0x3C486352 `andi.w #-32,(A5)`; SAU9
+WIN_SCSI_$CINIT 0x3C43625C; ../source's /lib/streams prot_utils row 102.
+SAU2's compiled code clears two or more bits of an odd byte through the
+word 8 times and through the byte never; a field merged with a value
+keeps its byte (75 `andi.b` followed by `or` there, none by the word;
+SM_C_$FORMAT 0xE6F6BE `andi.b #63,(185,A1); lsl.b; or.b`), and so does a
+`[device]` record's (SAU6 WIN6_$DINIT 0x7801AF2E `andi.b
+#3,(0x6007,A0)`, DO_CTL_CMD 0x7807E0EA).  Survey (ad-hoc scripts over the compiled
 routines `tools/regalloc.py` splits, not kept): `andi #~mask,<mem>` with a
 contiguous field mask followed within four instructions by `or` into
 the same operand: byte units 93 one-bit and 50 wider merges of a

@@ -27129,6 +27129,39 @@ impl Selector {
                 });
                 return Ok(());
             }
+            // A field of two or more bits in the low byte of a word (an
+            // odd displacement) cleared to 0 is cleared through the word,
+            // `andi.w` at the even displacement (SUMA_$RCV 0xE1AD62 `andi.w
+            // #-193,(30,A5)` and 0xE1AD68 `andi.w #-4,(30,A5)`; ../source's
+            // /lib/streams prot_utils row 102 `andi.w #-193,(28,A4)`; bead
+            // domain-pascal-k4ux).  In compiled code every clear of two or
+            // more bits of an odd byte through an address register is the
+            // word's (8 sites, field or word set), none the byte's, while
+            // a field merged with a value keeps its byte (75 `andi.b`
+            // followed by `or` there, no word).  A device's field keeps
+            // its byte (SAU6 WIN6_$DINIT 0x7801AF2E `andi.b
+            // #3,(0x6007,A0)` and DO_CTL_CMD 0x7807E0EA, the board's page,
+            // `[device]` in ../source win.ins.pas), where a memory record's
+            // is the word's in the same code (WIN6_$DO_IO 0x7801B26A
+            // `andi.w #-253,(6,A1)`; SAU3 SM_C_$FORMAT 0xE6F6D6, 0xE6F6E2;
+            // SAU7 0x3C454140, 0x3C4B8216; SAU9 0x3C43625C, 0x3C47729A).
+            if v == 0
+                && unit == Width::Byte
+                && field.width >= 2
+                && !addr.unwrap_volatile().1.is_some_and(|a| a.device)
+            {
+                if let Ea::Disp(o, r) = &dst {
+                    if o & 1 != 0 {
+                        self.out.push(Insn::AluImm {
+                            op: AluOp::And,
+                            size: Size::W,
+                            imm: imm(0xff00 | (!m & 0xff), Width::Word),
+                            dst: if *o == 1 { Ea::Ind(*r) } else { Ea::Disp(o - 1, *r) },
+                        });
+                        return Ok(());
+                    }
+                }
+            }
             if v != m {
                 and_mem(self, &dst, !m);
             }
