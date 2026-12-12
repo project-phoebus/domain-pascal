@@ -3479,10 +3479,15 @@ impl<'t> Checker<'t> {
         // disk_que print_csr `move.w (8,A6)`).  The reference's "Currently,
         // however, internal routines are treated the same as val_param
         // routines" (5.2 p. 5-4, December 1990) is the kernel's.
-        let early_internal_in = opts.internal
+        // Nested routines likewise, a main program's routines among them
+        // (Reported by ../source: SR10.2 /lib/swtlib fu, 8.7, is_dir's
+        // caller `pea` its `in` parameter, the routine reading it through
+        // `movea.l (8,A6),A0; tst.l (A0)`, its value parameters by value;
+        // /com/xsubs, 8.6(11), err 0x81F8 `in name_len: integer` read as
+        // `movea.l (20,A6),A3`, passed on `pea (A3)`; bead domain-pascal-esz6).
+        let early_internal_in = (opts.internal || nested)
             && !opts.val_param
             && !opts.c_param
-            && !nested
             && self
                 .compiler_revision
                 .as_deref()

@@ -8404,6 +8404,15 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   longword by value, one address, pad first) before `movea.l A6,A1; bsr.w
   0xE1359C`.  The reference does not say that nested routines get the
   `internal` convention; `dpc-sema` applies it on this evidence.
+  Under the 8.6 and 8.7 compilers (`--compiler-revision=8.6.*`/`8.7.*`)
+  that convention passes small `in` parameters by address, value ones by
+  value, as for `internal` routines there (Reported by ../source: SR10.2
+  /lib/swtlib fu, is_dir's `in` parameter `pea`, read `movea.l (8,A6),A0;
+  tst.l (A0)`, get_file_attr's boolean value `move.b`; /com/xsubs,
+  8.6(11), err 0x81F8 `in name_len: integer` read `movea.l (20,A6),A3`
+  and passed on `pea (A3)`; bead domain-pascal-esz6).  The kernel's
+  revision is not set, and PMAP_$FLUSH's word and longword may be value
+  parameters, so it stays as it is.
 - **A `goto` to the program body** (Reported by ../source, /com/siotf,
   whose source is Apollo's own, sys/source/emt/siotf.pas; addresses
   checked with `m68k-elf-objdump`, .text at 0x8000).  A program's

@@ -6034,3 +6034,28 @@ end;
     // -6040).
     assert!(asm.contains("pea\t(-0x89c,%fp)\n\tpea\t(-0x930,%fp)"), "{asm}");
 }
+
+/// Under the 8.6 and 8.7 compilers a nested routine's small `in`
+/// parameter goes by address and its value parameter by value (Reported by
+/// ../source: SR10.2 /lib/swtlib fu is_dir; /com/xsubs err 0x81F8; bead
+/// domain-pascal-esz6).  Without a revision, by value.
+#[test]
+fn nested_in_parameters_by_address_under_8_7() {
+    let src = "module ni;
+define outer;
+procedure outer(in k: integer32; out r: boolean);
+  function inner(in q: integer32; v: integer): boolean;
+  begin
+    inner := (q <> 0) and (v <> 0);
+  end;
+begin
+  r := inner(k, 1);
+end;
+";
+    let (_, asm, err) = compile_default("nested_in_87", src, &["--compiler-revision=8.7.127"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.w\t#1,-(%sp)\n\tmove.l\t(8,%fp),-(%sp)"), "{asm}");
+    let (_, asm, err) = compile_default("nested_in_none", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.l\t(%a0),-(%sp)") || asm.contains("move.l\t(%a2),-(%sp)"), "{asm}");
+}
