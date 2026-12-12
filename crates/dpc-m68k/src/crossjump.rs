@@ -251,7 +251,11 @@ fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
             Insn::Label(l),
         ) = (&out[k], &out[j], &out[j + 1])
         {
-            if *cond != Cond::T && l1 == l && emptied.contains(l) {
+            if *cond != Cond::T
+                && l1 == l
+                && emptied.contains(l)
+                && (j == k + 1 || no_exit_before(out, j + 1, *l2))
+            {
                 let (c, l2) = (cond.negate(), *l2);
                 out[k] = Insn::Branch {
                     cond: c,
@@ -265,6 +269,24 @@ fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
         }
         k += 1;
     }
+}
+
+/// Whether nothing between `from` and label `l` leaves the straight line:
+/// no `bra`, `jmp` or `rts`.  The image shares a `then` part with the
+/// next `if`'s identical one (AREA_$COPY, PROC1_$GET_INFO, DISK_$LV_UID), not across another statement's exit (SCSI_$ABORT_OPERATION
+/// sau9 0x3C4A4F74, XPD_$PUT_REGISTERS 0xE5C410: arm inline; ../source
+/// gate 23bf; bead domain-pascal-23bf).
+fn no_exit_before(out: &[Insn], from: usize, l: u32) -> bool {
+    let Some(p) = out.iter().position(|i| matches!(i, Insn::Label(m) if *m == l)) else {
+        return false;
+    };
+    p > from
+        && !out[from..p].iter().any(|i| {
+            matches!(
+                i,
+                Insn::Branch { cond: Cond::T, .. } | Insn::Jmp(_) | Insn::Rts | Insn::Jsr(_) | Insn::Bsr { .. }
+            )
+        })
 }
 
 /// Whether any branch, loop instruction or table names label `l`.

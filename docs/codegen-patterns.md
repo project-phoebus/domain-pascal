@@ -9898,7 +9898,14 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   with the opposite sense, no `bra` (PROC1_$GET_INFO `cmpi.w #64,D2;
   bhi.s`, AREA_$COPY, DISK_$LV_UID, FILE_$IMPORT_LK; ../source's
   /lib/streams pad_$create_icon 0x23EBA `cmpi.w #1023,D2; bgt.s`; bead
-  domain-pascal-23bf).  **An absolute access
+  domain-pascal-23bf).  dpc does so only when no `bra`, `jmp`, `rts` or
+  call lies between the arm and the copy: across one the image keeps the
+  arm inline (../source gate 23bf: XPD_$PUT_REGISTERS 0xE5C410,
+  SCSI_$ABORT_OPERATION sau9 0x3C4A4F74, AREA_$TOUCH sau6 0x78009CF4,
+  FIM_$BUILD_DF, GPU_$CMND, XNS_IDP_$OS_DEMUX), and dpc's shared copy
+  there stays behind a `bra` as before.  The rule is a fit to those
+  sites, not an explanation (Uncertain): it also leaves DISK_$LV_UID and
+  FILE_$IMPORT_LK, which the image does share, as before.  **An absolute access
   ends a shared tail (Verified at the SAU2 sites; one site against,
   Uncertain there; bead domain-pascal-4t5e):** an instruction that reads
   or writes memory at an absolute address (another unit's variable, a

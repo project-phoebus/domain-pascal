@@ -6336,3 +6336,37 @@ end;
         );
     }
 }
+
+// Not across another statement's exit or a call: the arm stays a branch
+// over a `bra` to the copy, as the image keeps it apart there (../source
+// gate 23bf: SCSI_$ABORT_OPERATION sau9 0x3C4A4F74, XPD_$PUT_REGISTERS
+// 0xE5C410; bead domain-pascal-23bf).
+#[test]
+fn shared_then_part_not_across_an_exit() {
+    let src = "module sx;
+define p;
+procedure p(in a, b: integer; out s: integer32);
+begin
+  if (a > 10) or (a < 0) then begin
+    s := 7;
+    return;
+  end;
+  if b = 3 then begin
+    s := 5;
+    return;
+  end;
+  if (b > 10) or (b < 0) then begin
+    s := 7;
+    return;
+  end;
+  s := 0;
+end;
+";
+    let (_, asm, err) = compile_default("sx", src, &["--program-forms"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    assert!(
+        lines.windows(3).any(|w| w[0].starts_with('b') && w[1].ends_with(':') && w[2].starts_with("bra")),
+        "{asm}"
+    );
+}
