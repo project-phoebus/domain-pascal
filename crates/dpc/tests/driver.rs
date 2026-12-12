@@ -5695,3 +5695,47 @@ end;
     assert_eq!(lines[at("moveq\t#7,%d0") + 1], "and.w\t(2,%a0),%d0", "{asm}");
     assert!(!asm.contains("M$OI"), "{asm}");
 }
+
+/// A function result assigned before and after a call of an `abnormal`
+/// routine stays in its frame slot, read into D0 in the epilogue
+/// (Reported by ../source: SR10.2 /lib/swtlib rgyc_cache_$lookup_name
+/// 0x1D7DA `clr.b (-78,A6)`, 0x1D8CA `st (-78,A6)`, 0x1D8F6 `move.b
+/// (-78,A6),D0`; bead domain-pascal-wg5u).  A result set only after the
+/// call may stay in a register.
+#[test]
+fn result_live_across_abnormal_call_stays_in_frame() {
+    let src = |early: &str| {
+        format!(
+            "module fr;
+define f;
+type
+  crec_t = record pad: array[0..15] of integer32; end;
+  st_t = record all: integer32; end;
+function pfm_$cleanup(out c: crec_t): st_t; options(abnormal); extern;
+procedure pfm_$signal(in s: st_t); extern;
+procedure pfm_$rls_cleanup(in c: crec_t; out s: st_t); extern;
+procedure g; extern;
+function f: boolean;
+var
+  crec: crec_t;
+  st: st_t;
+begin
+  {early}
+  st := pfm_$cleanup(crec);
+  if st.all <> 16#03040003 then pfm_$signal(st);
+  g;
+  f := true;
+  pfm_$rls_cleanup(crec, st);
+end;
+"
+        )
+    };
+    let (_, asm, err) = compile_default("result_frame", &src("f := false;"), &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("clr.b\t(-0x46,%fp)"), "{asm}");
+    assert!(asm.contains("st\t(-0x46,%fp)"), "{asm}");
+    assert!(asm.contains("move.b\t(-0x46,%fp),%d0"), "{asm}");
+    let (_, asm, err) = compile_default("result_late", &src(""), &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("(-0x46,%fp)"), "{asm}");
+}

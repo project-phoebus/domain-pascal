@@ -149,6 +149,26 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         f.calls_abnormal |= crate::constprop::calls_any(&f.body, &abnormal)
             || calls_through_cells(&f.body, &f.data_section, &abnormal_cells);
         if f.calls_abnormal {
+            // A data result assigned before and after the call: kept in
+            // its frame slot, each assignment a store there (Reported by
+            // ../source: SR10.2 /lib/swtlib rgyc_cache_$lookup_name 0x1D8CA
+            // `st (-78,A6)`, read at 0x1D8F6 `move.b (-78,A6),D0`; the
+            // kernel's XNS_ERROR_$SEND keeps a local so, above).
+            if let (Some(slot), Some(res)) = (f.result_slot, f.result) {
+                if res.class == ResultClass::Data {
+                    let mut body = f.body.clone();
+                    results_to_slot(&mut body, slot);
+                    let keep = live_across_abnormal(&body, &f.data_section, &abnormal, &abnormal_cells);
+                    let n = res.ty.width.bytes() as i32;
+                    // Not for a body with labels (`None`): ACL_$LOAD_ACL_IMAGE
+                    // 0xE45E7E returns its result with one `move.w
+                    // (-46,A6),D0`, assigned once, last.
+                    if keep.as_ref().is_some_and(|k| k.iter().any(|&(o, m)| o < slot + n && slot < o + m as i32)) {
+                        f.body = body;
+                        f.result_in_frame = true;
+                    }
+                }
+            }
             let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells);
             f.scalar_locals.retain(|l| {
                 let size = l.ty.width.bytes() as i32;
@@ -2317,6 +2337,7 @@ fn lower_routine_in_context(
         // Decided once every routine is lowered (`set_loads_data_base`).
         loads_data_base: false,
         calls_abnormal: false,
+            result_in_frame: false,
         has_data_base: false,
         data_absolute: false,
         value_params: value_params(p, r),
@@ -2944,6 +2965,33 @@ fn live_across_abnormal(
         }
     }
     Some(keep)
+}
+
+/// Each assignment of the function result in `body` made a store into its
+/// frame slot `slot` (a result kept in the frame, `Function::result_in_frame`).
+fn results_to_slot(body: &mut [Stmt], slot: i32) {
+    for s in body {
+        match &mut s.kind {
+            StmtKind::SetResult(e) => {
+                s.kind = StmtKind::Store { addr: Addr::Frame(slot), value: e.clone() };
+            }
+            StmtKind::If { then_, else_, .. } => {
+                results_to_slot(then_, slot);
+                results_to_slot(else_, slot);
+            }
+            StmtKind::Repeat { body, .. } | StmtKind::While { body, .. } => results_to_slot(body, slot),
+            StmtKind::For(l) => results_to_slot(&mut l.body, slot),
+            StmtKind::Case { arms, otherwise, .. } => {
+                for a in arms {
+                    results_to_slot(&mut a.body, slot);
+                }
+                if let Some(o) = otherwise {
+                    results_to_slot(o, slot);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Whether `body` calls through one of `cells` of its data section `data`

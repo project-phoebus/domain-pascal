@@ -13449,7 +13449,18 @@ stored.
   0xE17A92 `movea.l D0,A2`).  A body with a label keeps every local in
   the frame.  Reported by ../source: SR10.2 /lib/kslib
   mbx_openu_package 0xDB9A, `ch` and `mbx` read from the frame on the
-  handler path (0xDC30 `tst.w (-758,A6)`, 0xDC38).  Under `--pic` the
+  handler path (0xDC30 `tst.w (-758,A6)`, 0xDC38).  A function's
+  result variable likewise: assigned before and after the call, it is
+  kept in its frame slot, each assignment a store there and the slot
+  read into D0 at the start of the epilogue (Reported by ../source:
+  SR10.2 /lib/swtlib rgyc_cache_$lookup_name 0x1D7DA `clr.b (-78,A6)`,
+  0x1D8CA `st (-78,A6)`, 0x1D8F6 `move.b (-78,A6),D0`; lookup_num and
+  lookup_uid the same; bead domain-pascal-wg5u, `lower.rs`
+  `results_to_slot`).  The kernel: EC2_$WAIT 0xE42380 `clr.w (-594,A6)`
+  before FIM_$CLEANUP, 0xE4284C `move.w (-594,A6),D0`.  Not in a body
+  with labels, whose locals all stay in the frame: ACL_$LOAD_ACL_IMAGE
+  (module-local 0xE45A60), its result assigned once, last, returns it
+  with one `move.w (-46,A6),D0` (0xE45E7E).  Under `--pic` the
   call goes through the routine's cell, which `dpc` follows to the
   `abnormal` routine.  The reference (5.5.6, 5.5.9) only says that
   optimisation is suppressed and that the return sequence after a

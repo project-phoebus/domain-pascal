@@ -320,6 +320,12 @@ pub struct Function {
     /// selector saves every callee-saved register for it.  Set by
     /// `lower.rs` once every routine is lowered.
     pub calls_abnormal: bool,
+    /// The function's result variable is kept in its frame slot
+    /// (`result_slot`), its assignments stores there and the slot read
+    /// into the result register in the epilogue: it is assigned both
+    /// before and after a call of an `abnormal` routine (`lower.rs`
+    /// `live_across_abnormal`; bead domain-pascal-wg5u).
+    pub result_in_frame: bool,
     /// The unit's data area of [`Self::data_section`] is addressable in
     /// the routine for its whole body: it loads the base
     /// ([`Self::loads_data_base`]), or inherits it and uses the data

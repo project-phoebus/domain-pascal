@@ -1782,6 +1782,17 @@ fn select_body_once(
     if let Some(l) = s.epilogue {
         s.place(l);
     }
+    if let (true, Some(slot), Some(res)) = (f.result_in_frame, f.result_slot, f.result) {
+        // A result variable kept in its frame slot (`dpc-ir`'s
+        // `results_to_slot`), read into D0 at the start of the epilogue
+        // (Reported by ../source: SR10.2 /lib/swtlib rgyc_cache_$lookup_name
+        // 0x1D8F6 `move.b (-78,A6),D0`).
+        s.out.push(Insn::Move {
+            size: size_of(res.ty.width),
+            src: Ea::Disp(slot, FP),
+            dst: Ea::Reg(Reg::D(0)),
+        });
+    }
     if let (Some(web), Some(res)) = (s.web, f.result) {
         // The result variable's register into the result register, at
         // the start of the epilogue, where a `return` branches to
@@ -31370,6 +31381,7 @@ mod tests {
             result,
             loads_data_base: false,
             calls_abnormal: false,
+            result_in_frame: false,
             has_data_base: false,
             data_absolute: false,
             value_params: Vec::new(),

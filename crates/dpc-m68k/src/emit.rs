@@ -1733,6 +1733,7 @@ mod tests {
             result: None,
             loads_data_base: false,
             calls_abnormal: false,
+            result_in_frame: false,
             has_data_base: false,
             data_absolute: false,
             value_params: Vec::new(),
