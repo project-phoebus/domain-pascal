@@ -289,13 +289,13 @@ code is either hand assembly or a few built-ins.
 
 | Construct | Where | Compiler or source |
 |---|---|---|
-| Hand assembly: trap and interrupt entry, context switch, MMU, `ML_$` locks, FIM, M$ARITH | 53 `.s` files, about 70,000 lines, in SAU2 alone | **Source**: rewritten for aarch64 (M$ARITH dropped) |
+| Hand assembly: trap and interrupt entry, context switch, MMU, `ML_$` locks, FIM, M$ARITH | SAU2 builds 160 `.s` files plus `iodefs.s`: 20,683 lines with comments, about 6,100 instruction lines, 39,082 bytes of text and data (../source's count) | **Source**: rewritten for aarch64 (M$ARITH dropped) |
 | Traps (`trap #n`, the SVC calls into the kernel) | the hand-written stubs and the FIM | **Source**: `svc #n` and a new system-call convention |
 | A5 module data | a codegen convention, not in the Pascal (5 mentions in 3 units, comments) | **Neither**: aarch64 addresses module data with `adrp` |
 | Register-held globals | none known in the Pascal; only the hand assembly keeps state in registers | **Source**, with the assembly |
-| `disable` / `enable` | 16 and about 334 sites (34 units) | **Compiler**, small: `msr daifset`/`daifclr` |
+| `disable` / `enable` | 16 and about 18-20 statements | **Compiler**, small: `msr daifset`/`daifclr`, or calls (C5) |
 | `set_sr(new)` | 30 sites (13 units), taking 68k SR images (`16#2700`) | **Source** (recommended): an interrupt-level API in assembly, e.g. over the GIC's priority mask.  A compiler mapping of SR images to DAIF/PMR is possible, but would hide a policy in the compiler |
-| `[device]` records at fixed addresses | 107 references (42 units) | **Source**: the Pi's peripherals differ; the new drivers declare their own |
+| `[device]` records at fixed addresses | 66 attribute lists naming `device` (33 units) | **Source**: the Pi's peripherals differ; the new drivers declare their own |
 | Cleanup handlers (`pfm_$cleanup`, `fim_$cleanup`), non-local `goto` | the FIM in assembly; `options(abnormal)` | **Source** for the handler's register save and restore (assembly).  The compiler side exists: the aarch64 backend keeps every frame object in memory, and the non-local `goto` works |
 | Memory ordering for devices | none on the m68k | **Source**, through barrier routines in assembly, unless the owner approves barrier built-ins |
 | Bit numbering of sets and packed fields | everywhere | **Neither**, if big-endian data is chosen (2.4); otherwise covered by (a) |
@@ -320,6 +320,151 @@ data, the report), that is **about five to eight weeks of compiler
 work**.  A hosted Linux step first adds about a week, and the attribute
 route of (a) if it is wanted there.
 
-The kernel-side work in section 4 is not counted here.  It is larger:
-70,000 lines of hand assembly to replace, the new drivers, and the boot
-code.
+The kernel-side work in section 4 is not counted here: about 6,100
+instruction lines of hand assembly to replace, the new drivers, and the
+boot code.
+
+## 6. Questions from the study (../source docs/native-port-study.md, section 7)
+
+The study (../source bec67c3e4) asked these of the compiler.  Answers
+are estimates, as above, unless they name code.
+
+**C1. Big-endian data on a little-endian target, as a compiler mode.**
+Possible: every load and store of 2, 4 or 8 bytes is followed or
+preceded by `rev16`/`rev`, sets of 1-4 bytes become byte strings as the
+larger ones are, and constants are emitted big-endian.  The backend's
+byte-order assumptions are few (register-sized sets, the packed-field
+swaps, constant emission, the copy loops, which move bytes and are
+unaffected), so it is a target parameter, not a rewrite.  It costs one
+instruction per multi-byte access, and every C or assembly routine that
+shares data with Pascal must swap too.  Size: **medium**, 2-3 weeks with
+the exec tests run in both orders.  It is not a language extension (no
+syntax changes), but it reverses the owner's 2026-11-12 decision that
+aarch64 data is little-endian, so it **needs the owner's approval**.  It
+does give one source for hosted little-endian, bare-metal little-endian
+and `aarch64_be`, which makes it a better route than the per-type
+attribute of 2.2 (a).
+
+**C2. Base-register addressing so a macOS-hosted kernel keeps 4-byte
+pointers.**  Every pointer becomes a 32-bit offset from a base held in a
+reserved register: a dereference is `ldr x, [xBASE, wPTR, uxtw]`, and
+`addr` subtracts the base.  The difficulty is not the code: every object
+whose address is taken must lie in the 4 GB above the base, and on macOS
+the image's own static data and stack do not (ASLR).  The kernel's
+statics and stacks would have to be placed in an `mmap`ed arena and
+reached through it.  Size: **large**, 3-5 weeks, and C code cannot
+dereference such pointers directly.  A Linux-hosted kernel (1.2) gets
+4-byte pointers as plain addresses, by linking low and mapping below
+4 GB, for the cost of 2.3 alone.  Recommendation: host on Linux, not
+macOS.
+
+**C3. EL1: no FP or SIMD registers; 16-byte SP at every call.**
+- Integer code uses no FP or SIMD register.  Copies move longwords and
+  bytes through x registers.  Only reals use s16-s18/d16-d18 and the
+  libm calls, and the kernel has no reals.  A switch that refuses reals
+  (as GCC's `-mgeneral-regs-only`) would make the guarantee checkable:
+  small, a day or two.
+- SP is already 16-byte aligned at all times: every adjustment is a
+  multiple of 16 ("Apple's arm64 ABI" in docs/aarch64.md).
+
+**C4. Unaligned access.**  Records are word-aligned (ref 3.10.5), so a
+longword field can sit at an address that is only 2-aligned, and dpc
+loads it with one `ldr w`.
+- Normal memory with SCTLR_ELx.A = 0 allows that, at EL0 and at EL1.
+- **Device memory never allows it, and neither does memory before the
+  MMU is on** (all accesses are then Device).  So code that runs with
+  the MMU off must be assembly or touch only aligned data.
+- Exclusives (`ldxr`/`stxr`, `ldaxr`) need natural alignment, so a lock
+  word must be 4-aligned; the kernel's are, if declared as longword
+  fields at offsets that are multiples of 4, which source can check.
+- For `[device]` records dpc could access each field at its own width,
+  never wider, and never merge stores (as the m68k backend already
+  avoids merging for device fields).  An access whose address is not a
+  multiple of its size could be split into bytes there.  Size: small,
+  under a week.
+
+**C5. set_sr constants; disable and enable inside set_sr regions.**
+The portability report (section 3) can list every `set_sr` with its
+constant (all 30 are constants or simple variables, to be checked) and
+the routine it is in, and every `disable`/`enable` in a routine that
+also calls `set_sr`.  On the m68k, `enable` forces IPL 0 rather than
+restoring (codegen-patterns section 10), so an `enable` inside a
+`set_sr` region drops to level 0.  If `disable`/`enable` became DAIF.I
+and `set_sr` the GIC's priority mask, that nesting would behave
+differently: clearing I would not undo the priority mask.  The simplest
+way to keep one model is for dpc to lower all three to calls of
+routines that source writes in assembly (named by a target option), so
+the interrupt policy stays in source.  Size: small, under a week.
+
+**C6. Exact AAPCS64 at the boundary with new hand assembly.**  The Linux
+and bare-metal triples (1.2, 1.3) would follow plain AAPCS64: arguments
+in x0-x7, then 8-byte stack slots (no Apple packing), results in x0.
+dpc extends narrow arguments in the caller and again in the callee,
+which is correct under both.  Records go by address (Pascal's
+convention, ref 5.2) unless the routine is `c_param`, where they go as
+AAPCS64 passes structs.  Assembly called from Pascal should therefore
+take by-address parameters as pointers, or be declared `c_param`.
+
+**C7. Non-local `goto` and cleanup handlers, freestanding at EL1.**
+- `PAS_$NLG2(frame, label)` sets x29 to the target's frame and branches
+  to the label, which resets sp from x29.  A routine that has such a
+  label saves all ten callee-saved registers x19-x28 at entry.  It needs
+  no libc: about ten instructions of assembly.
+- Nested routines find outer frames through each frame's link slot at
+  x29-8 (the static link arrives in x15).
+- For `pfm_$cleanup`/`fim_$cleanup` (`options(abnormal)`), the aarch64
+  backend keeps every frame object in memory, and nothing lives in a
+  register across a statement, so a second return from the abnormal
+  call needs only sp, x29, x30 and x19-x28 restored: a `setjmp`-style
+  record, which is source's assembly.  dpc needs nothing more.
+
+**C8. One data section per module, named as on the m68k.**  The m68k
+backend already names one section per unit and Pascal section
+(`.text.<UNIT>.<SECT>`, `dpc_m68k::code_section_name`).  An ELF aarch64
+backend would emit the same scheme for code and data, with whatever
+prefixes source's linker script wants.  Part of the ELF work (1.1).
+
+**C9. Configuration.**  Nothing in dpc is keyed to the eight SAU names:
+they appear only in comments citing image addresses.  `-config` names
+are the source's own.  The m68k-only switches (`-cpu mathchip`, the
+compiler revisions) do not apply to aarch64.  dpc predeclares
+`_ISP__M68K` (true on the m68k) and `_ISP__A88K`, both false on
+aarch64; the kernel's Pascal does not test them.  If source wants a
+predeclared name for the new target, that is a small change, with the
+owner's approval for the name.  So: `-config saupi` plus
+`--target=aarch64_be-none-elf` (or the little-endian triple), nothing
+more.
+
+**C10. Arithmetic that depends on the 68k, with M$ARITH dropped.**
+- **Division by zero.**  On the m68k `divs.w`/`divu.w` trap (vector 5),
+  and the kernel's FIM handles the trap.  aarch64's `sdiv`/`udiv` return
+  0 and do not trap.  dpc emits no check today.  It could emit
+  `cbz divisor, <trap>` before each division by a non-constant (small),
+  or the report could list those sites.  This is the important one.
+- **Word overflow.**  Word `+`, `-` wrap at 16 bits, and a word `*` gives
+  a 32-bit product, on both backends; `-32768 div -1` gives -32768 on
+  both (the m68k's `divs.w` overflow leaves the dividend's low word).
+  These need no listing.
+- **`for` loops** count their passes on aarch64, as the m68k's `dbf`
+  does.  The run-time-bound guard that dpc warns about (codegen-patterns
+  7.4) is an m68k code-shape gap, not a semantic one.
+- The report (section 3) can list divisions by non-constants and word
+  arithmetic whose operands mix widths, for review.
+
+**C11. A large `case` dispatch (an emulator in Pascal).**  The aarch64
+backend compiles every `case` as a chain of compares
+(`crates/dpc-aarch64/src/emit.rs`, `StmtKind::Case`), so a 64K-entry
+opcode dispatch would be slow.  A jump table for dense label sets (as
+the m68k backend already builds for the kernel) is small: under a week.
+Pascal's `case` has no bounds-check overhead beyond the one range test
+that selects `otherwise`.
+
+| Item | Size |
+|---|---|
+| C1 big-endian mode on a little-endian target | medium: 2-3 weeks; owner approval |
+| C2 base-register pointers for macOS | large: 3-5 weeks; recommend Linux instead |
+| C3 a switch refusing reals | small: days |
+| C4 device-field access widths | small: under 1 week |
+| C5 interrupt built-ins as calls | small: under 1 week |
+| C10 division-by-zero check | small: days |
+| C11 jump tables on aarch64 | small: under 1 week |
