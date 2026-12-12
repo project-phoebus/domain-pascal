@@ -501,6 +501,9 @@ impl<'t> Checker<'t> {
             ("sizeof", Builtin::Sizeof),
             ("firstof", Builtin::Firstof),
             ("lastof", Builtin::Lastof),
+            // "Append" p. 4-21, "Substr" p. 4-189.
+            ("append", Builtin::Append),
+            ("substr", Builtin::Substr),
         ] {
             put(self, n, Sym::Builtin(bi));
         }
@@ -4559,6 +4562,70 @@ impl<'t> Checker<'t> {
                 // `new(p)` / `dispose(p)`, `p` a pointer variable.  The
                 // long form's tag constants (a variant record's size) are
                 // not supported yet.
+                // "Append", p. 4-21: `append(dst_string, s1, ..., s9)`,
+                // dst_string "A variable-length string" ("the first
+                // parameter must be a variable-length string", p. 4-22),
+                // each s "A variable-length string, character array, or
+                // character-string constant".  Character arrays are not
+                // supported yet (no site; bead domain-pascal-gttw).
+                Some(Sym::Builtin(Builtin::Append)) => {
+                    if !(2..=10).contains(&args.len()) {
+                        self.error(
+                            e.span,
+                            "`append` takes a variable-length string variable and 1 to 9 \
+                             strings (ref p. 4-21)",
+                        );
+                        return StmtKind::Empty;
+                    }
+                    let dst = self.expr(&args[0]);
+                    if self.types.is_error(dst.ty) {
+                        return StmtKind::Empty;
+                    }
+                    if !matches!(self.types.kind(self.types.canon(dst.ty)), TypeKind::Varying { .. })
+                        || !dst.is_designator()
+                    {
+                        self.error(
+                            args[0].span,
+                            "the first argument of `append` must be a variable-length string \
+                             variable (ref p. 4-22)",
+                        );
+                        return StmtKind::Empty;
+                    }
+                    if self.in_param_part(&dst) {
+                        self.error(args[0].span, "Assignment to IN argument");
+                        return StmtKind::Empty;
+                    }
+                    let mut out = vec![dst];
+                    for a in &args[1..] {
+                        let x = self.expr(a);
+                        if self.types.is_error(x.ty) {
+                            return StmtKind::Empty;
+                        }
+                        let varying =
+                            matches!(self.types.kind(self.types.canon(x.ty)), TypeKind::Varying { .. });
+                        if !varying && !matches!(x.value, Some(ConstValue::Str(_) | ConstValue::Char(_))) {
+                            if self.types.char_array_len(x.ty).is_some() {
+                                self.unsupported(
+                                    a.span,
+                                    "a character array appended to a variable-length string (ref \
+                                     p. 4-21; no site)",
+                                );
+                            } else {
+                                self.error(
+                                    a.span,
+                                    "`append` appends variable-length strings, character arrays \
+                                     and string constants (ref p. 4-21)",
+                                );
+                            }
+                            return StmtKind::Empty;
+                        }
+                        out.push(x);
+                    }
+                    return StmtKind::Builtin {
+                        builtin: Builtin::Append,
+                        args: out,
+                    };
+                }
                 Some(Sym::Builtin(b @ (Builtin::New | Builtin::Dispose))) => {
                     if args.is_empty() {
                         self.error(e.span, format!("`{}` takes a pointer variable", id.name));
@@ -6588,7 +6655,8 @@ impl<'t> Checker<'t> {
             | Builtin::Rewrite
             | Builtin::Close
             | Builtin::Read
-            | Builtin::Readln => {
+            | Builtin::Readln
+            | Builtin::Append => {
                 self.error(span, format!("`{name}` is a procedure"));
                 return self.error_expr(span);
             }
@@ -6597,6 +6665,7 @@ impl<'t> Checker<'t> {
             }
             Builtin::Lshft | Builtin::Rshft | Builtin::Arshft | Builtin::Xor => 2,
             Builtin::Max | Builtin::Min => 2,
+            Builtin::Substr => 3,
             _ => 1,
         };
         if args.len() != want {
@@ -6925,9 +6994,36 @@ impl<'t> Checker<'t> {
             | Builtin::Close
             | Builtin::Read
             | Builtin::Readln
+            | Builtin::Append
             | Builtin::Sizeof
             | Builtin::Firstof
             | Builtin::Lastof => unreachable!(),
+            // "Substr", p. 4-189: src_string "A variable-length string,
+            // character array, or character-string constant"; "The substr
+            // function returns a variable-length string", here one as long
+            // as src_string can be (bead domain-pascal-gttw).
+            Builtin::Substr => {
+                let n = match (&xs[0].value, self.types.kind(self.types.canon(xs[0].ty))) {
+                    (Some(ConstValue::Str(t)), _) => Some(t.len() as u32),
+                    (Some(ConstValue::Char(_)), _) => Some(1),
+                    (_, TypeKind::Varying { max, .. }) => Some(*max),
+                    _ => self.types.char_array_len(xs[0].ty),
+                };
+                let Some(n) = n.filter(|n| *n >= 1) else {
+                    self.error(
+                        xs[0].span,
+                        "`substr` takes a variable-length string, character array or string \
+                         constant (ref p. 4-189)",
+                    );
+                    return self.error_expr(span);
+                };
+                if !xs[1..].iter().all(|x| self.types.is_integer(x.ty)) {
+                    self.error(span, "the start and length of `substr` are integers (ref p. 4-189)");
+                    return self.error_expr(span);
+                }
+                let elem = bi.char;
+                self.new_type(TypeKind::Varying { max: n, elem })
+            }
         };
         Expr {
             kind: ExprKind::Builtin {
@@ -7317,6 +7413,12 @@ impl<'t> Checker<'t> {
                 if len <= *max {
                     return true;
                 }
+            }
+            // "varying := varying" (p. 4-205): of any maximum, the source's
+            // current length and trailing null copied (bead
+            // domain-pascal-gttw).
+            if matches!(self.types.kind(self.types.canon(src)), TypeKind::Varying { .. }) {
+                return true;
             }
         }
         let ok = if self.types.is_ordinal(dst) && self.types.is_ordinal(src) {

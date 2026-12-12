@@ -341,7 +341,7 @@ impl Scan<'_> {
                 self.expr(hi);
                 self.expr(lo);
             }
-            StmtKind::Copy { dst, src, .. } => {
+            StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                 self.mark(dst);
                 self.mark(src);
             }
@@ -678,7 +678,7 @@ fn subst_simple(k: &mut StmtKind, st: &State, l: &HashMap<i32, u32>) {
             subst_expr(hi, st, l);
             subst_expr(lo, st, l);
         }
-        StmtKind::Copy { dst, src, .. } => {
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
             subst_addr(dst, st, l);
             subst_addr(src, st, l);
         }
@@ -1120,7 +1120,7 @@ impl Reads<'_> {
                     self.expr(hi);
                     self.expr(lo);
                 }
-                StmtKind::Copy { dst, src, .. } => {
+                StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                     self.addr(dst);
                     self.addr(src);
                 }

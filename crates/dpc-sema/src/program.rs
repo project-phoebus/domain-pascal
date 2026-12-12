@@ -738,4 +738,13 @@ pub enum Builtin {
     Firstof,
     /// `lastof(x)` ("Lastof", p. 4-106); always folded to a constant.
     Lastof,
+    /// `append(dst, s1, ..., sN)` ("Append", p. 4-21): `dst` a varying
+    /// string variable, then 1..9 varying strings or string or character
+    /// constants (character arrays, which the reference also allows, are
+    /// not supported yet).  A procedure (bead domain-pascal-gttw).
+    Append,
+    /// `substr(s, start, length)` ("Substr", p. 4-189): `s` a varying
+    /// string, character array or string constant; a varying string as
+    /// long as `s` can be.  A function (bead domain-pascal-gttw).
+    Substr,
 }

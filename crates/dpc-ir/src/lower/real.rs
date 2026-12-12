@@ -362,7 +362,7 @@ fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
             expr(lo, f);
             expr(hi, f);
         }
-        StmtKind::Copy { dst, src, .. } => {
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
             addr(dst, f);
             addr(src, f);
         }

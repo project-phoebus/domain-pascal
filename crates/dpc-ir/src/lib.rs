@@ -825,6 +825,22 @@ pub enum StmtKind {
         bytes: u32,
         chars: bool,
     },
+    /// `d := s` for two varying strings ("Variable-Length String
+    /// Operations", "varying := varying", p. 4-205): the length word, the
+    /// current length's characters and the trailing null, copied from
+    /// `src` to `dst`, so as many bytes as `src`'s length word says plus
+    /// three.  The original copies longwords, `(length + 2) div 4 + 1` of
+    /// them (Reported by ../source: SR10.2 /lib/swtlib login_$full_login
+    /// 0x21362 `move.w (A2),D1; addq.w #2,D1; lsr.w #2,D1; move.l
+    /// (A2)+,(A3)+; dbf D1`; bead domain-pascal-gttw).
+    /// `dst_bytes` and `src_bytes` are the two strings' sizes, the most
+    /// the copy can write or read.
+    VaryingCopy {
+        dst: Addr,
+        src: Addr,
+        dst_bytes: u32,
+        src_bytes: u32,
+    },
     /// A procedure call (ref 5.2).
     Call(Call),
     /// Store `value` (a constant of the element type) into `count`
@@ -1038,7 +1054,7 @@ pub fn stmt_exprs<'a>(s: &'a Stmt, f: &mut dyn FnMut(&'a Expr)) {
             expr(hi, f);
         }
         StmtKind::StoreSetConst { set, .. } => addr(set, f),
-        StmtKind::Copy { dst, src, .. } => {
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
             addr(dst, f);
             addr(src, f);
         }
@@ -1869,7 +1885,7 @@ pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
                 expr(hi, f);
             }
             StmtKind::StoreSetConst { set, .. } => addr(set, f),
-            StmtKind::Copy { dst, src, .. } => {
+            StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                 addr(dst, f);
                 addr(src, f);
             }

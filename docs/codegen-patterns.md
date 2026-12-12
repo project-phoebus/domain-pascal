@@ -3473,6 +3473,29 @@ module supplies the two run-time routines).
   temporary passed on by address.  A call used in an expression is
   refused.  aarch64 returns a double in d0 instead.  Exec test
   `double_result`; driver test `double_result_through_hidden_address`.
+- **Varying-string results of the run time: `substr` (Reported by
+  ../source; best effort; bead domain-pascal-gttw).**  SR10.2
+  /lib/swtlib login_$full_login 0x2132C, `logstr := substr(name, 1, n)`
+  with `name` an `array[1..140] of char`: `substr`'s length and start
+  pushed first (`move.w n,-(SP)`), then the character array made a
+  varying string by `pas_$ctov(in c; len)` among the pushes, as a
+  record result passed on by address is (above; its length word merged
+  with `substr`'s start word, `move.l #$008C0001,-(SP); pea name; pea
+  (-5892,A6); jsr pas_$ctov; lea (10,SP),SP`), then `pea (-5892,A6); pea
+  (-6040,A6); jsr pas_$substr; lea (12,SP),SP`, then the result copied
+  into `logstr` as `varying := varying` (p. 4-205) by longwords:
+  `lea (-6040,A6),A2; lea (-2056,A6),A3; move.w (A2),D1; addq.w #2,D1;
+  lsr.w #2,D1; move.l (A2)+,(A3)+; dbf D1`.  login_$chk_login 0x22402
+  does the same for a 256-character array (`#$01000001`, temporaries at
+  -5020 and -5284, the copy through A0/A1/D0).  The two temporaries are
+  the source's length plus 8 bytes apart at both sites (148, 264); dpc
+  gives each that size.  `append(logstr, 'lit')`, 0x214FC: `pea
+  (lit,PC); pea (-2056,A6); move.l #$00030800,-(SP)` (nargs 3, the
+  destination's maximum 2048) `jsr pas_$append`, the literal a varying
+  cell (`00 1a` and 26 characters, `00 00`).  Not seen: a character
+  array appended (refused), `substr` other than assigned to a varying
+  string (refused).  Exec test `varying_strings`; driver test
+  `substr_and_append_forms`.
 - **Constant results (Verified at the sites):** `clr.<s> D0` for 0
   (PARITY_$CHK_IO 0xE0B1AA `clr.w D0`; IO_$ALLOC 0xE1A9CC `clr.l D0`),
   `moveq` for -128..127 (0xE0B19C `moveq #1,D0`, 0xE0B23A `moveq #-1,D0`,

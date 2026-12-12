@@ -2404,6 +2404,25 @@ impl<'a> FnGen<'a> {
                 self.pop(rd);
                 self.pop(rs);
             }
+            // `varying := varying` (ref p. 4-205): the length word, the
+            // current length's characters and the trailing null, byte by
+            // byte (bead domain-pascal-gttw).
+            StmtKind::VaryingCopy { dst, src, .. } => {
+                let s = self.addr(src)?;
+                let rs = self.materialize(s)?;
+                let d = self.addr(dst)?;
+                let rd = self.materialize(d)?;
+                let top = self.new_label();
+                self.e(format!("ldrh\tw12, [{}]", rs.x()));
+                self.e("add\tx12, x12, #3");
+                self.label(&top);
+                self.e(format!("ldrb\tw11, [{}], #1", rs.x()));
+                self.e(format!("strb\tw11, [{}], #1", rd.x()));
+                self.e("subs\tx12, x12, #1");
+                self.e(format!("b.ne\t{top}"));
+                self.pop(rd);
+                self.pop(rs);
+            }
             StmtKind::Call(c) => self.call(c)?,
             StmtKind::Fill {
                 start,
@@ -2780,7 +2799,7 @@ fn stmt_frames(s: &Stmt, out: &mut Vec<i32>) {
             expr_frames(hi, out);
         }
         StmtKind::StoreSetConst { set, .. } => addr_frames(set, out),
-        StmtKind::Copy { dst, src, .. } => {
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
             addr_frames(dst, out);
             addr_frames(src, out);
         }

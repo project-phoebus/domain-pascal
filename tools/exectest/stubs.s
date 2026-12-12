@@ -36,6 +36,16 @@ PAS_$REWRITE:
 	.globl	PAS_$CLOSE
 PAS_$CLOSE:
 	illegal
+| Its varying strings (runner.c, run_pas_string).
+	.globl	PAS_$CTOV
+PAS_$CTOV:
+	illegal
+	.globl	PAS_$SUBSTR
+PAS_$SUBSTR:
+	illegal
+	.globl	PAS_$APPEND
+PAS_$APPEND:
+	illegal
 | The Pascal run time's READ and READLN (runner.c, run_pas_read).
 	.globl	PAS_$READ
 PAS_$READ:

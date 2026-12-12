@@ -385,7 +385,7 @@ impl Walk<'_> {
                     self.expr(lo);
                 }
                 StmtKind::SetResult(e) | StmtKind::Discard(e) => self.expr(e),
-                StmtKind::Copy { dst, src, .. } => {
+                StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                     self.other(src);
                     self.other(dst);
                 }

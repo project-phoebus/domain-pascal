@@ -313,7 +313,8 @@ def run_test(spec, runner, trace=False):
         if name.startswith('EXEC_$') or name in ('FPP_$', 'FPP_$ESLA', 'FPP_$ESLV',
                                                  'FPP_$ESLC', 'PAS_$WRITE', 'PAS_$WRITELN',
                                                  'PAS_$READ', 'PAS_$READLN', 'PAS_$OPEN',
-                                                 'PAS_$REWRITE', 'PAS_$CLOSE', 'PAS_$OUTPUT'):
+                                                 'PAS_$REWRITE', 'PAS_$CLOSE', 'PAS_$OUTPUT',
+                                                 'PAS_$CTOV', 'PAS_$SUBSTR', 'PAS_$APPEND'):
             cmd += ['--stub', '%s=%s' % (name, hex(addr))]
     for name, args, kind in spec.calls:
         if name not in syms:

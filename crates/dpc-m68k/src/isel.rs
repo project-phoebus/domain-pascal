@@ -5840,7 +5840,7 @@ fn walk<'a>(body: &'a [Stmt], v: &mut dyn FnMut(Node<'a>)) {
                 walk_expr(hi, v);
                 walk_expr(lo, v);
             }
-            StmtKind::Copy { dst, src, .. } => {
+            StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                 walk_addr(dst, v);
                 walk_addr(src, v);
             }
@@ -6679,7 +6679,7 @@ fn walk_eval<'a>(body: &'a [Stmt], v: &mut dyn FnMut(Node<'a>)) {
                 walk_addr(set, v);
                 walk_expr(lo, v);
             }
-            StmtKind::Copy { dst, src, .. } => {
+            StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                 walk_addr(src, v);
                 walk_addr(dst, v);
             }
@@ -7220,6 +7220,7 @@ fn loop_invariant_pointer(p: &Expr, body: &[Stmt], uplevel: &[(i32, u32)]) -> bo
         StmtKind::StoreSetConst { set: a, bits } => ok &= !hits(a, Some(bits.len() as i32)),
         StmtKind::StoreSetRange { set: a, bytes, .. } => ok &= !hits(a, Some(*bytes as i32)),
         StmtKind::Copy { dst: a, bytes, .. } => ok &= !hits(a, Some(*bytes as i32)),
+        StmtKind::VaryingCopy { dst: a, dst_bytes, .. } => ok &= !hits(a, Some(*dst_bytes as i32)),
         StmtKind::Fill {
             start: a,
             count,
@@ -7257,7 +7258,7 @@ fn addrs_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut Addr)) {
                 expr_addrs_mut(hi, f);
                 expr_addrs_mut(lo, f);
             }
-            StmtKind::Copy { dst, src, .. } => {
+            StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                 addr_mut(dst, f);
                 addr_mut(src, f);
             }
@@ -7690,7 +7691,7 @@ fn loop_pointer_locals(f: &Function, exclude: &[i32]) -> Vec<i32> {
                     exprs(lo, off, st);
                 }
                 StmtKind::SetResult(e) | StmtKind::Discard(e) => exprs(e, off, st),
-                StmtKind::Copy { dst, src, .. } => {
+                StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                     addr(src, off, st);
                     addr(dst, off, st);
                 }
@@ -8325,6 +8326,7 @@ fn seq_clean(stmts: &[Stmt], tail_clean: bool, labels: &[bool]) -> bool {
             // `exit` and `next` go on inside or after a loop, whose test
             // or `dbf` branches conditionally (conservatively not clean).
             StmtKind::Copy { .. }
+            | StmtKind::VaryingCopy { .. }
             | StmtKind::Fill { .. }
             | StmtKind::Call(_)
             | StmtKind::If { .. }
@@ -9091,7 +9093,7 @@ impl Uses<'_> {
                     self.address(set);
                     self.expr(lo);
                 }
-                StmtKind::Copy { dst, src, .. } => {
+                StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
                     self.address(src);
                     self.address(dst);
                 }
@@ -9197,6 +9199,10 @@ pub struct Selector {
     /// loaded from memory were addressed ([`Self::split_base`]): a call
     /// checks whether its first pushed argument formed one.
     split_elems: usize,
+    /// The next [`Self::call`] finds its last argument, a word constant,
+    /// pushed already: merged with the word before it in the outer call
+    /// ([`Arg::Call`]; login_$full_login 0x21330 `move.l #$008C0001`).
+    last_word_pushed: bool,
     /// How many call arguments are being pushed ([`Self::call`]): a base
     /// an earlier statement loaded is not read again for one
     /// ([`Self::held_other_base`]).
@@ -9721,6 +9727,7 @@ impl Selector {
             other_held: Vec::new(),
             base_reused: false,
             split_elems: 0,
+            last_word_pushed: false,
             arg_pushes: 0,
             fresh: Vec::new(),
             ptr_copies: Vec::new(),
@@ -10242,6 +10249,15 @@ impl Selector {
                 } => {
                     self.copy(dst, src, *bytes, *chars)?;
                     self.wrote(dst, *bytes);
+                }
+                StmtKind::VaryingCopy {
+                    dst,
+                    src,
+                    dst_bytes,
+                    ..
+                } => {
+                    self.varying_copy(dst, src)?;
+                    self.wrote(dst, *dst_bytes);
                 }
                 StmtKind::Call(c) => self.call(c, next.clean)?,
                 StmtKind::Fill {
@@ -15674,6 +15690,55 @@ impl Selector {
     /// parameter is read from its slot (as a scalar reference is,
     /// [`device_param_base`]), which the copy's address set-up does; such a
     /// parameter also used otherwise is refused, as there.
+    /// `dst := src` for two varying strings ([`StmtKind::VaryingCopy`]):
+    /// the length word, the characters and the trailing null by
+    /// longwords, `(length + 2) div 4 + 1` of them (Reported by
+    /// ../source: SR10.2 /lib/swtlib login_$full_login 0x2135A..0x2136A
+    /// `lea (-6040,A6),A2; lea (-2056,A6),A3; move.w (A2),D1; addq.w
+    /// #2,D1; lsr.w #2,D1; move.l (A2)+,(A3)+; dbf D1`; bead
+    /// domain-pascal-gttw).
+    fn varying_copy(&mut self, dst: &Addr, src: &Addr) -> Res<()> {
+        if dst.unwrap_volatile().1.is_some() || src.unwrap_volatile().1.is_some() {
+            return Err(unsupported(
+                self.span,
+                "a volatile or device variable-length string assigned (no site) is",
+            ));
+        }
+        let (from, to) = self.block_addresses(src, dst, BlockUse::Loop)?;
+        let count = self.alloc_d()?;
+        self.out.push(Insn::Move {
+            size: Size::W,
+            src: Ea::Ind(from),
+            dst: Ea::Reg(Reg::D(count)),
+        });
+        self.out.push(Insn::Addq {
+            size: Size::W,
+            value: 2,
+            dst: Ea::Reg(Reg::D(count)),
+        });
+        self.out.push(Insn::Shift {
+            op: ShiftOp::Lsr,
+            size: Size::W,
+            count: ShiftCount::Imm(2),
+            dst: count,
+        });
+        self.note_block_count();
+        let head = self.new_label();
+        self.out.push(Insn::Align4);
+        self.place(head);
+        self.out.push(Insn::Move {
+            size: Size::L,
+            src: Ea::PostInc(from),
+            dst: Ea::PostInc(to),
+        });
+        self.out.push(Insn::Dbf {
+            reg: count,
+            label: head,
+            until: None,
+        });
+        Ok(())
+    }
+
     fn copy(&mut self, dst: &Addr, src: &Addr, bytes: u32, chars: bool) -> Res<()> {
         if let (true, Addr::Const(cell)) = (chars, src) {
             return self.string_store(dst, src, cell, bytes);
@@ -18352,6 +18417,7 @@ impl Selector {
             other_syms: _,
             base_reused: _,
             split_elems: _,
+            last_word_pushed: _,
             arg_pushes: _,
             pinned: _,
             reg_locals: _,
@@ -19314,9 +19380,32 @@ impl Selector {
             }
         }
         let mut k = c.args.len();
+        if std::mem::take(&mut self.last_word_pushed) {
+            k -= 1;
+        }
         let split0 = self.split_elems;
         while k > 0 {
             let a = &c.args[k - 1];
+            // A word constant, then a run-time call whose last argument
+            // is one: the two pushed as one longword, the inner call
+            // skipping its own (Reported by ../source: SR10.2 /lib/swtlib
+            // login_$full_login 0x21330 `move.l #$008C0001,-(SP)`, the
+            // `substr` start 1 and the `pas_$ctov` length 140;
+            // login_$chk_login 0x22410 `#$01000001`; bead
+            // domain-pascal-gttw).
+            if let (Some(lo), true, Some(Arg::Call { call: ic, .. })) =
+                (word_const(a), k >= 2, k.checked_sub(2).map(|j| &c.args[j]))
+            {
+                if let (Some(hi), 0, Callee::Pointer(_) | Callee::External(_)) =
+                    (ic.args.last().and_then(word_const), ic.pad, &ic.callee)
+                {
+                    let merged = ((hi & 0xffff) << 16) | (lo & 0xffff);
+                    self.push_long_const(merged as i32 as i64);
+                    self.last_word_pushed = true;
+                    k -= 1;
+                    continue;
+                }
+            }
             if k >= 2 {
                 // Paired from the right, so in a run of three or more the
                 // leftmost of an odd count is left over (above).

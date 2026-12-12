@@ -1685,6 +1685,15 @@ fn stmt_objects(s: &Stmt, out: &mut Sink) {
             addr(dst, *bytes, out);
             addr(src, *bytes, out);
         }
+        StmtKind::VaryingCopy {
+            dst,
+            src,
+            dst_bytes,
+            src_bytes,
+        } => {
+            addr(dst, *dst_bytes, out);
+            addr(src, *src_bytes, out);
+        }
         StmtKind::Call(c) => call(c, out),
         StmtKind::Fill { start, value, .. } => {
             addr(start, 1, out);
@@ -1858,7 +1867,7 @@ pub fn stmt_calls_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Call)) {
             expr(hi, f);
             expr(lo, f);
         }
-        StmtKind::Copy { dst, src, .. } => {
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
             addr(dst, f);
             addr(src, f);
         }
@@ -3153,7 +3162,7 @@ pub(crate) fn stmt_calls<'a>(s: &'a Stmt, out: &mut Vec<&'a Call>) {
             e(hi, out);
             e(lo, out);
         }
-        StmtKind::Copy { dst, src, .. } => {
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
             addr_calls(dst, out);
             addr_calls(src, out);
         }
@@ -3324,7 +3333,7 @@ fn stmt_uses_static(s: &Stmt) -> bool {
         StmtKind::StoreSetRange { set, lo, hi, .. } => {
             addr_uses_static(set) || expr_uses_static(hi) || expr_uses_static(lo)
         }
-        StmtKind::Copy { dst, src, .. } => addr_uses_static(dst) || addr_uses_static(src),
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => addr_uses_static(dst) || addr_uses_static(src),
         StmtKind::Call(c) => call_uses_static(c),
         StmtKind::Fill { start, value, .. } => addr_uses_static(start) || expr_uses_static(value),
         StmtKind::If { cond, then_, else_ } => {
@@ -4218,6 +4227,15 @@ fn check_for_indices_once(body: &[Stmt]) -> Result<(), (Diagnostic, Option<i32>)
                     } => {
                         self.addr(dst, *bytes)?;
                         self.addr(src, *bytes)?;
+                    }
+                    StmtKind::VaryingCopy {
+                        dst,
+                        src,
+                        dst_bytes,
+                        src_bytes,
+                    } => {
+                        self.addr(dst, *dst_bytes)?;
+                        self.addr(src, *src_bytes)?;
                     }
                     StmtKind::Call(c) => self.call(c)?,
                     StmtKind::Fill { start, value, .. } => {
@@ -5503,6 +5521,48 @@ impl Cx<'_> {
                 {
                     out.extend(real::assign(p, s, target, value)?)
                 }
+                SStmtKind::Assign { target, value }
+                    if matches!(
+                        value.kind,
+                        ExprKind::Builtin {
+                            builtin: Builtin::Substr,
+                            ..
+                        }
+                    ) =>
+                {
+                    out.extend(substr_assignment(p, s, target, value)?)
+                }
+                // `varying := varying` of another maximum (ref p. 4-205):
+                // the length word, characters and null ([`StmtKind::
+                // VaryingCopy`]).  Two of one size stay a block copy
+                // ([`copy`]).
+                SStmtKind::Assign { target, value }
+                    if matches!(p.types.kind(p.types.canon(target.ty)), TypeKind::Varying { .. })
+                        && matches!(p.types.kind(p.types.canon(value.ty)), TypeKind::Varying { .. })
+                        && value.value.is_none()
+                        && p.types.size(target.ty) != p.types.size(value.ty) =>
+                {
+                    best_effort(
+                        s.span,
+                        "a variable-length string assigned to one of another maximum length (the \
+                         copy login_$full_login makes of a `substr` result; no site of its own) is",
+                    )?;
+                    if volatile_access(p, target).is_some() || volatile_access(p, value).is_some() {
+                        return Err(unsupported(
+                            s.span,
+                            "a volatile or device variable-length string assigned (no site) is",
+                        ));
+                    }
+                    out.push(Stmt {
+                        kind: StmtKind::VaryingCopy {
+                            dst: addr_of(p, target)?,
+                            src: addr_of(p, value)?,
+                            dst_bytes: p.types.size(target.ty),
+                            src_bytes: p.types.size(value.ty),
+                        },
+                        span: s.span,
+                    });
+                }
                 SStmtKind::Assign { target, value } if hidden_call(p, value).is_some() => {
                     out.extend(self.hidden_call_assignment(s, target, value)?)
                 }
@@ -5824,6 +5884,62 @@ impl Cx<'_> {
                 // effort (bead domain-pascal-338r, domain-c's gap 3): no
                 // kernel site; the DOMAIN C compiler's mu_$enter_name
                 // calls PAS_$NEW with 0x100E (reported: cc.m68k 0x058FDC).
+                // `append(dst, s1, ..., sN)` ("Append", p. 4-21): the run
+                // time's `pas_$append(nargs, maxlen, in out dst, in s1, ...,
+                // s9)`, nargs N + 2 and maxlen dst's maximum length as
+                // words (the heading: ../source lib/ftnlib/strings.pas;
+                // Reported by ../source: SR10.2 /lib/swtlib
+                // login_$full_login 0x214FC `pea (lit,PC); pea (-2056,A6);
+                // move.l #$00030800,-(SP); jsr pas_$append`; bead
+                // domain-pascal-gttw).
+                SStmtKind::Builtin {
+                    builtin: Builtin::Append,
+                    args,
+                } => {
+                    best_effort(
+                        s.span,
+                        "`append` (a call of the run time's PAS_$APPEND; login_$full_login \
+                         0x214FC) is",
+                    )?;
+                    let TypeKind::Varying { max, .. } = *p.types.kind(p.types.canon(args[0].ty)) else {
+                        unreachable!("append to a varying string (dpc-sema)")
+                    };
+                    if volatile_access(p, &args[0]).is_some() {
+                        return Err(unsupported(
+                            s.span,
+                            "`append` to a volatile or device variable-length string (no site) is",
+                        ));
+                    }
+                    let word = |v: i64| Arg::Value {
+                        value: Expr::Const {
+                            value: v,
+                            ty: Scalar::unsigned(Width::Word),
+                        },
+                        slot: 2,
+                    };
+                    let mut cargs = vec![
+                        word(args.len() as i64 + 1),
+                        word(max as i64),
+                        Arg::Address {
+                            addr: addr_of(p, &args[0])?,
+                            slot: 4,
+                            writable: true,
+                        },
+                    ];
+                    for a in &args[1..] {
+                        cargs.push(varying_source(p, a, args[0].ty)?);
+                    }
+                    out.push(Stmt {
+                        kind: StmtKind::Call(Call {
+                            callee: runtime_callee(p, "PAS_$APPEND"),
+                            args: cargs,
+                            pad: 0,
+                            link: None,
+                            abi: None,
+                        }),
+                        span: s.span,
+                    });
+                }
                 SStmtKind::Builtin {
                     builtin: b @ (Builtin::New | Builtin::Dispose),
                     args,
@@ -9621,6 +9737,167 @@ fn varying_stores(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<
             })
             .collect(),
     ))
+}
+
+/// The bytes of a run-time temporary holding a varying string of up to
+/// `n` characters: `n + 8` (Reported by ../source: SR10.2 /lib/swtlib
+/// login, `substr` of a 140-character array, the two temporaries 148
+/// bytes apart, login_$full_login 0x21336..0x2134C; of a 256-character
+/// one, 264 apart, login_$chk_login 0x22410..0x2242C).  The rule behind
+/// it is not seen.
+fn varying_temp_bytes(n: u32) -> u32 {
+    n + 8
+}
+
+/// `s` passed to an `in` varying-string parameter of the run time
+/// (`append`'s strings, `substr`'s source): a varying string by its
+/// address; a string or character constant as a varying-string cell of
+/// its own (the length word, characters and trailing null, keyed as
+/// `key`; login_$full_login 0x214FC `pea (0x2209e,PC)`, the cell `00 1a
+/// " - Unable to read password" 00 00`); a character array made one by
+/// the run time's `pas_$ctov(in c, len): vstring` into a temporary,
+/// called among the outer call's pushes ([`Arg::Call`]; login_$full_login
+/// 0x21330..0x21344 `move.l #$008C0001,-(SP); pea (-4748,A6); pea
+/// (-5892,A6); jsr pas_$ctov; lea (10,SP),SP`; bead domain-pascal-gttw).
+fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
+    let text = match &s.value {
+        Some(ConstValue::Str(t)) => Some(t.clone()),
+        Some(ConstValue::Char(c)) => Some(vec![*c]),
+        _ => None,
+    };
+    if let Some(text) = text {
+        let max = match p.types.kind(p.types.canon(key)) {
+            TypeKind::Varying { max, .. } => *max,
+            _ => text.len() as u32,
+        };
+        return Ok(Arg::Address {
+            addr: Addr::Const(PoolConst {
+                bytes: varying_image(&text, max),
+                key: key.0,
+                symbol: None,
+                text: None,
+            }),
+            slot: 4,
+            writable: false,
+        });
+    }
+    if volatile_access(p, s).is_some() || p.types.has_volatile_part(s.ty) {
+        return Err(unsupported(
+            s.span,
+            "a volatile or device string passed to the run time's string routines (no site) is",
+        ));
+    }
+    if matches!(p.types.kind(p.types.canon(s.ty)), TypeKind::Varying { .. }) {
+        return Ok(Arg::Address {
+            addr: addr_of(p, s)?,
+            slot: 4,
+            writable: false,
+        });
+    }
+    let Some(n) = p.types.char_array_len(s.ty).filter(|_| s.is_designator()) else {
+        return Err(unsupported(s.span, "this string passed to the run time's string routines is"));
+    };
+    Ok(Arg::Call {
+        call: Box::new(Call {
+            callee: runtime_callee(p, "PAS_$CTOV"),
+            args: vec![
+                Arg::Address {
+                    addr: new_result_temp(varying_temp_bytes(n)),
+                    slot: 4,
+                    writable: true,
+                },
+                Arg::Address {
+                    addr: addr_of(p, s)?,
+                    slot: 4,
+                    writable: false,
+                },
+                Arg::Value {
+                    value: Expr::Const {
+                        value: n as i64,
+                        ty: Scalar::unsigned(Width::Word),
+                    },
+                    slot: 2,
+                },
+            ],
+            pad: 0,
+            link: None,
+            abi: None,
+        }),
+        slot: 4,
+    })
+}
+
+/// `v := substr(s, start, length)` ("Substr", p. 4-189): the run time's
+/// `pas_$substr(in s, start, len): vstring` into a temporary, `s` as
+/// [`varying_source`] passes it and `start` and `len` as words, pushed
+/// first; then the temporary copied into `v` ([`StmtKind::VaryingCopy`])
+/// (Reported by ../source: SR10.2 /lib/swtlib login_$full_login
+/// 0x2132C..0x2136A `move.w (-4606,A6),-(SP); move.l #$008C0001,-(SP);
+/// ... jsr pas_$ctov; lea (10,SP),SP; pea (-5892,A6); pea (-6040,A6); jsr
+/// pas_$substr; lea (12,SP),SP`, then the copy; bead domain-pascal-gttw).
+fn substr_assignment(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Vec<Stmt>> {
+    best_effort(
+        s.span,
+        "`substr` (a call of the run time's PAS_$SUBSTR, a character array made a varying \
+         string by PAS_$CTOV first; login_$full_login 0x2132C) is",
+    )?;
+    let ExprKind::Builtin { args, .. } = &value.kind else {
+        unreachable!("a substr call")
+    };
+    let TypeKind::Varying { max: n, .. } = *p.types.kind(p.types.canon(value.ty)) else {
+        unreachable!("substr's varying result (dpc-sema)")
+    };
+    if !matches!(p.types.kind(p.types.canon(target.ty)), TypeKind::Varying { .. }) {
+        return Err(unsupported(
+            value.span,
+            "`substr` other than assigned to a variable-length string is",
+        ));
+    }
+    if volatile_access(p, target).is_some() {
+        return Err(unsupported(
+            s.span,
+            "a `substr` assigned to a volatile or device variable-length string (no site) is",
+        ));
+    }
+    let word = |e: &SExpr| -> Res<Arg> {
+        Ok(Arg::Value {
+            value: convert(value_of(p, e)?, Scalar::signed(Width::Word)),
+            slot: 2,
+        })
+    };
+    let bytes = varying_temp_bytes(n);
+    let result = new_result_temp(bytes);
+    let call = Call {
+        callee: runtime_callee(p, "PAS_$SUBSTR"),
+        args: vec![
+            Arg::Address {
+                addr: result.clone(),
+                slot: 4,
+                writable: true,
+            },
+            varying_source(p, &args[0], value.ty)?,
+            word(&args[1])?,
+            word(&args[2])?,
+        ],
+        pad: 0,
+        link: None,
+        abi: None,
+    };
+    Ok(vec![
+        Stmt {
+            kind: StmtKind::Call(call),
+            span: s.span,
+        },
+        Stmt {
+            kind: StmtKind::VaryingCopy {
+                dst: addr_of(p, target)?,
+                src: result,
+                dst_bytes: p.types.size(target.ty),
+                src_bytes: bytes,
+            },
+            span: s.span,
+        },
+    ])
 }
 
 /// A varying string's value of `text` (ref pp. 4-204..4-205): the length

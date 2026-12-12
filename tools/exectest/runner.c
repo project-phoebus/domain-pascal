@@ -237,6 +237,9 @@ static struct stub stubs[] = {
     { "PAS_$OPEN" },      /* its OPEN, REWRITE and CLOSE of a text file */
     { "PAS_$REWRITE" },   /* (below) */
     { "PAS_$CLOSE" },
+    { "PAS_$CTOV" },      /* its varying strings: pas_$ctov, pas_$substr, */
+    { "PAS_$SUBSTR" },    /* pas_$append (below) */
+    { "PAS_$APPEND" },
     { "PAS_$OUTPUT" },    /* data, not a routine: the standard output's
                              file variable, whose address WRITE gets */
     { "EXEC_$COUNTER" },  /* data, not a routine: a word "device register";
@@ -569,6 +572,45 @@ static void run_pas_read(void)
     }
 }
 
+/* PAS_$CTOV, PAS_$SUBSTR, PAS_$APPEND: the Pascal run time's varying
+   strings (`substr', `append'; ref pp. 4-189, 4-21), as the headings of
+   ../source lib/ftnlib/strings.pas have them: pas_$ctov(in c; len):
+   vstring and pas_$substr(in s; start, len): vstring, val_param, the
+   result's address pushed last; pas_$append(nargs, maxlen; in out dst;
+   in s1 .. s9), val_param.  A varying string is its length word, then
+   its characters; each routine puts a null after them. */
+static void run_pas_string(const char *name)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    if (!strcmp(name, "PAS_$CTOV")) {
+        uint32_t res = rd32(sp + 4), c = rd32(sp + 8), len = rd16(sp + 12);
+        wr16(res, len);
+        for (uint32_t i = 0; i < len; i++) wr8(res + 2 + i, rd8(c + i));
+        wr8(res + 2 + len, 0);
+    } else if (!strcmp(name, "PAS_$SUBSTR")) {
+        uint32_t res = rd32(sp + 4), src = rd32(sp + 8);
+        uint32_t start = rd16(sp + 12), len = rd16(sp + 14);
+        if (start == 0 || start + len - 1 > rd16(src))
+            fail("PAS_$SUBSTR: %u characters from %u of a string of %u", len, start, rd16(src));
+        wr16(res, len);
+        for (uint32_t i = 0; i < len; i++) wr8(res + 2 + i, rd8(src + 2 + start - 1 + i));
+        wr8(res + 2 + len, 0);
+    } else {
+        uint32_t nargs = rd16(sp + 4), maxlen = rd16(sp + 6), dst = rd32(sp + 8);
+        uint32_t len = rd16(dst);
+        if (nargs < 3 || nargs > 11) fail("PAS_$APPEND: nargs %u", nargs);
+        for (uint32_t k = 2; k < nargs; k++) {
+            uint32_t src = rd32(sp + 12 + 4 * (k - 2)), n = rd16(src);
+            if (maxlen != 0 && len + n > maxlen)
+                fail("PAS_$APPEND: %u characters to %u, more than %u", n, len, maxlen);
+            for (uint32_t i = 0; i < n; i++) wr8(dst + 2 + len + i, rd8(src + 2 + i));
+            len += n;
+        }
+        wr16(dst, len);
+        wr8(dst + 2 + len, 0);
+    }
+}
+
 /* Run stub `s' with SP pointing at the return address; then return. */
 static void run_stub(struct stub *s)
 {
@@ -579,7 +621,8 @@ static void run_stub(struct stub *s)
     if (!strcmp(s->name, "PAS_$WRITE") || !strcmp(s->name, "PAS_$WRITELN")
         || !strcmp(s->name, "PAS_$READ") || !strcmp(s->name, "PAS_$READLN")
         || !strcmp(s->name, "PAS_$OPEN") || !strcmp(s->name, "PAS_$REWRITE")
-        || !strcmp(s->name, "PAS_$CLOSE")) {
+        || !strcmp(s->name, "PAS_$CLOSE") || !strcmp(s->name, "PAS_$CTOV")
+        || !strcmp(s->name, "PAS_$SUBSTR") || !strcmp(s->name, "PAS_$APPEND")) {
         uint32_t sp = reg(M68K_REG_A7);
         if (!strcmp(s->name, "PAS_$WRITE")) run_pas_write();
         else if (!strcmp(s->name, "PAS_$WRITELN")) {
@@ -591,6 +634,8 @@ static void run_stub(struct stub *s)
         else if (!strcmp(s->name, "PAS_$OPEN") || !strcmp(s->name, "PAS_$REWRITE")
                  || !strcmp(s->name, "PAS_$CLOSE")) run_pas_file(s->name);
         else if (!strcmp(s->name, "PAS_$READ")) run_pas_read();
+        else if (!strcmp(s->name, "PAS_$CTOV") || !strcmp(s->name, "PAS_$SUBSTR")
+                 || !strcmp(s->name, "PAS_$APPEND")) run_pas_string(s->name);
         else { int c; while ((c = getchar()) != EOF && c != '\n') ; }
         setreg(M68K_REG_D0, garbage());
         setreg(M68K_REG_D1, garbage());

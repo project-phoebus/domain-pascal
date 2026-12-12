@@ -5998,3 +5998,39 @@ end;
         );
     }
 }
+
+/// `substr` and `append` on varying strings: the run time's pas_$ctov and
+/// pas_$substr, the start word merged with pas_$ctov's length word, the
+/// result copied by longwords; pas_$append with nargs and the maximum
+/// length as one longword (Reported by ../source: SR10.2 /lib/swtlib
+/// login_$full_login 0x2132C..0x2136A and 0x214FC; bead
+/// domain-pascal-gttw).
+#[test]
+fn substr_and_append_forms() {
+    let src = "module vs;
+define f;
+type name_t = array[1..140] of char;
+procedure f(in name: name_t; in n: integer32);
+var
+  s: varying [2048] of char;
+begin
+  s := substr(name, 1, n);
+  append(s, ' - text');
+end;
+";
+    let (_, asm, err) = compile_default("substr_append", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    for want in [
+        "move.l\t#0x8c0001,-(%sp)",
+        "jsr\t(PAS_$CTOV).l\n\tlea\t(0xa,%sp),%sp",
+        "jsr\t(PAS_$SUBSTR).l\n\tlea\t(0xc,%sp),%sp",
+        "addq.w\t#2,%d0\n\tlsr.w\t#2,%d0",
+        "move.l\t(%a0)+,(%a1)+\n\tdbf\t%d0,1b",
+        "move.l\t#0x30800,-(%sp)\n\tjsr\t(PAS_$APPEND).l",
+    ] {
+        assert!(asm.contains(want), "no {want:?} in\n{asm}");
+    }
+    // The two temporaries 148 bytes apart (login_$full_login -5892 and
+    // -6040).
+    assert!(asm.contains("pea\t(-0x89c,%fp)\n\tpea\t(-0x930,%fp)"), "{asm}");
+}

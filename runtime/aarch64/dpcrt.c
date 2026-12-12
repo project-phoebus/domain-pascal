@@ -24,7 +24,12 @@
    - PAS_$NEW / PAS_$DISPOSE: `new` and `dispose` (pp. 4-117, 4-64), the
      headings of ../source lib/ftnlib/new_dispose.pas: `pas_$new(out p:
      univ_ptr; size: linteger); options(val_param)`, `pas_$dispose(in out
-     p: univ_ptr; size: linteger)`.  Dispose sets p to nil (p. 4-64). */
+     p: univ_ptr; size: linteger)`.  Dispose sets p to nil (p. 4-64).
+   - PAS_$CTOV / PAS_$SUBSTR / PAS_$APPEND: `substr` and `append` (pp.
+     4-189, 4-21), the headings of ../source lib/ftnlib/strings.pas:
+     `pas_$ctov(in c; len): vstring`, `pas_$substr(in s; start, len):
+     vstring` (the result's address first), `pas_$append(nargs, maxlen;
+     in out dst; in s1 .. s9)`. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -307,4 +312,50 @@ void PAS_$DISPOSE(void **p, int32_t size)
     (void)size;
     free(*p);
     *p = NULL;
+}
+
+/* A varying string: its length (native byte order), then its characters
+   (ref 3.11.2). */
+struct vstring {
+    uint16_t length;
+    char body[];
+};
+
+void PAS_$CTOV(struct vstring *res, const char *c, uint16_t len)
+{
+    res->length = len;
+    memcpy(res->body, c, len);
+    res->body[len] = 0;
+}
+
+void PAS_$SUBSTR(struct vstring *res, const struct vstring *s, uint16_t start, uint16_t len)
+{
+    if (start == 0 || start + len - 1 > s->length) {
+        fprintf(stderr, "PAS_$SUBSTR: %u characters from %u of a string of %u\n", len, start,
+                s->length);
+        abort();
+    }
+    res->length = len;
+    memcpy(res->body, s->body + start - 1, len);
+    res->body[len] = 0;
+}
+
+void PAS_$APPEND(uint16_t nargs, uint16_t maxlen, struct vstring *dst,
+                 const struct vstring *s1, const struct vstring *s2, const struct vstring *s3,
+                 const struct vstring *s4, const struct vstring *s5, const struct vstring *s6,
+                 const struct vstring *s7, const struct vstring *s8, const struct vstring *s9)
+{
+    const struct vstring *s[9] = { s1, s2, s3, s4, s5, s6, s7, s8, s9 };
+    unsigned len = dst->length;
+    for (unsigned k = 2; k < nargs && k < 11; k++) {
+        unsigned n = s[k - 2]->length;
+        if (maxlen != 0 && len + n > maxlen) {
+            fprintf(stderr, "PAS_$APPEND: %u characters to %u, more than %u\n", n, len, maxlen);
+            abort();
+        }
+        memcpy(dst->body + len, s[k - 2]->body, n);
+        len += n;
+    }
+    dst->length = (uint16_t)len;
+    dst->body[len] = 0;
 }

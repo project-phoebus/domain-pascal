@@ -179,7 +179,7 @@ fn stmt_addrs_mut(st: &mut Stmt, v: &mut dyn FnMut(&mut Addr)) {
             expr_mut(hi, v);
             expr_mut(lo, v);
         }
-        StmtKind::Copy { dst, src, .. } => {
+        StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
             addr_mut(dst, v);
             addr_mut(src, v);
         }
