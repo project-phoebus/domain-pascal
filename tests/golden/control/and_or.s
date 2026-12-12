@@ -64,8 +64,7 @@ move.b (%a5),%d0
 cmpi.w #3,(6,%a5)
 sne %d1
 or.b %d1,%d0
-not.b %d0
-bpl.s 1f
+bmi.s 1f
 clr.w (2,%a5)
 1:
 movea.l (-4,%fp),%a5
