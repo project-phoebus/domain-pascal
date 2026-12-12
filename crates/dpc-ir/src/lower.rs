@@ -11231,6 +11231,15 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
                         || matches!(&x.kind, ExprKind::Binary {
                             op: BinOp::Div | BinOp::Mod, ..
                         } if unsigned_operand(p, x))
+                        // A mask of an unsigned run-time value by a
+                        // non-negative constant (Reported by ../source:
+                        // SR10.2 /lib/kslib mbx_send's rand 0x8CD0..0x8CE8,
+                        // `(clk.low32 & 16#FFFF) mod 100`, `linteger`,
+                        // calls `m$oiu$wlw`).
+                        || matches!(&x.kind, ExprKind::Binary {
+                            op: BinOp::BitAnd, lhs: a, rhs: b
+                        } if (a.value.is_none() || b.value.is_none())
+                            && unsigned_leaf(a) && unsigned_leaf(b))
                 }
         };
         let non_negative = |x: &SExpr| {

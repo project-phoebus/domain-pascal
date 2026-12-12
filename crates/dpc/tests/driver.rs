@@ -5527,3 +5527,26 @@ end;
         assert!(body.iter().any(|l| l.starts_with("move.w\t%d0,%d")), "{asm}");
     }
 }
+
+/// `(x & c) mod n` of an unsigned `x` (a `0..2147483647` longword) and a
+/// non-negative mask: the unsigned helper (Reported by ../source: SR10.2
+/// /lib/kslib mbx_send's rand 0x8CE4, `(clk.low32 & 16#FFFF) mod 100`,
+/// `m$oiu$wlw`).
+#[test]
+fn unsigned_mask_mod_is_unsigned() {
+    let src = "module rnd;
+type
+  linteger = 0..2147483647;
+define rand;
+var
+  low: extern linteger;
+function rand: integer;
+begin
+  rand := (low & 16#FFFF) mod 100;
+end;
+";
+    let (_, asm, err) = compile_default("rnd_mask", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("M$OIU$WLW"), "{asm}");
+    assert!(!asm.contains("M$OIS$"), "{asm}");
+}
