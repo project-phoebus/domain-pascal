@@ -6143,3 +6143,54 @@ end;
     let q = &asm[asm.find("\nQ:").unwrap()..];
     assert!(q.contains("sgt\t%d0"), "{asm}");
 }
+
+/// Source's streams gap 12: a pointer held in An stepped down through an
+/// integer32 transfer is `subq.l #k,An` (dfile3_$find_prev_nl; the
+/// kernel's AST_$INVALIDATE_WITH_WAIT 0xE06450 `subq.l #4,A2`).
+#[test]
+fn pointer_step_down_in_address_register() {
+    let src = "module pa;
+define f;
+type
+  char_ptr_t = ^char;
+function f(in out p: char_ptr_t; in n: integer): boolean;
+var
+  cp: char_ptr_t;
+  i: integer;
+begin
+  f := false;
+  cp := p;
+  for i := 1 to n do begin
+    if cp^ = chr(10) then f := true;
+    cp := char_ptr_t(integer32(cp) - 1);
+  end;
+  p := cp;
+end;
+";
+    let (_, asm, err) = compile_default("pa", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("subq.l\t#1,%a"), "{asm}");
+}
+
+/// Source's streams gap 9: a record compare after a call is a conditional
+/// branch (`cmpm; bne`), so the call's arguments are popped
+/// (stream_$isavt100 0x122A4 `lea (12,SP),SP`).
+#[test]
+fn record_compare_after_call_pops() {
+    let src = "module pp;
+define f;
+type
+  u_t = record a, b: integer32; end;
+procedure q(in x: integer; out u: u_t); extern;
+function f(in x: integer; in w: u_t): boolean;
+var
+  u: u_t;
+begin
+  q(x, u);
+  f := u = w;
+end;
+";
+    let (_, asm, err) = compile_default("pp", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("jsr\t(Q).l\n\taddq.w\t#8,%sp"), "{asm}");
+}

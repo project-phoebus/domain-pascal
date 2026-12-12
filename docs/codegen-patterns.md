@@ -141,7 +141,11 @@ COMPUTER INC.").
   - **Popped** whenever a push, a call or a conditional branch follows on
     some path: 2729 calls with both, 1742 with a push only, 240 with a
     conditional branch only (0xE00BCA `jsr; addq.w #8,SP`, then an `if`
-    and the epilogue).  No call is popped with neither.
+    and the epilogue).  No call is popped with neither.  A record or
+    array compared in memory is such a branch (`cmpm; bne`): Reported by
+    ../source, SR10.2 /lib/streams stream_$isavt100 0x122A4 `lea
+    (12,SP),SP`, then `uid = vte_$uid` (`isel.rs` `compares_blocks`;
+    bead domain-pascal-imyy).
   - **Shared pop at a join (cross-jumping):** 56 unpopped calls branch
     to a pop at a join instead: when both parts of an `if` end in a call
     with the same argument bytes and a pop is needed, the `then` part's
@@ -11785,7 +11789,13 @@ scripts besides, not kept, are named as such below; re-check sites with
   `addq.l #1,A0`; the kernel's ast_$allocate_pages 0xE00E4C `addq.l
   #4,A4`; 422 `addq.l #k,An` in the SAU2 image and one step through a
   data register, 0xE51ACA, of a call's A0 result; bead
-  domain-pascal-jegn).  Before it went through a data register.
+  domain-pascal-jegn).  Before it went through a data register.  Stepped
+  down (`- k`), `subq.l #k,An` (Reported by ../source: SR10.2
+  /lib/streams dfile3_$find_prev_nl, `subq.l #1,A1`; the kernel's
+  AST_$INVALIDATE_WITH_WAIT 0xE06450 `subq.l #4,A2`, 9 `subq.l #k,An` in
+  the SAU2 image; bead domain-pascal-lodc).  PMAP_$FILL_WRITE_QBLKS steps
+  by `subq.l #2,A2; move.w -(A2),D1` (0xE13406), which dpc gives as
+  `subq.l #4,An; move.w (An),Dn`.
 
 **Not supported yet** (positioned errors): run-time bounds other than
 the cases above, each with its own message (bead domain-pascal-jnsb):

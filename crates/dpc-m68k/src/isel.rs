@@ -684,6 +684,12 @@ fn self_plus_const(value: &Expr, o: i32) -> Option<i64> {
             }
             _ => None,
         },
+        Expr::Binary { op: BinOp::Sub, lhs, rhs, .. } => match (strip(lhs), strip(rhs)) {
+            (Expr::Load { addr: Addr::Frame(p), .. }, Expr::Const { value, .. }) if *p == o => {
+                Some(-*value)
+            }
+            _ => None,
+        },
         _ => None,
     }
 }
@@ -8265,6 +8271,34 @@ fn is_simple(st: &Stmt) -> bool {
     )
 }
 
+/// Whether evaluating `e` compares records or arrays in memory
+/// ([`IrCond::Block`]): a `cmpm` sequence with a `bne` or a `dbne`, a
+/// conditional branch for the pop rule ([`seq_clean`]; Reported by
+/// ../source: SR10.2 /lib/streams stream_$isavt100 0x122A4 `lea
+/// (12,SP),SP` after its call, then `uid = vte_$uid` as `cmpm.l; bne;
+/// cmpm.l` at 0x122B6 before the epilogue).
+fn compares_blocks(e: &Expr) -> bool {
+    fn cond(c: &IrCond) -> bool {
+        match c {
+            IrCond::Block { .. } => true,
+            IrCond::Compare { lhs, rhs, .. } => compares_blocks(lhs) || compares_blocks(rhs),
+            IrCond::Test(e) | IrCond::Odd(e) => compares_blocks(e),
+            IrCond::Not(x) => cond(x),
+            IrCond::AndThen(a, b) | IrCond::OrElse(a, b) | IrCond::And(a, b) | IrCond::Or(a, b) => {
+                cond(a) || cond(b)
+            }
+            IrCond::SetEmpty { .. } => false,
+        }
+    }
+    let mut hit = false;
+    walk_expr(e, &mut |n| {
+        if let Node::Expr(Expr::Test(c)) = n {
+            hit |= cond(c);
+        }
+    });
+    hit
+}
+
 /// What follows a statement sequence up to the epilogue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Tail {
@@ -8304,7 +8338,7 @@ fn seq_clean(stmts: &[Stmt], tail_clean: bool, labels: &[bool]) -> bool {
             | StmtKind::StoreBits { value: e, .. }
             | StmtKind::StoreBitElem { index: e, .. }
             | StmtKind::StoreSetMember { elem: e, .. }
-                if expr_has_call(e) =>
+                if expr_has_call(e) || compares_blocks(e) =>
             {
                 return false
             }
@@ -17819,13 +17853,26 @@ impl Selector {
                 // #c,An` (Reported by ../source: SR10.2 /lib/swtlib
                 // wild_$strcmp 0x12EA6 `addq.l #1,A0`, `addq.l #1,A1`; bead
                 // domain-pascal-jegn).
+                // `- c` likewise `subq.l #c,An` (Reported by ../source:
+                // SR10.2 /lib/streams dfile3_$find_prev_nl, `cp :=
+                // char_ptr_t(integer32(cp) - 1)` is `subq.l #1,A1`; the
+                // kernel has 9 `subq.l #k,An`, 0xE06450 `subq.l #4,A2`).
                 if let Some(c) = self_plus_const(value, *o) {
-                    if (1..=8).contains(&c) && self.pinned(*o) == Some(Reg::A(a)) {
+                    if (1..=8).contains(&c.abs()) && self.pinned(*o) == Some(Reg::A(a)) {
                         self.ptr_defs.push((*o, self.out.len(), self.span));
-                        self.out.push(Insn::Addq {
-                            size: Size::L,
-                            value: c as u8,
-                            dst: Ea::Reg(Reg::A(a)),
+                        let (value, dst) = (c.unsigned_abs() as u8, Ea::Reg(Reg::A(a)));
+                        self.out.push(if c > 0 {
+                            Insn::Addq {
+                                size: Size::L,
+                                value,
+                                dst,
+                            }
+                        } else {
+                            Insn::Subq {
+                                size: Size::L,
+                                value,
+                                dst,
+                            }
                         });
                         return Ok(());
                     }
