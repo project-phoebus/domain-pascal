@@ -8579,6 +8579,20 @@ fn narrow(e: &Expr, ty: Scalar) -> Option<Expr> {
         {
             Some(convert((**value).clone(), ty))
         }
+        // A one-byte integer's `lshft` (shifted as a word, [`builtin_value`]),
+        // widened to a longword and used as a byte: shifted at the byte's
+        // width, the same low byte (swtlib's deslib cipher_function
+        // 0x1ED24..0x1ED2E `move.b (-13,A6),D1; lsl.b #5,D1; or.b D1,D0;
+        // move.b D0,(A1)+` for `b[1] := rshft(x.b[1], 3) ! lshft(x.b[4],
+        // 5)`, packed arrays of `0..255`).
+        Expr::Convert { value, ty: t, .. }
+            if ty.width == Width::Byte
+                && t.width == Width::Long
+                && matches!(&**value, Expr::Binary { op: IrBinOp::Shl, ty: w, .. }
+                    if w.width == Width::Word) =>
+        {
+            narrow(value, ty)
+        }
         // A word variable widened to a longword, used as a byte: its low
         // byte, read as [`store_narrow`] reads a narrowed variable
         // (AST_$TOUCH_AREA SAU4 0xF803D74 `add.b D6,D0` for `seg_offset :=

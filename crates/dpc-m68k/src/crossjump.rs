@@ -51,16 +51,19 @@ use crate::Cpu;
 /// the earlier arm branching into the later; sigp; edsd's write tails),
 /// else the first's (the MC68010 kernel's TERM_$CONTROL 0xE66C24).
 ///
-/// `last` also (a program's routines) takes the arms ending in a `bra`
-/// back to one loop head as arms of a join there (Reported by ../source:
+/// `back` (a program's routines, and position-independent code) takes the
+/// arms ending in a `bra` back to one loop head as arms of a join there,
+/// the last arm keeping the copy (Reported by ../source: SR10.2
+/// /lib/swtlib swt_$fcopy 0xC346 `bra.s 0xC358`, the `then` arm into the
+/// `else` arm's call; bead domain-pascal-a7sv; and:
 /// SR10.2 /com/edacl's body, the 26 `makcmd` arms of a `case` in a
 /// `repeat ... until false` sharing `bsr.w makcmd; lea (16,SP),SP;
 /// move.w (264,A5),D2; bra.w <head>` at 0xADCE, each earlier arm a `bra`
 /// to it); the code falling into the head from before the loop is no
 /// arm of it.
-pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool) {
+pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool, back: bool) {
     let (mut emptied, mut fresh) = (Vec::new(), Vec::new());
-    while merge_one(out, cpu.is_68020() || last, last, &mut emptied, &mut fresh) {}
+    while merge_one(out, cpu.is_68020() || last, last || back, &mut emptied, &mut fresh) {}
     invert_over_bra(out, &emptied);
     if last {
         drop_bra_to_next(out);
@@ -414,6 +417,12 @@ fn merge_one(
         if ps.len() < 2 {
             continue;
         }
+        // The arms of a loop head keep the last arm's copy, the earlier
+        // ones branching into it (/com/edacl 0xADCE; swtlib's swt_$fcopy
+        // 0xC346 `bra.s 0xC358`, the `then` arm into the `else` arm's
+        // call, a library module whose forward joins keep the first:
+        // clib unix_disk_$get_info).
+        let last = last || (back && l > u32::MAX / 2);
         let fall = ps.iter().position(|&(_, ft)| ft);
         for (pi, &(pend, ft)) in ps.iter().enumerate() {
             if ft {

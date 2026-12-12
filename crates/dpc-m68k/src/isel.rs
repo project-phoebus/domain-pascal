@@ -24154,6 +24154,16 @@ impl Selector {
                     ));
                 }
                 let mut n = *value as u8;
+                if sop == ShiftOp::Lsl && size == Size::B && n == 1 {
+                    // A byte shifted left by one: `add.b Dn,Dn` (swtlib's
+                    // deslib cipher_function 0x1ED38, 0x1ED58, 0x1ED80
+                    // `move.b (-16,A6),D1; add.b D1,D1` for `lshft(x.b[1],
+                    // 1)` stored into a byte).  No word or longword
+                    // `lshft` by one alone is seen in the kernel (`lsl.l
+                    // #1` there ends a shift by 9, `lsl.l #8; lsl.l #1`).
+                    self.shift_left(d, 1, Width::Byte);
+                    return Ok(d);
+                }
                 if sop == ShiftOp::Lsr && size == Size::L && n >= 16 && self.rev_8_7_127 {
                     // A logical right shift of a longword by 16 or more
                     // under db's compiler, 8.7(127): the high word brought

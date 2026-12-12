@@ -9846,7 +9846,20 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   a program's routines (Reported by ../source: SR10.2 /com/ppri's two
   `then` arms sharing `pea; jsr pgm_$set_severity; bra`, the earlier
   branching forward into the later; sigp; edsd's write tails; /com 24
-  routines up, 4 slightly down).  An
+  routines up, 4 slightly down).  The arms that end in a `bra` back to
+  one loop head are the arms of a join there, the last keeping the
+  copy, in a program's routines (/com/edacl 0xADCE, 26 `case` arms) and
+  in position-independent library code (Reported by ../source: SR10.2
+  /lib/swtlib swt_$fcopy 0xC346 `pea (pc); bra.s 0xC358` into the
+  `else` arm's `pea (A3); movea.l (-116,A5),A0; jsr (A0); lea
+  (20,SP),SP; bra.s 0xC300`; bead domain-pascal-a7sv, test
+  `pic_loop_head_arms_share_their_tail`), whose forward joins keep the
+  first arm's as the kernel's (clib unix_disk_$get_info: keeping the
+  last there moved it away from the binary).  Over source's 235 `--pic`
+  units 19 change, 27 routines nearer their binaries and 9 a little
+  further, those by placement (pmlib netstat_$decode_node_type and clib
+  unix_mount_$unmount now have each identical `pea; bra` or `moveq #2,D0`
+  arm once, as their binaries do).  An
   arm that is nothing but the tail goes: the branches to its label are
   retargeted (PARITY_$CHK_IO's `bne.s 0xE0B1AA`) and the condition's
   branch over it inverted (LOG_$ADD's `beq.s 0xE176D2`; SIO_$K_SET_PARAM
@@ -12422,6 +12435,17 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     word variable, 0xE3CBA2..0xE3CBA6): **refused** (the selector
     refuses any word left shift used as a longword).  Stored as a word,
     the byte's shift is a word shift (TPAD_$DATA 0xE69376 `lsl.w #6`).
+    Stored as a byte, alone or in an `!`/`&` with a byte's `rshft`, it
+    is a byte shift, the whole expression in bytes, and a shift by one
+    is `add.b Dn,Dn` (Reported by ../source: SR10.2 /lib/swtlib's deslib
+    cipher_function 0x1ED24..0x1ED42 `move.b (-16,A6),D0; lsr.b #3,D0;
+    move.b (-13,A6),D1; lsl.b #5,D1; or.b D1,D0; move.b D0,(A1)+` and
+    `move.b (-16,A6),D1; add.b D1,D1`; bead domain-pascal-a7sv; test
+    `byte_shifts_into_a_byte`, exec test `byte_shift_store`).  That unit
+    loads each operand right before its shift, as `--schedule=off`
+    does; which operand gets D0 there (the `rshft` in each of its rows)
+    is not explained.  No word or longword `lshft` by one alone is seen
+    in the kernel (`lsl.l #1` there ends a shift by 9).
     Other shifts of a byte used as a longword need the byte widened to a
     longword (`move.b; andi.l #0xff`): best effort (bead
     domain-pascal-sq4a, "Widening and narrowing" below).

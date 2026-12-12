@@ -1,0 +1,43 @@
+.text
+.globl BSS_$RUN
+BSS_$RUN:
+link.w %fp,#-0xc
+move.b #0xab,(-4,%fp)
+move.b #0xcd,(-3,%fp)
+move.b #0xef,(-2,%fp)
+move.b #0x81,(-1,%fp)
+move.b (-4,%fp),%d0
+move.b (-1,%fp),%d1
+lsr.b #3,%d0
+lsl.b #5,%d1
+or.b %d1,%d0
+move.b %d0,(-8,%fp)
+move.b (-4,%fp),%d0
+move.b (-3,%fp),%d1
+add.b %d0,%d0
+lsr.b #7,%d1
+or.b %d1,%d0
+move.b %d0,(-7,%fp)
+move.b (-2,%fp),%d0
+lsl.b #4,%d0
+move.b %d0,(-6,%fp)
+clr.w %d0
+move.b (-8,%fp),%d0
+move.w %d0,(-0xa,%fp)
+pea (-0xa,%fp)
+jsr (EXEC_$LOG_W).l
+addq.w #4,%sp
+clr.w %d0
+move.b (-7,%fp),%d0
+move.w %d0,(-0xa,%fp)
+pea (-0xa,%fp)
+jsr (EXEC_$LOG_W).l
+addq.w #4,%sp
+clr.w %d0
+move.b (-6,%fp),%d0
+move.w %d0,(-0xa,%fp)
+pea (-0xa,%fp)
+jsr (EXEC_$LOG_W).l
+unlk %fp
+rts
+.balignw 4,0x2048

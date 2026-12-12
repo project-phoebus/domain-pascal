@@ -5588,3 +5588,78 @@ procedure a9(in l: l_t; out w: w_t); begin w := l; end;
     let k = a6.iter().position(|l| *l == "clr.l\t%d0").unwrap_or_else(|| panic!("{asm}"));
     assert_eq!(a6[k + 1], "move.b\t(%a0),%d0", "{asm}");
 }
+
+/// A one-byte integer's `lshft` and `rshft` stored into a byte: shifted
+/// and combined at the byte's width, a shift by one an `add.b` (swtlib's
+/// deslib cipher_function 0x1ED24..0x1ED42; bead domain-pascal-a7sv).
+#[test]
+fn byte_shifts_into_a_byte() {
+    let src = "module ls;
+define f;
+procedure f(in r: integer32; out y: integer32);
+var
+  x, e: record case integer of
+       0: (l: integer32);
+       1: (b: packed array[1..4] of 0..255);
+     end;
+begin
+  x.l := r;
+  e.l := 0;
+  e.b[1] := rshft(x.b[1], 3) ! lshft(x.b[4], 5);
+  e.b[2] := lshft(x.b[1], 1) ! rshft(x.b[2], 7);
+  y := e.l;
+end;
+";
+    let (_, asm, err) = compile_default("byte_shifts", src, &["--schedule=off"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let body: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| l.starts_with("lsl") || l.starts_with("lsr") || l.starts_with("or.") || l.starts_with("add."))
+        .collect();
+    assert_eq!(
+        body,
+        [
+            "lsr.b\t#3,%d0",
+            "lsl.b\t#5,%d1",
+            "or.b\t%d1,%d0",
+            "add.b\t%d0,%d0",
+            "lsr.b\t#7,%d1",
+            "or.b\t%d1,%d0",
+        ],
+        "{asm}"
+    );
+}
+
+/// `--pic`: the arms of a `repeat` loop's head share their identical tail,
+/// the earlier arm branching into the last (swtlib's swt_$fcopy 0xC346
+/// `bra.s 0xC358`; bead domain-pascal-a7sv).
+#[test]
+fn pic_loop_head_arms_share_their_tail() {
+    let src = "module xj;
+define f;
+procedure g(in a, b: integer32); extern;
+function h: boolean; extern;
+procedure f;
+begin
+  repeat
+    if h then g(1, 2)
+    else g(3, 2);
+  until false;
+end;
+";
+    let (_, asm, err) = compile_default("pic_loop_head", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    assert_eq!(lines.iter().filter(|l| l.starts_with("jsr")).count(), 2, "{asm}");
+    let at = |s: &str| lines.iter().position(|l| *l == s).unwrap_or_else(|| panic!("{s}\n{asm}"));
+    let then = at("pea\t(.Lc1,%pc)");
+    assert_eq!(lines[then + 1], "bra.s\t3f", "{asm}");
+    let els = at("pea\t(.Lc2,%pc)");
+    assert_eq!(lines[els + 1], "3:", "{asm}");
+    // Not in a kernel (non-pic) module: two arms, each to the head.
+    let (_, asm, err) = compile_default("loop_head", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert_eq!(asm.lines().filter(|l| l.trim() == "bra.s\t1b").count(), 2, "{asm}");
+}

@@ -1,0 +1,1 @@
+tests/exec/byte_shift_store.pas -I tests/exec
