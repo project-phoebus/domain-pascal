@@ -6847,6 +6847,58 @@ fn bool_value(p: &Program, e: &SExpr) -> Res<Expr> {
 }
 
 /// `lhs rel rhs` (see [`cond_of`]).
+/// `(w & c) = k` (or `<>`) for a word `w` and constants `c` and `k` of
+/// 0..16#FFFF, `c` beyond `integer16` so that the AND is a longword's: the
+/// AND and the comparison made at the word's width, `c` and `k` as their
+/// low 16 bits; the result is the same, only the low 16 bits being able to
+/// be set (MAC_OS_$ARP 0xE0C196 `move.w (6,A1),D0; andi.w #-256,D0;
+/// cmpi.w #7680,D0` for `(nexthop.host[1] & 16#FF00) = 16#1E00`;
+/// ring_$set_hw_mask 0xE767F4 `andi.w #-130,D2; beq`; Reported by
+/// ../source: SR10.2 /lib/swtlib swtu_$print 0xE230 `move.w (A3),D0;
+/// andi.w #-256,D0; bne`; bead domain-pascal-duw5).  Orderings keep the
+/// longword (no site).
+fn word_masked(l: Expr, r: Expr) -> (Expr, Expr) {
+    let low = |v: i64| (0..=0xffff).contains(&v);
+    let parts = |x: &Expr| -> Option<(Expr, i64)> {
+        let Expr::Binary { op: IrBinOp::And, lhs, rhs, ty } = x else {
+            return None;
+        };
+        if ty.width != Width::Long || ty.pointer {
+            return None;
+        }
+        let (w, c) = match (&**lhs, &**rhs) {
+            (w, Expr::Const { value, .. }) | (Expr::Const { value, .. }, w) => (w, *value),
+            _ => return None,
+        };
+        let Expr::Convert { value, .. } = w else {
+            return None;
+        };
+        (value.ty().width == Width::Word && !value.ty().pointer && low(c) && c > 0x7fff)
+            .then(|| ((**value).clone(), c))
+    };
+    let k = match &r {
+        Expr::Const { value, .. } if low(*value) => *value,
+        _ => return (l, r),
+    };
+    let Some((w, c)) = parts(&l) else {
+        return (l, r);
+    };
+    let ty = w.ty();
+    let word = |v: i64| match ty.sign {
+        Sign::Signed => v as u16 as i16 as i64,
+        Sign::Unsigned => v,
+    };
+    (
+        Expr::Binary {
+            op: IrBinOp::And,
+            lhs: Box::new(w),
+            rhs: Box::new(Expr::Const { value: word(c), ty }),
+            ty,
+        },
+        Expr::Const { value: word(k), ty },
+    )
+}
+
 fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Cond> {
     if real::prec_of(p, lhs.ty).is_some() || real::prec_of(p, rhs.ty).is_some() {
         return real::compare(p, e, rel, lhs, rhs);
@@ -7042,6 +7094,11 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         (l, r)
     };
     let (l, r) = widen_operands(e, l, r)?;
+    let (l, r) = if matches!(rel, Rel::Eq | Rel::Ne) {
+        word_masked(l, r)
+    } else {
+        (l, r)
+    };
     // `abs(x) > 0` (`<=`, and with the 0 on the left): unsigned, so the
     // same as `abs(x) <> 0` (`=`), which is how it is compared; best
     // effort (not checked against the image: no such site; an unsigned

@@ -5925,3 +5925,29 @@ end;
     );
     assert!(asm.contains("pea\t(-8,%fp)\n\tbsr.s\tF") || asm.contains("pea\t(-8,%fp)\n\tbsr.w\tF"), "{asm}");
 }
+
+/// A word ANDed with a constant of 16#8000..16#FFFF: the word loaded,
+/// then `andi.w`; tested for `=` / `<>` against a constant of 0..16#FFFF
+/// at the word's width (MAC_OS_$ARP 0xE0C196 `move.w (6,A1),D0; andi.w
+/// #-256,D0; cmpi.w #7680,D0`; AST 0xE03490 `andi.w #-16385`; Reported by
+/// ../source: swtlib swtu_$print 0xE230; bead domain-pascal-duw5).
+#[test]
+fn word_and_high_constant() {
+    let src = "module wa;
+define f;
+type s_t = array[1..10] of integer; u_t = 0..65535;
+procedure g(in a: univ s_t); extern;
+procedure f(in a, b: univ s_t; in out u: u_t);
+begin
+  if (a[1] & 16#FF00) = 0 then g(b);
+  if (a[2] & 16#FF00) = 16#1E00 then g(b);
+  u := (u & 16#BFFF) ! 16#2000;
+end;
+";
+    let (_, asm, err) = compile_default("word_and", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.w\t(%a2),%d0\n\tandi.w\t#-0x100,%d0\n\tbne"), "{asm}");
+    assert!(asm.contains("andi.w\t#-0x100,%d0\n\tcmpi.w\t#0x1e00,%d0"), "{asm}");
+    assert!(asm.contains("andi.w\t#-0x4001,"), "{asm}");
+    assert!(!asm.contains("andi.l") && !asm.contains("and.w\t("), "{asm}");
+}

@@ -22372,10 +22372,25 @@ impl Selector {
                     // read as an integer (`integer32(p) & c`): `and` takes
                     // no address register, so copied the same way (best
                     // effort, no site looked at).
+                    // A word ANDed with a constant of 16#8000..16#FFFF
+                    // (outside `moveq`'s range): the word loaded, then
+                    // `andi.w` (8 of 8 such sites in the SAU2 image, no
+                    // constant-first `and.w` with one, whose 30 constants
+                    // are all 0..16#7FFF: AST 0xE03490 `move.w
+                    // (2,A1,D0.l),D1; andi.w #-16385,D1`, MAC_OS_$ARP
+                    // 0xE0C196 `andi.w #-256,D0`; Reported by ../source:
+                    // SR10.2 /lib/swtlib swtu_$print 0xE230; bead
+                    // domain-pascal-duw5).
+                    let high = w == Width::Word && {
+                        let h = c as u16 as i16 as i64;
+                        h < -128
+                    };
                     let xv = match xv {
                         Val::Reg(Reg::D(_)) if !(-128..128).contains(&c) => {
                             Val::Tmp(self.in_tmp(xv, w)?)
                         }
+                        Val::Reg(Reg::D(_)) | Val::Tmp(_) => xv,
+                        v if high => Val::Tmp(self.in_tmp(v, w)?),
                         Val::Reg(Reg::A(_)) => Val::Tmp(self.in_tmp(xv, w)?),
                         v => v,
                     };

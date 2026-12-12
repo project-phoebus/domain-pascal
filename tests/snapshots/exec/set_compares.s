@@ -16,8 +16,8 @@ rts
 MASKED_VALUE:
 link.w %fp,#-4
 movea.l (8,%fp),%a0
-move.w #-0x7ffc,%d0
-and.w (%a0),%d0
+move.w (%a0),%d0
+andi.w #-0x7ffc,%d0
 cmpi.w #4,%d0
 seq %d0
 unlk %fp

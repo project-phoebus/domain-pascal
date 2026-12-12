@@ -12228,6 +12228,17 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   `andi` (TTY_$I_RCV 0xE1BACE `move.w D4,D1; andi.w #0x80,D1`: 24 such
   copies, no constant-first `move #c,Dn; and Dm,Dn` with any register;
   `tools/setsurvey.py`, "andc"; implemented, bead domain-pascal-7qo).
+  And: a word in memory with a constant of 16#8000..16#FFFF is loaded,
+  then `andi.w` (Verified by survey: the 8 such sites in the SAU2 image,
+  AST 0xE03490 `move.w (2,A1,D0.l),D1; andi.w #-16385,D1`, MAC_OS_$ARP
+  0xE0C196 `andi.w #-256,D0`, OS 0xE339F2 `andi.w #-32764,D0`; the 30
+  constant-first word `and`s with a constant `moveq` cannot load all
+  have one of 16#0080..16#7FFF; Reported by ../source: /lib/swtlib
+  swtu_$print 0xE230; bead domain-pascal-duw5).  Such a constant, beyond
+  `integer16`, makes the AND a longword's (ref 4.3.1); tested for `=` or
+  `<>` against a constant of 0..16#FFFF it is made at the word's width,
+  which gives the same result (MAC_OS_$ARP `andi.w #-256,D0; cmpi.w
+  #7680,D0`; ring_$set_hw_mask 0xE767F4 `andi.w #-130,D2; beq`).
   On a computed value: `andi` in place (0xE11024 after `lsr.w`).
 - **`!`, `xor` (Uncertain):** on a computed value, `ori`/`eori` in place
   (0xE03498 `andi.w #-0x4001,D1; ori.w #0x2000,D1`); with a variable both

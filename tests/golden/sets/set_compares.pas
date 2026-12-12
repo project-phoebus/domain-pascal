@@ -6,10 +6,9 @@
     (PROC1_$SET_PRIORITY 0xE152AC..0xE152B6, PROC1_$INIT 0xE2F9A8..
     0xE2F9B2);
   - TYPE4: `flags * [2, 15] = [2]' as a value, `cmpi.w #4,D0; seq D0'
-    as at OS_$INIT 0xE33A0C..0xE33A10, but the intersection is NOT
-    OS_$INIT's: OS_$INIT loads the set and `andi's it (0xE339EC, 0xE339F2),
-    dpc loads the mask `moveq' cannot load first (`&''s majority form,
-    codegen-patterns 8; not reproduced, not settled);
+    as at OS_$INIT 0xE33A0C..0xE33A10, the intersection loading the set
+    and `andi'-ing it as OS_$INIT does (0xE339EC, 0xE339F2: a word with a
+    mask of 16#8000..16#FFFF, codegen-patterns 8, bead domain-pascal-duw5);
   - HELD: a set held in a register across a call, `cmpi.w #0x14,D2'
     (RING_$SENDP 0xE75C38 `cmpi.w #0x14,D7; bne.s');
   - SIO: two longword intersections, `moveq #1; moveq #1; and.l; and.l;
