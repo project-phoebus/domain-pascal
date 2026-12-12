@@ -5894,9 +5894,17 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       register (`isel.rs` `other_unit_index`) and, after scheduling, when
       the three are not `clr.l; movea.l; move.w` together
       (`ZEXT_BASE_SCHEDULED`); `mulu.w` and `neg` scalings are not
-      affected.  Refused, each with its own message, besides: a variable
-      whose type's range fits (H1 `.w`, H2 `.l`); a non-negative
-      `integer16` subrange (bead domain-pascal-4x2); a computed index; a
+      affected.  A non-negative `integer16` subrange index is read as an
+      unsigned word (`mulu.w` or zero-extended; Reported by ../source,
+      2026-12-12: SR10.2 /lib/kslib's six indices of type Apollo's
+      `mbx_$chan_num_t = 0..255` into 255 records of 204 bytes are all
+      `move.w; mulu.w #204`, mbx_$qnotify 0x8660, mbx_$sigwt 0x875A,
+      mbx_$xlate_handle 0x14364, mbx_$fork 0x14A0A, mbx_$open_xp 0xF516,
+      dealloc 0xF164; in the kernel, types unknown, three such values
+      `mulu.w` or zero-extended, AST_$PURIFY 0xE05932, and one `muls.w`,
+      SMD_$INQ_DISP_INFO 0xE7017E; the sign of such subranges elsewhere
+      stays bead domain-pascal-4x2's question).  Refused, each with its own message, besides: a variable
+      whose type's range fits (H1 `.w`, H2 `.l`); a computed index; a
       byte index; a `for` loop's index (its stepped pointer is 7.4's).  Golden `data/wide_index`,
       exec test `wide_index` (indices whose scaled values pass 32767, to
       68400), tests `crates/dpc-m68k/tests/expr.rs`

@@ -13428,14 +13428,21 @@ fn index_constant_part(index: &SExpr) -> (&SExpr, i64) {
 ///   (the base's place against a load from memory is not settled,
 ///   `dpc-m68k` `other_unit_index`);
 /// - a signed one with a negative lower bound (`integer`): `ext.l` (AREA_'s
-///   module-local 0xE075CA at 0xE076DE; 240), or `muls.w #c` (122).
+///   module-local 0xE075CA at 0xE076DE; 240), or `muls.w #c` (122);
+/// - a non-negative `integer16` subrange (`0..255`): as an unsigned word.
+///   Typed sites, Reported by ../source: SR10.2 /lib/kslib indexes the
+///   mailbox's 255 channel records of 204 bytes with Apollo's
+///   `mbx_$chan_num_t = 0..mbx_$chn_max` (/sys/ins/mbx.ins.pas, chn_max
+///   255) by `move.w; mulu.w #204` at all six sites (mbx_$qnotify 0x8660,
+///   mbx_$sigwt 0x875A, mbx_$xlate_handle 0x14364, mbx_$fork 0x14A0A,
+///   mbx_$open_xp 0xF516, dealloc 0xF164).  In the kernel, of the four
+///   such values (types not known), three are zero-extended or `mulu.w`
+///   (AST_$PURIFY 0xE05932) and one `muls.w` (SMD_$INQ_DISP_INFO
+///   0xE7017E).  Only the index: the sign of such a subrange elsewhere is
+///   bead domain-pascal-4x2's question.
 ///
 /// Refused: a variable whose type's range fits (`.w` by the index's type,
-/// `.l` by the array's bounds: no site separates them); a non-negative
-/// `integer16` subrange (of the four values that go `.w` or `.l` by the
-/// element size, three are zero-extended or `mulu.w`, AST_$PURIFY
-/// 0xE05932, and one `muls.w`, SMD_$INQ_DISP_INFO 0xE7017E: the sign is
-/// bead domain-pascal-4x2's question); a computed index (`.w` at the 39
+/// `.l` by the array's bounds: no site separates them); a computed index (`.w` at the 39
 /// sites into arrays that fit; zero-extended at the one site into an array
 /// that does not, AREA_'s 0xE075CA at 0xE076C6, `areas[id + 1]` next to
 /// `ext.l` for `areas[id]`, in a `for` loop's stepped pointers: a variable
@@ -13482,12 +13489,11 @@ fn wide_index(p: &Program, index: &SExpr, ix: Expr, type_fits: bool) -> Res<Expr
         .types
         .ordinal_range(index.ty)
         .is_some_and(|(lo, _)| lo < 0);
-    if sign == Sign::Signed && !negative {
-        return refuse(
-            "a word index of a non-negative `integer16` subrange (of the four values the image \
-             indexes `.w` or `.l` by the element size, three zero-extended or `mulu.w`, one \
-             `muls.w`: its sign is bead domain-pascal-4x2's question)",
-        );
+    if !negative && sign == Sign::Signed {
+        // Read as an unsigned word, so scaled with `mulu.w` (kslib).
+        let Expr::Load { addr, ty } = ix else { unreachable!() };
+        let ix = Expr::Load { addr, ty: Scalar { sign: Sign::Unsigned, ..ty } };
+        return Ok(convert(ix, Scalar::integer(Width::Long, Sign::Unsigned)));
     }
     Ok(convert(ix, Scalar::integer(Width::Long, sign)))
 }

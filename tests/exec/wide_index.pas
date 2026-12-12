@@ -24,6 +24,9 @@
   call: WI_$U228 w:1 -> l
   call: WI_$U228 w:150 -> l
   call: WI_$U228 w:300 -> l
+  call: WI_$B228 w:1 -> l
+  call: WI_$B228 w:150 -> l
+  call: WI_$B228 w:255 -> l
   call: WI_$S228 w:200 -> l
   call: WI_$S228 w:300 -> l
   call: WI_$U48 w:1 -> l
@@ -47,6 +50,9 @@
     => 100001
     => 100150
     => 100300
+    => 100001
+    => 100150
+    => 100255
     => 100200
     => 100300
     => 200001
@@ -70,6 +76,7 @@ module wide_index;
 
 type
   pinteger = 0..65535;
+  byte_t = 0..255;
   r228 = record z: integer32; pad: array[1..112] of integer; end;
   r48 = record z: integer32; pad: array[1..22] of integer; end;
   r24 = record z: integer32; pad: array[1..10] of integer; end;
@@ -88,6 +95,15 @@ begin
   wi_$u228 := wi_$r228[i].z;
 end;
 
+{ A non-negative `integer16' subrange as an unsigned word, `mulu.w
+  #228' (Reported by ../source: SR10.2 /lib/kslib mbx_$qnotify 0x8660,
+  `mulu.w #204' for `mbx_$chan_num_t = 0..255'); 255 * 228 passes
+  32767. }
+function wi_$b228(i: byte_t): integer32;
+  options(val_param);
+begin
+  wi_$b228 := wi_$r228[i].z;
+end;
 { `muls.w #228', `.l'. }
 function wi_$s228(i: integer): integer32;
   options(val_param);

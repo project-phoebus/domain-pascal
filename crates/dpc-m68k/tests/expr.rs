@@ -930,7 +930,14 @@ var bs: extern big; ws2: extern wide; xr: extern array[1..300] of r228;
             "move.l\t(-0xe4,%a1),%d0",
         ]
     );
+    // A non-negative `integer16` subrange as an unsigned word (Reported
+    // by ../source: SR10.2 /lib/kslib mbx_$qnotify 0x8660 `mulu.w #204`
+    // for `mbx_$chan_num_t = 0..255`).
+    // `ws2[n]`, zero-extended, is refused below as for a `0..65535` one.
+    let got = t("t32 := xr[n].a;").unwrap();
+    assert!(got.contains(&"mulu.w\t#0xe4,%d0".to_string()), "{got:?}");
     for (stmt, msg) in [
+        ("t := ws2[n];", "a zero-extended `.l` index of another unit's array read from memory"),
         ("bs[w + 1] := 'a';", "a computed word index"),
         (
             "bs[u] := 'a';",
@@ -940,7 +947,6 @@ var bs: extern big; ws2: extern wide; xr: extern array[1..300] of r228;
             "bs[s] := 'a';",
             "whose type's range times the element size fits",
         ),
-        ("t := ws2[n];", "a non-negative `integer16` subrange"),
         ("t32 := cr[c].a;", "a byte index"),
         (
             "for t := 1 to w do xr[t].a := 0;",

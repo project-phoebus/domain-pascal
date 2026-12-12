@@ -5410,3 +5410,32 @@ end;
         assert_eq!(lines[call - 1], "movea.l\t%a5,%a0", "{asm}");
     }
 }
+
+/// A word index of a non-negative `integer16` subrange into an array
+/// whose offsets pass 16 bits is scaled as an unsigned word, `mulu.w`
+/// (Reported by ../source: SR10.2 /lib/kslib mbx_$qnotify 0x8660 `move.w
+/// (A0),D0; mulu.w #204,D0` for Apollo's `mbx_$chan_num_t = 0..255`).
+#[test]
+fn nonnegative_word_subrange_index_is_unsigned() {
+    let src = "module chix;
+define f;
+type
+  r_t = record
+    a: integer32;
+    b: array[1..98] of integer;
+    end;
+  arr_t = array[1..255] of r_t;
+  sub_t = 0..255;
+var
+  p: extern ^arr_t;
+function f(in c: sub_t): integer32;
+begin
+  f := p^[c].a;
+end;
+";
+    let (_, asm, err) = compile_default("chix", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    assert!(lines.contains(&"mulu.w\t#0xc8,%d0"), "{asm}");
+    assert!(!lines.iter().any(|l| l.starts_with("muls")), "{asm}");
+}

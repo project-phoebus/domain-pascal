@@ -10,6 +10,17 @@ lea (0,%a0,%d1.l),%a1
 move.l (-0xe4,%a1),%d0
 unlk %fp
 rts
+.globl WI_$B228
+WI_$B228:
+link.w %fp,#-4
+move.w (8,%fp),%d0
+movea.l #WI_$R228,%a0
+move.w %d0,%d1
+mulu.w #0xe4,%d1
+lea (0,%a0,%d1.l),%a1
+move.l (-0xe4,%a1),%d0
+unlk %fp
+rts
 .globl WI_$S228
 WI_$S228:
 link.w %fp,#-4
