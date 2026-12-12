@@ -128,6 +128,10 @@ pub struct Program {
     /// `tst` before its comparison with 0 (`dpc_ir::Function::
     /// redundant_zero_test`).
     pub redundant_zero_test: bool,
+    /// The driver's `--with-pointer-slots`: a `with p^` reserves a 4-byte
+    /// frame slot as an array element's `with` does (`dpc-ir` `with_stmt`;
+    /// bead domain-pascal-njy0).
+    pub with_pointer_slots: bool,
 }
 
 impl Program {

@@ -1653,7 +1653,17 @@ module supplies the two run-time routines).
        HINT_$ADD_NET 0xE49C76, has `link #0` (Uncertain, one site; bead
        domain-pascal-njy0; the SAU9 image repeats it at 0x3C4512F8 and
        has one site the other way short of a slot, OS_$COLD_START's
-       nested routine 0x4003128, section 5.2 "`with`");
+       nested routine 0x4003128, section 5.2 "`with`").  One for a
+       pointer's too under `--with-pointer-slots`, a per-unit setting
+       (Reported by ../source: SR10.2 /lib/swtlib cl, eight routines
+       whose one frame object is a `with state^`, each `link #-4`,
+       cl_$get_flag_info 0x1016C).  Measured 2026-12-12: with it always
+       on, the SAU2 kernel's changed `link`s split 13 to the image's, 16
+       away, 20 neither (PROC1_$INIT `with pcbs[1]^` meets its `link
+       #-4`, HINT_$ADD_NET leaves its `link #0`), and ../source's
+       position-independent libraries by library: swtlib 23 routines
+       nearer and 0 further, kslib 17/0, ftnlib 14/1, awslib 25/8, against
+       dialoglib 22/28 and dblib 12/15;
     5. the **temporaries** of expressions passed by address (section
        1.5: TONE_$ENABLE 0xE1ACE8, the temporary at -8 below the status
        at -4), shared by the calls of the routine (implemented, bead

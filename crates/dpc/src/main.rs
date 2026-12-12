@@ -160,6 +160,16 @@
 //! against systest cpu_ratio 0x83C2), a per-build property; the
 //! early-1988 builds always do it (`--compiler-date`).
 //!
+//! `--with-pointer-slots` (a per-unit build setting; 2026-12-12): a
+//! `with p^` reserves a 4-byte frame slot no instruction addresses, as an
+//! array element's `with` does.  SR10.2 /lib/swtlib cl has one for each
+//! (cl_$get_flag_info 0x1016C `link #-4`, its one frame object a `with
+//! state^`); the kernel has both (HINT_$ADD_NET 0xE49C76 `link #0`,
+//! PROC1_$INIT `link #-4` for `with pcbs[1]^`), and ../source's
+//! libraries split by library (swtlib, kslib, ftnlib, awslib with it;
+//! dialoglib, dblib not), so a per-build property (bead
+//! domain-pascal-njy0).
+//!
 //! `--program-forms` (a per-unit build setting; 2026-11-26): a module's
 //! routines take the code forms of a program's routines (the forms
 //! codegen-patterns marks as /com programs': `and`/`or` of comparisons
@@ -260,7 +270,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
-                     [--redundant-zero-test] [--pic] \
+                     [--redundant-zero-test] [--with-pointer-slots] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
@@ -313,6 +323,8 @@ struct Args {
     program_forms: bool,
     /// `--redundant-zero-test`: [`dpc_sema::Program::redundant_zero_test`].
     redundant_zero_test: bool,
+    /// `--with-pointer-slots`: [`dpc_sema::Program::with_pointer_slots`].
+    with_pointer_slots: bool,
     /// `--compiler-revision=REV`: [`dpc_sema::Program::compiler_revision`].
     compiler_revision: Option<String>,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
@@ -495,6 +507,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut compiler_date: Option<u32> = None;
     let mut program_forms = false;
     let mut redundant_zero_test = false;
+    let mut with_pointer_slots = false;
     let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
     let mut data_temps: Option<u32> = None;
@@ -696,6 +709,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 redundant_zero_test = true;
             }
+            "--with-pointer-slots" => {
+                if with_pointer_slots {
+                    return Err("--with-pointer-slots given more than once".into());
+                }
+                with_pointer_slots = true;
+            }
             "--rev889-format-words" => {
                 if rev889_format_words {
                     return Err("--rev889-format-words given more than once".into());
@@ -828,6 +847,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         compiler_date,
         program_forms,
         redundant_zero_test,
+        with_pointer_slots,
         compiler_revision,
         size_class_layout,
         data_temps,
@@ -897,6 +917,7 @@ fn compile(
     program.compiler_date = args.compiler_date;
     program.program_forms = args.program_forms;
     program.redundant_zero_test = args.redundant_zero_test;
+    program.with_pointer_slots = args.with_pointer_slots;
     program.compiler_revision = args.compiler_revision.clone();
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
@@ -1825,6 +1846,9 @@ mod tests {
         assert!(args(&["--program-forms", "m.pas"]).unwrap().program_forms);
         assert!(args(&["--program-forms", "--program-forms", "m.pas"]).is_err());
         assert!(!args(&["m.pas"]).unwrap().redundant_zero_test);
+        assert!(!args(&["m.pas"]).unwrap().with_pointer_slots);
+        assert!(args(&["--with-pointer-slots", "m.pas"]).unwrap().with_pointer_slots);
+        assert!(args(&["--with-pointer-slots", "--with-pointer-slots", "m.pas"]).is_err());
         assert!(
             args(&["--redundant-zero-test", "m.pas"])
                 .unwrap()

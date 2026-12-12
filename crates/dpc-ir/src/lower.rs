@@ -6031,6 +6031,16 @@ impl Cx<'_> {
                 WITHS.with(|ws| ws.borrow_mut().push((wid.0, rec.clone(), tmp)));
                 continue;
             }
+            // `with p^` under `--with-pointer-slots`: a 4-byte frame slot
+            // too, which the code never addresses (Reported by
+            // ../source: SR10.2 /lib/swtlib cl, eight routines whose one
+            // frame object is a `with state^`, each `link #-4`, state^ in
+            // an address register throughout, cl_$get_flag_info 0x1016C;
+            // the kernel has both, HINT_$ADD_NET 0xE49C76 `link #0`; bead
+            // domain-pascal-njy0).
+            if p.with_pointer_slots && matches!(rec.kind, ExprKind::Deref(_)) {
+                self.with_elem_temps.set(self.with_elem_temps.get() + 1);
+            }
             let a = addr_of(p, rec)?;
             let bound = if self.with_static(&a) || self.with_stable(rec, body) {
                 a

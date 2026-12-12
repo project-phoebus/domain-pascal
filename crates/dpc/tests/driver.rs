@@ -5951,3 +5951,32 @@ end;
     assert!(asm.contains("andi.w\t#-0x4001,"), "{asm}");
     assert!(!asm.contains("andi.l") && !asm.contains("and.w\t("), "{asm}");
 }
+
+/// `--with-pointer-slots`: a `with p^` reserves a 4-byte frame slot that
+/// no instruction addresses (Reported by ../source: SR10.2 /lib/swtlib
+/// cl_$get_flag_info 0x1016C `link #-4`; bead domain-pascal-njy0);
+/// without it none (HINT_$ADD_NET 0xE49C76 `link #0`).
+#[test]
+fn with_pointer_slots_option() {
+    let src = "module ws;
+define f;
+type
+  s_t = record a: integer32; b: integer32; end;
+var (d$)
+  state: ^s_t;
+procedure f(out x, y: integer32);
+begin
+  with state^ do begin
+    x := a;
+    y := b;
+    end;
+end;
+";
+    let (_, asm, err) = compile_default("with_ptr_off", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("link.w\t%fp,#0\n"), "{asm}");
+    let (_, asm, err) = compile_default("with_ptr_on", src, &["--with-pointer-slots"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("link.w\t%fp,#-4\n"), "{asm}");
+    assert!(!asm.contains("(-4,%fp)"), "{asm}");
+}
