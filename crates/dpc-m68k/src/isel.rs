@@ -23342,6 +23342,38 @@ impl Selector {
                     return Ok(Val::Tmp(d));
                 }
                 let bw = Self::word_part(rhs, ty.sign);
+                if let (Some(c), false, BinOp::Mod, true) = (pow2, signed, op, narrow) {
+                    if c <= 128 && !expr_calls(lhs) {
+                        // An unsigned longword `mod` a power of two used
+                        // as a word: the mask on its low word, `moveq
+                        // #2^k-1,Dn; and.w src,Dn` (Reported by ../source:
+                        // SR10.2 /lib/swtlib gmf_$copy_subplane 0x1F128
+                        // `moveq #15,D0; ...; and.w D2,D0` for `s := bit
+                        // mod 16`, `bit` a `0..16#7FFFFFFF` held in D2; bead
+                        // domain-pascal-h490; the
+                        // MC68020 word form above).  From memory, its low
+                        // word in place (no site).
+                        let src = match self.eval(lhs)? {
+                            Val::Reg(Reg::D(r)) => Ea::Reg(Reg::D(r)),
+                            Val::Tmp(t) => Ea::Reg(Reg::D(t)),
+                            Val::Mem(ea)
+                                if narrows_in_place(lhs, Scalar::unsigned(Width::Word))
+                                    && displace(&ea, 2).is_some() =>
+                            {
+                                displace(&ea, 2).unwrap()
+                            }
+                            v => Ea::Reg(Reg::D(self.in_tmp(v, Width::Long)?)),
+                        };
+                        let d = self.load_const(c - 1, Width::Word)?;
+                        self.out.push(Insn::Alu {
+                            op: AluOp::And,
+                            size: Size::W,
+                            src,
+                            dst: d,
+                        });
+                        return Ok(Val::Tmp(d));
+                    }
+                }
                 if pow2.is_some() && !signed && op == BinOp::Mod {
                     best_effort(
                         self.span,

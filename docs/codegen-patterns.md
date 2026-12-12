@@ -18290,8 +18290,15 @@ routines drop from a `movem` to one register (MMAP_$GET_WS_INDEX 0xE0CA3A
   immediates are 5, 17, 20, 48, 50, 54, 101, 111 in the SAU2 image and
   those plus 10 in the SAU9's.  `dpc` under `-cpu mathchip`: `load_const`
   of the mask (`moveq` to 127; a wider mask has no site), `and.w` of the
-  operand; the MC68010 build keeps its best-effort `divu.w` (section 8,
-  no site either way).  Unsigned `div` and `*` by a power of two are the
+  operand; the MC68010 build keeps its best-effort `divu.w` for a word
+  operand (section 8, no site either way).  An unsigned *longword*
+  `mod` a power of two used as a word is the same mask on its low word
+  in every build (Reported by ../source: SR10.2 /lib/swtlib
+  gmf_$copy_subplane 0x1F128 `moveq #15,D0; ...; and.w D2,D0` for `s
+  := bit mod 16`, `bit` a `0..16#7FFFFFFF` held in D2, MC68010 code;
+  bead domain-pascal-h490, test
+  `unsigned_long_mod_power_of_two_is_the_mask`), where dpc called
+  `M$OIU$WLW`.  Unsigned `div` and `*` by a power of two are the
   shifts of both images (0x3C41BE18 `lsr.l #8; lsr.l #2`, 0x3C41C0EE
   `lsl.l #8; lsl.l #2` for 1024; section 8).
 - **A byte constant 255 is stored with `st`** (finding 306): WIN_SCSI_

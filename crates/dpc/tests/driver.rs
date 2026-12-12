@@ -5663,3 +5663,35 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert_eq!(asm.lines().filter(|l| l.trim() == "bra.s\t1b").count(), 2, "{asm}");
 }
+
+/// An unsigned longword `mod` a power of two used as a word: the mask on
+/// its low word, `moveq #15,D0; and.w D2,D0` (Reported by ../source:
+/// SR10.2 /lib/swtlib gmf_$copy_subplane 0x1F128; bead domain-pascal-h490).
+#[test]
+fn unsigned_long_mod_power_of_two_is_the_mask() {
+    let src = "module md;
+define f;
+type pos_t = 0..16#7FFFFFFF;
+var g: extern pos_t;
+procedure h(in s: integer); extern;
+procedure f(in e: pos_t);
+var bit: pos_t; s: integer;
+begin
+  bit := e;
+  while bit < 100 do begin
+    s := bit mod 16;
+    h(s);
+    bit := bit + 16;
+  end;
+  s := g mod 8;
+  h(s);
+end;
+";
+    let (_, asm, err) = compile_default("long_mod_mask", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let at = |s: &str| lines.iter().position(|l| *l == s).unwrap_or_else(|| panic!("{s}\n{asm}"));
+    assert_eq!(lines[at("moveq\t#0xf,%d0") + 1], "and.w\t%d2,%d0", "{asm}");
+    assert_eq!(lines[at("moveq\t#7,%d0") + 1], "and.w\t(2,%a0),%d0", "{asm}");
+    assert!(!asm.contains("M$OI"), "{asm}");
+}
