@@ -5426,6 +5426,14 @@ impl Cx<'_> {
                             }
                         });
                         out.extend(real::result(p, s, value, q, home)?);
+                    } else if let Some(q) = real::prec_of(p, target.ty).filter(|_| is_hidden_result(self.r)) {
+                        // A double through the hidden result address
+                        // (swtu_$ctod 0xC3A4 `lea (-40,A6),A0; movea.l
+                        // (8,A6),A1; move.l (A0)+,(A1); move.l
+                        // (A0)+,(4,A1)`; bead domain-pascal-ba22).
+                        let var = self.r.result.as_ref().and_then(|res| res.var).expect("a result variable");
+                        out.extend(real::assign_at(p, s, var_addr(p, var, s.span)?, q, value)?);
+                        self.hidden_assigned.set(true);
                     } else if is_hidden_result(self.r) {
                         out.push(hidden_result_assignment(p, self.r, s, value)?);
                         self.hidden_assigned.set(true);
@@ -5473,6 +5481,22 @@ impl Cx<'_> {
                 }
                 // A real target (bead domain-pascal-338r): the floating
                 // point interpreter ([`real::assign`]).
+                // A double function's result assigned to a double: as a
+                // record result's, through a temporary (best effort, no
+                // caller seen; bead domain-pascal-ba22).
+                SStmtKind::Assign { target, value }
+                    if real::prec_of(p, target.ty).is_some()
+                        && hidden_call(p, value).is_some()
+                        && p.types.size(target.ty) == p.types.size(value.ty)
+                        && !matches!(target.kind, ExprKind::Result { .. }) =>
+                {
+                    best_effort(
+                        value.span,
+                        "a call of a function returning double (its result through a hidden \
+                         address, as a record's; no caller seen) is",
+                    )?;
+                    out.extend(self.hidden_call_assignment(s, target, value)?)
+                }
                 SStmtKind::Assign { target, value }
                     if real::prec_of(p, target.ty).is_some()
                         && !matches!(target.kind, ExprKind::Result { .. }) =>
@@ -14354,7 +14378,11 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                 // A real parameter given anything but a variable of its
                 // precision: computed into a temporary ([`real::arg`]).
                 if let Some(q) = real::prec_of(p, prm_ty) {
-                    if !univ {
+                    // A double function's result, of the parameter's
+                    // precision: its temporary's address, as a record
+                    // result's below (best effort; bead domain-pascal-ba22).
+                    let same = p.types.size(a.expr.ty) == p.types.size(prm_ty);
+                    if !univ && !(same && hidden_call(p, &a.expr).is_some()) {
                         if let Some(arg) = real::arg(p, &a.expr, q)? {
                             args.push(arg);
                             continue;

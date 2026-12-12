@@ -219,7 +219,8 @@ pub enum ResultReg {
     /// that place ([`crate::Storage::HiddenResult`]), so it has no frame
     /// slot (ACL_$DEFAULT_ACL `link #0`).
     Hidden,
-    /// Not known yet: sets, reals, records of fewer than 4 bytes, and
+    /// Not known yet: sets other than of a word or a longword, reals
+    /// under `a0_return`, records of fewer than 4 bytes, and
     /// records under `a0_return`, `d0_return` or `c_param`
     /// (codegen-patterns 3, Uncertain).  The declaration is accepted, so that Apollo's inserts
     /// that declare such functions check (bead domain-pascal-qia); a
@@ -277,7 +278,7 @@ pub fn result_reg(
     // A single real: in D0, its bits (the DOMAIN C compiler's dbl_to_real,
     // reported by domain-c: cc.m68k 0x0ACDC2 returns it in D0, its caller
     // `move.l D0,(-32,A6)`; bead domain-pascal-338r, gap 19).  A double:
-    // not known.
+    // below.
     if matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 4 }) && !opts.a0_return {
         return Ok(ResultReg::Data);
     }
@@ -288,6 +289,15 @@ pub fn result_reg(
         && !opts.a0_return
     {
         return Ok(ResultReg::Data);
+    }
+    // A double elsewhere (the m68k): through the hidden result address,
+    // as a record of more than 4 bytes (Reported by ../source: SR10.2
+    // /lib/swtlib swtu_$ctod 0xC3A4, the result's address at (8,A6), its
+    // parameters from (12,A6), `f := r` copied through it, `rts`; no
+    // caller seen there, so the caller's side is the records' (best
+    // effort); bead domain-pascal-ba22).
+    if matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 8 }) && !opts.a0_return {
+        return Ok(ResultReg::Hidden);
     }
     // A set of one word or one longword: in D0, sized to the type, like
     // an ordinal (codegen-patterns 3, "Set results"): ACL_$MIN_RIGHTS's

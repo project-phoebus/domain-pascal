@@ -3447,6 +3447,17 @@ module supplies the two run-time routines).
   R4(b)).  Golden `tests/golden/results/hidden_results`; exec test
   `hidden_results`; `dpc-ir` test `hidden_address_record_results`;
   `dpc-sema` test `hidden_result_slot`.
+- **Double results (Reported by ../source; best effort; bead
+  domain-pascal-ba22).**  A function returning `double` uses the same
+  hidden address: SR10.2 /lib/swtlib swtu_$ctod 0xC3A4 reads it at
+  `(8,A6)`, its parameters from `(12,A6)`, and `swtu_$ctod := r` copies
+  r through it (`lea (-40,A6),A0; movea.l (8,A6),A1; move.l
+  (A0)+,(A1); move.l (A0)+,(4,A1)`), then `rts`.  No caller is seen
+  there, so a call takes the record results' caller side: a temporary's
+  address pushed last, then a copy into the destination, or the
+  temporary passed on by address.  A call used in an expression is
+  refused.  aarch64 returns a double in d0 instead.  Exec test
+  `double_result`; driver test `double_result_through_hidden_address`.
 - **Constant results (Verified at the sites):** `clr.<s> D0` for 0
   (PARITY_$CHK_IO 0xE0B1AA `clr.w D0`; IO_$ALLOC 0xE1A9CC `clr.l D0`),
   `moveq` for -128..127 (0xE0B19C `moveq #1,D0`, 0xE0B23A `moveq #-1,D0`,

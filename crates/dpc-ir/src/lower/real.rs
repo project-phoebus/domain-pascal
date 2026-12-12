@@ -914,6 +914,14 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
             s.op(op::D_LOAD_A);
             Ok(())
         }
+        // A double function's result through its hidden address (m68k):
+        // only assigned to a double or passed by address (bead
+        // domain-pascal-ba22).
+        ExprKind::Call(_) => Err(unsupported(
+            e.span,
+            "a function returning double used in an expression (only assigned to a double \
+             variable or passed by address) is",
+        )),
         _ => Err(unsupported(e.span, "this real expression is")),
     }
 }
@@ -967,6 +975,13 @@ fn stmts(pre: Vec<Stmt>, call: Call, span: Span) -> Vec<Stmt> {
 pub(super) fn assign(p: &Program, st: &SStmt, target: &SExpr, value: &SExpr) -> Res<Vec<Stmt>> {
     let q = prec_of(p, target.ty).expect("a real target");
     let dst = addr_of(p, target)?;
+    assign_at(p, st, dst, q, value)
+}
+
+/// `value` of precision `q` stored at `dst`: [`assign`]'s work, for a
+/// destination that is not a designator (a double function's result
+/// through its hidden address).
+pub(super) fn assign_at(p: &Program, st: &SStmt, dst: Addr, q: Prec, value: &SExpr) -> Res<Vec<Stmt>> {
     // A constant: its bits stored (/com/lst 0x8916 `clr.l (-184,A6)` for
     // `per_file := 0.0`; the DOMAIN C compiler's ra_utils, `move.l
     // #0x3F800000` for a single 1.0, reported).

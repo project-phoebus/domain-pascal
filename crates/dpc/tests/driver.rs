@@ -5895,3 +5895,33 @@ end;
     assert!(!f.contains("movea.l\t%a5,%a0\n\tbsr.s\tK"), "{f}");
     assert!(f.contains("bsr.s\tM") && !f.contains("movea.l\t%a5,%a0\n\tbsr.s\tM"), "{f}");
 }
+
+/// A function returning double (m68k): its result through the hidden
+/// address at (8,A6), `f := r` copied there, `rts` (Reported by
+/// ../source: SR10.2 /lib/swtlib swtu_$ctod 0xC3A4 `lea (-40,A6),A0;
+/// movea.l (8,A6),A1; move.l (A0)+,(A1); move.l (A0)+,(4,A1)`; bead
+/// domain-pascal-ba22).  A call pushes a temporary's address last.
+#[test]
+fn double_result_through_hidden_address() {
+    let src = "module dr;
+define f, c;
+function f(in i: integer): double;
+var
+  r: double;
+begin
+  r := i;
+  f := r;
+end;
+procedure c(in i: integer; out x: double);
+begin
+  x := f(i);
+end;
+";
+    let (_, asm, err) = compile_default("double_result", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(
+        asm.contains("lea\t(-8,%fp),%a0\n\tmovea.l\t(8,%fp),%a1\n\tmove.l\t(%a0)+,(%a1)\n\tmove.l\t(%a0)+,(4,%a1)"),
+        "{asm}"
+    );
+    assert!(asm.contains("pea\t(-8,%fp)\n\tbsr.s\tF") || asm.contains("pea\t(-8,%fp)\n\tbsr.w\tF"), "{asm}");
+}
