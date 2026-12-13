@@ -2196,7 +2196,11 @@ module supplies the two run-time routines).
       `status` at -552).  In a frame an array of word elements of
       exactly 8 bytes goes with the 4..7 class, not the first (/com/help
       dump_to_std_out's 8-byte `connv` at -24, 4-aligned below `proc`
-      at -16; one site, Uncertain); one of 10 bytes stays in the first
+      at -16; one site, Uncertain; pas v2050, 1988), but not under the 8.7
+      compiler, which keeps it in the first class (Reported by ../source:
+      /lib/swtlib swtu_$encode 0xDE5A `yesstr` at -8; /lib/gprlib
+      gdm_dn560_tri, gdm_dn560_cir_fil, gdm_dn560_rec `cmd4` above `cmd6`;
+      `--compiler-revision=8.7.*`, bead domain-pascal-wz7m); one of 10 bytes stays in the first
       class (Reported by ../source: /com/cmf initialize_fd's `name_lens:
       array[1..5] of integer` at -0x20, between `names` and `tm`, both of
       the first class; cmf_subs's initialize_fd 0.8064 to 0.8776 and

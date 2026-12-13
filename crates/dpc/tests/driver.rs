@@ -7111,3 +7111,32 @@ end;
     assert_eq!(asm.matches("\tst\t").count(), 1, "{asm}");
     assert_eq!(asm.matches("move.b\t#0xff").count(), 1, "{asm}");
 }
+
+/// ../source swtlib gap 30 / gprlib gap 52 (bead domain-pascal-wz7m):
+/// under the 8.7 compiler an 8-byte array of words in a frame keeps the
+/// first size class (gdm_dn560_tri `cmd4` at -8 above `cmd6`); the 1988
+/// compiler's /com/help puts it in the 4..7 class.
+#[test]
+fn eight_byte_word_array_first_class_under_8_7() {
+    let src = "module g52;
+define f;
+procedure h(in a: univ integer32; in b: univ integer32; in c: univ integer32); extern;
+procedure f;
+var
+  v: array[1..10] of integer;
+  cmd6: array[1..6] of integer;
+  cmd4: array[1..4] of integer;
+  n: integer32;
+begin
+  n := 1; cmd4[1] := 1; cmd6[1] := 2; v[1] := 3;
+  h(cmd4, cmd6, n);
+end;
+";
+    let (_, asm, err) = compile_default(
+        "g52",
+        src,
+        &["--size-class-layout", "--compiler-revision=8.7.127"],
+    );
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.w\t#1,(-8,%fp)") || asm.contains("move.w\t#1,(-0x8,%fp)"), "{asm}");
+}

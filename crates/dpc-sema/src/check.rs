@@ -785,7 +785,13 @@ impl<'t> Checker<'t> {
             // records of words (help's hunt_parent keeps its frame with
             // them in the first class), nor among statics (help's data
             // block keeps its offsets so).
+            // Not under the 8.7 compiler, which keeps it in the first class
+            // (Reported by ../source: /lib/swtlib swtu_$encode 0xDE5A
+            // `yesstr` at -8 above -24 and -40; /lib/gprlib gdm_dn560_tri,
+            // gdm_dn560_cir_fil, gdm_dn560_rec `cmd4` above `cmd6`; swtlib
+            // gap 30, gprlib gap 52, bead domain-pascal-wz7m).
             8 if frame
+                && !self.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."))
                 && matches!(self.types.kind(ty), TypeKind::Array { elem, .. }
                     if self.types.get(*elem).size == 2) =>
             {
