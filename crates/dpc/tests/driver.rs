@@ -6370,3 +6370,45 @@ end;
         "{asm}"
     );
 }
+
+// A shift count adding a constant to a masked byte is added in a longword
+// (AST 0xE02D4C `moveq #15,D1; and.b (157,A3),D1; addi.l #9,D1`; bead
+// domain-pascal-mvzl).
+#[test]
+fn long_shift_count() {
+    let src = "module ur;
+define p;
+type r = record x: 0..255; end;
+procedure p(in q: r; out n: integer32);
+begin
+  n := lshft(1, (q.x & 15) + 9);
+end;
+";
+    let (_, asm, err) = compile_default("ur", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let t: Vec<&str> = asm.lines().map(str::trim).filter(|l| !l.starts_with('|')).collect();
+    assert!(t.iter().any(|l| l.replace('\t', " ") == "addi.l #9,%d1"), "{asm}");
+    assert!(!t.iter().any(|l| l.starts_with("ext.l")), "{asm}");
+}
+
+// An address parked in a data register when A2-A4 are taken is pushed
+// from it, `move.l Dn,-(SP)`, not through A0 (../source /lib/streams
+// ios_$put 0x37CB2; bead domain-pascal-nkfu).
+#[test]
+fn parked_address_pushed_from_its_data_register() {
+    let src = "module pk;
+define f;
+procedure g(in a, b, c, d: integer32); extern;
+procedure f(in a, b, c, d: integer32);
+begin
+  g(a, b, c, d);
+  if d = 5 then
+    g(a, b, c, d);
+end;
+";
+    let (_, asm, err) = compile_default("pk", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let t: Vec<String> = asm.lines().map(|l| l.trim().replace('\t', " ")).collect();
+    assert!(t.iter().any(|l| l.starts_with("move.l %d") && l.ends_with(",-(%sp)")), "{asm}");
+    assert!(!t.windows(2).any(|w| w[0].starts_with("movea.l %d") && w[1] == "pea (%a0)"), "{asm}");
+}

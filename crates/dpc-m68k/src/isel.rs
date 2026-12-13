@@ -25105,7 +25105,20 @@ impl Selector {
                 Ok(Val::Tmp(d))
             }
             (Width::Word, Width::Long) | (Width::Byte, Width::Word) => {
+                let start = self.out.len();
                 let d = self.eval_d(value)?;
+                // A mask loaded by `moveq` and ANDed with the operand: the
+                // whole register is the masked value already, no `ext`
+                // (AST 0xE02D44 `moveq #15,D1; and.b (157,A3),D1; addi.l
+                // #9,D1`; bead domain-pascal-mvzl).
+                let masked = matches!(
+                    &self.out[start..],
+                    [.., Insn::Moveq { value: m, dst: a }, Insn::Alu { op: AluOp::And, dst: b, .. }]
+                        if *a == d && *b == d && *m >= 0
+                );
+                if masked {
+                    return Ok(Val::Tmp(d));
+                }
                 self.out.push(Insn::Ext {
                     size: size_of(ty.width),
                     dst: d,

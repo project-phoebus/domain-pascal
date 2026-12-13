@@ -615,6 +615,24 @@ fn spill(
                 continue;
             }
         }
+        // A parked value pushed whole: `move.l Dw,-(SP)` from its data
+        // register, no reload (SR10.2 /lib/streams ios_$put 0x37CB2, a
+        // by-address parameter's address held in a data register; the
+        // kernel's EC2_$ADVANCE 0xE42CDA `move.l D0,-(SP)`, codegen-patterns
+        // 12.2; bead domain-pascal-nkfu).
+        if let (Form::Cross, Insn::Pea(Ea::Ind(n))) = (form, insn) {
+            if Reg::A(*n) == v {
+                out.push((
+                    *tag,
+                    Insn::Move {
+                        size: Size::L,
+                        src: Ea::Reg(park.expect("a parked value")),
+                        dst: Ea::PreDec(crate::frame::SP),
+                    },
+                ));
+                continue;
+            }
+        }
         let t = next.take(v)?;
         temps.insert(RegKey(t));
         let to_t = |i: &Insn| {

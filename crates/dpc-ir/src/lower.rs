@@ -12260,6 +12260,35 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
                 Some(v) => const_of(v, Scalar::signed(Width::Word), args[1].span)?,
                 None => value_of(p, &args[1])?,
             };
+            // A count that adds a constant to a word: the addition done in
+            // a longword (AST 0xE02D4C, PMAP 0xE13036 `moveq #15,Dn; and.b
+            // (157,An),Dn; addi.l #9,Dn` before `lsl.w Dn`, the kernel's
+            // `lshft(1, (aote^.unknown_9d & 15) + 9)`; SR10.2 /lib/streams
+            // attr 0xA26A, reported by ../source; bead domain-pascal-mvzl).
+            let count = match count {
+                Expr::Binary {
+                    op: IrBinOp::Add,
+                    lhs,
+                    rhs,
+                    ty: cty,
+                } if cty.width == Width::Word
+                    && matches!(&*rhs, Expr::Const { .. }) =>
+                {
+                    let lt = Scalar {
+                        width: Width::Long,
+                        ..cty
+                    };
+                    let Expr::Const { value, .. } = *rhs else { unreachable!() };
+                    let lhs = convert(*lhs, lt);
+                    Expr::Binary {
+                        op: IrBinOp::Add,
+                        lhs: Box::new(lhs),
+                        rhs: Box::new(Expr::Const { value, ty: lt }),
+                        ty: lt,
+                    }
+                }
+                c => c,
+            };
             let long = Scalar {
                 width: Width::Long,
                 ..xt

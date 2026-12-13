@@ -12564,7 +12564,12 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   of 8 and the rest (×1024 0xE02AA6 `lsl.l #8,D0; lsl.l #2,D0`, 96 sites;
   ×32768 0xE00876 `lsl.l #8; lsl.l #7`); a count in a register: `lsl.w
   D1,D3` (0xE02D52).  Shifts of a 16-bit operand: the next entry.
-  `arshft` gives the same low word either way (`asr.w`).
+  `arshft` gives the same low word either way (`asr.w`).  A count that
+  adds a constant to a word is added in a longword, a mask loaded by
+  `moveq` needing no `ext.l` (AST 0xE02D44 and PMAP 0xE1302E `moveq
+  #15,Dn; and.b (157,An),Dn; addi.l #9,Dn` before `lsl.w`, the only two
+  counts in the image that add a constant; ../source /lib/streams attr
+  0xA26A; Verified at those sites; bead domain-pascal-mvzl).
 - **Shifts of a 16-bit operand (owner's ruling, reference-clarifications
   "Lshft of a 16-bit operand; the sign of a shift of an unsigned word";
   "Rshft", p. 4-171; ref 4.3.3; Verified; bead domain-pascal-4rfc):**
@@ -17000,7 +17005,11 @@ values live at once than there are registers"):
   each write and `movea.l Dn,An` before each read, where data registers
   look free over its range (the image keeps address values in data
   registers, 12.2 "Pointers in data registers"; msg_$openi's `with`
-  temporary is in D2 across SOCK_$OPEN in the image, Reported);
+  temporary is in D2 across SOCK_$OPEN in the image, Reported); a
+  parked value pushed whole goes from its data register, `move.l
+  Dn,-(SP)`, not `movea.l Dn,A0; pea (A0)`, a form the SAU2 image never
+  has for such a push (EC2_$ADVANCE 0xE42CDA `move.l D0,-(SP)`; ../source
+  /lib/streams ios_$put 0x37CB2; bead domain-pascal-nkfu);
 - any other value gets a 4-byte frame slot of its own, below the
   locals' rounded `link` area (so the `link` grows by 4 per slot, and
   the save area moves down with it): `move.l Rn,(d,A6)` after each
