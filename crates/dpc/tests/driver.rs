@@ -6999,3 +6999,23 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.lines().any(|l| l.trim_start().starts_with("add.w\t%d") && l.ends_with(",%fp)")), "{asm}");
 }
+
+// `=` of two 4-byte records: one longword compare (gprlib gsr_tri
+// insert_ctl `move.l (8,A6),D3; cmp.l (-54,A1),D3`; SMD_$LOC_EVENT
+// 0xE6E9D6 `cmp.l (12,A6),D6`; bead domain-pascal-6wsr).
+#[test]
+fn four_byte_record_equality_one_compare() {
+    let src = "module g34;
+define f;
+type point_t = record x, y: integer; end;
+procedure h; extern;
+procedure f(p: point_t; var q: point_t); options(val_param);
+begin
+  if q = p then h;
+end;
+";
+    let (_, asm, err) = compile_default("g34", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("cmpm"), "{asm}");
+    assert!(asm.contains("cmp.l\t(%a0),%d0"), "{asm}");
+}

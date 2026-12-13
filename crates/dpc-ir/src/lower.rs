@@ -7530,6 +7530,18 @@ fn record_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) ->
     // be odd ([`check_even`]; ref 3.15.6.8 p. 3-76 for a parameter).
     check_even(p, lhs)?;
     check_even(p, rhs)?;
+    // Four bytes: one longword compare, `move.l (8,A6),D3; cmp.l
+    // (-54,A1),D3; bne` (Reported by ../source: /lib/gprlib gsr_tri
+    // insert_ctl row 81, `ctl[i].pt = p` of two gsr_point_t; gap 34, bead
+    // domain-pascal-6wsr).
+    if size == 4 {
+        let ty = Scalar::unsigned(Width::Long);
+        return Ok(Cond::Compare {
+            op: rel,
+            lhs: Expr::Load { addr: addr_of(p, lhs)?, ty },
+            rhs: Expr::Load { addr: addr_of(p, rhs)?, ty },
+        });
+    }
     // Bytes no field covers (padding) take part: the image compares the
     // whole record (Reported by ../source: db's asm get_expr 0x112A2
     // compares two 50-byte opval_t, a small set among their fields, as 25

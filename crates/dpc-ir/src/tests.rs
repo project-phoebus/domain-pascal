@@ -2507,11 +2507,12 @@ end;
             size: 8
         }
     );
-    // Padding takes part (db's asm get_expr 0x112A2): compared whole.
+    // Padding takes part (db's asm get_expr 0x112A2): compared whole; four
+    // bytes as one longword (gprlib gap 34, bead domain-pascal-6wsr).
     let m = lower_src(&src("if x = y then w := 0;")).unwrap();
     assert!(matches!(
         &m.functions[0].body[0].kind,
-        StmtKind::If { cond: Cond::Block { op: Rel::Eq, .. }, .. }
+        StmtKind::If { cond: Cond::Compare { op: Rel::Eq, .. }, .. }
     ));
     let e = errs(&src("if a < b then w := 0;"));
     assert!(e[0].contains("ordering records"), "{e:?}");

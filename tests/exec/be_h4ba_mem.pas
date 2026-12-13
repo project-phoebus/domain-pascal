@@ -8,9 +8,9 @@
     keeps the bit number in a frame byte, ACL_$INHERIT_SUBSYS 0xE4914C).
     Element k is bit 7 - (k - 1) mod 8 of byte (k - 1) div 8 (ref
     3.11.4.2, Table 3-5).
-  - `=`/`<>` of records of 4, 10, 2 and 12 bytes (a `cmpm' loop of
-    longwords, words or bytes; best effort), equal and differing in the
-    first or the last unit.
+  - `=`/`<>` of records of 4, 10, 2 and 12 bytes (4 bytes one `cmp.l',
+    gprlib gap 34; the others a `cmpm' loop of words or bytes, best
+    effort), equal and differing in the first or the last unit.
   - The address of an element through a pointer at a displacement beyond
     8 bits (`lea (0,An,Dx),Ar; lea (d,Ar),Ar', best effort) and an
     element beyond 16 bits (`lea (0,An,Dx),Am; adda.l #d,Am',
@@ -62,7 +62,6 @@
   call: BH_M_$KEPT w:40
   warns: best effort (not byte-identical): an element of a packed array of booleans that is not in the unit's data
   warns: best effort (not byte-identical): storing a value other than the constant `true` or `false`
-  warns: best effort (not byte-identical): comparing records of 4 bytes
   warns: best effort (not byte-identical): comparing records of 2 bytes
   warns: best effort (not byte-identical): comparing records of 12 bytes
   warns: best effort (not byte-identical): the address of an element through a pointer at a displacement beyond 8 bits

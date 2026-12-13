@@ -194,41 +194,31 @@ bra.s 2f
 1:
 move.w %d1,(2,%a5)
 2:
-lea (%a5),%a0
-lea (4,%a5),%a1
-moveq #0,%d0
-.balignw 4,0x2048
-5:
-cmpm.l (%a1)+,(%a0)+
-dbne %d0,5b
+move.l (%a5),%d0
+cmp.l (4,%a5),%d0
 bne.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
-bra.s 11f
+bra.s 7f
 3:
 subq.l #2,%sp
 clr.w -(%sp)
-11:
+7:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-6:
-lea (%a5),%a0
-lea (4,%a5),%a1
-moveq #0,%d0
-.balignw 4,0x2048
-9:
-cmpm.l (%a1)+,(%a0)+
-dbne %d0,9b
-beq.s 7f
+4:
+move.l (%a5),%d0
+cmp.l (4,%a5),%d0
+beq.s 5f
 subq.l #2,%sp
 move.w #1,-(%sp)
-bra.s 12f
-7:
+bra.s 8f
+5:
 subq.l #2,%sp
 clr.w -(%sp)
-12:
+8:
 jsr (EXEC_$MARK).l
-10:
+6:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
