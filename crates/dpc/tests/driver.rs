@@ -6703,3 +6703,23 @@ end;
     let i = asm.find(".long\tINNER\t| cell").expect("INNER's cell");
     assert!(o < i, "{asm}");
 }
+
+// `addr(p^)` of a static pointer, stored: the static's value moved as it
+// is, `move.l (d,A5),<dst>`, with no `lea` (AUDIT_$SERVER 0xE710E6;
+// ../source /lib/streams inq_glb_rec; bead domain-pascal-5wxu).
+#[test]
+fn addr_of_a_static_pointers_target_stored_without_lea() {
+    let src = "module g106;
+define p;
+type r_t = record a, b: integer32; end;
+  r_ptr_t = ^r_t;
+var q: r_ptr_t;
+procedure p(out x: r_ptr_t);
+begin
+  x := addr(q^);
+end;
+";
+    let (_, asm, err) = compile_default("g106", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("lea\t(%a"), "{asm}");
+}

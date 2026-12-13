@@ -18295,6 +18295,22 @@ impl Selector {
                     format!("{name}+{offset}")
                 }))
             }
+            // `addr(x^)` (or of its first field) where `x` is a static
+            // pointer, e.g. a `--pic` unit's cell for an extern: the
+            // static's value moved as it is, `move.l (d,A5),<dst>`
+            // (Reported by ../source: /lib/streams pad_subrs inq_glb_rec
+            // row 581, `movea.l (8,FP),A0; move.l (-552,A5),(A0)`;
+            // AUDIT_$SERVER 0xE710E6 `move.l (408,A5),(-32,A6)`; bead
+            // domain-pascal-5wxu).
+            Expr::AddrOf(Addr::Indirect { base, offset: 0 })
+                if matches!(&**base, Expr::Load {
+                    addr: Addr::Static(_),
+                    ty: Scalar { width: Width::Long, .. },
+                }) =>
+            {
+                let Expr::Load { addr, .. } = &**base else { unreachable!() };
+                Src::Ea(self.ea_of(addr)?)
+            }
             // `addr(x)` of an object of this unit's data or frame, or one
             // reached through a pointer or an index: `lea` into an address
             // register, then `move.l An,<dst>` ([`Self::addr_into_a`]).
