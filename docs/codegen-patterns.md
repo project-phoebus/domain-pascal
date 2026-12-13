@@ -18595,7 +18595,14 @@ routines drop from a `movem` to one register (MMAP_$GET_WS_INDEX 0xE0CA3A
   under `-cpu mathchip`: a byte constant 255 of any type is `st`, as
   `true` (`store`, `Src::True`); a device object keeps `move.b #-1`
   (section 13: `Scc` reads its operand); a register-held local stays
-  refused as before (`moveq` range).
+  refused as before (`moveq` range).  On the MC68010 too, unless the object is volatile (Reported by
+  ../source with its types; gprlib gap 46, bead domain-pascal-2o9c):
+  SM_C_$START_DRIVE SAU3 0xE6F264 `st (8,A3)` for a plain `[byte]
+  0..255` field, SM_$RESET SAU3 0xE6DB9C `move.b #-1,(7,A2)` for a
+  `[volatile]` one; /lib/gprlib smdlib enable_events and init_input
+  (frame and static bytes).  RING_$SETUP_RX_DMA SAU4 0xF883138 keeps
+  `move.b #-1` for an 8237 register that ../source's Pascal does not
+  declare volatile: Uncertain whether the original did.
 - **The constant pool is shared across a module's routines in both
   images** (finding 307, already dpc's model, `emit.rs` `Pool`): of the
   PC-relative cell references in map-named routines, 707 point into the

@@ -17,7 +17,7 @@ move.w #2,(W).l
 move.w #9,(W).l
 move.w #0x7fff,(W).l
 move.l #0x7fffffff,(L).l
-move.b #0xff,(CH).l
+st (CH).l
 clr.b (B).l
 st (B).l
 move.w #9,(W).l

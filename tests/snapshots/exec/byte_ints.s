@@ -174,7 +174,7 @@ move.b (2,%a5),(7,%a5)
 jsr (EXEC_$CLOBBER).l
 move.b #5,(8,%a5)
 jsr (EXEC_$CLOBBER).l
-move.b #0xff,(9,%a5)
+st (9,%a5)
 pea (.Lc0,%pc)
 pea (6,%a5)
 jsr (EXEC_$LOG_MEM).l

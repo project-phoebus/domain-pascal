@@ -7088,3 +7088,26 @@ end;
         "{asm}"
     );
 }
+
+/// ../source /lib/gprlib gap 46 (bead domain-pascal-2o9c): on the MC68010
+/// a byte 255 is stored with `st` unless the object is volatile
+/// (SM_C_$START_DRIVE SAU3 0xE6F264 `st`, a plain field; SM_$RESET SAU3
+/// 0xE6DB9C `move.b #-1`, a `[volatile]` field).
+#[test]
+fn byte_255_st_unless_volatile() {
+    let src = "module g46;
+define f;
+type byte_t = [byte] 0..255;
+  cb_t = record busy: [volatile] byte_t; cyl: byte_t; end;
+var cb: cb_t;
+procedure f;
+begin
+  cb.cyl := 16#FF;
+  cb.busy := 16#FF;
+end;
+";
+    let (_, asm, err) = compile_default("g46", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert_eq!(asm.matches("\tst\t").count(), 1, "{asm}");
+    assert_eq!(asm.matches("move.b\t#0xff").count(), 1, "{asm}");
+}

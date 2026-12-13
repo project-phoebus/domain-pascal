@@ -65,7 +65,7 @@ move.w #-0x5a5b,(PBU_$WRAP+6).l
 pea (PBU_$WRAP+2).l
 bsr.w SET_ALL
 addq.w #4,%sp
-move.b #0xff,(PBU_$WRAP+3).l
+st (PBU_$WRAP+3).l
 ori.b #0x60,(PBU_$WRAP+4).l
 ori.b #0x3f,(PBU_$WRAP+2).l
 ori.b #0x1f,(PBU_$WRAP+4).l

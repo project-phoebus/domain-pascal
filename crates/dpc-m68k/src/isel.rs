@@ -18193,11 +18193,19 @@ impl Selector {
             // memory and no `move.b #-1`, where the SAU2 image has three
             // `move.b #-1`: DMA_$CHECK 0xE0A3C6, 0xE0A432, RING_$INT
             // 0xE75840; codegen-patterns 14).  A device object keeps
-            // `move.b #-1` (above).
+            // `move.b #-1` (above).  MC68010: likewise unless the object is
+            // volatile (Reported by ../source with its types: SM_C_$START_DRIVE
+            // SAU3 0xE6F264 `st (8,A3)` for `sm_$cb.c_daddr.cyl_lo :=
+            // 16#FF`, a plain `[byte] 0..255` field; SM_$RESET SAU3 0xE6DB9C
+            // `move.b #-1,(7,A2)` for the `[volatile]` field `busy`;
+            // /lib/gprlib smdlib enable_events, init_input; gprlib gap 46,
+            // bead domain-pascal-2o9c).
             Expr::Const {
                 value: -1 | 255,
                 ty,
-            } if self.cpu.is_68020() && ty.width == Width::Byte && !device => Src::True,
+            } if ty.width == Width::Byte && !device && (self.cpu.is_68020() || access.is_none()) => {
+                Src::True
+            }
             // A longword in `moveq`'s range: from a data register
             // ([`ConstForm`]; DISK_$PV_MOUNT 0xE6C9F4 `moveq #18,D0;
             // move.l D0,(-20,A6)`; LOG_$INIT 0xE3017C, two words merged).
@@ -32339,11 +32347,9 @@ mod tests {
         let cases: Vec<(Expr, &str)> = vec![
             (konst(0, Scalar::BOOLEAN), "clr.b\t(%a0)"),
             (konst(-1, Scalar::BOOLEAN), "st\t(%a0)"),
-            // A char 0xFF is not a boolean: move.b with 0..255.
-            (
-                konst(255, Scalar::unsigned(Width::Byte)),
-                "move.b\t#0xff,(%a0)",
-            ),
+            // A byte 255 that is not volatile: `st` (SM_C_$START_DRIVE SAU3
+            // 0xE6F264; bead domain-pascal-2o9c).
+            (konst(255, Scalar::unsigned(Width::Byte)), "st\t(%a0)"),
             (
                 konst(0x10, Scalar::unsigned(Width::Byte)),
                 "move.b\t#0x10,(%a0)",

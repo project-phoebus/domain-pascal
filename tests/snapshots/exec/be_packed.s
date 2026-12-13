@@ -25,7 +25,7 @@ pea (.Lc0,%pc)
 pea (%a5)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
-move.b #0xff,(1,%a5)
+st (1,%a5)
 pea (.Lc0,%pc)
 pea (%a5)
 jsr (EXEC_$LOG_MEM).l
