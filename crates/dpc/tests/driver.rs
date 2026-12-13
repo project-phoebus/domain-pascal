@@ -7140,3 +7140,24 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("move.w\t#1,(-8,%fp)") || asm.contains("move.w\t#1,(-0x8,%fp)"), "{asm}");
 }
+
+/// ../source gprlib gap 53 (bead domain-pascal-jjb1): under the 8.x
+/// compiler a one-word constant set `moveq` cannot load is `move.w #c`
+/// (gpr_inq_disp 0x6F3F8 `move.w #2563,D1; btst D0,D1`); the kernel's
+/// compiler `move.l #c` (0xE052D4 `move.l #2240,D0; btst D1,D0`).
+#[test]
+fn word_set_mask_move_w_under_8_x() {
+    let src = "module g53;
+type k_t = (k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, k15);
+function f(k: k_t): integer; options(val_param);
+begin
+  if k in [k4, k6, k7] then f := 1 else f := 0;
+end;
+";
+    let (_, asm, err) = compile_default("g53", src, &["--compiler-revision=8.7.127"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.w\t#0xd0,"), "{asm}");
+    assert!(!err.contains("best effort"), "{err}");
+    let (_, asm, _) = compile_default("g53", src, &[]);
+    assert!(asm.unwrap().contains("move.l\t#0xd0,"));
+}

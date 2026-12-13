@@ -4625,7 +4625,15 @@ model run against the bit model of Figure 3-6).
     type is not known; its element `lock_mode` is an `integer` in
     ../source's reading.  **Open question (bead domain-pascal-wdgb):**
     whether a one-word constant that `moveq` cannot load is `move.w #c`
-    or `move.l #c` is not settled.  The 4 non-DISK_ `move.l #c` sites do
+    or `move.l #c` is not settled in the kernel.  In /lib/gprlib (8.7
+    compilers) it is `move.w #c` (Reported by ../source, gprlib gap 53,
+    bead domain-pascal-jjb1: gpr_inq_disp 0x6F3F8 `move.w #2563,D1;
+    btst D0,D1`; in the binary 63 `move.w #c` against 3 `move.l #c`
+    before a register `btst`: smd_$return_display_u 0x1C2AA `move.l
+    #3840,D1` on a 16-value `smd_$display_type_t`, and 0x3B7AA,
+    0x3C03A `move.l #4192,D2`, Uncertain: perhaps the other of the
+    library's two compilers); dpc gives `move.w #c` under
+    `--compiler-revision=8.*`, `move.l #c` otherwise.  The 4 non-DISK_ `move.l #c` sites do
     not show an integer constructor widened: the AST elements are
     attribute types 0..0x1B (`ast/set_attribute_internal.c`
     ATTR_TYPE_COUNT), a set of which is a longword by its type, and the

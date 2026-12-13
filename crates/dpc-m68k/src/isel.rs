@@ -1439,6 +1439,7 @@ fn select_body_once(
     s.in_program = f.in_program;
     s.compiler_date = f.compiler_date;
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
+    s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
     s.call_compare_scc = f.call_compare_scc;
@@ -9278,6 +9279,9 @@ pub struct Selector {
     /// [`Function::compiler_revision`] is 8.7(127), db's compiler (link
     /// 1989-10-02; the PRISM 226 build emits the same, ../source).
     rev_8_7_127: bool,
+    /// [`Function::compiler_revision`] is an 8.x one (8.7(127), PRISM
+    /// 8.7(226)): the /lib libraries' compilers.
+    rev_8: bool,
     /// [`Function::wide_word_sums`].
     wide_word_sums: bool,
     /// [`Function::redundant_zero_test`].
@@ -9777,6 +9781,7 @@ impl Selector {
             pic_bases: Vec::new(),
             compiler_date: None,
             rev_8_7_127: false,
+            rev_8: false,
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
@@ -13667,7 +13672,7 @@ impl Selector {
                         set,
                         set_width: Width::Long,
                     } => {
-                        self.set_member_reg(elem, set)?;
+                        self.set_member_reg(elem, set, false)?;
                         self.jump(if when { Cond::Ne } else { Cond::Eq }, l);
                         return Ok(());
                     }
@@ -13705,7 +13710,7 @@ impl Selector {
                     } => {
                         self.word_set_const(elem, set)?;
                         let start = self.out.len();
-                        self.set_member_reg(elem, set)?;
+                        self.set_member_reg(elem, set, true)?;
                         self.word_member_order(start)?;
                         self.jump(if when { Cond::Ne } else { Cond::Eq }, l);
                         return Ok(());
@@ -18577,6 +18582,7 @@ impl Selector {
             in_program: _,
             compiler_date: _,
             rev_8_7_127: _,
+            rev_8: _,
             pic_bases: _,
             wide_word_sums: _,
             redundant_zero_test: _,
@@ -21754,7 +21760,7 @@ impl Selector {
                     }
                 }
                 let start = self.out.len();
-                let r = self.set_member_reg(elem, set)?;
+                let r = self.set_member_reg(elem, set, *set_width == Width::Word)?;
                 if *set_width != Width::Long {
                     self.word_member_order(start)?;
                 }
@@ -27976,7 +27982,12 @@ impl Selector {
                                      element at FILE_$PRIV_LOCK 0xE5F114, `move.l #c` with \
                                      `0..65535` ones in DISK_: not settled, codegen-patterns \
                                      5.1) is";
-                if (0..128).contains(&(*value & 0xffff)) {
+                if (0..128).contains(&(*value & 0xffff))
+                    || (self.rev_8 && (0..=0xffff).contains(value))
+                {
+                    // `moveq`, or under the 8.x compiler `move.w #c`
+                    // ([`Self::set_member_reg`]; gprlib gap 53, bead
+                    // domain-pascal-jjb1).
                     Ok(())
                 } else if (0..=0xffff).contains(value) {
                     // Best effort: `move.l #c` ([`Self::set_member_reg`]'s
@@ -28157,7 +28168,7 @@ impl Selector {
     ///   0xE3D3B8 the routine's entry loads are interleaved, as 12.4 R11 "Not
     ///   explained"); with a constant `moveq` loads, an array element or a
     ///   computed element it is refused (no site).
-    fn set_member_reg(&mut self, elem: &Expr, set: &Expr) -> Res<RegNo> {
+    fn set_member_reg(&mut self, elem: &Expr, set: &Expr, word_set: bool) -> Res<RegNo> {
         let bit_of = |s: &mut Self, e: &Expr| -> Res<RegNo> {
             match e {
                 // Not copied: `btst` only reads it.
@@ -28231,7 +28242,22 @@ impl Selector {
             }
             Expr::Const { value, .. } => {
                 let bit = bit_of(self, elem)?;
-                let r = self.load_const(*value, Width::Long)?;
+                // A one-word set with a word element under the 8.x
+                // compiler: a mask `moveq` cannot load is `move.w #c`
+                // (Reported by ../source: /lib/gprlib gpr_inq_disp 0x6F3F8,
+                // 0x6F404, 0x1E210, 0x1E8E4 `move.w #208,D1`; gprlib gap
+                // 53, bead domain-pascal-jjb1).  The kernel's is `move.l
+                // #c` whatever the element (DISK_ `#0x7fe` through a
+                // pointer, 0xE04B3A `#0x3fff` up-level, 0xE052D4 `#0x8c0`
+                // and 0xE70280 `#0x220` in the frame, 0xE6F6C8 `#0xa86`)
+                // but FILE_$PRIV_LOCK 0xE5F114 `move.w #0xfff`, unexplained
+                // ([`Self::word_set_const`] warns).
+                let w = if word_set && self.rev_8 && elem.ty().width == Width::Word {
+                    Width::Word
+                } else {
+                    Width::Long
+                };
+                let r = self.load_const(*value, w)?;
                 self.out.push(Insn::Btst {
                     bit,
                     dst: Ea::Reg(Reg::D(r)),
