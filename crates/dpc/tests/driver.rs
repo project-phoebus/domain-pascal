@@ -7064,3 +7064,27 @@ end;
     assert!(!asm.contains("bra"), "{asm}");
     assert!(!err.contains("empty"), "{err}");
 }
+
+/// ../source /lib/gprlib gap 43 (bead domain-pascal-0vv1): a 32-byte set
+/// constant passed by address is a code constant of its byte image,
+/// `pea (d,PC)` (smdlib init_input 0x1C734 / 0x1C768: [0..255] 32 bytes
+/// of 16#FF, [1, 4] 31 zero bytes and 16#12); stable refused it.
+#[test]
+fn large_set_constant_by_address() {
+    let src = "module g43;
+define p;
+type level_set_t = set of 0..255;
+procedure ext(in levels: level_set_t); extern;
+procedure p;
+begin
+  ext([1, 4]);
+end;
+";
+    let (_, asm, err) = compile_default("g43", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("pea\t(.Lc0,%pc)"), "{asm}");
+    assert!(
+        asm.contains(".short\t0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0012"),
+        "{asm}"
+    );
+}

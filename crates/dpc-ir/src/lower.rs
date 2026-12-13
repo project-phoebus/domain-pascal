@@ -10172,6 +10172,25 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
         // and sets of more than a longword: no site known.
         let width = match Width::of_size(size) {
             Some(w @ (Width::Word | Width::Long)) => w,
+            // A set of more than a longword: its byte image (Reported by
+            // ../source: /lib/smdlib init_input rows 545, 557..559,
+            // 0x1C716..0x1C77A, `pea (pc,0x1C804)` of 32 bytes of 16#FF for
+            // [0..255] and `pea (pc,0x1C7E4)` of 31 zero bytes and 16#12
+            // for [1, 4]; gprlib gap 43, bead domain-pascal-0vv1).
+            _ if size > 4 && size % 2 == 0 => {
+                let ConstValue::Set(members) = v else { unreachable!() };
+                let mut bytes = vec![0u8; size as usize];
+                for &k in members {
+                    let (b, bit) = p.types.set_bit_location(ty, k as u32);
+                    bytes[b as usize] |= 1 << bit;
+                }
+                return Ok(PoolConst {
+                    bytes,
+                    key: ty.0,
+                    symbol: None,
+                    text: None,
+                });
+            }
             _ => {
                 return Err(unsupported(
                     span,

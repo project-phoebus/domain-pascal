@@ -1187,8 +1187,13 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     DIR_$DROPU in ../source's reading: `dpc` emits a `0000` cell of its
     own after DIR_$DROPU's `rts` (0xE516FA) where the image names
     dir_$do_op_add_bak's 0xE50C5A.  Accepted for now, consistent with the
-    scalar cells.  Refused (no site known): a one-byte
-    set (`[byte] set of 0..7`) and sets of more than a longword.  `dpc`:
+    scalar cells.  A set of more than a longword is a cell of its byte
+    image, in the multiple-of-4 group (Reported by ../source: /lib/gprlib
+    smdlib init_input 0x1C734, 0x1C768: `[0..255]` 32 bytes of 16#FF at
+    0x1C804, `[1, 4]` 31 zero bytes and 16#12 at 0x1C7E4, after a
+    longword cell 0x1C7E0, i.e. the group's first-used cell, then the
+    others in reverse order of first use; bead domain-pascal-0vv1).
+    Refused (no site known): a one-byte set (`[byte] set of 0..7`).  `dpc`:
     `dpc-ir` `pool_const`; golden `sets/set_compares`; exec test
     `set_compares`.
   - **A string constant to an array of char (Verified at the sites;
