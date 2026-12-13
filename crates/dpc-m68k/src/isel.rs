@@ -11003,9 +11003,8 @@ impl Selector {
     /// that `bra`, and so to the head ([`thread_branches`]); a body that
     /// ends in an `if c then exit` or a jump leaves no `bra` (also there).
     fn repeat(&mut self, f: &Function, body: &[Stmt], until: Option<&IrCond>) -> Res<()> {
-        if body.is_empty() {
-            best_effort(self.span, "an empty `repeat` loop is")?;
-        }
+        // An empty body: a written `repeat` warned in `dpc-ir`; an empty
+        // `while` lowered here is the image's form (COLOR5_$IOINIT).
         // The test is selected under the `repeat` statement's own rules
         // (span, register policy), not those of the body's last statement.
         let (span, multi) = (self.span, self.multi);

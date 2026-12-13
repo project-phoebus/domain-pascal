@@ -4,7 +4,7 @@
   - a select `if a < b then a := b` that narrows the longword `b` (here
     reached through a pointer) into the word `a` (the comparison at 32
     bits, ref 4.3.1 p. 4-5; the store of `b`'s low word, in range here);
-  - a `while` loop with an empty body (ref p. 4-213: the condition
+  - a `while` loop with an empty body, tested at its top (ref p. 4-213: the condition
     evaluated until false; the device counter reads 0, 1, 2, ...);
   - `with` over a volatile record reached through a pointer (ref
     3.15.1, p. 4-211);
@@ -19,7 +19,6 @@
   call: BE_L_STMTS_$FOR w:3
   call: BE_L_STMTS_$FOR w:0
   warns: best effort (not byte-identical): a select `if a < b then a := b` that narrows `b` into `a`
-  warns: best effort (not byte-identical): a `while` loop with an empty body
   warns: best effort (not byte-identical): a `with` statement over a volatile record reached at run time
   warns: best effort (not byte-identical): a `for` loop with an empty body
   expect:

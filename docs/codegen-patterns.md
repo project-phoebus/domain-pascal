@@ -10829,6 +10829,14 @@ one with a head at 2 mod 4 and no filler, **?** in between).  Ad-hoc
 scripts besides, not kept, are named as such below; re-check sites with
 `tools/imgdis.sh`.
 
+**A `while` with an empty body** (Verified, implemented; bead
+domain-pascal-bte5): no opening `bra`; the test is the loop's head,
+entered by falling through and branching back to itself, as a `repeat`
+(COLOR5_$IOINIT, SAU8 0x3C38D00 `movea.l (28,A2),A0; move.w (A0),D1;
+btst #8,D1; bne.s 0x3C38D00`; DTTY_$GPU_COMMAND, SAU6 0x7801F69C
+`tst.w (28686,A2); bmi.s 0x7801F69C`; Reported by ../source, /lib/gprlib
+gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
+
 **Loop heads by shape** (`heads`; F filler, A 4-aligned, U 2 mod 4):
 
 | Back branch | Entry | al F/A/U | na F/A/U | ? F/A/U |

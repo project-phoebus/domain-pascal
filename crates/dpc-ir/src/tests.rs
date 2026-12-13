@@ -2555,7 +2555,9 @@ fn unsupported_conditions_and_loops() {
         "comparing with a constant outside the other operand's type is not supported yet"
     ));
     assert!(one("if u > -1 then w := 0;").contains("outside the other operand's type"));
-    assert!(one("while w = 0 do ;").contains("a `while` loop with an empty body"));
+    // An empty `while` is the image's test-at-top loop (gprlib gap 38); an
+    // empty written `repeat` still warns.
+    assert!(one("repeat until w = 0;").contains("an empty `repeat` loop"));
     // With an `else` part (without one the operands are evaluated for
     // nothing, SAU8 PBU2_$ASSOC 0x3C6169E).
     assert!(one("if w = 0 then else w := 1;").contains("an `if` with an empty `then` part"));

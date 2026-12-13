@@ -5764,6 +5764,9 @@ impl Cx<'_> {
                     // The body first, as the code runs it before the
                     // test (first-use numbering in code order, above).
                     let body = self.seq(body)?;
+                    if body.is_empty() {
+                        best_effort(s.span, "an empty `repeat` loop is")?;
+                    }
                     let until =
                         match cond.value {
                             Some(ConstValue::Bool(false)) => None,
@@ -5831,8 +5834,22 @@ impl Cx<'_> {
                     }
                     let body = self.seq(std::slice::from_ref(body))?;
                     if body.is_empty() {
-                        // No such loop has been looked for in the image.
-                        best_effort(s.span, "a `while` loop with an empty body is")?;
+                        // An empty body: the test at the loop's top and a
+                        // branch back to it, no opening `bra`, as `repeat
+                        // until not c` (COLOR5_$IOINIT, SAU8 0x3C38D00
+                        // `movea.l (28,A2),A0; move.w (A0),D1; btst #8,D1;
+                        // bne.s 0x3C38D00`; Reported by ../source:
+                        // /lib/gprlib otter_support rows 137, 509,
+                        // gdm_dn3000_8 row 81; gprlib gap 38, bead
+                        // domain-pascal-bte5).
+                        out.push(Stmt {
+                            kind: StmtKind::Repeat {
+                                body,
+                                until: Some(Cond::Not(Box::new(cond_of(p, cond)?))),
+                            },
+                            span: s.span,
+                        });
+                        continue;
                     }
                     out.push(Stmt {
                         kind: StmtKind::While {

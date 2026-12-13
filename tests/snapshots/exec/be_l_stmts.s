@@ -23,10 +23,8 @@ rts
 BE_L_STMTS_$WHILE:
 link.w %fp,#-4
 clr.w (EXEC_$COUNTER).l
-bra.w 2f
 .balignw 4,0x2048
 1:
-2:
 cmpi.w #5,(EXEC_$COUNTER).l
 blt.s 1b
 move.w (EXEC_$COUNTER).l,(-2,%fp)

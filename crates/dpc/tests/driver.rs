@@ -7043,3 +7043,24 @@ end;
     let load = lines.iter().position(|l| l.starts_with("move.w\t(%a0),%d")).expect(&asm);
     assert!(first_call < load, "{asm}");
 }
+
+/// ../source /lib/gprlib gap 38 (bead domain-pascal-bte5): a `while` with
+/// an empty body tests at its top and branches back there, no opening
+/// `bra` (COLOR5_$IOINIT SAU8 0x3C38D00; DTTY_$GPU_COMMAND SAU6
+/// 0x7801F69C; gdm_dn3000_8 0x2369C).
+#[test]
+fn empty_while_tests_at_top() {
+    let src = "module g38;
+define f;
+type csr_t = [device] packed record busy: boolean; unused: 0..16#7FFF; end;
+  csr_ptr_t = ^csr_t;
+procedure f(in c: csr_ptr_t);
+begin
+  while c^.busy do ;
+end;
+";
+    let (_, asm, err) = compile_default("g38", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("bra"), "{asm}");
+    assert!(!err.contains("empty"), "{err}");
+}
