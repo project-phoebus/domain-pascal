@@ -7295,7 +7295,13 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     // dpc's kernel none either; bead domain-pascal-6756).  Words only: a
     // char against `chr(1)` keeps `cmpi.b #1; scc` (MAP_CASE 0xE53FC8, in
     // an `and` formed as values).
-    let one = |x: &Expr| matches!(x, Expr::Const { value: 1, ty } if ty.width == Width::Word);
+    // Only under a stated 8.x revision: bind's compiler (Pascal 7.x,
+    // 1988) compares, ASC_TO_NUMBER `moveq #1,D0; cmp.w (A1),D0; bhi.s`
+    // (Reported by ../source).
+    let rev8 = p.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
+    let one = |x: &Expr| {
+        rev8 && matches!(x, Expr::Const { value: 1, ty } if ty.width == Width::Word)
+    };
     let to_zero = |x: Expr| match x {
         Expr::Const { ty, .. } => Expr::Const { value: 0, ty },
         x => x,

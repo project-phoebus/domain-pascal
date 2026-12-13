@@ -6430,7 +6430,7 @@ begin
   if progress >= 1 then q;
 end;
 ";
-    let (_, asm, err) = compile_default("g1", src, &[]);
+    let (_, asm, err) = compile_default("g1", src, &["--compiler-revision=8.7.127"]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("tst.w") && !asm.contains("cmpi.w\t#1"), "{asm}");
 }
