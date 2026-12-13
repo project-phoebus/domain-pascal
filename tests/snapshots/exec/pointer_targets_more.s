@@ -32,9 +32,8 @@ link.w %fp,#0
 pea (%a2)
 movea.l (0xc,%fp),%a2
 movea.l (8,%fp),%a0
-move.l (2,%a2),%d0
-add.l (%a0),%d0
-move.l %d0,(2,%a2)
+move.l (%a0),%d0
+add.l %d0,(2,%a2)
 pea (2,%a2)
 jsr (EXEC_$LOG_L).l
 movea.l (-4,%fp),%a2

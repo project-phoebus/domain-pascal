@@ -5,9 +5,7 @@ movem.l %d2/%a2,-(%sp)
 move.w (8,%fp),%d2
 movea.l %a1,%a2
 addq.w #1,(-2,%a2)
-move.w (-4,%a2),%d0
-add.w %d2,%d0
-move.w %d0,(-4,%a2)
+add.w %d2,(-4,%a2)
 tst.w %d2
 ble.s 1f
 subq.l #2,%sp
@@ -25,9 +23,7 @@ link.w %fp,#-4
 movem.l %d2/%a2,-(%sp)
 move.w (8,%fp),%d2
 movea.l %a1,%a2
-move.w (-4,%a2),%d0
-add.w %d2,%d0
-move.w %d0,(-4,%a2)
+add.w %d2,(-4,%a2)
 tst.w %d2
 ble.s 1f
 subq.l #2,%sp

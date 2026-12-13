@@ -116,7 +116,7 @@ rts
 .globl BX_CTL_$NEXTEND
 BX_CTL_$NEXTEND:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 clr.w (%a5)
 movea.l (8,%fp),%a0
@@ -127,10 +127,8 @@ move.w %d0,%d0
 moveq #1,%d1
 .balignw 4,0x2048
 2:
-move.w (%a5),%d2
-add.w %d1,%d2
-move.w %d2,(%a5)
-cmpi.w #0x64,%d2
+add.w %d1,(%a5)
+cmpi.w #0x64,(%a5)
 bgt.w 3f
 3:
 addq.w #1,%d1
@@ -138,7 +136,7 @@ dbf %d0,2b
 1:
 pea (%a5)
 jsr (EXEC_$LOG_W).l
-movem.l (-0xc,%fp),%d2/%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .globl BX_CTL_$EXITEND
@@ -165,7 +163,7 @@ rts
 .globl BX_CTL_$SUM
 BX_CTL_$SUM:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.w (%a5)
@@ -176,15 +174,13 @@ move.w %d1,%d0
 moveq #1,%d1
 .balignw 4,0x2048
 2:
-move.w (%a5),%d2
-add.w %d1,%d2
-move.w %d2,(%a5)
+add.w %d1,(%a5)
 addq.w #1,%d1
 dbf %d0,2b
 1:
 pea (%a5)
 jsr (EXEC_$LOG_W).l
-movem.l (-0xc,%fp),%d2/%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .globl BX_CTL_$FILL

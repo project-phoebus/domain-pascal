@@ -81,9 +81,8 @@ tst.w (%a2)
 ble.s 1f
 tst.w (%a5)
 ble.s 2f
-move.w (%a5),%d0
-add.w (%a2),%d0
-move.w %d0,(%a5)
+move.w (%a2),%d0
+add.w %d0,(%a5)
 2:
 pea (%a2)
 jsr (EXEC_$LOG_W).l

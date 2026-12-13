@@ -6902,3 +6902,29 @@ end;
     assert!(asm.contains("btst\t#6,%d"), "{asm}");
     assert!(!asm.contains(",(%a"), "{asm}");
 }
+
+// `x := x + y` of a plain variable into a field reached through a
+// pointer: `y` loaded, added into memory (LOG_$ADD 0xE1774A `add.w
+// D2,(2,A0)`; bead domain-pascal-g2fy); not for a frame local.
+#[test]
+fn variable_added_into_memory() {
+    let src = "module g16;
+define p;
+type r_t = record a, b: integer end;
+     r_ptr_t = ^r_t;
+var g: integer;
+procedure p(q: r_ptr_t); options(val_param);
+var l: integer;
+begin
+  q^.a := q^.a + g;
+  l := l + g;
+  g := l;
+end;
+";
+    let (_, asm, err) = compile_default("g16", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let into_mem = |l: &str| l.trim_start().starts_with("add.w\t%d") && l.ends_with(",(%a0)");
+    assert!(asm.lines().any(into_mem), "{asm}");
+    // The frame local's sum is formed in a register.
+    assert_eq!(asm.lines().filter(|l| l.trim_start().starts_with("add.w\t%d") && !l.ends_with(",(%a0)") && l.contains(",(")).count(), 0, "{asm}");
+}

@@ -30,9 +30,7 @@ bsr.s WAIT_ACK
 addq.w #4,%sp
 tst.b %d0
 bpl.s 1f
-move.w (4,%a5),%d0
-add.w %d2,%d0
-move.w %d0,(4,%a5)
+add.w %d2,(4,%a5)
 1:
 movem.l (-0xc,%fp),%d2/%a2
 unlk %fp

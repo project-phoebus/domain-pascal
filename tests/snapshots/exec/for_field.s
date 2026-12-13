@@ -9,13 +9,12 @@ moveq #9,%d0
 move.w #1,(%a5)
 .balignw 4,0x2048
 2:
-move.w (2,%a5),%d1
-add.w (%a5),%d1
-move.w %d1,(2,%a5)
+move.w (%a5),%d1
+add.w %d1,(2,%a5)
 addq.w #1,(%a5)
 dbf %d0,2b
 subq.l #2,%sp
-move.w %d1,-(%sp)
+move.w (2,%a5),-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 clr.w (2,%a5)

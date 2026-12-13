@@ -5,10 +5,8 @@ link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
-move.w (%a5),%d1
 move.w (%a0),%d0
-add.w %d0,%d1
-move.w %d1,(%a5)
+add.w %d0,(%a5)
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

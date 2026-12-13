@@ -2,9 +2,8 @@
 LEAF:
 link.w %fp,#-4
 movea.l %a1,%a0
-move.l (-4,%a0),%d0
-add.l (8,%fp),%d0
-move.l %d0,(-4,%a0)
+move.l (8,%fp),%d0
+add.l %d0,(-4,%a0)
 unlk %fp
 rts
 MID:

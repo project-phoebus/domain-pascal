@@ -39,12 +39,12 @@ lea (.Ldata).l,%a5
 bsr.s STEP
 .balignw 4,0x2048
 1:
-movea.l (-4,%a5),%a0
-movea.l (-0x14,%a5),%a1
+movea.l (-0x14,%a5),%a0
 move.w (%a0),%d0
 movea.l (-4,%a5),%a0
-add.w (%a1),%d0
-move.w %d0,(%a0)
+add.w %d0,(%a0)
+movea.l (-4,%a5),%a0
+move.w (%a0),%d0
 movea.l (-0x18,%a5),%a0
 cmp.w (%a0),%d0
 blt.s 1b

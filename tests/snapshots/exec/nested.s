@@ -51,11 +51,9 @@ link.w %fp,#-8
 movem.l %d2/%a2,-(%sp)
 movea.l %a1,%a2
 moveq #1,%d2
-move.w (-2,%a2),%d0
-add.w %d2,%d0
-move.w %d0,(-2,%a2)
+add.w %d2,(-2,%a2)
 subq.l #2,%sp
-move.w %d0,-(%sp)
+move.w (-2,%a2),-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 subq.l #2,%sp
@@ -99,9 +97,7 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 tst.w %d2
 ble.s 1f
-move.w (-2,%a2),%d0
-add.w %d2,%d0
-move.w %d0,(-2,%a2)
+add.w %d2,(-2,%a2)
 subq.l #2,%sp
 move.w %d2,%d0
 subq.w #1,%d0

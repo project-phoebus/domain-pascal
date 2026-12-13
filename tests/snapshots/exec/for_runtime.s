@@ -28,7 +28,7 @@ rts
 .globl FORRT_$SUM
 FORRT_$SUM:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(0x10,%a5)
@@ -40,9 +40,7 @@ move.w %d0,%d0
 clr.w %d1
 .balignw 4,0x2048
 2:
-move.w (%a5),%d2
-add.w %d1,%d2
-move.w %d2,(%a5)
+add.w %d1,(%a5)
 move.w %d1,(8,%a5)
 addq.w #1,%d1
 dbf %d0,2b
@@ -54,7 +52,7 @@ addq.w #4,%sp
 subq.l #2,%sp
 move.w (%a5),-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2/%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .globl FORRT_$BELOW

@@ -14,9 +14,7 @@ move.w %d2,%d1
 move.w %d0,%d2
 .balignw 4,0x2048
 2:
-move.w (%a5),%d0
-add.w %d2,%d0
-move.w %d0,(%a5)
+add.w %d2,(%a5)
 addq.w #1,%d2
 dbf %d1,2b
 1:
@@ -77,7 +75,7 @@ rts
 .globl BF_$ARRAYS
 BF_$ARRAYS:
 link.w %fp,#-4
-movem.l %d2-%d5/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
@@ -107,15 +105,13 @@ move.w %d2,%d0
 .balignw 4,0x2048
 5:
 move.w %d0,%d4
-move.w (%a5),%d5
 add.w %d4,%d4
-add.w (6,%a5,%d4.w),%d5
-move.w %d5,(%a5)
+move.w (6,%a5,%d4.w),%d4
+add.w %d4,(%a5)
 move.w %d0,%d4
-move.l (4,%a5),%d5
 lsl.w #2,%d4
-add.l (0x14,%a5,%d4.w),%d5
-move.l %d5,(4,%a5)
+move.l (0x14,%a5,%d4.w),%d4
+add.l %d4,(4,%a5)
 addq.w #1,%d0
 dbf %d1,5b
 4:
@@ -151,7 +147,7 @@ add.w (0xc,%a5),%d0
 add.w (0xe,%a5),%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
-movem.l (-0x18,%fp),%d2-%d5/%a5
+movem.l (-0x14,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl BF_$PLUS
@@ -170,9 +166,7 @@ move.w %d1,%d0
 move.w %d2,%d1
 .balignw 4,0x2048
 2:
-move.w (%a5),%d2
-add.w %d1,%d2
-move.w %d2,(%a5)
+add.w %d1,(%a5)
 addq.w #1,%d1
 dbf %d0,2b
 1:
@@ -202,9 +196,7 @@ move.w %d3,%d0
 move.w %d1,%d3
 .balignw 4,0x2048
 2:
-move.w (%a5),%d1
-add.w %d3,%d1
-move.w %d1,(%a5)
+add.w %d3,(%a5)
 addq.w #1,%d3
 dbf %d0,2b
 1:
@@ -250,9 +242,7 @@ move.w %d0,%d2
 move.w (0x36,%a5,%d1.w),%d0
 .balignw 4,0x2048
 2:
-move.w (%a5),%d1
-add.w %d0,%d1
-move.w %d1,(%a5)
+add.w %d0,(%a5)
 addq.w #1,%d0
 dbf %d2,2b
 1:

@@ -2,9 +2,8 @@
 BUMP:
 link.w %fp,#-4
 movea.l %a1,%a0
-move.w (-2,%a0),%d0
-add.w (8,%fp),%d0
-move.w %d0,(-2,%a0)
+move.w (8,%fp),%d0
+add.w %d0,(-2,%a0)
 unlk %fp
 rts
 INNER:

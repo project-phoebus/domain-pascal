@@ -91,9 +91,8 @@ subq.l #2,%sp
 move.w (%a2),-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-move.w (0x20,%a5),%d0
-add.w (%a2),%d0
-move.w %d0,(0x20,%a5)
+move.w (%a2),%d0
+add.w %d0,(0x20,%a5)
 movea.l (2,%a2),%a2
 2:
 cmpa.w #0,%a2

@@ -133,11 +133,10 @@ clr.l (%a5)
 moveq #3,%d0
 .balignw 4,0x2048
 2:
-move.l (%a5),%d1
-add.l (4,%a0),%d1
-move.l %d1,(%a5)
+move.l (4,%a0),%d1
+add.l %d1,(%a5)
 movea.l (0xc,%a5),%a1
-move.l %d1,(%a1)
+move.l (%a5),(%a1)
 dbf %d0,2b
 movea.l (-0xc,%fp),%a5
 unlk %fp

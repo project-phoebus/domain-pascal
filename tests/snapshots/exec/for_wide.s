@@ -9,12 +9,10 @@ moveq #4,%d0
 clr.l %d1
 .balignw 4,0x2048
 2:
-move.l (4,%a5),%d2
-add.l %d1,%d2
-move.l %d2,(4,%a5)
+add.l %d1,(4,%a5)
 addq.l #1,%d1
 dbf %d0,2b
-move.l %d2,-(%sp)
+move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 moveq #5,%d2
@@ -105,7 +103,7 @@ rts
 .globl FORWD_$LUPTO
 FORWD_$LUPTO:
 link.w %fp,#-4
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d2
 clr.l (%a5)
@@ -145,9 +143,7 @@ blt.s 7f
 moveq #0x14,%d1
 .balignw 4,0x2048
 8:
-move.l (%a5),%d3
-add.l %d1,%d3
-move.l %d3,(%a5)
+add.l %d1,(%a5)
 addq.l #1,%d1
 dbf %d0,8b
 clr.w %d0
@@ -164,9 +160,7 @@ subi.l #0x14,%d1
 blt.s 10f
 .balignw 4,0x2048
 11:
-move.l (%a5),%d3
-add.l %d0,%d3
-move.l %d3,(%a5)
+add.l %d0,(%a5)
 subq.l #1,%d0
 dbf %d1,11b
 clr.w %d1
@@ -190,7 +184,7 @@ bcc.s 14b
 13:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl FORWD_$UUPTO
@@ -233,9 +227,7 @@ subq.l #1,%d1
 bcs.s 7f
 .balignw 4,0x2048
 8:
-move.l (%a5),%d2
-add.l %d0,%d2
-move.l %d2,(%a5)
+add.l %d0,(%a5)
 subq.l #1,%d0
 dbf %d1,8b
 clr.w %d1
@@ -535,7 +527,7 @@ rts
 .globl FORWD_$NEXT
 FORWD_$NEXT:
 link.w %fp,#-8
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 clr.l (%a5)
 moveq #3,%d0
@@ -544,9 +536,7 @@ moveq #1,%d1
 2:
 cmpi.l #3,%d1
 beq.s 3f
-move.l (%a5),%d2
-add.l %d1,%d2
-move.l %d2,(%a5)
+add.l %d1,(%a5)
 3:
 addq.l #1,%d1
 dbf %d0,2b
@@ -571,7 +561,7 @@ move.w (0x14,%a5),%d0
 addq.w #3,%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0x10,%fp),%d2/%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl FORWD_$BELOW

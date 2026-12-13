@@ -22212,6 +22212,43 @@ impl Selector {
         let Expr::Load { addr: a, .. } = &**lhs else {
             return Ok(false);
         };
+        // `x := x + y`, `x := x - y` of a plain variable `y`: `y` loaded
+        // and added into `x` in memory, `move.w (2,A2),D0; add.w D0,(A0)`
+        // (LOG_$ADD 0xE1774A `add.w D2,(2,A0)`; survey of the kernel's
+        // changed routines: 37 of 38 on SAU2 have the image's count of
+        // register adds and subtracts to memory, all on SAU3..9; Reported
+        // by ../source: /lib/gprlib gsr_edged_triangle fill_interior
+        // 0x35CA6 `move.w (-44,A2),D0; add.w D0,(-42,A2)`; bead domain-pascal-g2fy).  Not
+        // a local of the routine's own frame, whose sum the image forms
+        // in a register (MST_$INVALIDATE 0xE441CA, VTOC_$GET_UID
+        // 0xE391F2, TIME_$ADJUST_TIME_OF_DAY 0xE168DE, AST_$ALLOCATE_PAGES
+        // 0xE00D46), nor an element or a volatile object.
+        if let Expr::Load { addr: b, ty: bt } = &**rhs {
+            if a == addr
+                && lhs.ty() == *ty
+                && *bt == *ty
+                && b != addr
+                && matches!(op, BinOp::Add | BinOp::Sub)
+                && !ty.pointer
+                && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. } | Addr::Frame(_))
+                && !matches!(b, Addr::Volatile { .. })
+            {
+                // A value held in a data register is added from it (LOG_$ADD
+                // 0xE1774A `add.w D2,(2,A0)`).
+                let d = match self.eval(rhs)? {
+                    Val::Reg(Reg::D(r)) => r,
+                    v => self.in_tmp(v, ty.width)?,
+                };
+                let dst = self.ea_of(addr)?;
+                self.out.push(Insn::AluToMem {
+                    op: if *op == BinOp::Add { AluOp::Add } else { AluOp::Sub },
+                    size: size_of(ty.width),
+                    src: d,
+                    dst,
+                });
+                return Ok(true);
+            }
+        }
         let Expr::Const { value: c, .. } = &**rhs else {
             return Ok(false);
         };

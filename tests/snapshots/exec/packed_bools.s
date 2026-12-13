@@ -102,9 +102,7 @@ and.b %d2,%d3
 sub.b %d3,%d4
 btst %d4,(%a0)
 beq.s 7f
-move.w (0xc,%a5),%d2
-add.w %d1,%d2
-move.w %d2,(0xc,%a5)
+add.w %d1,(0xc,%a5)
 7:
 addq.w #1,%d1
 dbf %d0,5b
@@ -166,9 +164,7 @@ and.b %d2,%d3
 sub.b %d3,%d4
 btst %d4,(%a0)
 bne.s 7f
-move.w (0xc,%a5),%d2
-add.w %d1,%d2
-move.w %d2,(0xc,%a5)
+add.w %d1,(0xc,%a5)
 7:
 addq.w #1,%d1
 dbf %d0,5b

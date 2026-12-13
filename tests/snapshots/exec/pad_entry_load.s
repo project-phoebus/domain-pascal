@@ -43,12 +43,10 @@ subq.l #2,%sp
 movea.l (0xc,%fp),%a3
 move.w #2,-(%sp)
 jsr (EXEC_$MARK).l
-move.w (%a3),%d0
-add.w (%a2),%d0
-move.w %d0,(%a3)
 move.w (%a2),%d0
-add.w (%a3),%d0
-move.w %d0,(%a2)
+add.w %d0,(%a3)
+move.w (%a3),%d0
+add.w %d0,(%a2)
 movem.l (-8,%fp),%a2-%a3
 unlk %fp
 rts

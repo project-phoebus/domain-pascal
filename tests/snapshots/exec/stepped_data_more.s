@@ -269,12 +269,11 @@ moveq #3,%d0
 lea (6,%a5),%a1
 .balignw 4,0x2048
 5:
-move.w (0x58,%a0),%d1
-add.w (0x1c,%a1),%d1
-move.w %d1,(0x58,%a0)
+move.w (0x1c,%a1),%d1
+add.w %d1,(0x58,%a0)
 addq.l #6,%a1
 dbf %d0,5b
-move.w %d1,(0x56,%a0)
+move.w (0x58,%a0),(0x56,%a0)
 jsr (EXEC_$CLOBBER).l
 addq.l #6,%a2
 dbf %d2,2b
@@ -459,7 +458,7 @@ rts
 .globl SDM_$INNERWITH
 SDM_$INNERWITH:
 link.w %fp,#-0x10
-movem.l %d2-%d4/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
 moveq #3,%d1
@@ -471,9 +470,7 @@ moveq #1,%d3
 .balignw 4,0x2048
 5:
 movea.l %a0,%a1
-move.w (0x1e,%a1),%d4
-add.w %d3,%d4
-move.w %d4,(0x1e,%a1)
+add.w %d3,(0x1e,%a1)
 addq.w #1,%d3
 dbf %d2,5b
 move.w (0x1a,%a0),%d2
@@ -485,7 +482,7 @@ addq.l #6,%a0
 add.l %d0,%d2
 move.l %d2,%d0
 dbf %d1,2b
-movem.l (-0x20,%fp),%d2-%d4/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SDM_$MIXED

@@ -24,10 +24,8 @@ movea.l %d0,%a2
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-move.l (4,%a2),%d0
-add.l %d2,%d0
-move.l %d0,(4,%a2)
-move.l %d0,-(%sp)
+add.l %d2,(4,%a2)
+move.l (4,%a2),-(%sp)
 jsr (EXEC_$LOGV_L).l
 1:
 movem.l (-0xc,%fp),%d2/%a2
@@ -78,10 +76,8 @@ add.l %d2,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-move.l (4,%a2),%d0
-add.l %d2,%d0
-move.l %d0,(4,%a2)
-move.l %d0,-(%sp)
+add.l %d2,(4,%a2)
+move.l (4,%a2),-(%sp)
 jsr (EXEC_$LOGV_L).l
 movem.l (-0x10,%fp),%d2/%a2/%a5
 unlk %fp
@@ -106,9 +102,7 @@ addq.w #4,%sp
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-move.l (4,%a2),%d0
-add.l %d2,%d0
-move.l %d0,(4,%a2)
+add.l %d2,(4,%a2)
 pea (%a2)
 bsr.w SHOW
 1:

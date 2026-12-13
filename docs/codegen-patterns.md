@@ -12310,6 +12310,19 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   by an earlier statement (NETWORK_ 0xE11880, the element's `lea` made
   before an `if`; MMAP_ 0xE0C596, 0xE0C742; AST_ 0xE025B0, 0xE02800;
   PCHIST_$COUNT 0xE1A1DC; below).
+- **`x := x + y`, `x := x - y` of a plain variable `y` (Verified by
+  survey; implemented, bead domain-pascal-g2fy):** `y` loaded (or used
+  from the data register holding it) and added into `x` in memory:
+  LOG_$ADD 0xE1774A `add.w D2,(2,A0)`; ../source /lib/gprlib
+  gsr_edged_triangle 0x35CA6 `move.w (-44,A2),D0; add.w D0,(-42,A2)`.
+  Not when `x` is a local of the routine's own frame: the image forms
+  that sum in a register (MST_$INVALIDATE 0xE441CA, VTOC_$GET_UID
+  0xE391F2, TIME_$ADJUST_TIME_OF_DAY 0xE168DE, AST_$ALLOCATE_PAGES
+  0xE00D46, REM_FILE_$SEND_REQUEST 0xE60FD8).  Survey (tmp tool, each
+  routine dpc changes against the image's count of register adds and
+  subtracts to memory): SAU2 37 of 38 routines agree (not
+  DIR_$DIR_READU_VIA_DO_OP 0xE4E1FE), every routine with an address on
+  SAU3..9.  Elements and volatile objects keep the load, add and store.
 - **Array elements, `x[i] := x[i] ± 1` (survey Verified at the sites;
   what decides the form not known, bead domain-pascal-1bme; implemented
   for a narrow gate, bead domain-pascal-9pkq).**  Survey `tools/

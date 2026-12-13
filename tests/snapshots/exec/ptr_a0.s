@@ -110,8 +110,9 @@ pea (8,%fp)
 jsr (PARK_INT_$GETD).l
 moveq #1,%d0
 move.l %d0,(%a2)
-add.l (%a0),%d0
-move.l %d0,(%a2)
+move.l (%a0),%d0
+add.l %d0,(%a2)
+move.l (%a2),%d0
 add.l (4,%a0),%d0
 move.l %d0,(%a0)
 movea.l (-8,%fp),%a2
@@ -368,7 +369,7 @@ rts
 .globl PTR_A0_$WHILEQ
 PTR_A0_$WHILEQ:
 link.w %fp,#-8
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 move.l (0xc,%fp),-(%sp)
 pea (8,%fp)
@@ -379,15 +380,14 @@ bra.s 2f
 .balignw 4,0x2048
 1:
 move.w %d0,%d1
-move.l (%a0),%d2
 lsl.w #2,%d1
-add.l (0x40,%a5,%d1.w),%d2
-move.l %d2,(%a0)
+move.l (0x40,%a5,%d1.w),%d1
+add.l %d1,(%a0)
 addq.w #1,%d0
 2:
 cmpi.w #4,%d0
 ble.s 1b
-movem.l (-0x10,%fp),%d2/%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl PTR_A0_$GLOBCOPY

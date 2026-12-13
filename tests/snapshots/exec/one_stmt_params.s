@@ -47,9 +47,8 @@ move.w %d0,(0x202,%a5)
 subq.l #2,%sp
 move.w #1,-(%sp)
 jsr (EXEC_$MARK).l
-move.w (0x202,%a5),%d0
-add.w %d2,%d0
-bra.w 1f
+add.w %d2,(0x202,%a5)
+bra.s 2f
 1:
 move.w %d0,(0x202,%a5)
 2:
@@ -134,11 +133,9 @@ move.w (8,%fp),%d2
 bra.s 2f
 .balignw 4,0x2048
 1:
-move.w (0x202,%a5),%d0
-add.w %d2,%d0
-move.w %d0,(0x202,%a5)
+add.w %d2,(0x202,%a5)
 subq.l #2,%sp
-move.w %d0,-(%sp)
+move.w (0x202,%a5),-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 2:
@@ -155,11 +152,9 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 .balignw 4,0x2048
 1:
-move.w (0x202,%a5),%d0
-sub.w %d2,%d0
-move.w %d0,(0x202,%a5)
+sub.w %d2,(0x202,%a5)
 subq.l #2,%sp
-move.w %d0,-(%sp)
+move.w (0x202,%a5),-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 tst.w (0x202,%a5)
