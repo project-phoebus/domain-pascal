@@ -6723,3 +6723,23 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(!asm.contains("lea\t(%a"), "{asm}");
 }
+
+// A body whose heading types an ordinal parameter differently from the
+// earlier `extern` heading, at the same size and mode, sees its own type:
+// a `0..127` parameter compared unsigned (../source /lib/streams pad
+// stubs; bead domain-pascal-q17e).
+#[test]
+fn body_heading_types_override_an_extern_heading() {
+    let src = "module g107;
+define p;
+type id_t = 0..127;
+procedure p(in sid: integer; out r: integer); extern;
+procedure p(in sid: id_t; out r: integer);
+begin
+  if sid > 127 then r := 1 else r := 0;
+end;
+";
+    let (_, asm, err) = compile_default("g107", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("bls") || asm.contains("bhi"), "{asm}");
+}

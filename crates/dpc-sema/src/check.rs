@@ -3427,6 +3427,38 @@ impl<'t> Checker<'t> {
                     r.name.span,
                     "parameter list differs from the earlier declaration",
                 );
+            } else {
+                // An ordinal parameter the body's heading types differently
+                // from the earlier `extern` heading, at the same size and
+                // mode: the body sees the body's type, the convention is
+                // unchanged (Reported by ../source: /lib/streams pad stubs
+                // define `in sid: ios_$id_t` (0..127) against
+                // /sys/ins/pad.ins.pas's `stream_$id_t`, and compare it
+                // unsigned, `bls`; bead domain-pascal-q17e).
+                let mut k = 0;
+                for p in params {
+                    match p {
+                        ast::Param::Data { mode, names, univ, ty, .. } => {
+                            let t = self.param_type(ty);
+                            for _ in names {
+                                let old = &self.routines[id.0 as usize].params[k];
+                                let (oty, var) = (old.ty, old.var);
+                                if old.mode == *mode
+                                    && old.univ == *univ
+                                    && t != oty
+                                    && self.types.ordinal_range(t).is_some()
+                                    && self.types.ordinal_range(oty).is_some()
+                                    && self.types.size(t) == self.types.size(oty)
+                                {
+                                    self.routines[id.0 as usize].params[k].ty = t;
+                                    self.vars[var.0 as usize].ty = t;
+                                }
+                                k += 1;
+                            }
+                        }
+                        ast::Param::Routine { .. } => k += 1,
+                    }
+                }
             }
         }
         let rt = &mut self.routines[id.0 as usize];
