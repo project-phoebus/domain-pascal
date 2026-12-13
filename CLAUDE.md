@@ -490,10 +490,12 @@ typing and the golden tests.
     reasons are Markdown: lists for several points, `code` for names,
     paths, commands and hashes, fenced blocks for disassembly.
   - **No bd daemon** (owner, 2026-12-13; `.beads/config.yaml`): bd runs in
-    direct mode.  Before `git add .beads/issues.jsonl`, run `bd sync
-    --flush-only` (direct-mode auto-flushes drop comments from the
-    file; never repair it with `bd export -o`), then check that its
-    comment count matches the database's.
+    direct mode.  Run `bd sync --flush-only` after every batch of bd
+    changes, not only before `git add .beads/issues.jsonl`: each
+    direct-mode create/update/close rewrites the file without comments,
+    and the owner watches the working tree live.  Never repair it with
+    `bd export -o`; check the comment count matches the database's
+    before committing.
 - **Commits.**  Commit locally only.  **Never `git push`.**  Commit only
   when asked or at the end of a work unit, per the owner's instructions,
   and finish with a clean `git status`.
