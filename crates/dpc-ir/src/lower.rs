@@ -7257,6 +7257,26 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     } else {
         (l, r)
     };
+    // An equality of two values each only retyped at its own width (`ord`
+    // of an enumeration, ref 4-136): the values compared as they are, the
+    // bits being the same (Reported by ../source: /lib/streams
+    // stream_$redefine row 240 0x12916 `moveq #48,D1; and.b (9,A3),D1;
+    // lsr.w #4,D1; cmp.w D0,D1`, a packed enumerated field against a
+    // variable; bead domain-pascal-zy50).
+    let strip = |x: Expr| match x {
+        Expr::Convert { value, ty, in_place: false } if value.ty().width == ty.width => *value,
+        x => x,
+    };
+    let (l, r) = if matches!(rel, Rel::Eq | Rel::Ne)
+        && matches!(&l, Expr::Convert { value, ty, in_place: false } if value.ty().width == ty.width)
+        && matches!(&r, Expr::Convert { value, ty, in_place: false } if value.ty().width == ty.width)
+    {
+        let (l, r) = (strip(l), strip(r));
+        let t = l.ty();
+        (l, reinterpret(r, t))
+    } else {
+        (l, r)
+    };
     let (l, r) = if matches!(rel, Rel::Eq | Rel::Ne) {
         word_masked(l, r)
     } else {

@@ -742,6 +742,18 @@ impl<'t> Checker<'t> {
     /// for 4 to 7, 2 for 2 or 3, 3 for one byte.
     fn size_class(&self, ty: TypeId, frame: bool) -> u8 {
         let i = self.types.get(ty);
+        // An unpacked record whose fields end at 3 bytes, padded to 4, goes
+        // with the 2..3 class (Reported by ../source: /lib/streams
+        // pad_$open_existing_pad's `record code, op, id: char end` at
+        // -328, below the 4-byte st2 at -324, 0x22836 `move.b
+        // #29,(-328,A6)`; one site; bead domain-pascal-fccc).
+        let extent3 = i.size == 4
+            && matches!(self.types.kind(ty), TypeKind::Record(r)
+                if !r.packed && r.variant.is_none()
+                    && r.fields.iter().map(|f| f.offset + self.types.size(f.ty)).max() == Some(3));
+        if extent3 {
+            return 2;
+        }
         match i.size {
             // In a frame, an array of word elements of exactly 8 bytes
             // goes with the 4..7 class (Reported by ../source: /com/help

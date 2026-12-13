@@ -6558,3 +6558,51 @@ end;
     let (_, asm, err) = compile_default("g81", src, &[]);
     asm.unwrap_or_else(|| panic!("{err}"));
 }
+
+// `ord` of a packed enumerated field compared for equality with `ord` of
+// an enumerated variable: the two words compared as they are (../source
+// /lib/streams stream_$redefine 0x12916; bead domain-pascal-zy50).
+#[test]
+fn ord_of_enums_compared_for_equality() {
+    let src = "module g87;
+define p;
+type
+  e_t = (e0, e1, e2, e3);
+  r_t = packed record
+    x: 0..15;
+    k: e_t;
+    y: 0..1023;
+  end;
+function p(in r: r_t; in k: e_t): boolean;
+begin
+  p := ord(r.k) <> ord(k);
+end;
+";
+    let (_, asm, err) = compile_default("g87", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("cmp.w"), "{asm}");
+}
+
+// `--size-class-layout`: an unpacked record of three chars (padded to 4)
+// goes with the 2..3-byte locals, below the 4-byte ones (../source
+// /lib/streams pad_$open_existing_pad 0x22836; bead domain-pascal-fccc).
+#[test]
+fn three_byte_record_in_the_word_class() {
+    let src = "module g89;
+define p;
+procedure q(in a: univ_ptr; in b: univ_ptr; out c: integer32); extern;
+procedure p;
+var
+  l: integer32;
+  r: record a, b, c: char; end;
+  w: integer;
+begin
+  w := 1;
+  r.a := 'x';
+  q(addr(r), addr(w), l);
+end;
+";
+    let (_, asm, err) = compile_default("g89", src, &["--size-class-layout"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.b\t#0x78,(-0xa,%fp)"), "{asm}");
+}
