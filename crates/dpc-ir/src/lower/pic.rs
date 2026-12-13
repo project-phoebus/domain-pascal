@@ -322,6 +322,16 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
         // The value's cells before the target's (Reported by ../source:
         // db run 4, mst_assign_N takes my_mste's cell, the source, before
         // uid's, the destination).
+        // A whole variable as the value: the target's cells first
+        // (Reported by ../source: /lib/streams create_transcript row 78
+        // 'pad_mgr_$old_type := unstruct_$uid', case_hm_$rock2_manager
+        // row 313 'case_hm_$impure_data2.vforked := pm_$vforked'); a
+        // field or element as the value, the value's first (pmlib
+        // PM_$LIB_INIT row 344, db mst_assign_6); bead domain-pascal-u5vy.
+        StmtKind::Assign { target, value } if matches!(value.kind, ExprKind::Var { .. }) => {
+            expr(w, target);
+            expr(w, value);
+        }
         StmtKind::Assign { target, value } => {
             expr(w, value);
             expr(w, target);

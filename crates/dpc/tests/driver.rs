@@ -6484,3 +6484,25 @@ end;
     assert!(asm.contains(".Ldata+0\t| cell"), "{asm}");
     assert!(asm.contains("(%a0)+,(%a1)") || asm.contains("(8,%a0)"), "{asm}");
 }
+
+// Under `--pic`, an assignment whose value is a whole variable allocates
+// the target's cell first (nearest A5), so the value's sits below it
+// (../source /lib/streams create_transcript row 78, case_hm_$rock2_manager
+// row 313; bead domain-pascal-u5vy).
+#[test]
+fn pic_whole_variable_value_takes_its_cell_after_the_target() {
+    let src = "module g47;
+define p;
+var (s) a: integer32;
+var c: extern integer32;
+procedure p;
+begin
+  a := c;
+end;
+";
+    let (_, asm, err) = compile_default("g47", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let c = asm.find(".long\tC\t| cell").expect("C's cell");
+    let s = asm.find(".long\tS\t| cell").expect("S's cell");
+    assert!(c < s, "{asm}");
+}
