@@ -6743,3 +6743,21 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("bls") || asm.contains("bhi"), "{asm}");
 }
+
+// `ord` of an enumerated value ordered against a constant: unsigned,
+// `bhi` (../source /lib/streams sio_set_modem_control 0x2E9BC `cmpi.w
+// #31,D0; bhi`; bead domain-pascal-osr5).
+#[test]
+fn ord_of_an_enum_against_a_constant_is_unsigned() {
+    let src = "module g110;
+define p;
+type c_t = (c0, c1, c2);
+procedure p(in c: c_t; out r: integer);
+begin
+  if ord(c) > 31 then r := 1 else r := 0;
+end;
+";
+    let (_, asm, err) = compile_default("g110", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("bls") || asm.contains("bhi"), "{asm}");
+}

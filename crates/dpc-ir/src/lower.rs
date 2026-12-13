@@ -7237,13 +7237,18 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     // RIP_$TABLE `cmpi.w #7; bhi`, ROUTE_$PROCESS `cmpi.w #16; bcs`,
     // XNS_IDP_$OS_DEMUX `cmpi.w #15; bcs`, every branch after the 23
     // compares this changes in SAU2 unsigned or an equality.
+    // `ord` of an enumerated value too, a word that is never negative
+    // (Reported by ../source: /lib/streams sio_mgr sio_set_modem_control
+    // 0x2E9BC `cmpi.w #31; bhi`, sio_set_flag row 1862; bead
+    // domain-pascal-osr5).
     let nonneg16 = |x: &SExpr| match p.types.kind(x.ty) {
         TypeKind::Subrange { base, lo, .. } => {
             matches!(p.types.kind(*base), TypeKind::Integer16)
                 && *lo >= 0
                 && matches!(p.types.size(x.ty), 1 | 2)
         }
-        _ => false,
+        _ => matches!(&x.kind, ExprKind::Builtin { builtin: Builtin::Ord, args }
+            if args.len() == 1 && matches!(p.types.kind(p.types.canon(args[0].ty)), TypeKind::Enum { .. })),
     };
     let nonneg_const = |x: &SExpr| matches!(&x.value, Some(ConstValue::Int(v)) if *v >= 0);
     let (l, r) = if !matches!(rel, Rel::Eq | Rel::Ne)
@@ -7253,7 +7258,17 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
             || (nonneg16(rhs) && nonneg_const(lhs)))
     {
         let u = Scalar::integer(Width::Word, Sign::Unsigned);
-        (reinterpret(l, u), reinterpret(r, u))
+        // `ord` of an enumerated value keeps its conversion, now to the
+        // unsigned word: the value loaded into a data register, as the
+        // signed one was (sio_set_modem_control 0x2E9BA `move.w (A3),D0;
+        // cmpi.w #31,D0; bhi.s; cmp.w (472,A5),D0`).
+        let re = |x: Expr| match x {
+            Expr::Convert { value, ty, in_place: false } if ty.width == Width::Word && value.ty().width == Width::Word => {
+                Expr::Convert { value, ty: u, in_place: false }
+            }
+            x => reinterpret(x, u),
+        };
+        (re(l), re(r))
     } else {
         (l, r)
     };
