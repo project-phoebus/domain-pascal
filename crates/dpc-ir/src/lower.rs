@@ -11422,7 +11422,13 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
     if let Some((addr, field)) = bit_field(p, e)? {
         check_device_access(p, e, true)?;
         let ty = bit_field_type(p, e)?;
-        let field = word_sign_field(p, e, &addr, field, ty);
+        let (addr, field) = match device_word_field(p, e, &addr, field, ty) {
+            Some(x) => x,
+            None => {
+                let f = word_sign_field(p, e, &addr, field, ty);
+                (addr, f)
+            }
+        };
         let bits = Expr::Bits { addr, field, ty };
         if p.types.ordinal_range(e.ty).is_some_and(|(lo, _)| lo < 0) {
             // Best effort (not byte-identical; bead domain-pascal-eoc6): a
@@ -13069,6 +13075,61 @@ fn bit_field(p: &Program, e: &SExpr) -> Res<Option<(Addr, BitField)>> {
             width: b.width,
         },
     )))
+}
+
+/// A boolean field of a device record, read through the word that holds
+/// it (ref 3.15.3; bead domain-pascal-9bxu): one in the high byte, `move.w
+/// (A0),D1; btst #8,D1` (sau8 COLOR5_$IOINIT 0x3C38D00, ../source
+/// color5/ioinit.pas:118 `while info^.regs^.board.flag_8 do ;`; /lib/gprlib
+/// gdm_dn3000_8 rows 81/123; sau7 COLOR5_$REL_DISP 0x3C484086 `move.w
+/// (1026,A2),D0; btst #13,D0`, MONO_$LIGHTS 0x3C48DA54), and one in the low
+/// byte, its word at the byte before (sau7 PARITY_$CHK 0x3C40C91E `move.w
+/// (16,A2),D0; btst #6,D0`).  Not when the record may lie at an odd address.
+fn device_word_field(
+    p: &Program,
+    e: &SExpr,
+    addr: &Addr,
+    field: BitField,
+    ty: Scalar,
+) -> Option<(Addr, BitField)> {
+    let ExprKind::Field {
+        base,
+        bits: Some(b),
+        ..
+    } = &e.kind
+    else {
+        return None;
+    };
+    if ty != Scalar::BOOLEAN
+        || field.width != 1
+        || field.unit != Width::Byte
+        || !matches!(addr, Addr::Volatile { access, .. } if access.device)
+        || (byte_aligned(p, base) && even(p, base) != Some(true))
+    {
+        return None;
+    }
+    let byte = b.bit / 8;
+    if byte % 2 == 0 {
+        (p.types.size(base.ty) >= byte + 2).then(|| {
+            (
+                addr.clone(),
+                BitField {
+                    unit: Width::Word,
+                    shift: field.shift + 8,
+                    width: 1,
+                },
+            )
+        })
+    } else {
+        Some((
+            addr.clone().offset_by(-1),
+            BitField {
+                unit: Width::Word,
+                shift: field.shift,
+                width: 1,
+            },
+        ))
+    }
 }
 
 /// The field a boolean bit field `e` ([`bit_field`]) is *read* through: a

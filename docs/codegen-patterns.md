@@ -7414,6 +7414,19 @@ set: 0xE1C6BE `bclr #0,(0x75,A2)`; TTY's flags); the forms coincide for
 a constant member (5.1, "Set operators": `dpc` gives `s := s + [c]` the
 same `bset #c mod 8` on the member's byte).
 
+- **Boolean field of a device record, test (Verified; implemented,
+  bead domain-pascal-9bxu):** read through the word that holds it and
+  tested in a register, high byte and low: sau8 COLOR5_$IOINIT
+  0x3C38D00 `movea.l (28,A2),A0; move.w (A0),D1; btst #8,D1; bne`
+  (../source color5/ioinit.pas:118 `while info^.regs^.board.flag_8 do
+  ;`, a `[device]` record's packed board word); sau7 COLOR5_$REL_DISP
+  0x3C484086 `move.w (1026,A2),D0; btst #13,D0`, MONO_$REL_DISP
+  0x3C4843C6, MONO_$LIGHTS 0x3C48DA54, COLOR5_$BLINK_CURSOR
+  0x3C48C71C; low byte, the word at the byte before: PARITY_$CHK
+  0x3C40C91E `move.w (16,A2),D0; btst #6,D0`, ct 0x3C48560A..0x3C486186
+  (`move.w (A0),D1; btst #6,D1`; no memory `btst` in ct's 0xA7C bytes).
+  Also ../source /lib/gprlib gdm_dn3000_8 rows 81/123.  SAU9 MEM_$INIT
+  reads its MMU_CCR bit with `bfextu` (68020), which neither form gives.
 - **Boolean field, test:** `btst #k,M` and `beq`/`bne` (0xE0088A); bit 7
   as the sign, `tst.b M` and `bpl`/`bmi` (no `btst #7` on memory in
   compiled code: k = 0..6 only, 422 sites).

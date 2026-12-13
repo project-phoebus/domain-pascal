@@ -6866,3 +6866,39 @@ end;
     let (_, asm, err) = compile_default("g1u", used, &[]);
     assert!(asm.is_none() && err.contains("larger than its own storage"), "{err}");
 }
+
+// A boolean field of a device record is read through its word, in the
+// high byte (sau8 COLOR5_$IOINIT 0x3C38D00 `move.w (A0),D1; btst #8,D1`)
+// and the low (sau7 PARITY_$CHK 0x3C40C91E `move.w (16,A2),D0; btst
+// #6,D0`); bead domain-pascal-9bxu.
+#[test]
+fn device_record_booleans_read_through_the_word() {
+    let src = "module g14;
+define p, q;
+type
+  board_t = packed record
+    unused_15_9: 0..127;
+    flag_8: boolean;
+    unused_7: boolean;
+    flag_6: boolean;
+    id: 0..63;
+  end;
+  regs_t = [device] record
+    board: board_t;
+  end;
+  regs_ptr_t = ^regs_t;
+procedure p(r: regs_ptr_t); options(val_param);
+begin
+  while r^.board.flag_8 do ;
+end;
+function q(r: regs_ptr_t): boolean; options(val_param);
+begin
+  q := r^.board.flag_6;
+end;
+";
+    let (_, asm, err) = compile_default("g14", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("btst\t#8,%d"), "{asm}");
+    assert!(asm.contains("btst\t#6,%d"), "{asm}");
+    assert!(!asm.contains(",(%a"), "{asm}");
+}
