@@ -731,6 +731,16 @@ impl<'t> Checker<'t> {
         } else {
             align
         };
+        // A one-byte variable of an overlay section (`var (name)`): on a
+        // byte boundary, as ref 3.5.3 p. 3-11 has freestanding booleans
+        // (Reported by ../source: /lib/gprlib otter_lib's `initialized`
+        // and `mapped` at +0x10 and +0x11, `tst.b (16,A0)` 0x64D14,
+        // `clr.b (17,A0)` 0x64DEC; bead domain-pascal-qbsb; the
+        // kernel's one-to-a-word rule, [`STATIC_MIN_ALIGN`], is for its
+        // modules' own data).
+        if !classes && i.size == 1 {
+            return 1;
+        }
         if !self.size_class_layout || !classes {
             align
         } else if self.size_class(ty, false) == 0 {

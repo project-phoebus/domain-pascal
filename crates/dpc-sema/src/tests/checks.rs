@@ -757,6 +757,26 @@ fn static_byte_variables_word_aligned() {
     assert_eq!(p.data_sections, vec![(".data".to_string(), 31)]);
 }
 
+/// A one-byte variable of an overlay section is on a byte boundary (ref
+/// 3.5.3 p. 3-11; Reported by ../source: /lib/gprlib otter_lib's
+/// `initialized`, `mapped` at +0x10, +0x11; bead domain-pascal-qbsb).
+#[test]
+fn overlay_byte_variables_byte_aligned() {
+    let p = module(
+        "var (s1)
+           a: univ_ptr;
+           b1: boolean;
+           b2: boolean;
+           w: integer;
+         procedure p; begin b1 := true end;",
+    );
+    let off = |n: &str| match var(&p, n).storage {
+        Storage::Static { offset, .. } => offset,
+        ref s => panic!("{n}: {s:?}"),
+    };
+    assert_eq!((off("a"), off("b1"), off("b2"), off("w")), (0, 4, 5, 6));
+}
+
 #[test]
 fn define_part_methods() {
     // Method 2 (ref 7.2.2 p. 7-4): extern, then define with a value.

@@ -14397,10 +14397,18 @@ A5 offsets aside):
   interleaving `define` and `var` parts (not re-checked here).
 - **Byte-sized module variables (Verified by survey; implemented; bead
   domain-pascal-yvko).**  Every static object (unit-level, `define`, a
-  routine's `static`) starts at an even offset of its block: a `char` or
+  routine's `static`) of a unit's own data section starts at an even
+  offset of its block (an overlay section's, `var (name)`, does not:
+  below): a `char` or
   `boolean` variable takes the high byte of a word of its own, and two
   are never packed into one word, as in a frame (section 2, "Frame
-  layout: alignment").  The reference does not say how variables are
+  layout: alignment").  **Overlay sections (Reported by ../source; implemented, bead
+  domain-pascal-qbsb):** a one-byte variable of a `var (name)` section is on a byte
+  boundary, as 3.5.3 has freestanding booleans: /lib/gprlib otter_lib's
+  `initialized` and `mapped` at +0x10 and +0x11 (`tst.b (16,A0)`
+  0x64D14, `clr.b (17,A0)` 0x64DEC).  The kernel has no overlay byte
+  variable dpc places (no kernel module changes).
+  The reference does not say how variables are
   padded in a section: 3.14 p. 3-52 "Domain Pascal allocates variables
   defined in a var declaration part sequentially within the specified
   section"; 3.5.3 p. 3-11 ("stores freestanding Boolean objects on byte
