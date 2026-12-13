@@ -496,6 +496,13 @@ typing and the golden tests.
     and the owner watches the working tree live.  Never repair it with
     `bd export -o`; check the comment count matches the database's
     before committing.
+  - **Actor** (owner, 2026-12-13): pass `--actor` on every bd command
+    that writes (create, update, close, comments add, dep, label), e.g.
+    `bd --actor domain-pascal-lead comments add <id> "..."`.  The lead is
+    `domain-pascal-lead`; a worker or subagent is `domain-pascal-<short
+    name>`, the same for its whole task, written into its brief.  Use the
+    flag, not an environment variable, and set no `actor:` default in
+    `.beads/config.yaml`: `toshok` stays the owner's own edits.
 - **Commits.**  Commit locally only.  **Never `git push`.**  Commit only
   when asked or at the end of a work unit, per the owner's instructions,
   and finish with a clean `git status`.
