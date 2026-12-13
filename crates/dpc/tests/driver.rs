@@ -6949,3 +6949,31 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(!asm.lines().any(|l| l.trim_start().starts_with("add.l\t%d") && l.ends_with(",(%a0)")), "{asm}");
 }
+
+// --pic: a routine whose only A5 use is a forward `bsr` to an exported
+// routine of the unit (which is passed A5 in A0 whatever it does) sets
+// its own A5 first (gdm_$$plane_txt_aa_i2 0x33E18 `movem.l A2/A5,-(SP);
+// movea.l A0,A5`; bead domain-pascal-5703).
+#[test]
+fn pic_forward_call_caller_sets_a5() {
+    let src = "module g28;
+define outer, inner;
+function inner(out st: integer32): integer32; extern;
+function outer(out st: integer32): integer32;
+begin
+  st := 0;
+  outer := inner(st);
+end;
+function inner(out st: integer32): integer32;
+begin
+  st := 0;
+  inner := 0;
+end;
+";
+    let (_, asm, err) = compile_default("pic_fwd_a5", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let f = &asm[asm.find("\nOUTER:").expect("OUTER")..];
+    let f = &f[..f.find("rts").expect("rts")];
+    assert!(f.contains("movea.l\t%a0,%a5"), "{f}");
+    assert!(f.contains("movea.l\t%a5,%a0\n\tbsr.s\tINNER"), "{f}");
+}

@@ -2806,10 +2806,18 @@ fn set_loads_data_base(
             if !fs[i].pic || !(fs[i].global || entry[i]) || fs[i].loads_data_base || absolute[i] {
                 continue;
             }
+            // A forward `bsr` to an exported routine of the unit passes A5
+            // whatever the callee does (`dpc-m68k` crossjump
+            // `pass_a5_in_a0`, bead domain-pascal-2m4r), so the caller sets
+            // its own too: gdm_$$plane_txt_aa_i2 0x33E18 `movem.l
+            // A2/A5,-(SP); movea.l A0,A5` ... `movea.l A5,A0; bsr` to
+            // gdm_$$plane_aa_text, which uses no data (Reported by
+            // ../source, /lib/gprlib gap 28; bead domain-pascal-5703).
             let passes = callees[i].iter().any(|sym| {
-                fs.iter()
-                    .position(|g| g.symbol == *sym)
-                    .is_some_and(|j| (fs[j].global || entry[j] || always[j]) && fs[j].loads_data_base)
+                fs.iter().position(|g| g.symbol == *sym).is_some_and(|j| {
+                    ((fs[j].global || entry[j] || always[j]) && fs[j].loads_data_base)
+                        || (j > i && fs[j].global && fs[j].code_section == fs[i].code_section)
+                })
             });
             if passes {
                 fs[i].loads_data_base = true;
