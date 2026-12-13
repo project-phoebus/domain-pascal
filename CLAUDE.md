@@ -480,6 +480,18 @@ typing and the golden tests.
   `bd update <id> --status in_progress`, `bd close <id>`; low-priority
   issues for TODOs.  Create an issue before citing its id; never write an
   id you have not seen `bd create` print.
+  - **Titles** (owner, 2026-12-13) are a short name for the issue: about
+    60 characters, 80 at most.  They say what, not how or why; evidence,
+    addresses and reasoning go in the description.
+  - **Status** (owner, 2026-12-13): mark an issue `in_progress` before
+    work on it starts, and close it, citing the commit, when the fix
+    lands.
+  - **Text** (owner, 2026-12-13): descriptions, notes, comments and close
+    reasons are Markdown: lists for several points, `code` for names,
+    paths, commands and hashes, fenced blocks for disassembly.
+  - **No bd daemon** (owner, 2026-12-13; `.beads/config.yaml`): bd runs in
+    direct mode.  Before committing `.beads/issues.jsonl`, check that its
+    comment count matches the database's.
 - **Commits.**  Commit locally only.  **Never `git push`.**  Commit only
   when asked or at the end of a work unit, per the owner's instructions,
   and finish with a clean `git status`.
