@@ -5,10 +5,9 @@ link.w %fp,#0
 movea.l (8,%fp),%a0
 movea.l (%a0),%a0
 movea.l (4,%a0),%a0
-lea (%a0),%a1
-movea.l (0xc,%fp),%a0
-move.l (%a1)+,(%a0)
-move.l (%a1)+,(4,%a0)
+movea.l (0xc,%fp),%a1
+move.l (%a0)+,(%a1)
+move.l (%a0)+,(4,%a1)
 unlk %fp
 rts
 .globl BB_$VIA12

@@ -6606,3 +6606,26 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("move.b\t#0x78,(-0xa,%fp)"), "{asm}");
 }
+
+// An 8-byte copy from offset 0 of a pointer that is itself in memory: the
+// pointer loaded straight into the source register, no `lea`
+// (DIR_$WRITE_ENTRY_TO_PAGE 0xE4F1AA; ../source /lib/streams
+// pty_inq_tty_group 0x2B97E; bead domain-pascal-q4h6).
+#[test]
+fn copy8_from_a_pointer_in_memory_without_lea() {
+    let src = "module g93;
+define p;
+type
+  u_t = record high, low: integer32; end;
+  h_t = record uid: u_t; n: integer32; end;
+  h_ptr_t = ^h_t;
+  x_t = record a, b: integer32; uid: u_t; end;
+procedure p(in h: univ_ptr; out x: x_t);
+begin
+  x.uid := h_ptr_t(h)^.uid;
+end;
+";
+    let (_, asm, err) = compile_default("g93", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("lea\t(%a"), "{asm}");
+}

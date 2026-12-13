@@ -5781,6 +5781,10 @@ enum Src8 {
     Cell(i32),
     /// `movea.l #sym,An`: another unit's object.
     Sym(String),
+    /// `movea.l <ea>,An`: the pointer in memory reached by `ea` (Reported
+    /// by ../source: /lib/streams pty_inq_tty_group 0x2B97E `movea.l
+    /// (A1),A2`; bead domain-pascal-q4h6).
+    Ptr(Ea),
 }
 
 /// How `x[i] := x[i] op c` updates the element
@@ -16809,6 +16813,34 @@ impl Selector {
                 };
                 Src8::Slot(*o)
             }
+            // Offset 0 of a pointer itself reached through a pointer: that
+            // pointer loaded straight into the source register, `movea.l
+            // (d,An),Am`, no `lea` (DIR_$WRITE_ENTRY_TO_PAGE 0xE4F1AA
+            // `movea.l (24,A3),A1; move.l (A1)+,(4,A2)`; SAU7
+            // RING_8025_$INT 0x3C499DC0 `movea.l (1072,A0),A3; move.l
+            // (A3)+,(1036,A0)`; Reported by ../source: /lib/streams
+            // pty_inq_tty_group 0x2B97E; bead domain-pascal-q4h6).
+            Addr::Indirect { base, offset: 0 }
+                if matches!(&**base, Expr::Load {
+                        addr: Addr::Indirect { .. },
+                        ty: Scalar { width: Width::Long, .. },
+                    }) =>
+            {
+                let Expr::Load { addr: inner, .. } = &**base else { unreachable!() };
+                let mark = self.out.len();
+                let ea = self.ea_of(inner)?;
+                let ok = matches!(
+                    &self.out[mark..],
+                    [] | [Insn::Movea { .. }]
+                ) && matches!(ea, Ea::Ind(_) | Ea::Disp(..));
+                if !ok {
+                    best_effort(
+                        self.span,
+                        "an 8-byte copy from a pointer not held in an address register is",
+                    )?;
+                }
+                Src8::Ptr(ea)
+            }
             Addr::Indirect { .. } => {
                 let mark = self.out.len();
                 let ea = self.ea_of(src)?;
@@ -16914,6 +16946,11 @@ impl Selector {
             Src8::Sym(name) => Insn::Movea {
                 size: Size::L,
                 src: Ea::ImmSym(name),
+                dst: a,
+            },
+            Src8::Ptr(src) => Insn::Movea {
+                size: Size::L,
+                src,
                 dst: a,
             },
         });
