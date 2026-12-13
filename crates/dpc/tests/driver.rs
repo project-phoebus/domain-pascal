@@ -6412,3 +6412,25 @@ end;
     assert!(t.iter().any(|l| l.starts_with("move.l %d") && l.ends_with(",-(%sp)")), "{asm}");
     assert!(!t.windows(2).any(|w| w[0].starts_with("movea.l %d") && w[1] == "pea (%a0)"), "{asm}");
 }
+
+// An unsigned word `>= 1` is tested as `<> 0`, `tst.w; beq` (../source
+// /lib/streams create_transcript row 243 on a `0..5` local; bead
+// domain-pascal-6756).
+#[test]
+fn unsigned_word_ge_one_is_a_zero_test() {
+    let src = "module g1;
+define p;
+procedure q; extern;
+procedure p(in k: integer);
+var
+  progress: 0..5;
+begin
+  progress := k;
+  q;
+  if progress >= 1 then q;
+end;
+";
+    let (_, asm, err) = compile_default("g1", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("tst.w") && !asm.contains("cmpi.w\t#1"), "{asm}");
+}

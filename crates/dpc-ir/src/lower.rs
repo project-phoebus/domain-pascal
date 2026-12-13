@@ -7288,6 +7288,25 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         Rel::Ge if zero(&l) && unsigned_abs(&r) && r.ty().sign == Sign::Unsigned => Rel::Eq,
         rel => rel,
     };
+    // An unsigned word against 1, `x >= 1` (`x < 1`): the same as `x <> 0`
+    // (`x = 0`), which is how it is compared, `tst.w; beq` (Reported by
+    // ../source: SR10.2 /lib/streams create_transcript row 243 on a `0..5`
+    // local; the SAU2 image has no `cmpi #1` before an unsigned branch, and
+    // dpc's kernel none either; bead domain-pascal-6756).  Words only: a
+    // char against `chr(1)` keeps `cmpi.b #1; scc` (MAP_CASE 0xE53FC8, in
+    // an `and` formed as values).
+    let one = |x: &Expr| matches!(x, Expr::Const { value: 1, ty } if ty.width == Width::Word);
+    let to_zero = |x: Expr| match x {
+        Expr::Const { ty, .. } => Expr::Const { value: 0, ty },
+        x => x,
+    };
+    let (rel, l, r) = match rel {
+        Rel::Ge if one(&r) && l.ty().sign == Sign::Unsigned => (Rel::Ne, l, to_zero(r)),
+        Rel::Lt if one(&r) && l.ty().sign == Sign::Unsigned => (Rel::Eq, l, to_zero(r)),
+        Rel::Le if one(&l) && r.ty().sign == Sign::Unsigned => (Rel::Ne, to_zero(l), r),
+        Rel::Gt if one(&l) && r.ty().sign == Sign::Unsigned => (Rel::Eq, to_zero(l), r),
+        rel => (rel, l, r),
+    };
     // An ordering against 0 of an unsigned operand whose type's values all
     // fit the signed range of its width (`0..32767`, `linteger`
     // `0..2147483647`): a sign test, as the image makes it (BAT_$FREE
