@@ -14908,6 +14908,37 @@ impl Selector {
                 });
                 Ok(rel_cond(op, signed))
             }
+            // A pointer against the address of a variable reached through
+            // a cell (an extern's under `--pic`): the cell holds the
+            // address, so the
+            // left one is loaded into an address register and compared
+            // with it in memory, `movea.l p,An; cmpa.l (cell,A5),An`
+            // (Reported by ../source: /lib/streams dfile_$set_type 0x1D044
+            // `cmpa.l (-260,A5),A3`, `ios = addr(dfile1_ios_epv)`, also
+            // 0x1D068 and 0x1D0B0; bead domain-pascal-dbuk).  Not a
+            // by-address parameter: the kernel's TIME_Q_ module-local at
+            // 0xE16BA6 `cmpa.l (12,A6),A0` holds the pointer in A0, and
+            // its other sites keep the parameter in a data register.
+            _ if lhs.ty().pointer
+                && matches!(
+                    rhs,
+                    Expr::AddrOf(Addr::Indirect { base, offset: 0 })
+                        if matches!(&**base, Expr::Load { addr: Addr::Static(_), .. })
+                ) =>
+            {
+                let Expr::AddrOf(Addr::Indirect { base, .. }) = rhs else { unreachable!() };
+                let Expr::Load { addr: m, .. } = &**base else { unreachable!() };
+                let from = self.operand(addr)?;
+                let a = self.alloc_a()?;
+                self.out.push(Insn::Movea {
+                    size: Size::L,
+                    src: from,
+                    dst: a,
+                });
+                let src = self.operand(m)?;
+                self.out.push(Insn::Cmpa { src, dst: a });
+                Ok(rel_cond(op, signed))
+            }
             _ if matches!(rhs, Expr::AddrOf(_)) || ty == Scalar::POINTER => {
                 // Best effort (not byte-identical; bead domain-pascal-uaq7):
                 // both pointers in data registers, `cmp.l Dr,Dl`, as for

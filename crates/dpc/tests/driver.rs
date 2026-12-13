@@ -6434,3 +6434,27 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("tst.w") && !asm.contains("cmpi.w\t#1"), "{asm}");
 }
+
+// A pointer compared with `addr` of an extern under `--pic`: the cell is
+// the operand, `movea.l p,An; cmpa.l (cell,A5),An` (../source /lib/streams
+// dfile_$set_type 0x1D044; bead domain-pascal-dbuk).
+#[test]
+fn pic_pointer_compared_with_an_externs_cell() {
+    let src = "module g58;
+define p;
+type
+  e_t = record a: integer32; end;
+  r_t = record ios: ^e_t; end;
+var
+  e: extern e_t;
+procedure p(in r: r_t; out b: boolean);
+begin
+  b := false;
+  if r.ios = addr(e) then b := true;
+end;
+";
+    let (_, asm, err) = compile_default("g58", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("cmpa.l\t(-0x"), "{asm}");
+    assert!(!asm.contains("cmp.l\t%d"), "{asm}");
+}
