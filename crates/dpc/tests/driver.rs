@@ -6681,3 +6681,25 @@ end;
     let (_, asm, err) = compile_default("g96", src, &[]);
     asm.unwrap_or_else(|| panic!("{err}"));
 }
+
+// `--pic`: a call among another call's arguments runs first and takes its
+// cell first (nearer A5), so the outer routine's cell sits below it
+// (../source /lib/streams sio tty_control; awslib idm$$destroy_object;
+// bead domain-pascal-lall).
+#[test]
+fn pic_argument_call_takes_its_cell_first() {
+    let src = "module g99;
+define p;
+function inner(in x: integer32): integer32; extern;
+procedure outer(in x: integer32); extern;
+procedure p(in a: integer32);
+begin
+  outer(inner(a));
+end;
+";
+    let (_, asm, err) = compile_default("g99", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let o = asm.find(".long\tOUTER\t| cell").expect("OUTER's cell");
+    let i = asm.find(".long\tINNER\t| cell").expect("INNER's cell");
+    assert!(o < i, "{asm}");
+}

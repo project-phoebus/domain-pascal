@@ -439,6 +439,17 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
 
 fn call(w: &mut Walk, c: &dpc_sema::Call) {
     let p = w.p;
+    // A call among the arguments first: it runs first (Reported by
+    // ../source: /lib/streams sio tty_control row 272,
+    // term_$set_discipline's cell at +0xC below sio_$k_inq_line's at
+    // +0x10; awslib idm$$destroy_object 0x9360/0x9370, uet_$create_id's
+    // cell at A5-292 above idm_$deactivate_focus's at -296; bead
+    // domain-pascal-lall).
+    for a in &c.args {
+        if expr_calls(&a.expr) {
+            expr(w, &a.expr);
+        }
+    }
     match &c.callee {
         SCallee::Routine(id) => {
             // Another unit's routine, or one of the unit in another code
@@ -455,7 +466,24 @@ fn call(w: &mut Walk, c: &dpc_sema::Call) {
         SCallee::Pointer(x) => expr(w, x),
     }
     for a in &c.args {
-        expr(w, &a.expr);
+        if !expr_calls(&a.expr) {
+            expr(w, &a.expr);
+        }
+    }
+}
+
+/// Whether `x` calls a routine of the unit's cells (a function).
+fn expr_calls(x: &SExpr) -> bool {
+    match &x.kind {
+        ExprKind::Call(_) => true,
+        ExprKind::Field { base, .. } | ExprKind::Deref(base) | ExprKind::Transfer(base) => {
+            expr_calls(base)
+        }
+        ExprKind::Index { base, index, .. } => expr_calls(base) || expr_calls(index),
+        ExprKind::Unary { operand, .. } => expr_calls(operand),
+        ExprKind::Binary { lhs, rhs, .. } => expr_calls(lhs) || expr_calls(rhs),
+        ExprKind::Builtin { args, .. } => args.iter().any(expr_calls),
+        _ => false,
     }
 }
 
