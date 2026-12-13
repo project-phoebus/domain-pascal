@@ -12817,7 +12817,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     /com/lvolfs 0x8794..0x87BA, `(free * 1000 div total + 5) div 10`:
     `jsr M$DIU$LLL; addq.w #8,SP; addq.l #5,D0; subq.l #2,SP; move.w
     #10,-(SP); move.l D0,-(SP)`: the pad after the computation; exec
-    test `program_statics4`).  Two computed
+    test `program_statics4`), and an `a` that is a variable `+`/`-` an
+    M$ARITH result with a word argument (Reported by ../source, /lib/gprlib
+    gdm_dn570_vector 0x30546..0x30570, `(f - pos mod f) mod f`: the inner
+    call first, then the variable, `move.w (780,A2),D1; ext.l D0; ext.l
+    D1; subq.l #2,SP; sub.l D0,D1`: the pad before the operator; bead
+    domain-pascal-ztbv).  Such a sum or difference is formed with the call
+    first and the variable loaded after it on the MC68010 (PMAP_$PURIFIER_L
+    0xE1406A..0xE14084, `jsr M$DIU$LLW; addq.w #8,SP; clr.l D4; move.w
+    (1932,A5),D4; add.l D4,D0`: a commutative one added into D0), but not
+    with a longword call (/lib/swtlib rloc_filelen_ok 0x1A438 and
+    /lib/streams dfile3_$old_rec_seek 0x1DE92 load the variable first) nor
+    a function call (RING_8025_PROBE, SAU7 0x3C495D18).  Two computed
     operands: the order differs (0xE10A86..0xE10A98 `b` first,
     0xE69560..0xE69572 `a` first); **best effort** (beads
     domain-pascal-5kgg, and -sq4a with calls in them), `a` first, then

@@ -22811,9 +22811,63 @@ impl Selector {
         // right operand is computed and the operator commutes, the left one
         // is applied to it.  **Uncertain:** the image cannot show which
         // source operand went to the register.
-        let lv = self.eval(lhs)?;
-        let rv = self.eval(rhs)?;
+        // A right operand that calls (an M$ARITH result) and a left one
+        // that does not: the call first, so nothing is held across it, then
+        // the left operand in a register and the result subtracted from it
+        // (Reported by ../source: /lib/gprlib gdm_dn570_vector 0x3054E..
+        // 0x30560, `(f - pos mod f) mod f`: `jsr M$OIS$WLW; addq.w #8,SP;
+        // move.w (780,A2),D1; ext.l D0; ext.l D1; subq.l #2,SP; sub.l
+        // D0,D1`; gap 36, bead domain-pascal-ztbv).
+        // Only a plain variable on the left (widened or not): a computed
+        // one is formed before the call (PROC1_$LOADAV_CALLBACK 0xE14C56
+        // `muls.w #363,D1` before `jsr M$MIS$LLL`); a variable is loaded
+        // after it (PMAP_$PURIFIER_L 0xE1406A..0xE14080 `jsr M$DIU$LLW;
+        // addq.w #8,SP; clr.l D4; move.w ...`).
+        let plain = |e: &Expr| match e {
+            Expr::Load { .. } => true,
+            Expr::Convert { value, .. } => matches!(**value, Expr::Load { .. }),
+            _ => false,
+        };
+        // And only an M$ARITH call: before a function call the variable is
+        // loaded first, into a register the call keeps (RING_8025_PROBE
+        // SAU7 0x3C495D18 `clr.l D5; move.w (1028,A3),D5; subq.l #2,SP;
+        // move.w D2,-(SP); bsr`).
+        let mut fn_call = false;
+        walk_expr(rhs, &mut |n| {
+            if matches!(n, Node::Call(_) | Node::Expr(Expr::Call { .. })) {
+                fn_call = true;
+            }
+        });
+        // Not on the DN460, whose divide is an instruction, not a call
+        // (DISK_INIT, SAU4: the left operand first, as before).
+        // And only a call with a word argument (a pad): before a longword
+        // call the variable is loaded first (/lib/swtlib rloc_filelen_ok
+        // 0x1A438 `move.w (4,A1),D3; ext.l D3` before `n * size`'s call;
+        // /lib/streams dfile3_$old_rec_seek 0x1DE92..0x1DEAE, the field
+        // kept in a frame temporary across `(offset - 1) * rec_len`).
+        let word_call = {
+            let e = match rhs {
+                Expr::Convert { value, .. } => &**value,
+                e => e,
+            };
+            matches!(e, Expr::Binary { op: BinOp::Mul | BinOp::Div | BinOp::Mod, rhs: b, ty, .. }
+                if Self::word_part(b, ty.sign).is_some())
+        };
+        let call_first = expr_calls(rhs) && word_call && !fn_call && plain(lhs)
+            && self.cpu == Cpu::M68010;
+        let (lv, rv) = if call_first {
+            let rv = self.eval(rhs)?;
+            (self.eval(lhs)?, rv)
+        } else {
+            let lv = self.eval(lhs)?;
+            (lv, self.eval(rhs)?)
+        };
         let (d, src) = match (&lv, &rv) {
+            // A commutative operator: the variable added into the call's
+            // result (PMAP_$PURIFIER_L 0xE1407E..0xE14084 `clr.l D4; move.w
+            // (1932,A5),D4; add.l D4,D0`).
+            (_, Val::Tmp(r)) if call_first && op.commutative() => (*r, lv.clone()),
+            _ if call_first => (self.in_tmp(lv.clone(), w)?, rv.clone()),
             (Val::Tmp(_), _) | (_, Val::Imm(_)) => (self.in_tmp(lv.clone(), w)?, rv),
             (_, Val::Tmp(r)) if op.commutative() => (*r, lv),
             // A variable and a held computed value (codegen-patterns 12.4
@@ -24411,6 +24465,7 @@ impl Selector {
         let a_copied = copied(&av, &self.out[start..mid]);
         let is_d0 = |v: &Val| matches!(v, Val::Tmp(0) | Val::Reg(Reg::D(0)));
         let pad = b.ty().width == Width::Word;
+        let mut pad_done = false;
         if pad && (a_code || b_code) {
             let a_end = if a_copied { mid - 1 } else { mid };
             let ends_in_call = match &self.out[start..a_end] {
@@ -24443,11 +24498,29 @@ impl Selector {
                 // (Reported by ../source).
                 let pad_after = calls && (!b_code || b_addr_only) && is_d0(&av);
                 if !pad_after {
-                    if calls && !self.call_mode().save {
+                    // A first operand that calls and ends in the operator
+                    // applied to its register: the pad before that last
+                    // instruction (Reported by ../source: /lib/gprlib
+                    // gdm_dn570_vector 0x3055E..0x30560, `(f - pos mod f)
+                    // mod f`: `ext.l D0; ext.l D1; subq.l #2,SP; sub.l
+                    // D0,D1`; gap 36, bead domain-pascal-ztbv).
+                    let ends_in_op = matches!(
+                        (self.out[start..a_end].last(), &av),
+                        (Some(Insn::Alu { dst, .. }), Val::Tmp(r)) if dst == r
+                    );
+                    if calls && ends_in_op && (!b_code || b_addr_only) {
+                        self.out.insert(a_end - 1, Insn::Subq {
+                            size: Size::L,
+                            value: 2,
+                            dst: Ea::Reg(Reg::A(SP)),
+                        });
+                        pad_done = true;
+                    } else if calls && !self.call_mode().save {
                         return Err(unsupported(self.span, PAD));
+                    } else {
+                        // Best effort: the pad after the computation.
+                        best_effort(self.span, PAD)?;
                     }
-                    // Best effort: the pad after the computation.
-                    best_effort(self.span, PAD)?;
                 }
             }
         }
@@ -24455,7 +24528,7 @@ impl Selector {
             return Err(unsupported(self.span, TWO_CALLS));
         }
         let pushes = self.out.len();
-        if pad {
+        if pad && !pad_done {
             self.out.push(Insn::Subq {
                 size: Size::L,
                 value: 2,

@@ -7019,3 +7019,27 @@ end;
     assert!(!asm.contains("cmpm"), "{asm}");
     assert!(asm.contains("cmp.l\t(%a0),%d0"), "{asm}");
 }
+
+/// ../source /lib/gprlib gap 36 (bead domain-pascal-ztbv): `mod` by a word
+/// of a variable minus a word `mod`'s result.  The inner call first, then
+/// the variable, and the outer call's pad just before the `sub.l`
+/// (gdm_dn570_vector 0x3054E..0x30560); stable refused it.
+#[test]
+fn mod_of_difference_with_mod_pad_before_sub() {
+    let src = "module g36;
+define f;
+type rec_t = record a: integer; b: 0..65535; end;
+procedure f(var r: rec_t; pos: integer32); options(val_param);
+begin
+  r.b := (r.a - pos mod r.a) mod r.a;
+end;
+";
+    let (_, asm, err) = compile_default("g36", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let sub = lines.iter().position(|l| l.starts_with("sub.l\t%d")).expect(&asm);
+    assert_eq!(lines[sub - 1], "subq.l\t#2,%sp", "{asm}");
+    let first_call = lines.iter().position(|l| l.contains("M$OIS$WLW")).expect(&asm);
+    let load = lines.iter().position(|l| l.starts_with("move.w\t(%a0),%d")).expect(&asm);
+    assert!(first_call < load, "{asm}");
+}
