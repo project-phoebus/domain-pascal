@@ -6458,3 +6458,29 @@ end;
     assert!(asm.contains("cmpa.l\t(-0x"), "{asm}");
     assert!(!asm.contains("cmp.l\t%d"), "{asm}");
 }
+
+// Under `--pic`, a routine of another data section reaches the unit's
+// default-data variable through one cell holding that block's base, the
+// variable at its offset (../source /lib/streams dfile_hdr setup_cache;
+// pmlib NAME_$INIT 0x27C64; bead domain-pascal-43px).
+#[test]
+fn pic_other_sections_data_through_a_base_cell() {
+    let src = "module g73;
+define p;
+type
+  r_t = record a, b: integer32; end;
+var
+  pad: r_t := [a := 1, b := 2];
+  dflt: r_t := [a := 32, b := -1];
+[section(other_p$, data$)]
+procedure p(out r: r_t);
+begin
+  r := dflt;
+end;
+";
+    let (_, asm, err) = compile_default("g73", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("#.Ldata"), "{asm}");
+    assert!(asm.contains(".Ldata+0\t| cell"), "{asm}");
+    assert!(asm.contains("(%a0)+,(%a1)") || asm.contains("(8,%a0)"), "{asm}");
+}

@@ -56,6 +56,26 @@ impl Region {
         format!("\0data{offset}")
     }
 
+    /// The key of the cell of the unit's own variable at `offset` of data
+    /// section `section`, another than the region's.
+    pub fn other_data_key(section: &str, offset: i32) -> String {
+        format!("\0data:{section}:{offset}")
+    }
+
+    /// The cell of the unit's own variable at `offset` of another data
+    /// section, allocated where first named (like an extern's).
+    fn other_data_cell_once(&mut self, section: &str, offset: i32) {
+        let key = Self::other_data_key(section, offset);
+        if !self.cells.contains_key(&key) {
+            self.bytes += 4;
+            self.cells.insert(key, -self.bytes);
+            self.items.push(RegionItem::OtherDataCell {
+                section: section.to_string(),
+                offset,
+            });
+        }
+    }
+
     /// The offset of the cell of the unit's own variable at `offset`,
     /// allocated after every other item if it has none yet.
     pub fn data_cell(&mut self, offset: i32) -> i32 {
@@ -446,6 +466,13 @@ fn expr(w: &mut Walk, x: &SExpr) {
             Storage::Static { section, .. } if super::is_overlay(p, section) => {
                 let s = crate::overlay_symbol(section);
                 w.cur().cell_once(&s);
+            }
+            // The unit's own variable of another data section than the
+            // routine's: one cell for that section's block, holding its
+            // base (bead domain-pascal-43px).
+            Storage::Static { section, .. } if *section != w.data => {
+                let s = section.clone();
+                w.cur().other_data_cell_once(&s, 0);
             }
             // The unit's own variable beyond A5+32767.
             Storage::Static { section, offset, .. }

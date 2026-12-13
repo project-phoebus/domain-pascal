@@ -1458,6 +1458,12 @@ fn data_area(
             dpc_ir::RegionItem::Cell(sym) => {
                 out.push_str(&format!("\t.long\t{sym}\t| cell\n"));
             }
+            dpc_ir::RegionItem::OtherDataCell { section, offset } => {
+                out.push_str(&format!(
+                    "\t.long\t{}+{offset}\t| cell: own variable of another section\n",
+                    data_base_label(section)
+                ));
+            }
             dpc_ir::RegionItem::DataCell(off) => {
                 out.push_str(&format!("\t.long\t{base}+{off}\t| cell: own variable\n"));
             }

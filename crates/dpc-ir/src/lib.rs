@@ -119,13 +119,19 @@ pub enum RegionItem {
     /// from A5 (one beyond A5+32767, which a position-independent unit
     /// cannot address absolutely: send_alarm A5-84 holds A5+0x4E56).
     DataCell(i32),
+    /// A cell holding the address `offset` into another data section's
+    /// block of the unit, its base (offset 0) (Reported by ../source: /lib/streams
+    /// dfile_hdr setup_cache, in ios_open_p$ with data$, `movea.l
+    /// (-20,A5),A0` for `dflt`, a variable of the unit's default data;
+    /// bead domain-pascal-43px).
+    OtherDataCell { section: String, offset: i32 },
 }
 
 impl RegionItem {
     pub fn size(&self) -> i32 {
         match self {
             RegionItem::Ecb { .. } => 16,
-            RegionItem::Cell(_) | RegionItem::DataCell(_) => 4,
+            RegionItem::Cell(_) | RegionItem::DataCell(_) | RegionItem::OtherDataCell { .. } => 4,
         }
     }
 }

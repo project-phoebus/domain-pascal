@@ -14647,6 +14647,26 @@ fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
                     });
                 }
             }
+            // Of another data section than the routine's, in a
+            // position-independent unit: through the cell holding that
+            // section's base, which the region pass gave it, the variable
+            // at its offset (`lower/pic.rs`; Reported by ../source: pmlib
+            // NAME_$INIT 0x27C64..0x27C9A `movea.l (-20,A5),A1` then
+            // `(16,A1)`, `(8,A1)`, `(A1)`; bead domain-pascal-43px).
+            if !own && p.pic {
+                let key = pic::Region::other_data_key(section, 0);
+                if pic_region_has(&key) {
+                    if let Some(o) = pic_cell_offset(&key) {
+                        return Ok(Addr::Indirect {
+                            base: Box::new(Expr::Load {
+                                addr: Addr::Static(o),
+                                ty: ptr_scalar(p),
+                            }),
+                            offset,
+                        });
+                    }
+                }
+            }
             Ok(if own {
                 Addr::Static(offset)
             } else {
