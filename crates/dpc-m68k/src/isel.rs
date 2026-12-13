@@ -22232,6 +22232,13 @@ impl Selector {
                 && !ty.pointer
                 && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. } | Addr::Frame(_))
                 && !matches!(b, Addr::Volatile { .. })
+                // Nor through a pointer in the enclosing routine's frame
+                // (an up-level `var` parameter): DIR_$DIR_READU_VIA_DO_OP
+                // 0xE4E2CC `movea.l (36,A3),A0; move.l (A0),D0; add.l
+                // (-16,A6),D0; movea.l (36,A3),A0; move.l D0,(A0)`
+                // (Reported by ../source, gate addmem16).
+                && !matches!(addr, Addr::Indirect { base, .. }
+                    if matches!(&**base, Expr::Load { addr: Addr::Enclosing(_), .. }))
             {
                 // A value held in a data register is added from it (LOG_$ADD
                 // 0xE1774A `add.w D2,(2,A0)`).

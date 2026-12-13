@@ -6928,3 +6928,24 @@ end;
     // The frame local's sum is formed in a register.
     assert_eq!(asm.lines().filter(|l| l.trim_start().starts_with("add.w\t%d") && !l.ends_with(",(%a0)") && l.contains(",(")).count(), 0, "{asm}");
 }
+
+// Not through a pointer in the enclosing routine's frame (an up-level
+// `var` parameter): DIR_$DIR_READU_VIA_DO_OP 0xE4E2CC loads, adds and
+// stores back (bead domain-pascal-g2fy, gate addmem16).
+#[test]
+fn uplevel_var_param_target_not_added_into_memory() {
+    let src = "module g16b;
+define p;
+procedure p(var n: integer32; k: integer32); options(val_param);
+procedure q;
+begin
+  n := n + k;
+end;
+begin
+  q;
+end;
+";
+    let (_, asm, err) = compile_default("g16b", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.lines().any(|l| l.trim_start().starts_with("add.l\t%d") && l.ends_with(",(%a0)")), "{asm}");
+}

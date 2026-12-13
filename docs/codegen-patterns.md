@@ -12322,7 +12322,12 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   routine dpc changes against the image's count of register adds and
   subtracts to memory): SAU2 37 of 38 routines agree (not
   DIR_$DIR_READU_VIA_DO_OP 0xE4E1FE), every routine with an address on
-  SAU3..9.  Elements and volatile objects keep the load, add and store.
+  SAU3..9.  Elements and volatile objects keep the load, add and store,
+  and so does a target reached through a pointer in the enclosing
+  routine's frame (an up-level `var` parameter): DIR_$DIR_READU_VIA_DO_OP
+  0xE4E2CC `movea.l (36,A3),A0; move.l (A0),D0; add.l (-16,A6),D0;
+  movea.l (36,A3),A0; move.l D0,(A0)` (Reported by ../source, gate
+  addmem16); with it every SAU2 routine the rule changes agrees.
 - **Array elements, `x[i] := x[i] ± 1` (survey Verified at the sites;
   what decides the form not known, bead domain-pascal-1bme; implemented
   for a narrow gate, bead domain-pascal-9pkq).**  Survey `tools/
