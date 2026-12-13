@@ -498,7 +498,10 @@ typing and the golden tests.
     before committing.
   - **Actor** (owner, 2026-12-13): pass `--actor` on every bd command
     that writes (create, update, close, comments add, dep, label), e.g.
-    `bd --actor domain-pascal-lead comments add <id> "..."`.  The lead is
+    `bd --actor domain-pascal-lead comments add <id> --author
+    domain-pascal-lead "..."` (bd 0.46's `comments add` records its
+    author only from `--author`; create, update and close take
+    `--actor`).  The lead is
     `domain-pascal-lead`; a worker or subagent is `domain-pascal-<short
     name>`, the same for its whole task, written into its brief.  Use the
     flag, not an environment variable, and set no `actor:` default in
