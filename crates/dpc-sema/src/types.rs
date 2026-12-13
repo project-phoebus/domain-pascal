@@ -804,6 +804,23 @@ impl TypeTable {
         id
     }
 
+    /// `base` under a size attribute larger than its storage: a type of
+    /// its own whose uses the checker refuses; its layout is not used.
+    pub fn oversized(&mut self, base: TypeId, bits: u32) -> TypeId {
+        let b = self.get(base).clone();
+        let info = TypeInfo {
+            name: None,
+            attrs: TypeAttrs {
+                size_bits: Some(bits),
+                ..b.attrs
+            },
+            ..b
+        };
+        let id = TypeId(self.types.len() as u32);
+        self.types.push(info);
+        id
+    }
+
     /// The bits an integer subrange `lo..hi` needs: its "extreme values"
     /// (ref 3.10.7 Table 3-3, p. 3-36; Table 3-7, p. 3-61, "Number of
     /// bits needed to store subrange"), two's complement when `lo` is

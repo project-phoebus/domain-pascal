@@ -246,6 +246,12 @@ pub(crate) struct Checker<'t> {
     code_section: String,
     data_section: String,
     pending_pointers: Vec<PendingPointer>,
+    /// A size attribute larger than its type's storage is accepted only as
+    /// a whole type definition (`t = [long] boolean`); set while that
+    /// definition's own attributes are applied (bead domain-pascal-eppd).
+    oversize_def: bool,
+    /// Those types, refused where they are used ([`Self::named_type`]).
+    oversize: Vec<TypeId>,
     /// Names given in a `define` part before their `var` declaration (ref
     /// 7.2.3 Method 3, p. 7-6).
     pre_defined: HashSet<String>,
@@ -342,6 +348,8 @@ impl<'t> Checker<'t> {
         let mut types = TypeTable::new(target.pointer_size());
         types.unaligned_access = target.unaligned_access();
         let mut c = Checker {
+            oversize_def: false,
+            oversize: Vec::new(),
             target,
             types,
             vars: Vec::new(),
@@ -1276,7 +1284,16 @@ impl<'t> Checker<'t> {
                 }
                 Decl::Type(t) => {
                     for def in &t.defs {
-                        let ty = self.type_expr(&def.ty);
+                        let ty = if let ast::TypeKind::Attributed { attrs, ty } = &def.ty.kind {
+                            let a = self.attribute_list(attrs);
+                            let base = self.type_expr(ty);
+                            self.oversize_def = true;
+                            let t = self.apply_attrs(base, a, def.ty.span);
+                            self.oversize_def = false;
+                            t
+                        } else {
+                            self.type_expr(&def.ty)
+                        };
                         self.types.set_name_if_none(ty, &def.name.name);
                         self.declare(&def.name, Sym::Type(ty));
                     }
@@ -1452,6 +1469,15 @@ impl<'t> Checker<'t> {
 
     fn named_type(&mut self, id: &ast::Ident) -> TypeId {
         match self.lookup(&id.name) {
+            Some(Sym::Type(t)) if self.oversize.contains(t) => {
+                self.unsupported(
+                    id.span,
+                    "a type with a size attribute larger than its own storage (`[long] \
+                     boolean`; ref 3.15.5, p. 3-61: the compiler \"uses all of the bits in the \
+                     larger object to represent the value\")",
+                );
+                self.types.builtins.error
+            }
             Some(Sym::Type(t)) => *t,
             Some(_) => {
                 self.error(id.span, format!("`{}` is not a type", id.name));
@@ -2043,6 +2069,17 @@ impl<'t> Checker<'t> {
             return None;
         }
         let bytes = bits / 8;
+        // A type definition of such a size (Apollo's own
+        // /sys/ins/gsr_types.ins.pas line 161, `gsr_$l_bool_t = [LONG]
+        // BOOLEAN;  { 32-bit boolean type }`, which nothing in the inserts
+        // uses): accepted, its uses refused ([`Self::named_type`]); ref
+        // 3.15.5 p. 3-61 allows a larger size for integer, boolean and set
+        // types, and 7.5.1 p. 7-15 gives `bool4 = [long] boolean`.
+        if self.oversize_def && bits % 8 == 0 && bytes > default && bits <= 32 {
+            let t = self.types.oversized(base, bits);
+            self.oversize.push(t);
+            return Some(t);
+        }
         if bits % 8 != 0 || bytes > default {
             self.unsupported(
                 span,

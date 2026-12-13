@@ -6840,3 +6840,29 @@ end;
     let b = asm.find("btst\t%d").expect("the second test");
     assert!(a < b, "{asm}");
 }
+
+// A type defined with a size attribute larger than its storage is
+// accepted; a use of it is refused (Apollo's gsr_types.ins.pas
+// `gsr_$l_bool_t = [LONG] BOOLEAN`; bead domain-pascal-eppd).
+#[test]
+fn long_boolean_type_definition_accepted_uses_refused() {
+    let def = "module g1;
+define p;
+type l_bool_t = [long] boolean;
+procedure p;
+begin
+end;
+";
+    let (_, asm, err) = compile_default("g1", def, &[]);
+    assert!(asm.is_some(), "{err}");
+    let used = "module g1u;
+define p;
+type l_bool_t = [long] boolean;
+procedure p(out b: l_bool_t);
+begin
+  b := true;
+end;
+";
+    let (_, asm, err) = compile_default("g1u", used, &[]);
+    assert!(asm.is_none() && err.contains("larger than its own storage"), "{err}");
+}

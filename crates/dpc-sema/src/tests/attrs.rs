@@ -463,10 +463,11 @@ fn attribute_errors() {
         "`address` attribute (ref 3.15.4) is not supported yet",
     );
     // ref 3.15.5 p. 3-60, 7.5.1 p. 7-15: `bool4 = [long] boolean`, a
-    // size larger than the type's storage (not implemented).
+    // size larger than the type's storage: the definition is accepted
+    // (Apollo's gsr_types.ins.pas), a use refused (not implemented).
     assert_err(
-        "module m; type t = [long] boolean;",
-        "a size attribute larger than the type's own storage",
+        "module m; type t = [long] boolean; var x: t;",
+        "larger than its own storage",
     );
     assert_err(
         "module m; var x: [device(sideways)] char;",
@@ -737,8 +738,8 @@ fn byte_sets_are_one_byte() {
     // between a byte and it (`[byte(3)] set of 0..17`, a longword set) is
     // refused; fewer bits than the range needs is message 300.
     assert_err(
-        "module m; type t = [long] set of 0..7;",
-        "a size attribute larger than the type's own storage",
+        "module m; type t = [long] set of 0..7; var x: t;",
+        "larger than its own storage",
     );
     assert_err(
         "module m; type t = [byte(3)] set of 0..17;",
@@ -936,8 +937,8 @@ fn unsettled_size_attributes_are_refused() {
         "a size attribute on a type that has another",
     );
     assert_err(
-        "module m; type t = [long] integer16;",
-        "a size attribute larger than the type's own storage",
+        "module m; type t = [long] integer16; var x: t;",
+        "larger than its own storage",
     );
     assert_err(
         "module m; type t = [bit(4)] 0..1;",
@@ -994,4 +995,26 @@ fn attribute_declarations_carry_sizes() {
     assert_eq!(size(&p, "t"), 1);
     assert_eq!(size(&p, "u"), 1);
     assert!(p.types.attrs(ty(&p, "u")).volatile);
+}
+
+// A type definition with a size larger than its storage is accepted
+// (Apollo's /sys/ins/gsr_types.ins.pas `gsr_$l_bool_t = [LONG] BOOLEAN`,
+// which nothing uses); a variable, field or parameter of it, or the
+// attribute written on a variable's own type, is refused (bead
+// domain-pascal-eppd).
+#[test]
+fn oversize_type_definitions_accepted_uses_refused() {
+    ok("module m; type l_bool_t = [long] boolean; w = [long] integer16;");
+    assert_err(
+        "module m; var x: [long] boolean;",
+        "a size attribute larger than the type's own storage",
+    );
+    assert_err(
+        "module m; type r = record f: [long] boolean end;",
+        "a size attribute larger than the type's own storage",
+    );
+    assert_err(
+        "module m; type b4 = [long] boolean; r = record f: b4 end;",
+        "larger than its own storage",
+    );
 }
