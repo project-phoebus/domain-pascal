@@ -6798,3 +6798,45 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("ext.l"), "{asm}");
 }
+
+// A boolean expression to a larger `univ` parameter: a 1-byte frame
+// temporary and its address (../source /lib/streams tty_interlude
+// set_input_flag; bead domain-pascal-0hso).
+#[test]
+fn boolean_expression_to_a_larger_univ_parameter() {
+    let src = "module g125;
+define p;
+type v_t = record case integer of 1: (i: integer); 2: (b: boolean); end;
+procedure c(in v: univ v_t); extern;
+procedure p(in b: boolean);
+begin
+  c(not b);
+end;
+";
+    let (_, asm, err) = compile_default("g125", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("not.b") && asm.contains("move.b\t%d0,(-"), "{asm}");
+}
+
+// Program forms under 8.7(127): a plain `and` of tests in written order
+// (../source /lib/streams tty_interlude set_input_flag 0x14912; bead
+// domain-pascal-rpa4).
+#[test]
+fn program_and_in_written_order_under_8_7_127() {
+    let src = "module g127;
+define p;
+type s_t = set of 0..31;
+var mask: s_t;
+procedure q; extern;
+procedure p(in modes: s_t; in flag: integer);
+begin
+  if not (3 in modes) and (flag in mask) then q;
+end;
+";
+    let (_, asm, err) =
+        compile_default("g127", src, &["--program-forms", "--compiler-revision=8.7.127"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let a = asm.find("btst\t#3").expect("the first test");
+    let b = asm.find("btst\t%d").expect("the second test");
+    assert!(a < b, "{asm}");
+}

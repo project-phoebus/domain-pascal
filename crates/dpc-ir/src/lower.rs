@@ -15163,7 +15163,21 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         && width_of_type(&p.types, prm_ty).is_none()
                         && p.types.size(prm_ty) > p.types.size(a.expr.ty))
                     .then(|| width_of_type(&p.types, a.expr.ty))
-                    .flatten();
+                    .flatten()
+                    // A boolean expression to a larger `univ` parameter:
+                    // a temporary of its own byte too, `move.b D0,(d,A6);
+                    // pea (d,A6)` (Reported by ../source: /lib/streams
+                    // tty_interlude tty_$set_input_flag rows 1050/1054,
+                    // `not val` to the 2-byte `univ sio_$value_t`; bead
+                    // domain-pascal-0hso).
+                    .or_else(|| {
+                        (univ
+                            && p.types.is_boolean(a.expr.ty)
+                            && a.expr.value.is_none()
+                            && p.types.size(prm_ty) > p.types.size(a.expr.ty))
+                        .then(|| width_of_type(&p.types, a.expr.ty))
+                        .flatten()
+                    });
                     let width = own
                         .or_else(|| width_of_type(&p.types, prm_ty))
                         .ok_or_else(|| {

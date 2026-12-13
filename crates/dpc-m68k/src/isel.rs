@@ -13374,7 +13374,11 @@ impl Selector {
                 // order (Reported by ../source: db run 5a, `(op = 16#61FF)
                 // or (op = 16#4EB9) or (op = 16#6100)` left to right;
                 // siotf's right-first chain is v2050's).
-                let in_order = self.rev_8_7_127 && matches!(c, IrCond::Or(..));
+                // An `and` too (Reported by ../source: /lib/streams
+                // tty_interlude set_input_flag row 1031 0x14912,
+                // set_output_flag row 1130 0x14BD0, `not (a in s) and (b
+                // in t)` tested in written order; bead domain-pascal-rpa4).
+                let in_order = self.rev_8_7_127;
                 let (x, y) = if !in_order
                     && !simple_relation(a)
                     && has_comparison(a)
