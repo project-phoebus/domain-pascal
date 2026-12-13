@@ -661,6 +661,15 @@ impl Machine {
                     let v = !self.get(dst, *size);
                     self.put(dst, *size, v);
                 }
+                Insn::Ext { size, dst } => {
+                    let r = Ea::Reg(Reg::D(*dst));
+                    let v = match size {
+                        Size::L => self.get(&r, Size::W) as u16 as i16 as i32 as u32,
+                        _ => self.get(&r, Size::B) as u8 as i8 as i16 as u16 as u32,
+                    };
+                    self.put(&r, *size, v);
+                    self.flags(v, *size);
+                }
                 i => panic!("not modelled: {i}"),
             }
         }

@@ -13327,6 +13327,19 @@ fn store_bits(
                 ));
             }
             convert(v, ty)
+        } else if matches!(v, Expr::Load { .. })
+            && v.ty().width == ty.width
+            && v.ty().sign != ty.sign
+            && !v.ty().pointer
+            && !ty.pointer
+            && ty != Scalar::BOOLEAN
+        {
+            // A variable of the field's width read as the field's type:
+            // its widening into a larger unit follows the field's sign
+            // (zero-extended into an unsigned field, 0xE0E346 `clr.l D0;
+            // move.w (-80,A6),D0`; sign-extended into a signed one,
+            // ../source /lib/streams dmpad_$gpr_blt 0x21402 `ext.l D0`).
+            reinterpret(v, ty)
         } else {
             v
         };

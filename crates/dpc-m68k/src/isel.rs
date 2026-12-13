@@ -27487,6 +27487,23 @@ impl Selector {
                                     dst: r,
                                 });
                             }
+                            // A signed word variable that fills a 16-bit
+                            // field's need, into a longword unit: widened
+                            // by its sign, `move.w; ext.l` (Reported by
+                            // ../source: /lib/streams dmpad_$gpr_blt
+                            // 0x21402 `move.w (A1),D0; ext.l D0; and.l
+                            // #$C0003FFF,(-8,FP)`; bead domain-pascal-vctr).
+                            (Width::Word, Width::Long)
+                                if k == need
+                                    && matches!(value, Expr::Load { ty, .. } if ty.sign == Sign::Signed) =>
+                            {
+                                self.out.push(Insn::Move {
+                                    size: Size::W,
+                                    src: ea,
+                                    dst: r,
+                                });
+                                self.out.push(Insn::Ext { size: Size::L, dst: d });
+                            }
                             // 0xE00994 `clr.w D0; move.b (12,A1),D0`;
                             // 0xE0F216 `clr.w D4; move.b D3,D4` from a
                             // register; 0xE0E346 `clr.l D0; move.w

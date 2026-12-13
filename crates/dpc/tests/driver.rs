@@ -6780,3 +6780,21 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("pea\t(0xc,%fp)"), "{asm}");
 }
+
+// A signed word variable stored into a 16-bit packed field that crosses
+// into a longword unit: widened by its sign, `move.w; ext.l` (../source
+// /lib/streams dmpad_$gpr_blt 0x21402; bead domain-pascal-vctr).
+#[test]
+fn signed_word_into_a_longword_bit_field_unit_is_sign_extended() {
+    let src = "module g120;
+define p;
+type bits_t = packed record a: 0..3; b: -32768..32767; end;
+procedure p(in x: integer; out r: bits_t);
+begin
+  r.b := x;
+end;
+";
+    let (_, asm, err) = compile_default("g120", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("ext.l"), "{asm}");
+}
