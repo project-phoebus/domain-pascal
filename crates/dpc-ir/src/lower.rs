@@ -5880,10 +5880,13 @@ impl Cx<'_> {
                 // univ_ptr; size: linteger); options(val_param)` or
                 // `pas_$dispose(in out p: univ_ptr; size: linteger)`, the
                 // size of `p^` (the headings: ../source
-                // lib/ftnlib/new_dispose.pas, the SR10.2 ftnlib's).  Best
-                // effort (bead domain-pascal-338r, domain-c's gap 3): no
-                // kernel site; the DOMAIN C compiler's mu_$enter_name
-                // calls PAS_$NEW with 0x100E (reported: cc.m68k 0x058FDC).
+                // lib/ftnlib/new_dispose.pas, the SR10.2 ftnlib's).  No
+                // kernel site; `pea size; pea var; jsr pas_$new` (or
+                // pas_$dispose) as the libraries have it (Reported by
+                // ../source: /lib/gprlib 0x71454, 0x718C2, 0x3501A, 0x35296,
+                // 0x35390; the DOMAIN C compiler's mu_$enter_name calls
+                // PAS_$NEW with 0x100E, cc.m68k 0x058FDC; bead
+                // domain-pascal-338r, domain-c's gap 3).
                 // `append(dst, s1, ..., sN)` ("Append", p. 4-21): the run
                 // time's `pas_$append(nargs, maxlen, in out dst, in s1, ...,
                 // s9)`, nargs N + 2 and maxlen dst's maximum length as
@@ -5944,11 +5947,6 @@ impl Cx<'_> {
                     builtin: b @ (Builtin::New | Builtin::Dispose),
                     args,
                 } => {
-                    best_effort(
-                        s.span,
-                        "`new` and `dispose` (a call of the run time's PAS_$NEW / PAS_$DISPOSE \
-                         with the size; no kernel site) are",
-                    )?;
                     let p = self.p;
                     let TypeKind::Pointer { target } = p.types.kind(args[0].ty) else {
                         unreachable!("new/dispose of a pointer (dpc-sema)")
