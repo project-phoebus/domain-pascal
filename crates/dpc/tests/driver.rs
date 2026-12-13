@@ -6925,8 +6925,8 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     let into_mem = |l: &str| l.trim_start().starts_with("add.w\t%d") && l.ends_with(",(%a0)");
     assert!(asm.lines().any(into_mem), "{asm}");
-    // The frame local's sum is formed in a register.
-    assert_eq!(asm.lines().filter(|l| l.trim_start().starts_with("add.w\t%d") && !l.ends_with(",(%a0)") && l.contains(",(")).count(), 0, "{asm}");
+    // A local held in a register is summed there.
+    assert!(asm.contains("add.w\t(%a5),%d0"), "{asm}");
 }
 
 // Not through a pointer in the enclosing routine's frame (an up-level
@@ -6976,4 +6976,26 @@ end;
     let f = &f[..f.find("rts").expect("rts")];
     assert!(f.contains("movea.l\t%a0,%a5"), "{f}");
     assert!(f.contains("movea.l\t%a5,%a0\n\tbsr.s\tINNER"), "{f}");
+}
+
+// A frame local held in memory is added into too (TIME_$ADJUST_TIME_OF_DAY
+// 0xE169B8 `add.l D2,(-24,A6)`; gprlib gap 31 gdm_dn560_rec `add.w
+// D0,(-172,A6)`; bead domain-pascal-idkv).
+#[test]
+fn frame_local_in_memory_added_into() {
+    let src = "module g31;
+define f;
+type rec_t = record org_x: integer; end;
+procedure g(var x: integer); extern;
+procedure f(in r: rec_t);
+var x: integer;
+begin
+  g(x);
+  x := x + r.org_x;
+  g(x);
+end;
+";
+    let (_, asm, err) = compile_default("g31", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.lines().any(|l| l.trim_start().starts_with("add.w\t%d") && l.ends_with(",%fp)")), "{asm}");
 }

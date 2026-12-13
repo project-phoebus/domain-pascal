@@ -22218,11 +22218,12 @@ impl Selector {
         // changed routines: 37 of 38 on SAU2 have the image's count of
         // register adds and subtracts to memory, all on SAU3..9; Reported
         // by ../source: /lib/gprlib gsr_edged_triangle fill_interior
-        // 0x35CA6 `move.w (-44,A2),D0; add.w D0,(-42,A2)`; bead domain-pascal-g2fy).  Not
-        // a local of the routine's own frame, whose sum the image forms
-        // in a register (MST_$INVALIDATE 0xE441CA, VTOC_$GET_UID
-        // 0xE391F2, TIME_$ADJUST_TIME_OF_DAY 0xE168DE, AST_$ALLOCATE_PAGES
-        // 0xE00D46), nor an element or a volatile object.
+        // 0x35CA6 `move.w (-44,A2),D0; add.w D0,(-42,A2)`; bead domain-pascal-g2fy).  A
+        // frame local the image holds in a register and dpc in the frame
+        // differs by the register model, not this form (MST_$INVALIDATE
+        // 0xE441CA; VTOC_$GET_UID 0xE3929E `sub.w (-60,A0),D2`).  Not for
+        // an element or
+        // a volatile object.
         if let Expr::Load { addr: b, ty: bt } = &**rhs {
             if a == addr
                 && lhs.ty() == *ty
@@ -22230,7 +22231,12 @@ impl Selector {
                 && b != addr
                 && matches!(op, BinOp::Add | BinOp::Sub)
                 && !ty.pointer
-                && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. } | Addr::Frame(_))
+                && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. })
+                // An own-frame local held in memory too (TIME_$ADJUST_TIME_OF_DAY
+                // 0xE169B8 `add.l D2,(-24,A6)`; Reported by ../source:
+                // /lib/gprlib gdm_dn560_rec `add.w D0,(-172,A6)`, gap 31;
+                // bead domain-pascal-idkv), not one held in a register.
+                && !matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
                 && !matches!(b, Addr::Volatile { .. })
                 // Nor through a pointer in the enclosing routine's frame
                 // (an up-level `var` parameter): DIR_$DIR_READU_VIA_DO_OP

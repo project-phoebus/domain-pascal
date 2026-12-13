@@ -12315,10 +12315,16 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   from the data register holding it) and added into `x` in memory:
   LOG_$ADD 0xE1774A `add.w D2,(2,A0)`; ../source /lib/gprlib
   gsr_edged_triangle 0x35CA6 `move.w (-44,A2),D0; add.w D0,(-42,A2)`.
-  Not when `x` is a local of the routine's own frame: the image forms
-  that sum in a register (MST_$INVALIDATE 0xE441CA, VTOC_$GET_UID
-  0xE391F2, TIME_$ADJUST_TIME_OF_DAY 0xE168DE, AST_$ALLOCATE_PAGES
-  0xE00D46, REM_FILE_$SEND_REQUEST 0xE60FD8).  Survey (tmp tool, each
+  A local of the routine's own frame held in memory takes it too
+  (TIME_$ADJUST_TIME_OF_DAY 0xE169B8 `add.l D2,(-24,A6)`, 0xE169C0;
+  ../source /lib/gprlib gdm_dn560_rec `add.w D0,(-172,A6)`, gap 31;
+  bead domain-pascal-idkv); one held in a register does not.  An
+  earlier version of this entry excluded frame locals, from a survey
+  whose pattern missed `(d,A6)` destinations in the image; with that
+  fixed, the two frame sites left without the form in the image
+  (MST_$INVALIDATE 0xE441CA, VTOC_$GET_UID 0xE3929E `sub.w
+  (-60,A0),D2`) hold the local in a register where dpc has it in the
+  frame (register model, bead domain-pascal-l5wd).  Survey (tmp tool, each
   routine dpc changes against the image's count of register adds and
   subtracts to memory): SAU2 37 of 38 routines agree (not
   DIR_$DIR_READU_VIA_DO_OP 0xE4E1FE), every routine with an address on

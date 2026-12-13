@@ -30,9 +30,8 @@ addq.w #1,(-4,%fp)
 .Lnlg.NLGF_$RUN.0:
 .short 0x2a6e,0xfff2
 addq.w #1,(-6,%fp)
-move.w (-8,%fp),%d0
-add.w (-2,%fp),%d0
-move.w %d0,(-8,%fp)
+move.w (-2,%fp),%d0
+add.w %d0,(-8,%fp)
 addq.w #1,(-2,%fp)
 subq.w #1,(-0xa,%fp)
 cmpi.w #-1,(-0xa,%fp)
