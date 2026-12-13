@@ -60,3 +60,7 @@
 # - linear.api-key
 # - github.org
 # - github.repo
+
+# Owner, 2026-12-13: no bd daemon in any space (a starting daemon runs git pull --rebase).
+no-daemon: true
+auto-start-daemon: false
