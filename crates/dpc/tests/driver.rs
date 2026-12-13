@@ -6506,3 +6506,55 @@ end;
     let s = asm.find(".long\tS\t| cell").expect("S's cell");
     assert!(c < s, "{asm}");
 }
+
+// An element of a local array does not reach the parameter slots, so a
+// parameter's address can still be reloaded where the address registers
+// run out (../source /lib/streams mbx_io_$put, refused before; bead
+// domain-pascal-mfza).
+#[test]
+fn indexed_local_does_not_block_parameter_reloads() {
+    let src = "module g81;
+define r_$p;
+type
+  opt_t = (o_cond, o_preview, o_x);
+  opts_t = set of opt_t;
+  ec_t = record v: integer32; end;
+  ec_ptr_t = ^ec_t;
+  r_t = record f: integer; w: integer32; m: integer32; end;
+  r_ptr_t = ^r_t;
+function ec2_$read(in ec: ec_t): integer32; extern;
+procedure r_$put(in h: univ_ptr; in mode: integer; in b: univ char;
+                 in l: integer32; out st: integer32); extern;
+procedure r_$p(in h: univ_ptr; in opt: opts_t; in b: univ char;
+               in l: integer32; out st: integer32);
+var
+  mode: integer;
+  n: integer32;
+  ecs: array[1..2] of ec_ptr_t;
+  vals: array[1..2] of integer32;
+  cond: boolean;
+  which: integer;
+  rem: integer32;
+  p: ^char;
+begin
+  if o_preview in opt then begin
+    repeat
+      if n >= l then return;
+      if o_cond in opt then return;
+      vals[which] := ec2_$read(ecs[which]^) + 1;
+    until false;
+  end;
+  if cond then begin
+    n := n - (l div r_ptr_t(h)^.m * 6 + 6);
+    if n < l then return;
+  end;
+  rem := l;
+  repeat
+    if rem > r_ptr_t(h)^.m then
+    else r_$put(h, mode, p^, n, st);
+  until rem = 0;
+end;
+";
+    let (_, asm, err) = compile_default("g81", src, &[]);
+    asm.unwrap_or_else(|| panic!("{err}"));
+}

@@ -297,6 +297,9 @@ fn frame_touched(insns: &[Insn], d: i32) -> bool {
     let hits = |ea: &Ea, n: i32| match ea {
         Ea::Disp(o, 6) => *o < d + 4 && d < *o + n,
         Ea::Ind(6) => 0 < d + 4 && d < n,
+        // An element of a local array reaches the locals only, as a
+        // local's address does below (bead domain-pascal-mfza).
+        Ea::Idx(o, 6, ..) if *o < 0 => d < 0,
         Ea::Idx(_, 6, ..) | Ea::PreDec(6) | Ea::PostInc(6) => true,
         _ => false,
     };
