@@ -15240,6 +15240,23 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         },
                         _ => None,
                     };
+                    // `addr(b)` of a parameter passed by address, itself
+                    // passed by address: the parameter's own slot, which
+                    // holds that address (Reported by ../source:
+                    // /lib/streams case_hm_$get row 757, 0x17C9E `pea
+                    // (16,FP)`; bead domain-pascal-qgj9).
+                    if let Expr::AddrOf(Addr::Indirect { base, offset: 0 }) = &value {
+                        if let Expr::Load { addr: Addr::Frame(o), .. } = &**base {
+                            if *o > 0 {
+                                args.push(Arg::Address {
+                                    addr: Addr::Frame(*o),
+                                    slot,
+                                    writable: false,
+                                });
+                                continue;
+                            }
+                        }
+                    }
                     if let Some(o) = cell {
                         if p.pic && o < 0 {
                             args.push(Arg::Address {

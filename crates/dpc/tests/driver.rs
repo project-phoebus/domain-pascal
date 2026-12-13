@@ -6761,3 +6761,22 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("bls") || asm.contains("bhi"), "{asm}");
 }
+
+// `addr(b)` of a parameter passed by address, itself passed by address:
+// the parameter's own slot, `pea (d,A6)`, with no frame temporary
+// (../source /lib/streams case_hm_$get 0x17C9E `pea (16,FP)`; bead
+// domain-pascal-qgj9).
+#[test]
+fn addr_of_a_by_address_param_passed_by_address_is_its_slot() {
+    let src = "module g109;
+define g;
+procedure q(in h: univ_ptr; in p: univ_ptr); extern;
+procedure g(in h: univ_ptr; out b: integer32);
+begin
+  q(h, addr(b));
+end;
+";
+    let (_, asm, err) = compile_default("g109", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("pea\t(0xc,%fp)"), "{asm}");
+}
