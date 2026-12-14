@@ -12351,6 +12351,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   by an earlier statement (NETWORK_ 0xE11880, the element's `lea` made
   before an `if`; MMAP_ 0xE0C596, 0xE0C742; AST_ 0xE025B0, 0xE02800;
   PCHIST_$COUNT 0xE1A1DC; below).
+- **`x := x + a * b`: the product added into memory (Reported by
+  ../source, /lib/gprlib decomp1 rows 512, 521 `add.l D1,(A0)`, gprlib
+  gap 74, bead domain-pascal-kdwg; Verified in the kernel):** the product
+  (or its shifts, for a power of two) computed in a register, then
+  `add.<s> Dn,<x>`: DISK_ 0xE3BE44 `lsl.w #4,D4; add.w D4,(2808,A5)`,
+  VTOC_ 0xE3995A `mulu.w; lsl.l #5,D0; add.l D0,(-16,A2)`,
+  AST_$COPY_AREA 0xE03F3C `add.l D0,(-332,A6)`, AST_$PTOV SAU7
+  0x3C407F9C, WIN6_$CINIT SAU6 0x78038DE8.  The same exclusions as
+  below; a product under a conversion of its sign only too.
 - **`x := x + y`, `x := x - y` of a plain variable `y` (Verified by
   survey; implemented, bead domain-pascal-g2fy):** `y` loaded (or used
   from the data register holding it) and added into `x` in memory:

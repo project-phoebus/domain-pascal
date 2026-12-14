@@ -7228,3 +7228,24 @@ end;
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("neg.w\t(%a0)\n\tneg.l\t(2,%a0)"), "{asm}");
 }
+
+/// ../source gprlib gap 74 (bead domain-pascal-kdwg): `x := x + a * b` adds the
+/// product into memory (decomp1 rows 512, 521; DISK_ 0xE3BE44 `lsl.w
+/// #4,D4; add.w D4,(2808,A5)`).
+#[test]
+fn product_added_in_place() {
+    let src = "module g74;
+type q_t = record hi: integer32; lo: integer32 end; q_p = ^q_t;
+var n: integer;
+procedure f(r: q_p; a, b: integer); options(val_param);
+begin
+  r^.hi := r^.hi + a * b;
+  n := n + a * 16;
+end;
+";
+    let (_, asm, err) = compile_default("g74", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("muls.w") && asm.contains(",(%a0)\n") && asm.contains("\tadd.l\t%d"), "{asm}");
+    assert!(!asm.contains("add.l\t(%a0),"), "{asm}");
+    assert!(asm.contains("lsl.w\t#4,%d1\n\tadd.w\t%d1,(%a5)"), "{asm}");
+}

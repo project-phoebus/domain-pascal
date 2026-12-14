@@ -22290,10 +22290,34 @@ impl Selector {
         // 0xE441CA; VTOC_$GET_UID 0xE3929E `sub.w (-60,A0),D2`).  Not for
         // an element or
         // a volatile object.
-        if let Expr::Load { addr: b, ty: bt } = &**rhs {
+        // `x := x + a * b`: the product (a shift for a power of two)
+        // computed and added into `x` in memory too (Reported by
+        // ../source: /lib/gprlib decomp1 rows 512, 521 `add.l D1,(A0)`;
+        // gprlib gap 74, bead domain-pascal-kdwg; the kernel's: DISK_
+        // 0xE3BE44 `lsl.w #4,D4; add.w D4,(2808,A5)`, VTOC_ 0xE3995A
+        // `mulu.w; lsl.l #5,D0; add.l D0,(-16,A2)`, AST_$PTOV SAU7
+        // 0x3C407F9C, WIN6_$CINIT SAU6 0x78038DE8).
+        // (Under a conversion of its sign only: a `0..65535` product added
+        // to an `integer32`, decomp1 row 512.)
+        let product = match &**rhs {
+            Expr::Convert { value, ty: t, .. } if t.width == value.ty().width => &**value,
+            e => e,
+        };
+        let product = matches!(product, Expr::Binary { op: BinOp::Mul, .. })
+            && !expr_calls(rhs)
+            && {
+                let mut reads = false;
+                walk_expr(rhs, &mut |n| if matches!(n, Node::Expr(Expr::Load { addr: r, .. }) if r == addr) { reads = true; });
+                !reads
+            };
+        if matches!(&**rhs, Expr::Load { .. }) || product {
+            let (b, bt) = match &**rhs {
+                Expr::Load { addr: b, ty: bt } => (b, *bt),
+                _ => (&Addr::Frame(i32::MIN), *ty),
+            };
             if a == addr
                 && lhs.ty() == *ty
-                && *bt == *ty
+                && bt == *ty
                 && b != addr
                 && matches!(op, BinOp::Add | BinOp::Sub)
                 && !ty.pointer
