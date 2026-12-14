@@ -12459,7 +12459,11 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   `eor` is rare (7 `eor`, 1 `eori` in compiled code).
 - **`-x`, `~x`:** `neg.<s>`, `not.<s>` on the value in a register (`neg.w`
   ×97, many from the multiplications below; `not.w` ×13, `not.l` ×46,
-  `not.b` ×43).
+  `not.b` ×43).  `x := -x` of a word or longword in memory: `neg.<s>` in
+  place (Reported by ../source: /lib/gprlib circle_support arcpts,
+  negate, init_arc; gprlib gap 70, bead domain-pascal-fta8; the kernel's
+  compiled code has neither form: its one `neg.l (2,A0)`, 0xE817A0, is
+  OS_CAL_ASM).
 - **`abs(x)` (ref "Abs", p. 4-12; survey Verified, 17 sites in 6
   routines; implemented, bead domain-pascal-g6xa; `dpc-sema`
   `abs_result`, `dpc-ir` `abs_value`, `dpc-m68k` `Selector::abs`).**

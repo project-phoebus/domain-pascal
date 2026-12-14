@@ -7211,3 +7211,20 @@ end;
         "{asm}"
     );
 }
+
+/// ../source gprlib gap 70 (bead domain-pascal-fta8): `x := -x` on a word or
+/// longword in memory is `neg` in place (circle_support negate).
+#[test]
+fn negate_in_place() {
+    let src = "module g70;
+type p_t = ^r_t; r_t = record a: integer; b: integer32 end;
+procedure f(p: p_t); options(val_param);
+begin
+  p^.a := -p^.a;
+  p^.b := -p^.b;
+end;
+";
+    let (_, asm, err) = compile_default("g70", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("neg.w\t(%a0)\n\tneg.l\t(2,%a0)"), "{asm}");
+}

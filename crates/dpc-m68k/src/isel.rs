@@ -22235,6 +22235,37 @@ impl Selector {
     /// [`Self::element_update_form`]'s.  Returns whether the statement was
     /// this form.
     fn update_in_place(&mut self, addr: &Addr, value: &Expr) -> Res<bool> {
+        // `x := -x` on a word or longword in memory: `neg` in place
+        // (Reported by ../source: /lib/gprlib circle_support arcpts rows
+        // 576..583, negate 859, init_arc 421..424; gprlib gap 70, bead
+        // domain-pascal-fta8; the kernel's compiled code has neither this
+        // nor a load, `neg` and store of one object).  Not for an
+        // element, a volatile object, a local held in a register or a
+        // target through an up-level pointer (as below).
+        if let Expr::Unary {
+            op: UnOp::Neg,
+            operand,
+            ty,
+        } = value
+        {
+            if matches!(&**operand, Expr::Load { addr: a, ty: t } if a == addr && t == ty)
+                && matches!(ty.width, Width::Word | Width::Long)
+                && !ty.pointer
+                && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. })
+                && !matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
+                && !matches!(addr, Addr::Indirect { base, .. }
+                    if matches!(&**base, Expr::Load { addr: Addr::Enclosing(_), .. }))
+            {
+                let dst = self.ea_of(addr)?;
+                self.out.push(Insn::Unary {
+                    op: UnaryOp::Neg,
+                    size: size_of(ty.width),
+                    dst,
+                });
+                return Ok(true);
+            }
+            return Ok(false);
+        }
         let Expr::Binary { op, lhs, rhs, ty } = value else {
             return Ok(false);
         };
