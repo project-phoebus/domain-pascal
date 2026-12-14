@@ -7161,3 +7161,29 @@ end;
     let (_, asm, _) = compile_default("g53", src, &[]);
     assert!(asm.unwrap().contains("move.l\t#0xd0,"));
 }
+
+/// ../source gprlib gap 60 (bead domain-pascal-cwls): under the 8.7
+/// compiler an unpacked 6-byte record among locals takes the 4..7 class,
+/// below an 8-byte one (decomp0 trap_decomp0's `seg` at -408); /com/login
+/// (1988) puts it in the first class.
+#[test]
+fn six_byte_record_four_class_under_8_7() {
+    let src = "module g60;
+define f;
+type r6 = record a, b, c: integer end;
+procedure h(in a: univ r6; in b: univ integer32); extern;
+procedure f;
+var
+  seg: r6;
+  big: array[1..4] of integer32;
+begin
+  seg.a := 1; big[1] := 2;
+  h(seg, big);
+end;
+";
+    let flags = ["--size-class-layout", "--compiler-revision=8.7.127"];
+    let (_, asm, err) = compile_default("g60", src, &flags);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    // big (16 bytes) at the top, seg below it.
+    assert!(asm.contains("move.w\t#1,(-0x18,%fp)"), "{asm}");
+}

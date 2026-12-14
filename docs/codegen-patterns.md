@@ -2207,6 +2207,13 @@ module supplies the two run-time routines).
       next_file_prep 0.7656 to 0.8486 with the rule); a record of words
       keeps the first class (help's hunt_parent keeps its frame only
       so), and so do such arrays among statics (help's data block).
+      An unpacked record of 5 to 7 bytes takes the first class (Reported
+      by ../source: /com/login's 6-byte `streams` at +0x450), but not
+      under the 8.7 compiler, which keeps it in the 4..7 class (Reported
+      by ../source: /lib/gprlib decomp0 trap_decomp0's `seg` at -408,
+      gdm_dn560_cir_fil and gdm_dn560_rec `rcmd` below `cmd6`;
+      /lib/streams dmpad clear_frame then matches; gprlib gap 60, bead
+      domain-pascal-cwls).
     - **Large statics (Reported by ../source, evidence/com/{pst,ctnode,
       lst,fpat}; the bases checked here against the numbers).**  A
       unit-level static above a size threshold is in none of the four

@@ -804,7 +804,16 @@ impl<'t> Checker<'t> {
             // to +0x456 before the 4..7 class); a packed one goes by its
             // size (siorf's 6-byte `time_$clock_t` in the 4..7 class at
             // +0xD08).
-            5..=7 if matches!(self.types.kind(ty), TypeKind::Record(r) if !r.packed) => 0,
+            // Not under the 8.7 compiler, which keeps it in the 4..7 class
+            // (Reported by ../source: /lib/gprlib gdm_dn560_cir_fil and
+            // gdm_dn560_rec `rcmd` below `cmd6`, decomp0 trap_decomp0's
+            // `seg` at -408; gprlib gap 60, bead domain-pascal-cwls).
+            5..=7
+                if !self.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."))
+                    && matches!(self.types.kind(ty), TypeKind::Record(r) if !r.packed) =>
+            {
+                0
+            }
             4..=7 => 1,
             2 | 3 => 2,
             _ => 3,
