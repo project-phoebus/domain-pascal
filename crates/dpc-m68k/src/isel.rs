@@ -5337,6 +5337,12 @@ fn held_param_copies(f: &Function) -> Vec<i32> {
         return Vec::new();
     }
     let (idx, uses) = crate::locals::param_copy_uses(f);
+    // Under the 8.x compiler a pointer copy, dereferenced, is held too
+    // (Reported by ../source: /lib/gprlib circle_support arcpts 0x54E2E
+    // `move.l (A1),D1` once, `movea.l D1,A1` for `with seg^`; linepts,
+    // init_line; gprlib gap 12, bead domain-pascal-if92).  The kernel's
+    // pointer copy is in the frame (SET_LITES_LOC 0xE0C4EC, below).
+    let rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
     // Pointers, and sets tested with `in` (in a register some members'
     // tests are refused, codegen-patterns 5.1; no such copy is in the
     // survey): kept in the frame.
@@ -5345,7 +5351,7 @@ fn held_param_copies(f: &Function) -> Vec<i32> {
         Node::Expr(Expr::Load {
             addr: Addr::Frame(o),
             ty,
-        }) if ty.pointer => pointer.push(*o),
+        }) if ty.pointer && !rev_8 => pointer.push(*o),
         Node::Expr(Expr::SetMember { set, .. }) => {
             let mut s: &Expr = set;
             while let Expr::Convert { value, .. } = s {
@@ -5367,12 +5373,12 @@ fn held_param_copies(f: &Function) -> Vec<i32> {
             let pc = &f.param_copies[k];
             let (lo, hi) = (pc.copy, pc.copy + pc.bytes as i32);
             let only_pushed = l.loads.iter().all(|r| r.whole);
-            !l.loads.is_empty()
+            (!l.loads.is_empty() || (rev_8 && l.deref))
                 && l.stores.is_empty()
-                && !l.deref
+                && (!l.deref || rev_8)
                 && !l.other
                 && !l.for_index
-                && !only_pushed
+                && !(only_pushed && !l.loads.is_empty())
                 && l.loads.iter().all(|r| r.at.lp.is_none())
                 && !pointer.contains(&pc.copy)
                 && !f

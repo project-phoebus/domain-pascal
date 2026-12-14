@@ -1,0 +1,1 @@
+tests/exec/held_ptr_copy.pas -I tests/exec --compiler-revision=8.7.127

@@ -372,6 +372,15 @@ Survey (`tools/framesurvey.py copies`: every compiled routine of
     rather than the loop (**Uncertain**).  No assigned copy that is
     otherwise plain is in the survey.  The locals' rule alone (12.5,
     "unless every read pushes it") fits 37 of 41.
+  - **Under the 8.7 compiler** (Reported by ../source, /lib/gprlib gap
+    12, bead domain-pascal-if92): a pointer copy that the body
+    dereferences (`with s^`) is held too, its home reserved and never
+    written: circle_support arcpts 0x54E2E `move.l (A1),D1` once and
+    `movea.l D1,A1` for the `with`; init_arc 0x54BCA `movea.l (A1),A0`
+    (an address register: dpc holds it in a data register, moved into
+    A0 at each use, Uncertain which the compiler chose when).  dpc:
+    under `--compiler-revision=8.*` the pointer and dereference
+    conditions below are lifted.
   - **Implemented** (`dpc-m68k` `isel.rs`, `held_param_copies`;
     `crate::locals::param_copy_uses` for the facts, also printed by `dpc
     --dump-locals` as "params"): such a copy is loaded where its copy
