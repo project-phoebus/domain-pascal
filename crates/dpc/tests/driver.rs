@@ -7187,3 +7187,27 @@ end;
     // big (16 bytes) at the top, seg below it.
     assert!(asm.contains("move.w\t#1,(-0x18,%fp)"), "{asm}");
 }
+
+/// ../source gprlib gap 64: `sqr` of a word is `muls.w Dn,Dn` (ctm
+/// row 888, 0x20280); of a computed longword, the value copied and pushed
+/// twice to M$MIS$LLL (row 907, 0x20338).
+#[test]
+fn sqr_forms() {
+    let src = "module g64;
+function f(in m: integer): integer32;
+begin
+  f := sqr(m) + 1;
+end;
+function g(a, b: integer32): integer32; options(val_param);
+begin
+  g := sqr(a - b);
+end;
+";
+    let (_, asm, err) = compile_default("g64", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("move.w\t(%a0),%d0\n\tmuls.w\t%d0,%d0\n\taddq.l\t#1,%d0"), "{asm}");
+    assert!(
+        asm.contains("sub.l\t(0xc,%fp),%d0\n\tmove.l\t%d0,%d1\n\tmove.l\t%d1,-(%sp)\n\tmove.l\t%d1,-(%sp)\n\tjsr\t(M$MIS$LLL).l"),
+        "{asm}"
+    );
+}

@@ -1634,6 +1634,10 @@ pub enum UnOp {
     /// arithmetic modulo 2^bits: lowering's `narrow` takes it to a
     /// narrower width only where `convert` widened it from one.
     Abs,
+    /// `sqr(x)` ("Sqr", p. 4-184: "calculates n * n"): `x * x` with `x`
+    /// evaluated once, at `ty`'s width (an integer operand; reals are
+    /// lowered apart).
+    Sqr,
 }
 
 impl Expr {

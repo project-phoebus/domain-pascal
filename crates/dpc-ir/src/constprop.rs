@@ -845,6 +845,7 @@ fn fold(e: &mut Expr) {
                     UnOp::Neg => a.wrapping_neg(),
                     UnOp::Not => !a,
                     UnOp::Abs => a.wrapping_abs(),
+                    UnOp::Sqr => a.wrapping_mul(a),
                 },
                 *ty,
             ))

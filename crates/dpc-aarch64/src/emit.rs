@@ -1250,6 +1250,7 @@ impl<'a> FnGen<'a> {
                         self.e(format!("cmp\t{v}, #0"));
                         self.e(format!("cneg\t{v}, {v}, mi"));
                     }
+                    UnOp::Sqr => self.e(format!("mul\t{v}, {v}, {v}")),
                 }
                 self.canon(r, *ty);
                 Ok(r)

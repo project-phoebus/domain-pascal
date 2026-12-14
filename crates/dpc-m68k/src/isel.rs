@@ -8473,6 +8473,12 @@ fn expr_has_call(e: &Expr) -> bool {
         }
         // The branch over the negation ([`Selector::abs`]).
         Expr::Unary { op: UnOp::Abs, .. } => true,
+        // `x * x` ([`Selector::sqr`]).
+        Expr::Unary {
+            op: UnOp::Sqr,
+            operand: x,
+            ty,
+        } => arith_calls(BinOp::Mul, x, x, *ty, true) || expr_has_call(x),
         Expr::Unary { operand: x, .. }
         | Expr::Convert { value: x, .. }
         | Expr::SetSr(x)
@@ -8490,6 +8496,11 @@ fn expr_calls(e: &Expr) -> bool {
     let mut hit = false;
     walk_expr(e, &mut |n| match n {
         Node::Call(_) | Node::Expr(Expr::Call { .. }) => hit = true,
+        Node::Expr(Expr::Unary {
+            op: UnOp::Sqr,
+            operand,
+            ty,
+        }) if arith_calls(BinOp::Mul, operand, operand, *ty, false) => hit = true,
         Node::Expr(Expr::Binary { op, lhs, rhs, ty }) => {
             let pow2 = matches!(**rhs, Expr::Const { value: c, .. } if c > 1 && c & (c - 1) == 0);
             let branch_only = matches!(op, BinOp::Min | BinOp::Max) || (*op == BinOp::Div && pow2);
@@ -21608,6 +21619,11 @@ impl Selector {
                 operand,
                 ty,
             } => Ok(Val::Tmp(self.abs(operand, ty.width)?)),
+            Expr::Unary {
+                op: UnOp::Sqr,
+                operand,
+                ty,
+            } => self.sqr(operand, *ty),
             Expr::Unary { op, operand, ty } => {
                 // `neg.<s>` / `not.<s>` on the operand in a register (negw
                 // ×97, notw ×13, notl ×46 in compiled code).
@@ -21616,7 +21632,7 @@ impl Selector {
                     op: match op {
                         UnOp::Neg => UnaryOp::Neg,
                         UnOp::Not => UnaryOp::Not,
-                        UnOp::Abs => unreachable!("abs is selected above"),
+                        UnOp::Abs | UnOp::Sqr => unreachable!("selected above"),
                     },
                     size: size_of(ty.width),
                     dst: Ea::Reg(Reg::D(d)),
@@ -24583,6 +24599,95 @@ impl Selector {
             0
         };
         Ok(())
+    }
+
+    /// `sqr(x)` ("Sqr", p. 4-184), `x` evaluated once (Reported by
+    /// ../source: /lib/gprlib ctm_$find_color; gprlib gap 64, bead
+    /// domain-pascal-ieo4):
+    /// - a word (a sign-extended one under a longword `sqr`): loaded into
+    ///   a register and `muls.w Dn,Dn`, the product a longword (row 888,
+    ///   0x20280 `move.w (A2),D1; muls.w D1,D1; addq.l #1,D1`);
+    /// - a longword: `M$MI<s>$LLL` with the value pushed twice; computed,
+    ///   it is copied to a register of its own and pushed from there
+    ///   (row 907, 0x20338 `sub.l D1,D2; move.l D2,D1; move.l D1,-(SP);
+    ///   move.l D1,-(SP); jsr`); a variable, as `x * x` (OS_$SHUTDOWN
+    ///   0xE6D600 `move.l (SP),-(SP)`: whether that site is a `sqr` is not
+    ///   known).
+    fn sqr(&mut self, x: &Expr, ty: Scalar) -> Res<Val> {
+        let signed = ty.is_signed();
+        let word = match Self::word_part(x, ty.sign) {
+            Some(w) => Some(w),
+            None if x.ty().width == Width::Word => Some(x.clone()),
+            None => None,
+        };
+        if let Some(w) = word {
+            let v = self.eval(&w)?;
+            let d = self.in_tmp(v, Width::Word)?;
+            self.out.push(Insn::Mul {
+                signed,
+                src: Ea::Reg(Reg::D(d)),
+                dst: d,
+            });
+            return Ok(Val::Tmp(d));
+        }
+        if self.cpu.long_mul_div() {
+            return Ok(Val::Tmp(self.mul_long(ty, x, x)?));
+        }
+        let name = self.marith_name("MI", signed, "LLL")?;
+        if expr_has_call(x) {
+            return Err(unsupported(self.span, "`sqr` of an operand that calls a function is"));
+        }
+        if self.in_args && !self.in_temp {
+            best_effort(self.span, MARITH_IN_ARGS)?;
+        }
+        let pre_called = self.called;
+        let start = self.out.len();
+        self.marith_depth += 1;
+        let v = self.eval(x)?;
+        self.marith_depth -= 1;
+        if self.out.len() == start {
+            // A variable: as `x * x` ([`Self::marith`]).
+            self.marith(name, x, x)?;
+            return Ok(Val::Tmp(self.marith_reg));
+        }
+        // A second call while an earlier result is still needed: the
+        // statement is selected again in [`CallMode::save`], as
+        // [`Self::marith`] does.
+        if (pre_called || self.called) && !self.call_mode().save {
+            return Err(unsupported(self.span, TWO_CALLS));
+        }
+        let r = self.in_tmp(v, Width::Long)?;
+        let t = self.alloc_d()?;
+        self.out.push(Insn::Move {
+            size: Size::L,
+            src: Ea::Reg(Reg::D(r)),
+            dst: Ea::Reg(Reg::D(t)),
+        });
+        let pushes = self.out.len();
+        for _ in 0..2 {
+            self.push_from(Size::L, Ea::Reg(Reg::D(t)));
+        }
+        self.runtime_jsr(name);
+        self.marith_calls.push((start, pushes, self.out.len() - 1));
+        self.other_bases.clear();
+        self.other_syms.clear();
+        self.other_held.clear();
+        if self.call_no_pop && self.marith_depth == 0 && !self.in_args {
+            self.unpopped = true;
+        } else {
+            self.out.push(Insn::Addq {
+                size: Size::W,
+                value: 8,
+                dst: Ea::Reg(Reg::A(SP)),
+            });
+        }
+        self.called = true;
+        self.marith_reg = if self.call_mode().save {
+            self.save_result()?
+        } else {
+            0
+        };
+        Ok(Val::Tmp(self.marith_reg))
     }
 
     /// Push an operand at width `w` (codegen-patterns 1.5): a longword

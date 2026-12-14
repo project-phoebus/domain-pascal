@@ -11748,11 +11748,11 @@ fn convert(v: Expr, ty: Scalar) -> Expr {
             ty,
         },
         Expr::Unary {
-            op: IrUnOp::Neg,
+            op: op @ (IrUnOp::Neg | IrUnOp::Sqr),
             operand,
             ty: t,
         } if ty.bytes() > t.bytes() => Expr::Unary {
-            op: IrUnOp::Neg,
+            op,
             operand: Box::new(convert(*operand, ty)),
             ty,
         },
@@ -12637,6 +12637,18 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
             Ok(Expr::Test(Box::new(Cond::Odd(x))))
         }
         Builtin::Abs => abs_value(p, e, &args[0]),
+        // "Sqr", p. 4-184: "calculates n * n", an integer for an integer
+        // `n` ([`IrUnOp::Sqr`]; Reported by ../source, /lib/gprlib
+        // ctm_$find_color rows 888 and 907; gprlib gap 64, bead
+        // domain-pascal-ieo4).
+        Builtin::Sqr => {
+            let ty = scalar_of(p, e)?;
+            Ok(Expr::Unary {
+                op: IrUnOp::Sqr,
+                operand: Box::new(convert(value_of(p, &args[0])?, ty)),
+                ty,
+            })
+        }
         _ => Err(unsupported(e.span, "this predeclared function is")),
     }
 }

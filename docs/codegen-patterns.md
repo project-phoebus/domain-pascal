@@ -12599,6 +12599,16 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   differs only by a constant stored twice through D0 (0xE4A458, bead
   domain-pascal-0i6n).  The other routines with `abs` stop at other
   refusals.
+- **`sqr(x)` (ref "Sqr", p. 4-184; Reported by ../source, /lib/gprlib
+  ctm_$find_color, gprlib gap 64, bead domain-pascal-ieo4; no kernel
+  site):** `x` evaluated once.  A word (a sign-extended one under a
+  longword `sqr`): `muls.w Dn,Dn`, the product a longword (row 888,
+  0x20280 `move.w (A2),D1; muls.w D1,D1; addq.l #1,D1`).  A computed
+  longword: copied to a register of its own and pushed twice to
+  `M$MIS$LLL` (row 907, 0x20338 `sub.l D1,D2; move.l D2,D1; move.l
+  D1,-(SP); move.l D1,-(SP); jsr`).  A longword variable as `x * x`
+  (`move.l (SP),-(SP)`, OS_$SHUTDOWN 0xE6D600; whether that site is a
+  `sqr` is not known).  dpc: `UnOp::Sqr`, `Selector::sqr`.
 - **`odd(x)` (ref "Odd", p. 4-128; register form Verified at two sites;
   memory form read off 9 sites, Uncertain; implemented, beads
   domain-pascal-5aw.19, domain-pascal-3xwx).**  `btst #0` on the integer

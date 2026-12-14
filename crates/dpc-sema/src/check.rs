@@ -6946,10 +6946,9 @@ impl<'t> Checker<'t> {
                 self.abs_result(xs[0].ty)
             }
             // "Sqr", p. 4-184: "returns an integer if n is an integer";
-            // "calculates n * n".  Reals are out of scope (CLAUDE.md 1).
-            // A computed argument is not lowered yet (dpc-ir: no image
-            // pattern catalogued); a constant one folds (ref 2.2.2.2,
-            // p. 2-12, names sqr), out of range an error (ref 3.2.3).
+            // "calculates n * n" (dpc-ir `UnOp::Sqr`).  A constant
+            // argument folds (ref 2.2.2.2, p. 2-12, names sqr), out of
+            // range an error (ref 3.2.3).
             Builtin::Sqr => {
                 if !self.types.is_integer(xs[0].ty) {
                     self.error(
