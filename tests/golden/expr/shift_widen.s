@@ -129,8 +129,8 @@ cmpi.l #5,%d0
 sgt %d0
 move.b %d0,(0x28,%a5)
 move.w (0x34,%a5),%d0
-asr.w #3,%d0
 ext.l %d0
+asr.l #3,%d0
 move.l %d0,(0x20,%a5)
 movea.l (-4,%fp),%a5
 unlk %fp

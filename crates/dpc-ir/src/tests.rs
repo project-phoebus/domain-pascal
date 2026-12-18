@@ -2863,7 +2863,7 @@ begin
 end;
 ",
     );
-    assert!(e[0].contains("an `arshft` of an operand"), "{e:?}");
+    assert!(e[0].contains("an `arshft` of an unsigned operand"), "{e:?}");
     let e = errs(
         "module m;
 var c: extern boolean; s: array[boolean] of integer;

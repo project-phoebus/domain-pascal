@@ -5748,9 +5748,9 @@ impl<'t> Checker<'t> {
     /// target; the shift of an unsigned run-time value is unsigned (ref
     /// 4.3.3, pp. 4-6..4-7: compares, `div` and `mod` in their unsigned
     /// forms), the type an `integer32` subrange `0..2147483647` as for
-    /// any unsigned longword (bead domain-pascal-4rfc).  `arshft` keeps
-    /// its operand's width ([`Checker::int_result`]): p. 4-29's
-    /// expansion gives the same value as the 16-bit shift widened.
+    /// any unsigned longword (bead domain-pascal-4rfc).  `arshft`
+    /// likewise ("expands num to a 32-bit integer, performs the shift",
+    /// p. 4-29; bead domain-pascal-vik2).
     fn shift_result(&mut self, x: &Expr) -> TypeId {
         let bi = self.types.builtins;
         // dpc's integer64: shifted at 64 bits.
@@ -7044,7 +7044,6 @@ impl<'t> Checker<'t> {
                 // [`Checker::shift_result`].
                 match b {
                     Builtin::Xor => self.int_result(xs[0].ty, xs[1].ty),
-                    Builtin::Arshft => self.int_result(xs[0].ty, bi.integer16),
                     _ => self.shift_result(&xs[0]),
                 }
             }

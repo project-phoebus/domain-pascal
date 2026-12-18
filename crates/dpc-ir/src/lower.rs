@@ -12711,32 +12711,36 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
             Ok(reinterpret(shifted, ty))
         }
         Builtin::Arshft => {
-            // Ref p. 4-29: arshft of an operand smaller than 32 bits
-            // expands it to 32 bits first, shifts, and converts the result
-            // back where it is stored; its value is that of the 16-bit
-            // `asr` widened by its sign, which `dpc` emits (`asr.w`, then
-            // `ext.l` where a longword is needed; `dpc-sema` keeps the
-            // operand's width for the result).  No `arshft` site is
-            // identified in the image.  An unsigned operand of another
-            // width or sign than the result is refused.
+            // Ref p. 4-29: "arshft expands num to a 32-bit integer, performs
+            // the shift, and then converts it back to a 16-bit integer".
+            // A sum or difference is computed in the 32 bits: /lib/gprlib
+            // gsr_vector 0x40236 `ext.l D0; asr.l #1,D0`, 0x4024A `ext.l
+            // D3; subq.l #1,D3; asr.l #1,D3` for `arshft(major, 1)` and
+            // `arshft(major - 1, 1)` of an integer (Reported by ../source,
+            // gprlib gap 110; bead domain-pascal-vik2).  An unsigned
+            // operand is refused.
             let x = value_of(p, &args[0])?;
-            if x.ty() != ty {
+            if x.ty().sign != Sign::Signed {
                 return Err(unsupported(
                     e.span,
-                    "an `arshft` of an operand of another width or sign than its result (an \
-                     unsigned `0..65535` word: no site seen) is",
+                    "an `arshft` of an unsigned operand (a `0..65535` word: no site seen) is",
                 ));
             }
+            let x = if x.ty().bytes() < 4 { convert(x, Scalar::signed(Width::Long)) } else { x };
             let count = match &args[1].value {
                 Some(v) => const_of(v, Scalar::signed(Width::Word), args[1].span)?,
                 None => value_of(p, &args[1])?,
             };
-            Ok(Expr::Binary {
-                op: IrBinOp::Ashr,
-                lhs: Box::new(x),
-                rhs: Box::new(count),
+            let wide = x.ty();
+            Ok(convert(
+                Expr::Binary {
+                    op: IrBinOp::Ashr,
+                    lhs: Box::new(x),
+                    rhs: Box::new(count),
+                    ty: wide,
+                },
                 ty,
-            })
+            ))
         }
         Builtin::Xor => Ok(Expr::Binary {
             op: IrBinOp::Xor,

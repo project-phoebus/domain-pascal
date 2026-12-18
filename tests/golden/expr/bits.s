@@ -45,7 +45,8 @@ rts
 SAR2:
 link.w %fp,#-8
 move.w (8,%fp),%d0
-asr.w #2,%d0
+ext.l %d0
+asr.l #2,%d0
 unlk %fp
 rts
 SHL_VAR:

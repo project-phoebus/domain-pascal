@@ -47,7 +47,8 @@ pea (4,%a5)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
 move.w %d2,%d0
-asr.w #3,%d0
+ext.l %d0
+asr.l #3,%d0
 move.w %d0,(%a5)
 ext.l %d0
 move.l %d0,(4,%a5)

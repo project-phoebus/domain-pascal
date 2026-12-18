@@ -12757,7 +12757,7 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   of 8 and the rest (×1024 0xE02AA6 `lsl.l #8,D0; lsl.l #2,D0`, 96 sites;
   ×32768 0xE00876 `lsl.l #8; lsl.l #7`); a count in a register: `lsl.w
   D1,D3` (0xE02D52).  Shifts of a 16-bit operand: the next entry.
-  `arshft` gives the same low word either way (`asr.w`).  A count that
+  `arshft` expands its operand too.  A count that
   adds a constant to a word is added in a longword, a mask loaded by
   `moveq` needing no `ext.l` (AST 0xE02D44 and PMAP 0xE1302E `moveq
   #15,Dn; and.b (157,An),Dn; addi.l #9,Dn` before `lsl.w`, the only two
@@ -12859,11 +12859,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     or the `0..2147483647` subrange for an unsigned run-time operand,
     the type of any unsigned longword, so `lshft(w, 5) > -1` is refused
     in lowering as `u > -1` is); `lower.rs` `builtin_value` widens and
-    shifts, `narrow` does the word-width store.  **Not implemented:**
-    `arshft` keeps its operand's width (`asr.w`, then `ext.l` for a
-    longword: the same value as p. 4-29's expansion; no image site, the
-    `asr.l` after `ext.l` above being divisions); `arshft` of a
-    `0..65535` word is refused (no site).  `rshft(w, 8) & c` of a
+    shifts, `narrow` does the word-width store.  `arshft` expands its
+    operand as `rshft` does (p. 4-29), a word's sum or difference
+    computed in the longword: /lib/gprlib gsr_vector 0x40236 `ext.l D0;
+    asr.l #1,D0; move.w D0,(52,A0)` for `arshft(major, 1)` stored in a
+    word, 0x4024A `ext.l D3; subq.l #1,D3; asr.l #1,D3` for
+    `arshft(major - 1, 1)` (Reported by ../source, gap 110; exec test
+    `arshft_widen`; bead domain-pascal-vik2; the kernel's code has no
+    site, the `asr.l` after `ext.l` above being divisions).  **Not
+    implemented:** `arshft` of a `0..65535` word is refused (no site).  `rshft(w, 8) & c` of a
     `0..65535` word is refused: DISK_'s module-local 0xE6C55C reads its
     high byte (`moveq #7,D3; and.b (-0x22,A3),D3b`,
     `rshft(part_dev[part], 8) & 7`), module-local 0xE1101E and 0xE11164

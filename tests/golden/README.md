@@ -725,7 +725,7 @@ Tests:
   (module-local 0xE09412..0xE0942A), divided unsigned (M$DIU$LLL,
   M$OIU$LLL, `lsr.l`); of an `integer`, `ext.l` then the 32-bit shift
   (PEB_'s module-local 0xE31DEA), `lshft` stored at the word's width;
-  `arshft` of an `integer` unchanged (`asr.w; ext.l`).
+  `arshft` of an `integer`, `ext.l; asr.l`.
 - `expr/narrow_store` - codegen-patterns 8 ("Narrowing in an
   assignment"; bead domain-pascal-d59a): an element's, a `with` record's,
   a pointer's target's and a packed field's low bytes read in place (MMAP

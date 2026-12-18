@@ -825,13 +825,13 @@ fn word_arithmetic_widened_is_done_in_32_bits() {
             "move.l\t%d0,(L).l",
         ]
     );
-    // `arshft' gives the same value either way: kept.
+    // `arshft' too (ref p. 4-29; /lib/gprlib gsr_vector 0x40236).
     assert_eq!(
         body("procedure t; internal;\nbegin\n  l := arshft(w, 3);\nend;\n"),
         [
             "move.w\t(W).l,%d0",
-            "asr.w\t#3,%d0",
             "ext.l\t%d0",
+            "asr.l\t#3,%d0",
             "move.l\t%d0,(L).l",
         ]
     );

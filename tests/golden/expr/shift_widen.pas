@@ -30,8 +30,8 @@
     `lshft' stored into an `integer' at the word's width, its `rshft'
     computed in 32 bits and the low word stored (ref p. 4-171,
     `rshft(-9, 3)' = -2).
-  - `arshft' of an `integer' as a longword: `asr.w', then `ext.l' (the
-    same value as p. 4-29's expansion; no image site). }
+  - `arshft' of an `integer' as a longword: `ext.l', then `asr.l' (p.
+    4-29's expansion; /lib/gprlib gsr_vector 0x40236). }
 module sw;
 
 type
