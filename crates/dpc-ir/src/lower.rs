@@ -7067,6 +7067,12 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     if is_set(p, lhs.ty) && is_set(p, rhs.ty) {
         return set_compare(p, e, rel, lhs, rhs);
     }
+    if [lhs, rhs]
+        .iter()
+        .any(|x| matches!(p.types.kind(p.types.canon(x.ty)), TypeKind::Varying { .. }))
+    {
+        return varying_compare(p, e, rel, lhs, rhs);
+    }
     if matches!(p.types.kind(lhs.ty), TypeKind::Record(_)) {
         return record_compare(p, e, rel, lhs, rhs);
     }
@@ -9996,7 +10002,22 @@ fn varying_temp_bytes(n: u32) -> u32 {
 /// called among the outer call's pushes ([`Arg::Call`]; login_$full_login
 /// 0x21330..0x21344 `move.l #$008C0001,-(SP); pea (-4748,A6); pea
 /// (-5892,A6); jsr pas_$ctov; lea (10,SP),SP`; bead domain-pascal-gttw).
+///
+/// A `substr` among them: its own call there, its result's address
+/// passed on ([`substr_call`]; the DOMAIN C compiler's
+/// assert_is_an_fpx_command_instr, cc.m68k 0x0BBE9E..0x0BBECC).
 fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
+    if let ExprKind::Builtin {
+        builtin: Builtin::Substr,
+        ..
+    } = &s.kind
+    {
+        let (call, _, _) = substr_call(p, s)?;
+        return Ok(Arg::Call {
+            call: Box::new(call),
+            slot: 4,
+        });
+    }
     let text = match &s.value {
         Some(ConstValue::Str(t)) => Some(t.clone()),
         Some(ConstValue::Char(c)) => Some(vec![*c]),
@@ -10078,12 +10099,6 @@ fn substr_assignment(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> R
         "`substr` (a call of the run time's PAS_$SUBSTR, a character array made a varying \
          string by PAS_$CTOV first; login_$full_login 0x2132C) is",
     )?;
-    let ExprKind::Builtin { args, .. } = &value.kind else {
-        unreachable!("a substr call")
-    };
-    let TypeKind::Varying { max: n, .. } = *p.types.kind(p.types.canon(value.ty)) else {
-        unreachable!("substr's varying result (dpc-sema)")
-    };
     if !matches!(p.types.kind(p.types.canon(target.ty)), TypeKind::Varying { .. }) {
         return Err(unsupported(
             value.span,
@@ -10096,6 +10111,34 @@ fn substr_assignment(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> R
             "a `substr` assigned to a volatile or device variable-length string (no site) is",
         ));
     }
+    let (call, result, bytes) = substr_call(p, value)?;
+    Ok(vec![
+        Stmt {
+            kind: StmtKind::Call(call),
+            span: s.span,
+        },
+        Stmt {
+            kind: StmtKind::VaryingCopy {
+                dst: addr_of(p, target)?,
+                src: result,
+                dst_bytes: p.types.size(target.ty),
+                src_bytes: bytes,
+            },
+            span: s.span,
+        },
+    ])
+}
+
+/// The call of `pas_$substr` for `value`, a `substr`, with its result's
+/// temporary (the call's first argument) and that temporary's size
+/// ([`substr_assignment`]).
+fn substr_call(p: &Program, value: &SExpr) -> Res<(Call, Addr, u32)> {
+    let ExprKind::Builtin { args, .. } = &value.kind else {
+        unreachable!("a substr call")
+    };
+    let TypeKind::Varying { max: n, .. } = *p.types.kind(p.types.canon(value.ty)) else {
+        unreachable!("substr's varying result (dpc-sema)")
+    };
     let word = |e: &SExpr| -> Res<Arg> {
         Ok(Arg::Value {
             value: convert(value_of(p, e)?, Scalar::signed(Width::Word)),
@@ -10120,21 +10163,55 @@ fn substr_assignment(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> R
         link: None,
         abi: None,
     };
-    Ok(vec![
-        Stmt {
-            kind: StmtKind::Call(call),
-            span: s.span,
+    Ok((call, result, bytes))
+}
+
+/// `lhs rel rhs` of variable-length strings ("Comparing Variable-Length
+/// Strings", p. 4-207: by their current lengths, the shorter as if padded
+/// with spaces): the run time's `pas_$str_compare(in s1, s2; rel):
+/// boolean`, `val_param`, the relation 0..5 for `=`, `<>`, `<=`, `>=`,
+/// `<`, `>` (../source lib/ftnlib/strings.pas, /lib/ftnlib 0x15E74); each
+/// string as [`varying_source`] passes it.  Reported by domain-c: DOMAIN C
+/// 6.9's assert_is_an_fpx_command_instr, `substr(chars, 1, len) =
+/// 'CommandCIR'`, cc.m68k 0x0BBE96..0x0BBED0 `subq.l #2,SP; clr.w -(SP);
+/// pea (lit,PC); <pas_$substr's call>; pea (-520,A6); jsr
+/// pas_$str_compare`, the result in D0.b; by ../source: /lib/ftnlib
+/// fio_$open `... = 'fort'` (its gap 26, bead domain-pascal-u51r).
+fn varying_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Cond> {
+    best_effort(
+        e.span,
+        "a comparison of variable-length strings (a call of the run time's PAS_$STR_COMPARE; the \
+         DOMAIN C compiler's 0x0BBE96, no kernel site) is",
+    )?;
+    let relation = match rel {
+        Rel::Eq => 0,
+        Rel::Ne => 1,
+        Rel::Le => 2,
+        Rel::Ge => 3,
+        Rel::Lt => 4,
+        Rel::Gt => 5,
+    };
+    Ok(Cond::Test(Expr::Call {
+        call: Call {
+            callee: runtime_callee(p, "PAS_$STR_COMPARE"),
+            args: vec![
+                varying_source(p, lhs, rhs.ty)?,
+                varying_source(p, rhs, lhs.ty)?,
+                Arg::Value {
+                    value: Expr::Const {
+                        value: relation,
+                        ty: Scalar::signed(Width::Word),
+                    },
+                    slot: 2,
+                },
+            ],
+            pad: 2,
+            link: None,
+            abi: None,
         },
-        Stmt {
-            kind: StmtKind::VaryingCopy {
-                dst: addr_of(p, target)?,
-                src: result,
-                dst_bytes: p.types.size(target.ty),
-                src_bytes: bytes,
-            },
-            span: s.span,
-        },
-    ])
+        ty: scalar_of(p, e)?,
+        reg: ResultClass::Data,
+    }))
 }
 
 /// A varying string's value of `text` (ref pp. 4-204..4-205): the length

@@ -240,6 +240,7 @@ static struct stub stubs[] = {
     { "PAS_$CTOV" },      /* its varying strings: pas_$ctov, pas_$substr, */
     { "PAS_$SUBSTR" },    /* pas_$append (below) */
     { "PAS_$APPEND" },
+    { "PAS_$STR_COMPARE" }, /* its comparison of them (below) */
     { "PAS_$OUTPUT" },    /* data, not a routine: the standard output's
                              file variable, whose address WRITE gets */
     { "EXEC_$COUNTER" },  /* data, not a routine: a word "device register";
@@ -611,6 +612,32 @@ static void run_pas_string(const char *name)
     }
 }
 
+/* PAS_$STR_COMPARE(in s1, s2; rel): boolean, val_param (../source
+   lib/ftnlib/strings.pas): s1 rel s2 for rel 0..5, =, <>, <=, >=, <, >;
+   the shorter string as if padded with blanks (ref p. 4-207), characters
+   unsigned.  Returns D0.b, 0xFF for true. */
+static uint32_t run_pas_str_compare(void)
+{
+    uint32_t sp = reg(M68K_REG_A7);
+    uint32_t s1 = rd32(sp + 4), s2 = rd32(sp + 8), rel = rd16(sp + 12);
+    uint32_t n1 = rd16(s1), n2 = rd16(s2), c1 = ' ', c2 = ' ';
+    for (uint32_t i = 0; i < (n1 > n2 ? n1 : n2) && c1 == c2; i++) {
+        c1 = i < n1 ? rd8(s1 + 2 + i) : ' ';
+        c2 = i < n2 ? rd8(s2 + 2 + i) : ' ';
+    }
+    int r = 0;
+    switch (rel) {
+    case 0: r = c1 == c2; break;
+    case 1: r = c1 != c2; break;
+    case 2: r = c1 <= c2; break;
+    case 3: r = c1 >= c2; break;
+    case 4: r = c1 < c2; break;
+    case 5: r = c1 > c2; break;
+    default: fail("PAS_$STR_COMPARE: relation %u", rel);
+    }
+    return r ? 0xff : 0;
+}
+
 /* Run stub `s' with SP pointing at the return address; then return. */
 static void run_stub(struct stub *s)
 {
@@ -622,8 +649,10 @@ static void run_stub(struct stub *s)
         || !strcmp(s->name, "PAS_$READ") || !strcmp(s->name, "PAS_$READLN")
         || !strcmp(s->name, "PAS_$OPEN") || !strcmp(s->name, "PAS_$REWRITE")
         || !strcmp(s->name, "PAS_$CLOSE") || !strcmp(s->name, "PAS_$CTOV")
-        || !strcmp(s->name, "PAS_$SUBSTR") || !strcmp(s->name, "PAS_$APPEND")) {
+        || !strcmp(s->name, "PAS_$SUBSTR") || !strcmp(s->name, "PAS_$APPEND")
+        || !strcmp(s->name, "PAS_$STR_COMPARE")) {
         uint32_t sp = reg(M68K_REG_A7);
+        uint32_t d0 = garbage();
         if (!strcmp(s->name, "PAS_$WRITE")) run_pas_write();
         else if (!strcmp(s->name, "PAS_$WRITELN")) {
             uint32_t f = rd32(sp + 4);
@@ -636,8 +665,10 @@ static void run_stub(struct stub *s)
         else if (!strcmp(s->name, "PAS_$READ")) run_pas_read();
         else if (!strcmp(s->name, "PAS_$CTOV") || !strcmp(s->name, "PAS_$SUBSTR")
                  || !strcmp(s->name, "PAS_$APPEND")) run_pas_string(s->name);
+        else if (!strcmp(s->name, "PAS_$STR_COMPARE"))
+            d0 = (d0 & 0xffffff00) | run_pas_str_compare();
         else { int c; while ((c = getchar()) != EOF && c != '\n') ; }
-        setreg(M68K_REG_D0, garbage());
+        setreg(M68K_REG_D0, d0);
         setreg(M68K_REG_D1, garbage());
         setreg(M68K_REG_A0, garbage());
         setreg(M68K_REG_A1, garbage());

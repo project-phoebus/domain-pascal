@@ -3550,6 +3550,20 @@ module supplies the two run-time routines).
   array appended (refused), `substr` other than assigned to a varying
   string (refused).  Exec test `varying_strings`; driver test
   `substr_and_append_forms`.
+- **Varying strings compared (Reported; best effort, no kernel site; bead
+  domain-pascal-u51r).**  "Comparing Variable-Length Strings", p. 4-207:
+  the run time's `pas_$str_compare(in s1, s2; rel): boolean`,
+  `val_param`, /lib/ftnlib 0x15E74, the relation 0..5 for `=`, `<>`,
+  `<=`, `>=`, `<`, `>` (../source lib/ftnlib/strings.pas), the result in
+  D0.b.  DOMAIN C 6.9's assert_is_an_fpx_command_instr, `substr(chars, 1,
+  len) = 'CommandCIR'`, cc.m68k 0x0BBE96..0x0BBED0: `subq.l #2,SP; clr.w
+  -(SP); pea (lit,PC)`, the pushes and calls of pas_$ctov (into (-392,A6))
+  and pas_$substr (into (-520,A6)), `pea (-520,A6); jsr
+  pas_$str_compare`; the literal a varying cell with its null (`00 0a`, 10
+  characters, `00 00`).  /lib/ftnlib fio_$open the same with `'fort'`
+  (0x10892).  Refused: a character array compared with a varying string
+  (the reference does not say).  Exec test `varying_compare`; driver test
+  `varying_strings_compared`.
 - **Constant results (Verified at the sites):** `clr.<s> D0` for 0
   (PARITY_$CHK_IO 0xE0B1AA `clr.w D0`; IO_$ALLOC 0xE1A9CC `clr.l D0`),
   `moveq` for -128..127 (0xE0B19C `moveq #1,D0`, 0xE0B23A `moveq #-1,D0`,

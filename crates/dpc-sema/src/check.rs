@@ -6088,6 +6088,8 @@ impl<'t> Checker<'t> {
                     !ordered && self.pointers_compatible(l.ty, r.ty)
                 } else if self.strings_compatible(l.ty, r.ty) {
                     true
+                } else if self.varying_comparable(&l, &r) {
+                    true
                 } else if self.is_structured(l.ty) && self.same_type(l.ty, r.ty) {
                     // Table 4-1 p. 4-2: `=` and `<>` apply to "All types",
                     // records and arrays among them.  Ordering them (the
@@ -7473,6 +7475,20 @@ impl<'t> Checker<'t> {
         bytes.resize(n as usize, b' ');
         let ty = self.string_type(n);
         Some(self.konst(ConstValue::Str(bytes), ty, e.span))
+    }
+
+    /// Whether `a` and `b` compare as variable-length strings ("Comparing
+    /// Variable-Length Strings", p. 4-207): two of them, whatever their
+    /// maximum sizes, or one and a string or character constant (Reported
+    /// by domain-c and ../source: the DOMAIN C compiler's and /lib/ftnlib's
+    /// `substr(...) = 'text'`; bead domain-pascal-u51r).  A character array
+    /// is not among them: the reference does not say and no site is known.
+    fn varying_comparable(&self, a: &Expr, b: &Expr) -> bool {
+        let varying =
+            |x: &Expr| matches!(self.types.kind(self.types.canon(x.ty)), TypeKind::Varying { .. });
+        let constant =
+            |x: &Expr| matches!(x.value, Some(ConstValue::Str(_)) | Some(ConstValue::Char(_)));
+        (varying(a) && (varying(b) || constant(b))) || (constant(a) && varying(b))
     }
 
     fn strings_compatible(&self, a: TypeId, b: TypeId) -> bool {

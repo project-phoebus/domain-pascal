@@ -5283,6 +5283,32 @@ fn set_expression_passed_by_address() {
     assert!(err.contains("a 14-byte expression passed by address"), "{err}");
 }
 
+/// Varying strings compared through the run time (domain-c gap 26, bead
+/// domain-pascal-u51r): DOMAIN C 6.9's assert_is_an_fpx_command_instr,
+/// cc.m68k 0x0BBE96..0x0BBED0, `substr(chars, 1, len) = 'CommandCIR'`.
+#[test]
+fn varying_strings_compared() {
+    let src = "module vs;\nvar a: varying [120] of char; chars: array [1..120] of char; len: integer;\n\
+               function r: boolean;\nbegin\n  r := substr(chars, 1, len) = 'CommandCIR';\nend;\n";
+    let (code, asm, err) = compile_default("vs.pas", src, &[]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.expect("an output");
+    let want = "\tsubq.l\t#2,%sp\n\tclr.w\t-(%sp)\n\tpea\t(.Lc0,%pc)\n\tmove.w\t(0xf6,%a5),-(%sp)\n\
+                \tmove.l\t#0x780001,-(%sp)\n\tpea\t(0x7e,%a5)\n\tpea\t(-0x84,%fp)\n\
+                \tjsr\t(PAS_$CTOV).l\n\tlea\t(0xa,%sp),%sp\n\tpea\t(-0x84,%fp)\n\
+                \tpea\t(-0x104,%fp)\n\tjsr\t(PAS_$SUBSTR).l\n\tlea\t(0xc,%sp),%sp\n\
+                \tpea\t(-0x104,%fp)\n\tjsr\t(PAS_$STR_COMPARE).l\n";
+    assert!(asm.contains(want), "{asm}");
+    // The literal with its trailing null, 0x0BBEE2.
+    assert!(asm.contains("0x000a,0x436f,0x6d6d,0x616e,0x6443,0x4952,0x0000"), "{asm}");
+    // A character array is not a varying string (p. 4-207 does not say).
+    let src = "module vt;\nvar a: varying [4] of char; c: array [1..4] of char; b: boolean;\n\
+               procedure p;\nbegin\n  b := a = c;\nend;\n";
+    let (code, _, err) = compile_default("vt.pas", src, &[]);
+    assert_ne!(code, Some(0));
+    assert!(err.contains("operands of the comparison are not compatible"), "{err}");
+}
+
 /// Two varying strings of one maximum assigned: the copy of DOMAIN C 6.9's
 /// about_to_write_to_line, cc.m68k 0x06843E..0x06844E (domain-c gap 1,
 /// bead domain-pascal-4zaa).

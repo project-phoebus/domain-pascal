@@ -25,8 +25,9 @@
      headings of ../source lib/ftnlib/new_dispose.pas: `pas_$new(out p:
      univ_ptr; size: linteger); options(val_param)`, `pas_$dispose(in out
      p: univ_ptr; size: linteger)`.  Dispose sets p to nil (p. 4-64).
-   - PAS_$CTOV / PAS_$SUBSTR / PAS_$APPEND: `substr` and `append` (pp.
-     4-189, 4-21), the headings of ../source lib/ftnlib/strings.pas:
+   - PAS_$CTOV / PAS_$SUBSTR / PAS_$APPEND / PAS_$STR_COMPARE: `substr`,
+     `append` and the comparisons of varying strings (pp.
+     4-189, 4-21, 4-207), the headings of ../source lib/ftnlib/strings.pas:
      `pas_$ctov(in c; len): vstring`, `pas_$substr(in s; start, len):
      vstring` (the result's address first), `pas_$append(nargs, maxlen;
      in out dst; in s1 .. s9)`. */
@@ -338,6 +339,31 @@ void PAS_$SUBSTR(struct vstring *res, const struct vstring *s, uint16_t start, u
     res->length = len;
     memcpy(res->body, s->body + start - 1, len);
     res->body[len] = 0;
+}
+
+/* s1 rel s2, rel 0..5 for =, <>, <=, >=, <, >: by the lengths the strings
+   have, the shorter as if padded with blanks (ref p. 4-207), characters
+   unsigned; a Pascal boolean, 0 or 0xFF. */
+uint8_t PAS_$STR_COMPARE(const struct vstring *s1, const struct vstring *s2, uint16_t rel)
+{
+    unsigned n1 = s1->length, n2 = s2->length, c1 = ' ', c2 = ' ';
+    for (unsigned i = 0; i < (n1 > n2 ? n1 : n2) && c1 == c2; i++) {
+        c1 = i < n1 ? (unsigned char)s1->body[i] : ' ';
+        c2 = i < n2 ? (unsigned char)s2->body[i] : ' ';
+    }
+    int r = 0;
+    switch (rel) {
+    case 0: r = c1 == c2; break;
+    case 1: r = c1 != c2; break;
+    case 2: r = c1 <= c2; break;
+    case 3: r = c1 >= c2; break;
+    case 4: r = c1 < c2; break;
+    case 5: r = c1 > c2; break;
+    default:
+        fprintf(stderr, "PAS_$STR_COMPARE: relation %u\n", rel);
+        abort();
+    }
+    return r ? 0xFF : 0;
 }
 
 void PAS_$APPEND(uint16_t nargs, uint16_t maxlen, struct vstring *dst,

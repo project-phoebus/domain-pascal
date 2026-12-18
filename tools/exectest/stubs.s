@@ -46,6 +46,9 @@ PAS_$SUBSTR:
 	.globl	PAS_$APPEND
 PAS_$APPEND:
 	illegal
+	.globl	PAS_$STR_COMPARE
+PAS_$STR_COMPARE:
+	illegal
 | The Pascal run time's READ and READLN (runner.c, run_pas_read).
 	.globl	PAS_$READ
 PAS_$READ:
