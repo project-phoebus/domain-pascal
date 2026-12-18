@@ -46,6 +46,12 @@ PAS_$SUBSTR:
 	.globl	PAS_$APPEND
 PAS_$APPEND:
 	illegal
+	.globl	PAS_$PTOC
+PAS_$PTOC:
+	illegal
+	.globl	PAS_$CTOP
+PAS_$CTOP:
+	illegal
 	.globl	PAS_$STR_COMPARE
 PAS_$STR_COMPARE:
 	illegal

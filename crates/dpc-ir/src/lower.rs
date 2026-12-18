@@ -5924,6 +5924,45 @@ impl Cx<'_> {
                 // 0x35390; the DOMAIN C compiler's mu_$enter_name calls
                 // PAS_$NEW with 0x100E, cc.m68k 0x058FDC; bead
                 // domain-pascal-338r, domain-c's gap 3).
+                // `ptoc(s)`, `ctop(s)` ("Ptoc", p. 4-149; "Ctop", p.
+                // 4-61): the run time's `pas_$ptoc(in out s)` and
+                // `pas_$ctop(in out s)` (../source lib/ftnlib/strings.pas).
+                // Reported by domain-c: DOMAIN C 6.9's addarg, cc.m68k
+                // 0x05A5CE `pea (-1040,A6); jsr pas_$ptoc; addq.w #4,SP`,
+                // preprocess 0x05A99A the same, 0x05ACBA pas_$ctop (its
+                // gap 16, bead domain-pascal-0c29).
+                SStmtKind::Builtin {
+                    builtin: b @ (Builtin::Ptoc | Builtin::Ctop),
+                    args,
+                } => {
+                    let symbol = if *b == Builtin::Ptoc { "PAS_$PTOC" } else { "PAS_$CTOP" };
+                    best_effort(
+                        s.span,
+                        "`ptoc` or `ctop` (a call of the run time's PAS_$PTOC or PAS_$CTOP; the \
+                         DOMAIN C compiler's 0x05A5CE, no kernel site) is",
+                    )?;
+                    if volatile_access(p, &args[0]).is_some() {
+                        return Err(unsupported(
+                            s.span,
+                            "`ptoc` or `ctop` of a volatile or device variable-length string (no \
+                             site) is",
+                        ));
+                    }
+                    out.push(Stmt {
+                        kind: StmtKind::Call(Call {
+                            callee: runtime_callee(p, symbol),
+                            args: vec![Arg::Address {
+                                addr: addr_of(p, &args[0])?,
+                                slot: 4,
+                                writable: true,
+                            }],
+                            pad: 0,
+                            link: None,
+                            abi: None,
+                        }),
+                        span: s.span,
+                    });
+                }
                 // `append(dst, s1, ..., sN)` ("Append", p. 4-21): the run
                 // time's `pas_$append(nargs, maxlen, in out dst, in s1, ...,
                 // s9)`, nargs N + 2 and maxlen dst's maximum length as

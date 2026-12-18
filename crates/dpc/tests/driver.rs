@@ -5283,6 +5283,30 @@ fn set_expression_passed_by_address() {
     assert!(err.contains("a 14-byte expression passed by address"), "{err}");
 }
 
+/// `ptoc` and `ctop` (domain-c gap 16, bead domain-pascal-0c29): cc.m68k
+/// 0x05A5CE `pea (-1040,A6); jsr pas_$ptoc`, 0x05ACBA pas_$ctop.
+#[test]
+fn ptoc_and_ctop() {
+    let head = "module pc;\ntype s_t = varying [1024] of char;\nvar s: s_t; c: array [1..4] of char;\n";
+    let src = format!("{head}procedure p;\nbegin\n  ptoc(s);\n  ctop(s);\nend;\n");
+    let (code, asm, err) = compile_default("pc.pas", &src, &[]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.expect("an output");
+    assert!(
+        asm.contains("\tpea\t(%a5)\n\tjsr\t(PAS_$PTOC).l\n\taddq.w\t#4,%sp\n\tpea\t(%a5)\n\tjsr\t(PAS_$CTOP).l\n"),
+        "{asm}"
+    );
+    for (body, want) in [
+        ("procedure p;\nbegin\n  ptoc(c);\nend;\n", "takes a variable-length string variable"),
+        ("procedure p;\nbegin\n  ctop(s, s);\nend;\n", "takes a variable-length string variable"),
+        ("procedure p(in t: s_t);\nbegin\n  ptoc(t);\nend;\n", "Assignment to IN argument"),
+    ] {
+        let (code, _, err) = compile_default("pe.pas", &format!("{head}{body}"), &[]);
+        assert_ne!(code, Some(0));
+        assert!(err.contains(want), "{err}");
+    }
+}
+
 /// --pic: an M$ARITH call among a call's arguments runs first, so its cell
 /// comes first from the top (/lib/gprlib gdm_dn570_blt 0x2EE9E,
 /// m$mis$llw's A5-252, lib_$data_move's A5-256; gprlib gap 103, bead

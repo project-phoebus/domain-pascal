@@ -744,6 +744,14 @@ pub enum Builtin {
     /// constants (character arrays, which the reference also allows, are
     /// not supported yet).  A procedure (bead domain-pascal-gttw).
     Append,
+    /// `ptoc(s)` ("Ptoc", p. 4-149): a null byte after the characters of
+    /// the varying string variable `s`.  A procedure (bead
+    /// domain-pascal-0c29).
+    Ptoc,
+    /// `ctop(s)` ("Ctop", p. 4-61): the length of the varying string
+    /// variable `s` set from the null byte that ends its characters.  A
+    /// procedure (bead domain-pascal-0c29).
+    Ctop,
     /// `substr(s, start, length)` ("Substr", p. 4-189): `s` a varying
     /// string, character array or string constant; a varying string as
     /// long as `s` can be.  A function (bead domain-pascal-gttw).

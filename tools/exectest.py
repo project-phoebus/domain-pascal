@@ -315,7 +315,7 @@ def run_test(spec, runner, trace=False):
                                                  'PAS_$READ', 'PAS_$READLN', 'PAS_$OPEN',
                                                  'PAS_$REWRITE', 'PAS_$CLOSE', 'PAS_$OUTPUT',
                                                  'PAS_$CTOV', 'PAS_$SUBSTR', 'PAS_$APPEND',
-                                                 'PAS_$STR_COMPARE'):
+                                                 'PAS_$STR_COMPARE', 'PAS_$PTOC', 'PAS_$CTOP'):
             cmd += ['--stub', '%s=%s' % (name, hex(addr))]
     for name, args, kind in spec.calls:
         if name not in syms:

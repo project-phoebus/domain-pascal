@@ -241,6 +241,8 @@ static struct stub stubs[] = {
     { "PAS_$SUBSTR" },    /* pas_$append (below) */
     { "PAS_$APPEND" },
     { "PAS_$STR_COMPARE" }, /* its comparison of them (below) */
+    { "PAS_$PTOC" },      /* `ptoc' and `ctop' (below) */
+    { "PAS_$CTOP" },
     { "PAS_$OUTPUT" },    /* data, not a routine: the standard output's
                              file variable, whose address WRITE gets */
     { "EXEC_$COUNTER" },  /* data, not a routine: a word "device register";
@@ -583,7 +585,15 @@ static void run_pas_read(void)
 static void run_pas_string(const char *name)
 {
     uint32_t sp = reg(M68K_REG_A7);
-    if (!strcmp(name, "PAS_$CTOV")) {
+    if (!strcmp(name, "PAS_$PTOC")) {        /* ref p. 4-149: a null after the characters */
+        uint32_t s = rd32(sp + 4);
+        wr8(s + 2 + rd16(s), 0);
+    } else if (!strcmp(name, "PAS_$CTOP")) { /* ref p. 4-61: the length from the null */
+        uint32_t s = rd32(sp + 4), n = 0;
+        while (rd8(s + 2 + n) != 0)
+            if (++n > 0xffff) fail("PAS_$CTOP: no null byte");
+        wr16(s, n);
+    } else if (!strcmp(name, "PAS_$CTOV")) {
         uint32_t res = rd32(sp + 4), c = rd32(sp + 8), len = rd16(sp + 12);
         wr16(res, len);
         for (uint32_t i = 0; i < len; i++) wr8(res + 2 + i, rd8(c + i));
@@ -650,7 +660,8 @@ static void run_stub(struct stub *s)
         || !strcmp(s->name, "PAS_$OPEN") || !strcmp(s->name, "PAS_$REWRITE")
         || !strcmp(s->name, "PAS_$CLOSE") || !strcmp(s->name, "PAS_$CTOV")
         || !strcmp(s->name, "PAS_$SUBSTR") || !strcmp(s->name, "PAS_$APPEND")
-        || !strcmp(s->name, "PAS_$STR_COMPARE")) {
+        || !strcmp(s->name, "PAS_$STR_COMPARE") || !strcmp(s->name, "PAS_$PTOC")
+        || !strcmp(s->name, "PAS_$CTOP")) {
         uint32_t sp = reg(M68K_REG_A7);
         uint32_t d0 = garbage();
         if (!strcmp(s->name, "PAS_$WRITE")) run_pas_write();
@@ -664,7 +675,8 @@ static void run_stub(struct stub *s)
                  || !strcmp(s->name, "PAS_$CLOSE")) run_pas_file(s->name);
         else if (!strcmp(s->name, "PAS_$READ")) run_pas_read();
         else if (!strcmp(s->name, "PAS_$CTOV") || !strcmp(s->name, "PAS_$SUBSTR")
-                 || !strcmp(s->name, "PAS_$APPEND")) run_pas_string(s->name);
+                 || !strcmp(s->name, "PAS_$APPEND") || !strcmp(s->name, "PAS_$PTOC")
+                 || !strcmp(s->name, "PAS_$CTOP")) run_pas_string(s->name);
         else if (!strcmp(s->name, "PAS_$STR_COMPARE"))
             d0 = (d0 & 0xffffff00) | run_pas_str_compare();
         else { int c; while ((c = getchar()) != EOF && c != '\n') ; }

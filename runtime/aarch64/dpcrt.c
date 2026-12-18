@@ -30,7 +30,8 @@
      4-189, 4-21, 4-207), the headings of ../source lib/ftnlib/strings.pas:
      `pas_$ctov(in c; len): vstring`, `pas_$substr(in s; start, len):
      vstring` (the result's address first), `pas_$append(nargs, maxlen;
-     in out dst; in s1 .. s9)`. */
+     in out dst; in s1 .. s9)`.  PAS_$PTOC / PAS_$CTOP: `ptoc` and `ctop`
+     (pp. 4-149, 4-61), `(in out s)`. */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -339,6 +340,18 @@ void PAS_$SUBSTR(struct vstring *res, const struct vstring *s, uint16_t start, u
     res->length = len;
     memcpy(res->body, s->body + start - 1, len);
     res->body[len] = 0;
+}
+
+/* `ptoc' (ref p. 4-149): a null byte after the characters. */
+void PAS_$PTOC(struct vstring *s)
+{
+    s->body[s->length] = 0;
+}
+
+/* `ctop' (ref p. 4-61): the length from the null byte ending them. */
+void PAS_$CTOP(struct vstring *s)
+{
+    s->length = (uint16_t)strlen(s->body);
 }
 
 /* s1 rel s2, rel 0..5 for =, <>, <=, >=, <, >: by the lengths the strings

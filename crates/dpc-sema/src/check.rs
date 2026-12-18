@@ -511,6 +511,8 @@ impl<'t> Checker<'t> {
             ("lastof", Builtin::Lastof),
             // "Append" p. 4-21, "Substr" p. 4-189.
             ("append", Builtin::Append),
+            ("ptoc", Builtin::Ptoc),
+            ("ctop", Builtin::Ctop),
             ("substr", Builtin::Substr),
         ] {
             put(self, n, Sym::Builtin(bi));
@@ -4759,6 +4761,35 @@ impl<'t> Checker<'t> {
                         args: out,
                     };
                 }
+                // `ptoc(string)`, `ctop(string)` ("string A variable-length
+                // string", pp. 4-149, 4-61), which they change.
+                Some(Sym::Builtin(b @ (Builtin::Ptoc | Builtin::Ctop))) => {
+                    let [a] = &args[..] else {
+                        self.error(
+                            e.span,
+                            format!("`{}` takes a variable-length string variable (ref pp. 4-61, 4-149)", id.name),
+                        );
+                        return StmtKind::Empty;
+                    };
+                    let s = self.expr(a);
+                    if self.types.is_error(s.ty) {
+                        return StmtKind::Empty;
+                    }
+                    if !matches!(self.types.kind(self.types.canon(s.ty)), TypeKind::Varying { .. })
+                        || !s.is_designator()
+                    {
+                        self.error(
+                            a.span,
+                            format!("`{}` takes a variable-length string variable (ref pp. 4-61, 4-149)", id.name),
+                        );
+                        return StmtKind::Empty;
+                    }
+                    if self.in_param_part(&s) {
+                        self.error(a.span, "Assignment to IN argument");
+                        return StmtKind::Empty;
+                    }
+                    return StmtKind::Builtin { builtin: b, args: vec![s] };
+                }
                 Some(Sym::Builtin(b @ (Builtin::New | Builtin::Dispose))) => {
                     if args.is_empty() {
                         self.error(e.span, format!("`{}` takes a pointer variable", id.name));
@@ -6791,7 +6822,9 @@ impl<'t> Checker<'t> {
             | Builtin::Close
             | Builtin::Read
             | Builtin::Readln
-            | Builtin::Append => {
+            | Builtin::Append
+            | Builtin::Ptoc
+            | Builtin::Ctop => {
                 self.error(span, format!("`{name}` is a procedure"));
                 return self.error_expr(span);
             }
@@ -7129,6 +7162,8 @@ impl<'t> Checker<'t> {
             | Builtin::Read
             | Builtin::Readln
             | Builtin::Append
+            | Builtin::Ptoc
+            | Builtin::Ctop
             | Builtin::Sizeof
             | Builtin::Firstof
             | Builtin::Lastof => unreachable!(),

@@ -3550,6 +3550,13 @@ module supplies the two run-time routines).
   array appended (refused), `substr` other than assigned to a varying
   string (refused).  Exec test `varying_strings`; driver test
   `substr_and_append_forms`.
+- **`ptoc` and `ctop` (Reported by domain-c; best effort, no kernel
+  site; bead domain-pascal-0c29).**  pp. 4-149, 4-61: the run time's
+  `pas_$ptoc(in out s)` and `pas_$ctop(in out s)` (../source
+  lib/ftnlib/strings.pas, /lib/ftnlib 0x15D0C and 0x15CE6).  DOMAIN C
+  6.9's addarg, cc.m68k 0x05A5CE `pea (-1040,A6); jsr pas_$ptoc; addq.w
+  #4,SP`; preprocess 0x05A99A the same and 0x05ACBA pas_$ctop.  Exec test
+  `ptoc_ctop`.
 - **Varying strings compared (Reported; best effort, no kernel site; bead
   domain-pascal-u51r).**  "Comparing Variable-Length Strings", p. 4-207:
   the run time's `pas_$str_compare(in s1, s2; rel): boolean`,
