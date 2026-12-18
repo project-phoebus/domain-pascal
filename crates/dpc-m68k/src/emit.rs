@@ -2214,6 +2214,7 @@ mod tests {
                     pad: 0,
                     link: None,
                     abi: None,
+                    nosave: false,
                 })
             })
             .collect();
@@ -2224,6 +2225,7 @@ mod tests {
                 pad: 0,
                 link: None,
                 abi: None,
+                nosave: false,
             }));
         }
         f.body = body
@@ -2647,6 +2649,7 @@ mod tests {
                 pad: 0,
                 link: None,
                 abi: None,
+                nosave: false,
             }),
             span,
         };
@@ -2658,6 +2661,7 @@ mod tests {
                 pad: 0,
                 link: None,
                 abi: None,
+                nosave: false,
             }),
             span,
         }];
@@ -2715,6 +2719,7 @@ mod tests {
                     pad: 0,
                     link: None,
                     abi: None,
+                    nosave: false,
                 }),
                 span,
             }];
@@ -2741,6 +2746,7 @@ mod tests {
                 pad: 0,
                 link: None,
                 abi: None,
+                nosave: false,
             }),
             span: f.span,
         };
@@ -2797,6 +2803,7 @@ mod tests {
                         pad: 0,
                         link: None,
                         abi: None,
+                        nosave: false,
                     }),
                     span: f.span,
                 })

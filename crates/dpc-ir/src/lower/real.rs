@@ -514,6 +514,7 @@ impl Seq {
                 pad: 0,
                 link: None,
                 abi: None,
+                nosave: false,
             },
         ))
     }

@@ -94,7 +94,8 @@ pub struct Module {
     /// value in one across it and preserves them itself for its own
     /// caller (the target; bead domain-pascal-7c4j).  None has a body in
     /// the unit (defining one is refused, `lower.rs`), so each is called
-    /// as [`Callee::External`].
+    /// as [`Callee::External`], or through its cell in a
+    /// position-independent unit ([`Call::nosave`]).
     pub nosave_callees: Vec<String>,
     /// The external variables a main program reaches through cells below
     /// its data base (`lower.rs`, `extern_cell`): cell `k` is at `-4(k+1)`
@@ -1255,6 +1256,11 @@ pub struct Call {
     /// for a call that passes no real in a register and no hidden result
     /// apart.
     pub abi: Option<CallAbi>,
+    /// The callee is an `options(nosave)` routine (ref 5.5.8, p. 5-19;
+    /// [`Module::nosave_callees`]), also where the call reaches it through
+    /// a cell ([`Callee::Pointer`], a position-independent unit), which
+    /// hides its symbol.
+    pub nosave: bool,
 }
 
 /// The static link passed to a nested routine ([`StaticLink::Passed`]).

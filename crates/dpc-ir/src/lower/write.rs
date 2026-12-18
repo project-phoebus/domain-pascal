@@ -311,6 +311,7 @@ fn call(p: &Program, routine: &str, f: Format, ty: TypeId, file_arg: Arg, item_a
         pad: (4 - bytes % 4) % 4,
         link: None,
         abi: None,
+        nosave: false,
     }
 }
 
@@ -361,6 +362,7 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
                 pad: 0,
                 link: None,
                 abi: None,
+                nosave: false,
             }),
             span: st.span,
         });
@@ -419,6 +421,7 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
                 pad: 0,
                 link: None,
                 abi: None,
+                nosave: false,
             }),
             span: st.span,
         });
@@ -505,6 +508,7 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
             pad: (4 - bytes % 4) % 4,
             link: None,
             abi: None,
+            nosave: false,
         }),
         span: st.span,
     }])

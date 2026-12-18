@@ -378,7 +378,7 @@ pub fn store_cache(
             }
             continue;
         }
-        if matches!(out[k], Insn::Words(_) | Insn::Encoded { .. }) {
+        if matches!(out[k], Insn::Words(_) | Insn::NosaveWrites | Insn::MovemOne { .. } | Insn::Encoded { .. }) {
             st.clear();
             continue;
         }

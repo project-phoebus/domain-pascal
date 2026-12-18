@@ -1,0 +1,165 @@
+.text
+.globl MIX
+MIX:
+link.w %fp,#-0x3c
+movem.l %d2-%d7/%a2-%a4,-(%sp)
+move.l (8,%fp),%d0
+move.l (0xc,%fp),%d1
+move.w (0x10,%fp),%d2
+move.l %d2,(-0x20,%fp)
+move.w %d2,%d3
+move.l %d3,(-0x30,%fp)
+move.l %d3,%d2
+andi.w #0x7fff,%d2
+move.l %d2,(-0x30,%fp)
+cmpi.w #5,%d2
+movem.l (-0x30,%fp),%d2
+seq %d2
+move.l %d2,(-0x30,%fp)
+move.l %d0,%d2
+move.l %d2,(-0x34,%fp)
+move.l %d1,%d0
+move.l %d0,(-0x28,%fp)
+move.l (-0x20,%fp),%d0
+move.w %d0,%d1
+subq.w #1,%d1
+bmi.w 1f
+move.w %d1,%d0
+move.l %d0,(-0x3c,%fp)
+moveq #1,%d0
+move.l %d0,(-0x1c,%fp)
+.balignw 4,0x2048
+2:
+move.l (-0x28,%fp),%d0
+move.l (-0x34,%fp),%d1
+cmp.l %d0,%d1
+slt %d0
+move.l (-0x30,%fp),%d1
+move.b %d1,%d2
+move.l (-0x24,%fp),%d1
+not.b %d2
+and.b %d2,%d0
+move.b %d0,%d1
+move.l %d1,(-0x24,%fp)
+move.l (-0x20,%fp),%d0
+move.l (-0x38,%fp),%d1
+move.w %d0,%d1
+move.l %d1,(-0x38,%fp)
+move.l (-0x1c,%fp),%d0
+sub.w %d0,%d1
+move.l %d1,(-0x38,%fp)
+jsr (EXEC_$NOSAVE).l
+movem.l (-0x34,%fp),%d0
+btst #0,%d0
+beq.s 4f
+move.l (-0x28,%fp),%d0
+addq.l #3,%d0
+bra.s 11f
+4:
+move.l (-0x28,%fp),%d0
+move.l (-0x34,%fp),%d1
+sub.l %d1,%d0
+11:
+move.l %d0,(-0x28,%fp)
+5:
+move.l (-0x28,%fp),%d0
+tst.l %d0
+sgt %d0
+move.l (-0x24,%fp),%d1
+or.b %d1,%d0
+move.l (-0x2c,%fp),%d1
+move.b %d0,%d1
+move.l %d1,(-0x2c,%fp)
+jsr (EXEC_$NOSAVE).l
+move.l (-0x30,%fp),%d0
+move.b %d0,%d1
+move.l (-0x2c,%fp),%d0
+and.b %d0,%d1
+bpl.s 6f
+move.l (-0x38,%fp),%d0
+move.w %d0,%d1
+move.l (-0x34,%fp),%d0
+ext.l %d1
+add.l %d1,%d0
+move.l %d0,(-0x34,%fp)
+6:
+move.l (-0x24,%fp),%d0
+move.b %d0,%d1
+movem.l (-0x38,%fp),%d0
+btst #0,%d0
+sne %d0
+or.b %d0,%d1
+bpl.s 7f
+move.l (-0x34,%fp),%d0
+subq.l #1,%d0
+move.l %d0,(-0x34,%fp)
+7:
+jsr (EXEC_$NOSAVE).l
+move.l (-0x2c,%fp),%d0
+move.l (-0x30,%fp),%d1
+cmp.b %d1,%d0
+beq.s 8f
+move.l (-0x28,%fp),%d0
+move.l (-0x34,%fp),%d1
+add.l %d0,%d1
+move.l %d1,(-0x34,%fp)
+8:
+move.l (-0x1c,%fp),%d0
+addq.w #1,%d0
+move.l %d0,(-0x1c,%fp)
+subq.w #1,(-0x3a,%fp)
+bcc.w 2b
+1:
+move.l (-0x30,%fp),%d0
+tst.b %d0
+bpl.s 9f
+move.l (-0x34,%fp),%d0
+move.l %d0,%d1
+move.l (-0x28,%fp),%d0
+sub.l %d0,%d1
+bra.s 10f
+9:
+move.l (-0x34,%fp),%d0
+move.l %d0,%d1
+move.l (-0x28,%fp),%d0
+add.l %d0,%d1
+10:
+move.l %d1,%d0
+movem.l (-0x60,%fp),%d2-%d7/%a2-%a4
+unlk %fp
+rts
+.globl SF_$RUN
+SF_$RUN:
+link.w %fp,#-4
+subq.l #2,%sp
+move.w #5,-(%sp)
+pea (2).w
+pea (1).w
+bsr.w MIX
+lea (0xc,%sp),%sp
+move.l %d0,(-4,%fp)
+pea (-4,%fp)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+subq.l #2,%sp
+move.w #4,-(%sp)
+pea (3).w
+pea (0xa).w
+bsr.w MIX
+lea (0xc,%sp),%sp
+move.l %d0,(-4,%fp)
+pea (-4,%fp)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+subq.l #2,%sp
+move.w #9,-(%sp)
+pea (0xc).w
+pea (-7).w
+bsr.w MIX
+lea (0xc,%sp),%sp
+move.l %d0,(-4,%fp)
+pea (-4,%fp)
+jsr (EXEC_$LOG_L).l
+unlk %fp
+rts
+.balignw 4,0x2048

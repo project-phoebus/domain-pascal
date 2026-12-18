@@ -418,6 +418,13 @@ pub enum Insn {
         regs: RegSet,
         base: RegNo,
     },
+    /// `movem.l` of one register to or from a frame slot, `src,dst`: a
+    /// spilled value's reload or store where the condition codes are live,
+    /// which it keeps (`crate::spill`).
+    MovemOne {
+        src: Ea,
+        dst: Ea,
+    },
     /// `pea <ea>`.
     Pea(Ea),
     /// `move.<size> src,dst`.
@@ -785,8 +792,17 @@ pub enum Insn {
     /// address is pushed by the nested routine that jumps there.
     SymLabel(String),
     /// Pseudo-instruction: words of data, `.short` (a constant-pool
-    /// cell, codegen-patterns 1.5: `0000` at 0xE1AB26).
+    /// cell, codegen-patterns 1.5: `0000` at 0xE1AB26), or the words of a
+    /// floating point interpreter call, right after its `jsr`.  In a
+    /// routine's code they are only the latter, and count as writing what
+    /// the interpreter does (`regs::access`): the `jsr` itself does not
+    /// show it when it goes through a cell (`--pic`).
     Words(Vec<u16>),
+    /// Pseudo-instruction, no bytes: the call before it goes through a
+    /// cell (`jsr (A0)`, `--pic`) to an `options(nosave)` routine, which
+    /// writes every register the allocator hands out
+    /// (`regs::is_nosave_call`; bead domain-pascal-9xuw).
+    NosaveWrites,
     /// Pseudo-instruction: a constant-pool cell holding the address of
     /// `symbol` + `offset`, `.long` (codegen-patterns 1.5, "Address of a
     /// symbol by address": SAU5 VME_$INT's cell 0xE0AC40, PBU_CTL).
@@ -840,12 +856,13 @@ impl Insn {
             | Insn::PoolLabel(_)
             | Insn::SymLabel(_)
             | Insn::Words(_)
+            | Insn::NosaveWrites
             | Insn::AddrCell { .. }
             | Insn::Encoded { .. } => vec![],
             Insn::Pea(ea) | Insn::Jsr(ea) | Insn::Jmp(ea) | Insn::MoveToSr { src: ea } => {
                 vec![ea]
             }
-            Insn::Move { src, dst, .. } => vec![src, dst],
+            Insn::Move { src, dst, .. } | Insn::MovemOne { src, dst } => vec![src, dst],
             Insn::Movea { src, .. }
             | Insn::Lea { src, .. }
             | Insn::Cmp { src, .. }
@@ -988,6 +1005,7 @@ impl fmt::Display for Insn {
             Insn::MovemRestoreInd { regs, base } => {
                 write!(f, "movem.l\t({}),{regs}", Reg::A(*base))
             }
+            Insn::MovemOne { src, dst } => write!(f, "movem.l\t{src},{dst}"),
             Insn::Pea(ea) => write!(f, "pea\t{ea}"),
             Insn::Move { size, src, dst } => write!(f, "move.{size}\t{src},{dst}"),
             Insn::Movea { size, src, dst } => {
@@ -1049,6 +1067,7 @@ impl fmt::Display for Insn {
             }
             // A cell of no bytes (the empty string, DIR_$DO_OP 0xE4C310):
             // its label alone.
+            Insn::NosaveWrites => f.write_str("| options(nosave) callee"),
             Insn::Words(w) if w.is_empty() => f.write_str("| a cell of no bytes"),
             Insn::AddrCell { symbol, offset: 0 } => write!(f, ".long\t{symbol}"),
             Insn::AddrCell { symbol, offset } => write!(f, ".long\t{symbol}{offset:+}"),
@@ -1292,7 +1311,7 @@ impl Insn {
         match self {
             Insn::Label(_) => 0,
             Insn::Align4 => (4 - pos % 4) % 4,
-            Insn::PoolLabel(_) | Insn::SymLabel(_) => 0,
+            Insn::PoolLabel(_) | Insn::SymLabel(_) | Insn::NosaveWrites => 0,
             Insn::Words(w) | Insn::Encoded { words: w, .. } => 2 * w.len() as u32,
             Insn::AddrCell { .. } => 4,
             Insn::Unlk | Insn::Rts | Insn::Moveq { .. } | Insn::Cmpm { .. } => 2,
@@ -1301,6 +1320,7 @@ impl Insn {
             }
             Insn::MovemRestore { .. } => 6,
             Insn::MovemRestoreInd { .. } => 4,
+            Insn::MovemOne { src, dst } => 4 + src.ext_len(Size::L) + dst.ext_len(Size::L),
             Insn::Bsr { short, .. } => {
                 if *short {
                     2

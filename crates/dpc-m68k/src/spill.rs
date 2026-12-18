@@ -31,10 +31,15 @@
 //!   them too, only where they are dead or after a `move`, `moveq` or
 //!   `clr` into the data register, whose flags a `tst` of that register
 //!   after the store sets again; a value that would need either
-//!   elsewhere, a `dbf` counter and a `case` dispatch's register are not
-//!   spilled (a `dbf` counter is, to a slot it counts in, where nothing
-//!   else can be: across a call of an `options(nosave)` routine,
-//!   [`spill_form_dbf`]);
+//!   elsewhere is spilled only where no other can be, to a slot, with
+//!   `movem.l` of the one register, which keeps the flags ([`Keep`]); a
+//!   `case` dispatch's register is not spilled, and a `dbf` counter only
+//!   where nothing else can be either, to a slot it counts in
+//!   ([`spill_form_dbf`]);
+//! - where the value that found no register is live across a call that
+//!   writes D2-D5 or more (the floating point interpreter, an
+//!   `options(nosave)` routine), the values live across such a call with
+//!   it come first: others leave it as it is;
 //! - the body is coloured again, until it colours (each spill removes one
 //!   value of the body; the reloads' and stores' values are never
 //!   spilled; a parked value may go to a slot later).
@@ -343,10 +348,22 @@ fn spill_form(
     live_out: &[BTreeSet<RegKey>],
     remat: &[i32],
 ) -> Option<Form> {
-    spill_form_dbf(insns, v, cc_in, cc_out, live_out, remat, false)
+    spill_form_dbf(insns, v, cc_in, cc_out, live_out, remat, Keep::default())
 }
 
-/// [`spill_form`]; with `dbf`, also a `dbf` counter, to a frame slot
+/// What a spill may do beyond the plain forms ([`spill_form_dbf`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Keep {
+    /// Reload or store a data value where the condition codes are live,
+    /// with `movem.l`, which keeps them.  Best effort: no site.
+    flags: bool,
+    /// Count a `dbf` in the slot.
+    dbf: bool,
+}
+
+/// [`spill_form`]; with `keep.flags`, also a value reloaded or stored
+/// where the condition codes are live, to a frame slot; with `keep.dbf`,
+/// also a `dbf` counter, to a frame slot
 /// ([`Form::Slot`]): its `dbf`s become `subq.w #1,(d+2,A6); bcc` (the
 /// same test: `dbf` branches unless the word was 0, where `subq` borrows),
 /// where the condition codes are dead.  Best effort (not byte-identical):
@@ -359,8 +376,11 @@ fn spill_form_dbf(
     cc_out: &[bool],
     live_out: &[BTreeSet<RegKey>],
     remat: &[i32],
-    dbf: bool,
+    keep: Keep,
 ) -> Option<Form> {
+    let dbf = keep.dbf;
+    // Some reload or store keeps the flags: to a slot only ([`spill`]).
+    let mut kept = false;
     if !is_virtual(v) {
         return None;
     }
@@ -394,15 +414,23 @@ fn spill_form_dbf(
         let reload = u || (written[j] && !full_def(insn, v));
         // `movea` keeps the flags; `move` into a data register does not.
         if reload && matches!(v, Reg::D(_)) && cc_in[j] {
-            return None;
+            if !keep.flags {
+                return None;
+            }
+            kept = true;
         }
+    }
+    if keep.flags {
+        kept |= defs
+            .iter()
+            .any(|&j| cc_out[j] && retest(&insns[j], v).is_none());
     }
     for &j in &defs {
-        if counts && cc_out[j] && retest(&insns[j], v).is_none() {
+        if counts && !kept && cc_out[j] && retest(&insns[j], v).is_none() {
             return None;
         }
     }
-    if counts {
+    if counts || kept {
         return Some(Form::Slot);
     }
     // A parameter slot's address loaded once, at full width.
@@ -461,6 +489,9 @@ fn data_free(insns: &[Insn], v: Reg, live_out: &[BTreeSet<RegKey>]) -> bool {
             // D6 and D7 across the floating point interpreter, which
             // writes D2-D5 (`regs::fpp_clobbers`).
             Insn::Jsr(ea) if crate::regs::is_fpp_call(ea) => 2,
+            // The same two calls through a cell (`--pic`).
+            Insn::NosaveWrites => 0,
+            Insn::Words(w) if !w.is_empty() => 2,
             Insn::Jsr(_) | Insn::Bsr { .. } => 6,
             _ => 8,
         };
@@ -492,6 +523,19 @@ fn choose(
             near.extend(a.defs.iter().map(|&r| RegKey(r)));
         }
     }
+    // The values live, with `failed`, across a call that writes D2-D5 or
+    // more: they alone compete with it for D6 and D7 (or for no register
+    // at all), so one of them goes where one can.
+    let mut across: BTreeSet<RegKey> = BTreeSet::new();
+    for (j, insn) in insns.iter().enumerate() {
+        let a = access(insn);
+        if live_out[j].contains(&RegKey(failed))
+            && !a.defs.contains(&failed)
+            && a.defs.contains(&Reg::D(2))
+        {
+            across.extend(live_out[j].iter().filter(|r| !a.defs.contains(&r.0)));
+        }
+    }
     let mut span: HashMap<RegKey, usize> = HashMap::new();
     let mut names: HashMap<RegKey, usize> = HashMap::new();
     for (j, insn) in insns.iter().enumerate() {
@@ -506,14 +550,18 @@ fn choose(
         }
     }
     let mut best: Option<(u64, RegKey, Form)> = None;
-    // A `dbf` counter only where no other value can go
-    // ([`spill_form_dbf`]).
-    for dbf in [false, true] {
-        for &r in &near {
+    // A value that needs the flags kept only where no other can go, a
+    // `dbf` counter only where none of those can ([`spill_form_dbf`]).
+    let keeps = [(false, false), (true, false), (true, true)].map(|(flags, dbf)| Keep { flags, dbf });
+    let tries = [&across, &near]
+        .into_iter()
+        .flat_map(|set| keeps.map(|keep| (set, keep)));
+    for (set, keep) in tries {
+        for &r in set {
             if !same_class(r.0, failed) || temps.contains(&r) {
                 continue;
             }
-            let Some(form) = spill_form_dbf(insns, r.0, &cc_in, &cc_out, &live_out, remat, dbf)
+            let Some(form) = spill_form_dbf(insns, r.0, &cc_in, &cc_out, &live_out, remat, keep)
             else {
                 continue;
             };
@@ -545,7 +593,7 @@ fn spill(
     temps: &mut BTreeSet<RegKey>,
 ) -> Option<Vec<(Tag, Insn)>> {
     let insns: Vec<Insn> = code.iter().map(|(_, i)| i.clone()).collect();
-    let (_, cc_out) = cc_live(&insns);
+    let (cc_in, cc_out) = cc_live(&insns);
     let slot = Ea::Disp(off, crate::frame::FP);
     // The data value an address value is parked in.
     let park = match form {
@@ -672,6 +720,11 @@ fn spill(
                     dst: n,
                 },
                 (Form::Cross, Reg::D(_)) => unreachable!("only address values are parked"),
+                // The condition codes live here ([`Keep`]).
+                (Form::Slot, Reg::D(_)) if cc_in[j] => Insn::MovemOne {
+                    src: slot.clone(),
+                    dst: Ea::Reg(t),
+                },
                 (Form::Slot, Reg::D(_)) => Insn::Move {
                     size: Size::L,
                     src: slot.clone(),
@@ -686,7 +739,16 @@ fn spill(
             out.push((Tag::Spill(k), reload));
         }
         out.push((*tag, to_t(insn)));
-        if d && matches!(form, Form::Slot | Form::Cross) {
+        if d && *form == Form::Slot && cc_out[j] && retest(insn, v).is_none() {
+            // The condition codes live on ([`Keep`]).
+            out.push((
+                Tag::Spill(k),
+                Insn::MovemOne {
+                    src: Ea::Reg(t),
+                    dst: slot.clone(),
+                },
+            ));
+        } else if d && matches!(form, Form::Slot | Form::Cross) {
             out.push((
                 Tag::Spill(k),
                 Insn::Move {

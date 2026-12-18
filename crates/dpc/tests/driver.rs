@@ -7895,3 +7895,26 @@ fn transferred_variable_by_address() {
     assert!(asm[..u].contains("link.w\t%fp,#-4"), "{asm}");
     assert!(asm[u..].contains(",(-"), "{asm}");
 }
+
+/// `--pic`: a call through a cell of the floating point interpreter writes
+/// D2-D5, and one of an `options(nosave)` routine D2-D7 and A2-A4, as the
+/// direct calls do: nothing stays there across it (../source /lib/gprlib
+/// gap 151, bead domain-pascal-9xuw).
+#[test]
+fn pic_calls_that_write_callee_saved_registers() {
+    let src = "module fp;\nprocedure t(in m: integer; in x: real; out n: integer; out y: real);\n\
+               var t: real; i: integer;\nbegin\n  i := m;\n  t := x * 0.5;\n  repeat\n    i := i + 1;\n    \
+               t := t * 0.5;\n  until i >= 0;\n  y := t;\n  n := i;\nend;\n";
+    let asm = compile_default("fp.pas", src, &["--pic"]).1.unwrap();
+    let body = &asm[asm.find("\nT:").unwrap()..];
+    assert!(body.contains("jsr\t(%a0)\n\t.short"), "{asm}");
+    assert!(body.contains("\taddq.w\t#1,%d6"), "{asm}");
+    let src = "module ns;\nprocedure clob; options(nosave); extern;\n\
+               procedure t(in x: integer; out r: integer);\nvar i: integer;\nbegin\n  i := x + 1;\n  clob;\n  \
+               r := i;\nend;\n";
+    let asm = compile_default("ns.pas", src, &["--pic"]).1.unwrap();
+    let body = &asm[asm.find("\nT:").unwrap()..];
+    assert!(body.contains("\tmovem.l\t%d2-%d7/%a2-%a5,-(%sp)"), "{asm}");
+    let after = &body[body.find("\tjsr\t(%a0)").unwrap()..];
+    assert!(after.contains("(-8,%fp),%d0\n\tmove.w\t%d0,(%a0)"), "{asm}");
+}

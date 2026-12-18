@@ -5444,6 +5444,7 @@ impl Cx<'_> {
                             pad: 0,
                             link: None,
                             abi: None,
+                            nosave: false,
                         }),
                         span,
                     });
@@ -5511,6 +5512,7 @@ impl Cx<'_> {
                         pad: 0,
                         link: None,
                         abi: None,
+                        nosave: false,
                     }),
                     span,
                 });
@@ -6076,6 +6078,7 @@ impl Cx<'_> {
                             pad: 0,
                             link: None,
                             abi: None,
+                            nosave: false,
                         }),
                         span: s.span,
                     });
@@ -6132,6 +6135,7 @@ impl Cx<'_> {
                             pad: 0,
                             link: None,
                             abi: None,
+                            nosave: false,
                         }),
                         span: s.span,
                     });
@@ -6174,6 +6178,7 @@ impl Cx<'_> {
                             pad: 0,
                             link: None,
                             abi: None,
+                            nosave: false,
                         }),
                         span: s.span,
                     });
@@ -10259,6 +10264,7 @@ fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
             pad: 0,
             link: None,
             abi: None,
+            nosave: false,
         }),
         slot: 4,
     })
@@ -10341,6 +10347,7 @@ fn substr_call(p: &Program, value: &SExpr) -> Res<(Call, Addr, u32)> {
         pad: 0,
         link: None,
         abi: None,
+        nosave: false,
     };
     Ok((call, result, bytes))
 }
@@ -10387,6 +10394,7 @@ fn varying_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -
             pad: 2,
             link: None,
             abi: None,
+            nosave: false,
         },
         ty: scalar_of(p, e)?,
         reg: ResultClass::Data,
@@ -16033,6 +16041,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
         // Set for a nested callee by `set_static_links`.
         link: None,
         abi,
+        nosave: matches!(&c.callee, SCallee::Routine(id) if p.routine(*id).options.nosave),
     })
 }
 

@@ -270,6 +270,7 @@ fn fx(insn: &Insn) -> Fx {
         | Insn::PoolLabel(_)
         | Insn::SymLabel(_)
         | Insn::Words(_)
+        | Insn::NosaveWrites
         | Insn::AddrCell { .. }
         | Insn::Encoded { .. }
         | Insn::Jmp(_)
@@ -280,6 +281,7 @@ fn fx(insn: &Insn) -> Fx {
         | Insn::MovemSave { .. }
         | Insn::MovemRestore { .. }
         | Insn::MovemRestoreInd { .. }
+        | Insn::MovemOne { .. }
         | Insn::Jsr(_)
         | Insn::Bsr { .. }
         | Insn::SrImm { .. }

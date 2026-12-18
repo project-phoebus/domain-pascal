@@ -317,6 +317,7 @@ fn straight(i: &Insn) -> bool {
             | Insn::PoolLabel(_)
             | Insn::SymLabel(_)
             | Insn::Words(_)
+            | Insn::NosaveWrites
             | Insn::TableEntry { .. }
             | Insn::TableJump { .. }
             | Insn::TableIndex { .. }

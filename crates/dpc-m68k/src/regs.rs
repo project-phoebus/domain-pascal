@@ -234,6 +234,29 @@ pub fn is_fpp_call(ea: &Ea) -> bool {
     matches!(ea, Ea::AbsL(s, _) if s.starts_with("FPP_$"))
 }
 
+/// What the floating point interpreter writes: D0-D5, A0, A1
+/// ([`fpp_clobbers`]).
+const FPP_WRITES: &[Reg] = &[
+    Reg::D(0),
+    Reg::D(1),
+    Reg::D(2),
+    Reg::D(3),
+    Reg::D(4),
+    Reg::D(5),
+    Reg::A(0),
+    Reg::A(1),
+];
+
+/// What a call of an `options(nosave)` routine writes: every register the
+/// allocator hands out ([`is_nosave_call`]).
+fn nosave_writes() -> Vec<Reg> {
+    ALLOC_D
+        .iter()
+        .map(|&n| Reg::D(n))
+        .chain(ALLOC_A.iter().map(|&n| Reg::A(n)))
+        .collect()
+}
+
 thread_local! {
     /// The `options(nosave)` routines of the unit being selected
     /// ([`NosaveScope`]).
@@ -319,12 +342,28 @@ pub fn access(insn: &Insn) -> Access {
         | Insn::Align4
         | Insn::PoolLabel(_)
         | Insn::SymLabel(_)
-        | Insn::Words(_)
         | Insn::AddrCell { .. }
         | Insn::Encoded { .. }
         | Insn::Branch { .. } => {}
+        // The words of a floating point interpreter call write what it
+        // writes: the `jsr` before them shows it only when it names the
+        // entry ([`is_fpp_call`]), not through a cell (`--pic`; bead
+        // domain-pascal-9xuw).  No bytes: a deleted instruction's place.
+        Insn::Words(w) => {
+            if !w.is_empty() {
+                for &r in FPP_WRITES {
+                    a.def(r);
+                }
+            }
+        }
+        // As the direct call of such a routine (below).
+        Insn::NosaveWrites => {
+            for r in nosave_writes() {
+                a.def(r);
+            }
+        }
         Insn::Pea(ea) => a.ea_address(ea),
-        Insn::Move { src, dst, .. } => {
+        Insn::Move { src, dst, .. } | Insn::MovemOne { src, dst } => {
             a.src(src);
             a.dst(dst);
         }
@@ -360,24 +399,10 @@ pub fn access(insn: &Insn) -> Access {
             let clobbered: &[Reg] = if is_marith(ea) {
                 &[Reg::D(0), Reg::A(0)]
             } else if is_fpp_call(ea) {
-                // D0-D5, A0, A1 ([`fpp_clobbers`]).
-                &[
-                    Reg::D(0),
-                    Reg::D(1),
-                    Reg::D(2),
-                    Reg::D(3),
-                    Reg::D(4),
-                    Reg::D(5),
-                    Reg::A(0),
-                    Reg::A(1),
-                ]
+                FPP_WRITES
             } else if is_nosave_call(ea) {
                 // ref 5.5.8, p. 5-19: D0-D7 and A0-A4 ([`is_nosave_call`]).
-                all = ALLOC_D
-                    .iter()
-                    .map(|&n| Reg::D(n))
-                    .chain(ALLOC_A.iter().map(|&n| Reg::A(n)))
-                    .collect();
+                all = nosave_writes();
                 &all
             } else {
                 &[Reg::D(0), Reg::D(1), Reg::A(0), Reg::A(1)]
@@ -515,6 +540,7 @@ pub fn rename(insn: &mut Insn, f: &dyn Fn(Reg) -> Reg) {
         | Insn::PoolLabel(_)
         | Insn::SymLabel(_)
         | Insn::Words(_)
+        | Insn::NosaveWrites
         | Insn::AddrCell { .. }
         | Insn::Encoded { .. }
         | Insn::Branch { .. }
@@ -525,6 +551,10 @@ pub fn rename(insn: &mut Insn, f: &dyn Fn(Reg) -> Reg) {
         Insn::MoveToSr { src } => fe(src),
         Insn::TableIndex { reg, .. } | Insn::TableJump { reg, .. } => fd(reg),
         Insn::Pea(ea) | Insn::Jsr(ea) | Insn::Jmp(ea) => fe(ea),
+        Insn::MovemOne { src, dst } => {
+            fe(src);
+            fe(dst);
+        }
         Insn::Move { src, dst, .. } => {
             fe(src);
             fe(dst);

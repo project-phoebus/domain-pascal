@@ -19481,7 +19481,7 @@ impl Selector {
             let k = c.at + k;
             if matches!(
                 i,
-                Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Words(_) | Insn::Encoded { .. }
+                Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Words(_) | Insn::NosaveWrites | Insn::Encoded { .. }
             ) {
                 return false;
             }
@@ -20104,7 +20104,8 @@ impl Selector {
         // this routine saves them for its own caller.  Best effort (not
         // byte-identical): no call of a `nosave` routine is identified in
         // the image (bead domain-pascal-7c4j).
-        if !fpp && matches!(&insn, Insn::Jsr(ea) if crate::regs::is_nosave_call(ea)) {
+        let nosave = !fpp && (c.nosave || matches!(&insn, Insn::Jsr(ea) if crate::regs::is_nosave_call(ea)));
+        if nosave {
             best_effort(
                 self.span,
                 "a call of an options(nosave) routine (D2-D7/A2-A4 saved at entry, no value \
@@ -20112,7 +20113,11 @@ impl Selector {
             )?;
             self.clobbered = self.clobbered.union(crate::regs::nosave_clobbers());
         }
+        let through_cell = matches!(&insn, Insn::Jsr(Ea::Ind(_)));
         self.out.push(insn);
+        if nosave && through_cell {
+            self.out.push(Insn::NosaveWrites);
+        }
         if let Callee::Fpp { words, .. } = &c.callee {
             let folded = matches!(
                 words.get(..2),
@@ -32132,7 +32137,7 @@ impl Selector {
         for i in &region[1..] {
             if matches!(
                 i,
-                Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Words(_) | Insn::Encoded { .. }
+                Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Words(_) | Insn::NosaveWrites | Insn::Encoded { .. }
             ) {
                 return Err(refuse(self, "past a call or an inline sequence"));
             }
@@ -33372,6 +33377,7 @@ mod tests {
                     pad: 0,
                     link: None,
                     abi: None,
+                    nosave: false,
                 }),
             ],
         );
@@ -33927,6 +33933,7 @@ mod tests {
                     pad: 0,
                     link: None,
                     abi: None,
+                    nosave: false,
                 }),
                 span: span(),
             });
@@ -34718,6 +34725,7 @@ mod tests {
             pad,
             link: None,
             abi: None,
+            nosave: false,
         })
     }
 
@@ -34790,6 +34798,7 @@ mod tests {
                     pad: 0,
                     link: None,
                     abi: None,
+                    nosave: false,
                 }),
                 lock("ML_$UNLOCK"),
             ],
@@ -35678,6 +35687,7 @@ mod tests {
                 pad: 2,
                 link: None,
                 abi: None,
+                nosave: false,
             })
         };
         let plus1 = || Expr::Binary {
@@ -35765,6 +35775,7 @@ mod tests {
                 pad: 2,
                 link: None,
                 abi: None,
+                nosave: false,
             })
         };
         // None: in the frame; Some(web).
@@ -35814,6 +35825,7 @@ mod tests {
                         pad: 0,
                         link: None,
                         abi: None,
+                        nosave: false,
                     }),
                 ],
                 None,
@@ -35831,6 +35843,7 @@ mod tests {
                         pad: 2,
                         link: None,
                         abi: None,
+                        nosave: false,
                     }),
                 ],
                 None,
@@ -35856,6 +35869,7 @@ mod tests {
                                 pad: 2,
                                 link: None,
                                 abi: None,
+                                nosave: false,
                             },
                             ty: w,
                             reg: ResultClass::Data,
@@ -37027,6 +37041,7 @@ mod tests {
             pad,
             link,
             abi: None,
+            nosave: false,
         })
     }
 
