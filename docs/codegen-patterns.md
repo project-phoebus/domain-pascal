@@ -15422,6 +15422,13 @@ A pointer held in a data register is dereferenced through a copy,
 - *Passed on to a `var` parameter:* `move.l Dn,-(SP)` (0xE42CDA;
   OSINFO_$GET_MMAP 0xE5C72C, 0xE5C860, 0xE5C862), where an address
   register would give `pea (An)` (0xE3E72A).
+- *One held in a data register compared with `nil`:* `tst.l Dn`, no copy
+  (Verified at the sites; bead domain-pascal-pwwx): the kernel's 0xE07E2E,
+  0xE0806C and 0xE0E270, each copied for its dereference only after the
+  branch, and /lib/gprlib gsr_$$open_virtual_device, 11 sites (0x4A41C
+  the first).  The kernel's ten `movea.l Dn,An` followed by `cmpa.w
+  #0,An` (0xE08ACE, 0xE16B10, 0xE3CC64) read An again later at the sites
+  looked at: the pointer assigned to a variable there, as a loop's step.
 - *Dereference-only pointers (Uncertain; bead domain-pascal-0b1).*  157
   parameters only dereferenced (and 120 also passed on) live in D
   registers.  For 103 (91) no address register is free over their range

@@ -1,0 +1,1 @@
+tests/exec/parked_pointer_nil.pas -I tests/exec

@@ -622,6 +622,22 @@ fn spill(
                 continue;
             }
         }
+        // A parked value compared with `nil`: `tst.l Dw`, no reload
+        // (NET_IO module-local 0xE0E270 `tst.l D3`, copied to A3 only at
+        // 0xE0E29E; SR10.2 /lib/gprlib gsr_$$open_virtual_device 0x4A41C
+        // `tst.l D5`; codegen-patterns 12.2; bead domain-pascal-pwwx).
+        if let (Form::Cross, Insn::CmpaZero(n)) = (form, insn) {
+            if Reg::A(*n) == v {
+                out.push((
+                    *tag,
+                    Insn::Tst {
+                        size: Size::L,
+                        dst: Ea::Reg(park.expect("a parked value")),
+                    },
+                ));
+                continue;
+            }
+        }
         // A parked value pushed whole: `move.l Dw,-(SP)` from its data
         // register, no reload (SR10.2 /lib/streams ios_$put 0x37CB2, a
         // by-address parameter's address held in a data register; the
