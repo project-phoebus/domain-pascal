@@ -5153,7 +5153,7 @@ fn amap_forms_of_8_7_127() {
         "{asm}"
     );
     assert!(asm.contains("ext.l") && asm.contains("add.l") && asm.contains("%d0.l),(%a2)"), "{asm}");
-    // amap's word form of these two is unexplained; 8.7(127) widens
+    // amap has `if`s here, in words (codegen-patterns 8.8b); 8.7(127) widens
     // (dialoglib 0x1DC82; `min_max_of_a_word_sum_in_longwords`).
     assert!(asm.contains("subq.l\t#5,") && asm.contains("addq.l\t#5,"), "{asm}");
     assert!(!asm.contains("cmpi.w\t#1,") && !asm.contains("cmpi.l\t#1,"), "{asm}");

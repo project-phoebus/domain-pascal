@@ -12845,8 +12845,8 @@ fn min_max(p: &Program, e: &SExpr, b: Builtin, x: &SExpr, y: &SExpr) -> Res<Expr
     // Rev 8.7(127) widens too: SR10.2 /lib/dialoglib, whose only Pascal
     // maker it is, `min(count + 4, 5460)` of an integer16, 0x1DC82 `ext.l
     // D0; ...; addq.l #4,D4; cmpi.l #5460,D4; ble`, and five more.  /com/db
-    // amap_find_addr's two word forms (0xB47E..0xB49A) are unexplained
-    // (codegen-patterns 8.8b).
+    // amap_find_addr's two word forms (0xB47E..0xB49A) are `if`s, not
+    // `max`/`min` (codegen-patterns 8.8b).
     let long = vals.iter().any(|v| {
         v.ty().width == Width::Long
             || word_arith(v)

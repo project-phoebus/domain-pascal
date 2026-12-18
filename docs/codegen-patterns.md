@@ -13417,20 +13417,22 @@ not all explained.
 Under `--compiler-revision=8.7.127` (SR10.2 /com/db, all its units),
 from evidence/com/db/amap.codegen.md:
 
-- **Unexplained:** amap_find_addr's two `max`/`min` of a word and a
-  constant part compare at the word's width, the other operand in a
-  register (0xB47E..0xB49A `subq.w #5,D4; move.w D4,D0; moveq #1,D4;
-  cmp.w D4,D0; bge.s; move.w D4,D0`; `addq.w #5,D3; move.w D3,D4; move.w
-  (100,A5),D5; cmp.w D5,D4; ble.s; move.w D5,D4`).  dpc took this for a
-  rule of the revision (35e6ef9); it is not (bead domain-pascal-k5a0).
-  SR10.2 /lib/dialoglib names 8.7(127) as its only Pascal maker and
-  widens, as the kernel does (10.1): `min(count + 4, K)` of an integer16,
-  `ext.l; addq.l #4; cmpi.l #K; ble.s` at 0x9854, 0x9BCE, 0xAD04, 0x13CEA,
+- `max`/`min` of a word sum or difference widens as the kernel's does
+  (10.1; bead domain-pascal-k5a0).  SR10.2 /lib/dialoglib names 8.7(127)
+  as its only Pascal maker: `min(count + 4, K)` of an integer16, `ext.l;
+  addq.l #4; cmpi.l #K; ble.s` at 0x9854, 0x9BCE, 0xAD04, 0x13CEA,
   0x1DC82 and 0x1EFDC; 0xDEA0 the same for a difference.  /lib/gprlib's
   autorefresh too, 0x20EEE, 0x20F08, 0x21810 and 0x2182E (Reported by
   ../source; that library names two makers, 8.7(127) and PRISM 8.7(226)).
-  An `if x < 1 then x := 1` is not amap's form either: dpc compares that
-  with an immediate.  dpc now widens under every revision.
+- **Not `max`/`min`:** amap_find_addr 0xB47E..0xB49A, from which dpc once
+  took a word-width rule (35e6ef9).  The image's line table has three rows
+  for each of its lines 795 and 796 (0xB47E, 0xB484, 0xB48A; 0xB48C,
+  0xB490, 0xB498), where a `max` or `min` has one, so the source is `lo :=
+  mid - 5; if lo < 1 then lo := 1` and `hi := mid + 5; if hi > nlines then
+  hi := nlines` (Reported by ../source).  The image holds the compared
+  value in a register for both uses (`moveq #1,D4; cmp.w D4,D0; bge.s;
+  move.w D4,D0`); dpc gives `cmpi.w #1` and loads it again (bead
+  domain-pascal-v78r).
 - A sum or difference of two signed word values as the index of an array
   of 1-byte (power-of-two) elements: each widened, `add.l`, a `.l` index
   (get_name 0xA224..0xA230 `move.w (102,A5),D3; move.w D2,D4; ext.l D3;
