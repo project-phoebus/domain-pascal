@@ -25,7 +25,7 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(4,%a5)
-tst.b (5,%a5)
+tst.b %d0
 bpl.s 1f
 move.w #1,(8,%a5)
 bra.s 2f

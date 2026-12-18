@@ -125,6 +125,12 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
                 .map(move |(_, &o)| (sec.clone(), o))
         })
         .collect();
+    // Every cell by its data section and symbol.
+    let cells: std::collections::HashMap<(String, String), i32> = regions
+        .iter()
+        .flat_map(|r| r.sections.iter())
+        .flat_map(|(sec, g)| g.cells.iter().map(move |(sym, &o)| ((sec.clone(), sym.clone()), o)))
+        .collect();
     let pic_regions: Vec<(String, Vec<crate::RegionItem>)> = regions
         .map(|r| r.sections.into_iter().map(|(s, r)| (s, r.items)).collect())
         .unwrap_or_default();
@@ -199,6 +205,12 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
     if errors.is_empty() {
         if let Err(d) = set_static_links(&mut functions) {
             errors.extend(d);
+        }
+        // The calls of nested routines of another code section, through
+        // their cells, now that their links are decided.
+        for f in &mut functions {
+            let (code, data) = (f.code_section.clone(), f.data_section.clone());
+            set_call_sections(program, &code, &data, &mut f.body, Some(&cells));
         }
     }
     if errors.is_empty() {
@@ -1433,18 +1445,6 @@ fn set_static_links(fs: &mut [Function]) -> Result<(), Vec<Diagnostic>> {
             break;
         }
     }
-    // A nested routine in another code section than its parent, which
-    // calls it through a cell and passes no link.
-    for (j, f) in fs.iter().enumerate() {
-        let parent = parent_of(j).and_then(index);
-        if passed[j] && parent.is_some_and(|q| fs[q].code_section != f.code_section) {
-            errors.push(unsupported(
-                f.span,
-                "a nested routine in another code section than its enclosing routine, called by \
-                 a routine other than that one (the static link of such a call: not seen), is",
-            ));
-        }
-    }
     // levels[i][sym]: for each call of routine i of a nested routine
     // whose link is passed, how many levels out its parent is.
     let far: Vec<Vec<(String, u32)>> = (0..fs.len())
@@ -2360,11 +2360,13 @@ fn lower_routine_in_context(
         // code section, position-independent: called through a cell as any
         // routine of another section, its stub giving it its own
         // section's data, and the enclosing frame reached through the
-        // dynamic link, so called by its parent only ([`Addr::Enclosing`];
-        // [`set_static_links`]): SR10.2 /lib/gprlib gpr_clear 0x1949A,
+        // dynamic link when only its parent calls it ([`Addr::Enclosing`];
+        // [`set_static_links`]), through A1 otherwise: SR10.2 /lib/gprlib gpr_clear 0x1949A,
         // `movea.l (-164,A5),A0; jsr (A0)` at 0x195E8; gpr_bw_clear
         // 0x691E4 `movea.l A0,A5; movea.l (A6),A2` (gprlib gap 111, bead
-        // domain-pascal-44df).  In a unit with absolute addresses: not
+        // domain-pascal-44df); /lib/gprlib blt 0x62602 `movea.l
+        // (-244,A5),A0; movea.l A2,A1; jsr (A0)`, 0x625EA in one section
+        // `movea.l A2,A1; bsr.w` (gap 177, bead domain-pascal-26ll).  In a unit with absolute addresses: not
         // seen.
         if !p.pic && p.routine(pid).code_section != r.code_section {
             errors.push(unsupported(
@@ -2440,29 +2442,7 @@ fn lower_routine_in_context(
         .unwrap_or_else(|d| errors.push(d));
     }
     let frame_size = assign_temps(&mut body, frame, &result_temps, fresh);
-    // A nested routine of another code section has no way to be given its
-    // link but the dynamic one: its parent's calls only.
-    {
-        let mut calls = Vec::new();
-        for st in &body {
-            stmt_calls(st, &mut calls);
-        }
-        let far = calls.iter().any(|c| {
-            matches!(&c.callee, Callee::Local(sym) if p.routines.iter().any(|g| {
-                &g.symbol == sym
-                    && g.code_section != r.code_section
-                    && g.parent.is_some_and(|q| p.routine(q).symbol != r.symbol)
-            }))
-        });
-        if far {
-            errors.push(unsupported(
-                r.span,
-                "a call of a nested routine in another code section from a routine other than \
-                 its enclosing one (the static link of such a call: not seen) is",
-            ));
-        }
-    }
-    set_call_sections(p, &r.code_section, &r.data_section, &mut body);
+    set_call_sections(p, &r.code_section, &r.data_section, &mut body, None);
     if hidden && r.parent.is_some() {
         let mut up = Vec::new();
         let mut calls = Vec::new();
@@ -2620,7 +2600,17 @@ fn real_result(p: &Program, r: &Routine) -> Option<u32> {
 /// 1.6, 11; PROC1_$INIT 0xE2F9EC, AST_$ACTIVATE_ASTE_CANNED 0xE2F350).
 /// Statement calls and calls in expressions alike (bead
 /// domain-pascal-86o).
-fn set_call_sections(p: &Program, caller_section: &str, caller_data: &str, body: &mut [Stmt]) {
+///
+/// A position-independent unit's nested routines only once the static links
+/// are decided, the unit's `cells` then given: [`set_static_links`] knows a
+/// callee by name.
+fn set_call_sections(
+    p: &Program,
+    caller_section: &str,
+    caller_data: &str,
+    body: &mut [Stmt],
+    cells: Option<&std::collections::HashMap<(String, String), i32>>,
+) {
     for s in body.iter_mut() {
         stmt_calls_mut(s, &mut |c| {
             if let Callee::Local(sym) = &c.callee {
@@ -2629,15 +2619,17 @@ fn set_call_sections(p: &Program, caller_section: &str, caller_data: &str, body:
                         && !r.external
                         && r.body.is_some()
                         && r.code_section != caller_section
+                        && (cells.is_some() || !p.pic || r.parent.is_none())
                 });
                 if other {
                     // Position-independent: through the routine's cell
                     // (`lower/pic.rs`; its stub the `lea` form).
                     // The cell of the caller's own data section's region.
-                    let cell = p.pic.then(|| {
-                        PIC_REGION.with(|r| {
+                    let cell = p.pic.then(|| match cells {
+                        Some(cells) => cells.get(&(caller_data.to_string(), sym.clone())).copied(),
+                        None => PIC_REGION.with(|r| {
                             r.borrow_mut().as_mut().map(|r| r.get_mut(caller_data).cell(sym))
-                        })
+                        }),
                     });
                     c.callee = match cell.flatten() {
                         Some(o) => Callee::Pointer(Box::new(Expr::Load {
@@ -15907,6 +15899,28 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     // the value converted as in an assignment into a frame
                     // temporary of the parameter's size, whose address is
                     // passed, as for an expression.
+                    // A variable of a larger set (one machine word or less,
+                    // or big-endian): its last bytes hold the smaller
+                    // set's members (ref 3.9.3), so their address in place
+                    // (Reported by ../source: /lib/gprlib blt
+                    // gao_additive_blt 0x62A46 `pea (-94,A2)`, a `set of
+                    // 0..31` for an `in` one of 0..15; gap 178, bead
+                    // domain-pascal-up78).
+                    let (vs, ps) = (p.types.size(arg.ty), p.types.size(prm_ty));
+                    if is_set(p, arg.ty)
+                        && is_set(p, prm_ty)
+                        && vs > ps
+                        && (p.big_endian || vs <= 4)
+                        && volatile_access(p, arg).is_none()
+                    {
+                        let low = if p.big_endian { (vs - ps) as i32 } else { 0 };
+                        args.push(Arg::Address {
+                            addr: addr_of(p, arg)?.offset_by(low),
+                            slot,
+                            writable: false,
+                        });
+                        continue;
+                    }
                     let width = width_of_type(&p.types, prm_ty);
                     let (Some(width), true, true) = (
                         width,

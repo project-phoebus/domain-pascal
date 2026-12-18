@@ -1408,15 +1408,15 @@ fn one_bit_test_of_a_widened_word() {
 }
 
 /// The top bit of a byte, a word or a longword alone: `tst` of that part
-/// and the sign (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 `tst.w; smi`;
-/// /lib/gprlib 0x394C0 `tst.b (1,A3); bpl.s`; beads domain-pascal-fhd4,
-/// domain-pascal-pt11); `x < 0` as a value is `slt` (0x3EBD4).
+/// and the sign (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 `tst.w; smi`; a
+/// lower part's after the whole load, WIN_ 0xE19106 `move.w; tst.b; bpl`;
+/// beads domain-pascal-fhd4, domain-pascal-pt11, domain-pascal-kgww); `x < 0` as a value is `slt` (0x3EBD4).
 #[test]
 fn top_bit_tests() {
     for (cond, want) in [
-        ("(l & 16#80) <> 0", ["tst.b\t(L+3).l", "bpl.s\t1f"]),
-        ("(w & 16#80) <> 0", ["tst.b\t(W+1).l", "bpl.s\t1f"]),
-        ("(l & 16#8000) = 0", ["tst.w\t(L+2).l", "bmi.s\t1f"]),
+        ("(l & 16#80) <> 0", ["move.l\t(L).l,%d0", "tst.b\t%d0"]),
+        ("(w & 16#80) <> 0", ["move.w\t(W).l,%d0", "tst.b\t%d0"]),
+        ("(l & 16#8000) = 0", ["move.l\t(L).l,%d0", "tst.w\t%d0"]),
         ("(l & 16#80000000) = 0", ["tst.l\t(L).l", "bmi.s\t1f"]),
         ("(w & 16#8000) <> 0", ["tst.w\t(W).l", "bpl.s\t1f"]),
         ("(w & (-32768)) <> 0", ["tst.w\t(W).l", "bpl.s\t1f"]),

@@ -20774,6 +20774,14 @@ impl Selector {
         {
             self.units.push((e - 1, e + 1));
         }
+        // A nested callee of another section: its cell's address first
+        // (Reported by ../source: /lib/gprlib blt 0x62602 `movea.l
+        // (-244,A5),A0; movea.l A2,A1; jsr (A0)`; gap 177, bead
+        // domain-pascal-26ll).
+        let celled = match &c.callee {
+            Callee::Pointer(x) if c.link.is_some() => Some(self.call_target(c, x)?),
+            _ => None,
+        };
         // The static link of a nested callee, last before the `bsr`
         // (codegen-patterns 6): the caller's frame, 0xE13928 `movea.l
         // A6,A1` (PMAP_$FLUSH calling 0xE1359C); or the caller's own link,
@@ -20834,6 +20842,7 @@ impl Selector {
                 target: sym.clone(),
                 short: true,
             },
+            Callee::Pointer(_) if celled.is_some() => Insn::Jsr(Ea::Ind(celled.unwrap())),
             Callee::Pointer(x) => Insn::Jsr(Ea::Ind(self.call_target(c, x)?)),
             // The floating point interpreter: `jsr`, its words after
             // (below), D0-D5, A0, A1 written (`regs::is_fpp_call`).  A
@@ -28495,8 +28504,7 @@ impl Selector {
                     let k = mask.trailing_zeros() as u8;
                     if matches!(k, 7 | 15 | 31) {
                         let cc = if op == Rel::Ne { Cond::Mi } else { Cond::Pl };
-                        self.top_bit_test(x, k, cc)?;
-                        return Ok(cc);
+                        return self.top_bit_test(x, k, cc);
                     }
                     self.one_bit_test(x, k)?;
                     return Ok(cc);
@@ -28587,12 +28595,19 @@ impl Selector {
     ///   (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 `tst.w (12,A6); smi D0`,
     ///   SIO2681_$SET_LINE 0xE1D2F4, BAT_$MOUNT 0xE3B77E; DISK_$GET_MNT_INFO
     ///   0xE6BFDE `tst.w (8,A4); spl D0`).
-    /// - Bit 7 of a word or longword in memory: `tst.b` of its byte
-    ///   (Reported by ../source: /lib/gprlib gsr_pgon_cnvx 0x394C0 `tst.b
-    ///   (1,A3); bpl.s`, gap 3); of a volatile one, loaded whole, then
-    ///   `tst.b Dn` (WIN_ 0xE19106 `move.w (6,A0),D3; tst.b D3; bpl`).
-    /// - Bit 15 of a longword: likewise, `tst.w` of the low word (not seen).
-    fn top_bit_test(&mut self, x: &Expr, k: u8, cc: Cond) -> Res<()> {
+    /// - Bit 7 of a word or longword: loaded whole, as for the other bits
+    ///   ([`Self::one_bit_test`]), then `tst.b Dn` (WIN_ 0xE19106 `move.w
+    ///   (6,A0),D3; tst.b D3; bpl`); a byte tested in memory is a set
+    ///   member's test (/lib/gprlib gsr_pgon_cnvx 0x394C0 `tst.b (1,A3)`,
+    ///   so read by ../source).
+    /// - Bit 7 of a word in 8.7(127): copied, then `andi.w #128` and `cc`
+    ///   on Z (7 of 7 in /lib/gprlib, file offset 0x24FAC `move.w D4,D0;
+    ///   andi.w #128,D0; beq`, `(opcode & 16#80) <> 0`; none in the
+    ///   kernel; bead domain-pascal-kgww).
+    /// - Bit 15 of a longword: as bit 7, `tst.w Dn` (not seen).
+    ///
+    /// The condition under which the test holds.
+    fn top_bit_test(&mut self, x: &Expr, k: u8, cc: Cond) -> Res<Cond> {
         let w = x.ty().width;
         if let Expr::Convert { value, .. } = x {
             if usize::from(k) < value.ty().width.bytes() as usize * 8 {
@@ -28619,24 +28634,29 @@ impl Selector {
                 };
                 let op = if cc == Cond::Mi { Rel::Lt } else { Rel::Ge };
                 self.compare(op, &signed, &zero)?;
-                return Ok(());
+                return Ok(cc);
             }
         }
-        let volatile = matches!(x, Expr::Load { addr, .. } if addr.unwrap_volatile().1.is_some());
-        let low = w.bytes() as i32 - part.bytes() as i32;
-        let dst = match self.eval(x)? {
-            Val::Reg(Reg::D(d)) | Val::Tmp(d) => Ea::Reg(Reg::D(d)),
-            Val::Mem(ea) => match displace(&ea, low).filter(|_| !volatile) {
-                Some(ea) => ea,
-                None => Ea::Reg(Reg::D(self.in_tmp(Val::Mem(ea), w)?)),
-            },
-            v => Ea::Reg(Reg::D(self.in_tmp(v, w)?)),
+        let v = self.eval(x)?;
+        if k == 7 && w == Width::Word && self.rev_8_7_127 {
+            let d = self.in_tmp(v, w)?;
+            self.out.push(Insn::AluImm {
+                op: AluOp::And,
+                size: Size::W,
+                imm: 0x80,
+                dst: Ea::Reg(Reg::D(d)),
+            });
+            return Ok(if cc == Cond::Mi { Cond::Ne } else { Cond::Eq });
+        }
+        let d = match v {
+            Val::Reg(Reg::D(d)) | Val::Tmp(d) => d,
+            v => self.in_tmp(v, w)?,
         };
         self.out.push(Insn::Tst {
             size: size_of(part),
-            dst,
+            dst: Ea::Reg(Reg::D(d)),
         });
-        Ok(())
+        Ok(cc)
     }
 
     /// `(x & 2^k) <> 0` or `= 0` (the mask on either side): `btst #k` on

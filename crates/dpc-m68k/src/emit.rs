@@ -53,6 +53,8 @@
 
 use dpc_ir::sections::{DEFAULT_CODE_SECTION, DEFAULT_DATA_SECTION};
 pub use dpc_ir::sections::{code_section_name, data_section_name};
+use std::collections::HashSet;
+
 use dpc_ir::Module;
 use dpc_syntax::Diagnostic;
 
@@ -597,6 +599,16 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             }
         }
     }
+    // The unit's routines with an entry stub (`--pic`).
+    let stubs: HashSet<&str> = module
+        .pic_regions
+        .iter()
+        .flat_map(|(_, items)| items)
+        .filter_map(|i| match i {
+            dpc_ir::RegionItem::Ecb { symbol, .. } => Some(symbol.as_str()),
+            _ => None,
+        })
+        .collect();
     for data in &module.data {
         if !opts
             .data_bases
@@ -619,6 +631,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                 a5_cells.of(&data.section),
                 externs,
                 region,
+                &stubs,
             ));
         }
     }
@@ -631,7 +644,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
         out.push_str(&external_data_area(sect, sym, size));
     }
     for ov in &module.overlays {
-        out.push_str(&overlay_area(ov));
+        out.push_str(&overlay_area(ov, &stubs));
     }
     if errors.is_empty() {
         Ok(out)
@@ -1375,6 +1388,7 @@ fn data_area(
     header: &[u32],
     externs: &[String],
     region: &[dpc_ir::RegionItem],
+    stubs: &HashSet<&str>,
 ) -> String {
     let initialised =
         !data.init.is_empty() || !header.is_empty() || !externs.is_empty() || !region.is_empty();
@@ -1400,6 +1414,13 @@ fn data_area(
     let base = data_base_label(&data.section);
     for item in region.iter().rev() {
         match item {
+            // A routine of the unit: its entry stub's address, which gives
+            // it its section's A5 (Reported by ../source: /lib/gprlib
+            // blt's 20 cells 0x8069C..0x80707 of routines of other
+            // sections; gap 179, bead domain-pascal-rjsb).
+            dpc_ir::RegionItem::Cell(sym) if stubs.contains(sym.as_str()) => {
+                out.push_str(&format!("\t.long\t{sym}$ecb\t| cell\n"));
+            }
             dpc_ir::RegionItem::Cell(sym) => {
                 out.push_str(&format!("\t.long\t{sym}\t| cell\n"));
             }
@@ -1451,7 +1472,7 @@ fn data_area(
             out.push_str(&format!("\t.globl\t{sym}\n{sym}:\n"));
         }
         if let Some(a) = addr {
-            out.push_str(&format!("\t.long\t{}\n", init_addr_operand(a)));
+            out.push_str(&format!("\t.long\t{}\n", init_addr_operand(a, stubs)));
             at = off + 4;
         }
     }
@@ -1499,7 +1520,7 @@ fn data_area(
 /// (codegen-patterns 11, "Overlay sections"; bead domain-pascal-m15q).
 /// No `best_effort` warning: the code's bytes are the same in either
 /// form, only the object file's container of the section differs.
-fn overlay_area(data: &dpc_ir::DataArea) -> String {
+fn overlay_area(data: &dpc_ir::DataArea, stubs: &HashSet<&str>) -> String {
     let sym = dpc_ir::overlay_symbol(&data.section);
     let size = data.size.div_ceil(4) * 4;
     if data.init.is_empty() && data.globals.is_empty() {
@@ -1537,7 +1558,7 @@ fn overlay_area(data: &dpc_ir::DataArea) -> String {
             out.push_str(&format!("\t.globl\t{label}\n{label}:\n"));
         }
         if let Some(a) = addr {
-            out.push_str(&format!("\t.long\t{}\n", init_addr_operand(a)));
+            out.push_str(&format!("\t.long\t{}\n", init_addr_operand(a, stubs)));
             at = off + 4;
         }
     }
@@ -1550,8 +1571,13 @@ fn overlay_area(data: &dpc_ir::DataArea) -> String {
 /// The assembler operand of an address initial value: the symbol, or the
 /// data area's [`data_base_label`], plus the offset.  The assembler
 /// leaves a 32-bit absolute relocation against it.
-fn init_addr_operand(a: &dpc_ir::InitAddr) -> String {
+fn init_addr_operand(a: &dpc_ir::InitAddr, stubs: &HashSet<&str>) -> String {
     let (base, offset) = match a {
+        // A routine of a position-independent unit: its entry stub, as in
+        // the region's cells ([`data_area`]).
+        dpc_ir::InitAddr::Symbol { name, offset: 0 } if stubs.contains(name.as_str()) => {
+            (format!("{name}$ecb"), 0)
+        }
         dpc_ir::InitAddr::Symbol { name, offset } => (name.clone(), *offset),
         dpc_ir::InitAddr::Static { section, offset } => (data_base_label(section), *offset),
     };
@@ -1932,7 +1958,7 @@ mod tests {
             init: vec![],
         };
         assert_eq!(
-            data_area("dir", &data, &[7, 3], &[], &[]),
+            data_area("dir", &data, &[7, 3], &[], &[], &HashSet::new()),
             "\n\t.section\t\".moddata.DIR\",\"aw\",@progbits\n\t.balign\t4\n\
              \t.long\t.Lc3\t| header cell: a far constant's address\n\
              \t.long\t.Lc7\t| header cell: a far constant's address\n\

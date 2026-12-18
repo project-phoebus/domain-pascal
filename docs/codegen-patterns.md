@@ -1423,7 +1423,12 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   gpr_$$rgb_support 0x1CDB2, gap 135, bead domain-pascal-msxw;
   best effort, bead domain-pascal-15kt; exec test
   `narrow_in_arg`) and a smaller one's value widened in a frame
-  temporary (best effort, bead domain-pascal-5kgg: no site).
+  temporary (best effort, bead domain-pascal-5kgg: no site).  A variable
+  of a larger set: in place, the address of its last bytes, which hold the
+  smaller set's members (Reported by ../source: /lib/gprlib blt
+  gao_additive_blt 0x62A46 `pea (-94,A2)`, a `set of 0..31` for an `in`
+  one of 0..15; gap 178, bead domain-pascal-up78; exec test
+  `larger_set_passed`).
 
 **More `univ` arguments (bead domain-pascal-ogf8).**  A 4-byte integer
 constant for a smaller non-integer `univ` parameter keeps its own 4-byte
@@ -3919,7 +3924,11 @@ variables.  Each module's static data is a data segment, addressed off
     for main-section routines whose stubs are `lea`-form though
     internal, and its own extern cells).  A routine whose address is
     taken, or called from another code section, has a `lea`-form stub
-    (new_dispose, pasio, pbu; pmlib loader, pm).  The run time's
+    (new_dispose, pasio, pbu; pmlib loader, pm).  The cell of a routine
+    of the unit, and its address in an initialised table, hold the
+    stub's address, not the code's: the routine takes A5 from the A0 the
+    stub loads (Reported by ../source: /lib/gprlib blt's 20 cells
+    0x8069C..0x80707; gap 179, bead domain-pascal-rjsb).  The run time's
     routines (PAS_$WRITE, PAS_$WRITELN, PAS_$NEW, M$ARITH's) are pass-B
     cells at their first calls like any routine, the standard file
     (`pas_$output`) a pass-A cell like an extern variable, a named
@@ -9732,9 +9741,14 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   flag word (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 and MMAP_$WS_SCAN 0xE0D51A a
   location's high word, SIO2681_$SET_LINE 0xE1D2F4, BAT_$MOUNT 0xE3B77E,
   DISK_$GET_MNT_INFO 0xE6BFDE `spl`).  Bit 7 of
-  a word or longword in memory: `tst.b` of its byte (Reported by
-  ../source: /lib/gprlib 0x394C0, gap 3), of a device register the word
-  loaded, then `tst.b Dn` (0xE19106).  A signed integer's `x < 0`, `x >=
+  a word or longword in memory: loaded whole, as for the other bits ("One
+  bit"), then `tst.b Dn` (WIN_ 0xE19106 `move.w (6,A0),D3; tst.b D3;
+  bpl`); /lib/gprlib 0x394C0 `tst.b (1,A3)`, read here as such a mask
+  until ../source found it a set member's test (its gap 3), is none.  In
+  8.7(127) bit 7 of a word is masked: `move.w D4,D0; andi.w #128,D0; beq`
+  (Verified by a scan of SAU2, /lib and /com: 7 of 7 sites in
+  /lib/gprlib, file offsets 0x24FAC..0x31430, none elsewhere; bead
+  domain-pascal-kgww).  A signed integer's `x < 0`, `x >=
   0` as a value is `slt`, `sge` (0xE20E52, 0xE20E64 `tst.w (16,A0); sge
   D0`, 0xE3358E; /lib/gprlib gsr_text 0x3EBD4, 0x3F5D8, gap 159), though
   in a branch `bmi`, `bpl`; after an `add` or `sub`, whose V may be set,
@@ -15097,9 +15111,12 @@ A5 offsets aside):
     0x19602, 0x19610); it takes its own section's data from its stub and
     its parent's frame from the dynamic link, gpr_bw_clear 0x691E4
     `movea.l A0,A5; movea.l (A6),A2`.  All four are called by their
-    parent only.
-  - *Refused:* such a routine called by another than its parent (its
-    static link: not seen), or in a unit with absolute addresses (not
+    parent only.  Called by a sibling too, it takes the frame in A1 as in
+    one section (section 6), loaded after the cell (Reported by
+    ../source: /lib/gprlib blt gao_pixel_blt 0x62602 `movea.l
+    (-244,A5),A0; movea.l A2,A1; jsr (A0)`, and from its own section
+    0x625EA `movea.l A2,A1; bsr.w`; gap 177, bead domain-pascal-26ll).
+  - *Refused:* such a routine in a unit with absolute addresses (not
     seen); section names with characters other than letters, digits,
     `_`, `$`, `.` (overlay sections: above).
   - *Fragments of several code sections* (test scaffolding, bead

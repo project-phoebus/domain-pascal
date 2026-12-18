@@ -5017,7 +5017,8 @@ end;
 /// /lib/gprlib gpr_clear 0x1949A; gprlib gap 111, bead
 /// domain-pascal-44df): called through a cell, its data base its own
 /// section's, from the stub, the parent's frame through the dynamic link.
-/// From any routine but its parent: refused, as without `--pic`.
+/// From a sibling: the enclosing frame in A1 (gap 177, bead
+/// domain-pascal-26ll).
 #[test]
 fn pic_nested_routine_in_another_section() {
     let unit = |rest: &str| {
@@ -5072,12 +5073,18 @@ end;
     // A sibling in the parent's section, and one in the routine's own.
     let near = unit("  procedure near;\n  begin\n    inner;\n  end;\n");
     let (_, asm, err) = compile_default("pic_nested_near", &near, &["--pic"]);
-    assert!(asm.is_none() && err.contains("from a routine other than its enclosing one"), "{err}");
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let by_cell = ",%a5),%a0\n\tmovea.l\t%a2,%a1\n\tjsr\t(%a0)\n";
+    assert!(asm[asm.find("\nNEAR:").unwrap()..].contains(by_cell), "{asm}");
+    // Its link now comes in A1, from its parent too.
+    assert!(asm.contains(",%a5),%a0\n\tmovea.l\t%fp,%a1\n\tjsr\t(%a0)\n"), "{asm}");
     let far = unit(
         "  [section(far_proc$, far_data$)]\n  procedure two;\n  begin\n    inner;\n  end;\n",
     );
     let (_, asm, err) = compile_default("pic_nested_far", &far, &["--pic"]);
-    assert!(asm.is_none() && err.contains("called by a routine other than that one"), "{err}");
+    // By `bsr`, with the section's base in A0, which INNER takes as its A5.
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("\tmovea.l\t%a2,%a1\n\tmovea.l\t%a5,%a0\n\tbsr.s\tINNER\n"), "{asm}");
     let (_, asm, err) = compile_default("pic_nested_abs", &unit(""), &[]);
     assert!(asm.is_none() && err.contains("in another code section than its enclosing"), "{err}");
 }
@@ -5117,7 +5124,17 @@ end;
     let j = o + lines[o..].iter().position(|l| *l == "jsr\t(%a0)").unwrap();
     assert!(lines[j - 1].starts_with("movea.l\t(-") && lines[j - 1].ends_with(",%a5),%a0"), "{asm}");
     let d = lines.iter().position(|l| l.contains(".moddata.PIC5.OTHER_DATA")).unwrap();
-    assert!(lines[d..].iter().any(|l| l.starts_with(".long\tWORKER\t| cell")), "{asm}");
+    assert!(lines[d..].iter().any(|l| l.starts_with(".long\tWORKER$ecb\t| cell")), "{asm}");
+    // The cells and an initialised table hold the stubs' addresses, which
+    // give the routines their A5 (/lib/gprlib blt 0x8069C..0x80707; gap
+    // 179, bead domain-pascal-rjsb).
+    assert!(lines.iter().any(|l| l.starts_with(".long\tHANDLER$ecb\t| cell")), "{asm}");
+    let table = "module pic6;\ntype proc_t = ^procedure;\nprocedure first; forward;\nprocedure gone; extern;\n\
+                 var t: static array[1..2] of proc_t := [addr(first), addr(gone)];\n\
+                 procedure first; begin t[1]^; end;\n";
+    let (_, asm, err) = compile_default("pic_table", table, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("\t.long\tFIRST$ecb\n\t.long\tGONE\n"), "{asm}");
 }
 
 /// The 1987 compilers' constant set of chars: a 256-bit table tested
@@ -8058,6 +8075,40 @@ fn mask_written_unsigned() {
     let asm = compile_default("mw.pas", src, &[]).1.unwrap();
     assert!(asm.contains("\tandi.w\t#-0x61,") || asm.contains("\tandi.w\t#-97,"), "{asm}");
     assert!(asm.contains("\tmoveq\t#-0x41,"), "{asm}");
+}
+
+/// Bit 7 of an integer word in 8.7(127): the word copied and masked, Z
+/// tested (/lib/gprlib, file offset 0x24FAC `move.w D4,D0; andi.w
+/// #128,D0; beq`); other revisions test the byte (WIN_ 0xE19106; bead
+/// domain-pascal-kgww).
+#[test]
+fn bit_seven_of_a_word() {
+    let src = "module bs;\nprocedure q(i: integer); options(val_param); extern;\n\
+               procedure t(op: integer); options(val_param);\nbegin\n  q(op);\n  \
+               if (op & 16#80) <> 0 then q(1);\n  q(op);\nend;\n";
+    let new = compile_default("bs.pas", src, &["--compiler-revision=8.7.127"]).1.unwrap();
+    assert!(new.contains("\tandi.w\t#0x80,%d0\n\tbeq.s"), "{new}");
+    let old = compile_default("bs.pas", src, &[]).1.unwrap();
+    assert!(old.contains("\ttst.b\t%d") && old.contains("\tbpl.s") && !old.contains("andi"), "{old}");
+}
+
+/// A nested routine in a section of its own calls a sibling of another
+/// section through its cell and one of its own by `bsr`, the enclosing
+/// frame in A1 (/lib/gprlib blt 0x62602, 0x625EA; gap 177, bead
+/// domain-pascal-26ll).
+#[test]
+fn pic_sibling_of_another_section() {
+    let src = "module sib;\nvar n: static integer := 0;\nprocedure outer(a: integer);\n  \
+               procedure sibling;\n  begin n := n + a; end;\n  \
+               [section(far_procedure$, far_pure_data$)]\n  procedure near;\n  begin n := n - a; end;\n  \
+               [section(far_procedure$, far_pure_data$)]\n  procedure far;\n  \
+               begin sibling; near; end;\nbegin far; end;\n";
+    let (_, asm, err) = compile_default("sib.pas", src, &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let far = &asm[asm.find("\nFAR:").unwrap()..];
+    assert!(far.contains(",%a5),%a0\n\tmovea.l\t%a2,%a1\n\tjsr\t(%a0)\n"), "{asm}");
+    assert!(far.contains("\tmovea.l\t%a2,%a1\n\tbsr.s\tNEAR\n"), "{asm}");
+    assert!(asm.contains("\t.long\tSIBLING$ecb\t| cell"), "{asm}");
 }
 
 /// A longword parameter passed on for an integer by reference: an `in`
