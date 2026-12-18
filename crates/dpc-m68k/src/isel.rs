@@ -20665,17 +20665,30 @@ impl Selector {
                 // 0x209BC `move.l (452,A1),-(SP)` for `scr^.vdh^`, 64
                 // such pushes of /lib.  A field at offset 2, /lib/streams
                 // dir_io 0x166D2, 0x1670E, 0x1685A, is loaded: `movea.l
-                // (2,A1),A2; pea (A2)`, below.
+                // (2,A1),A2; pea (A2)`, below.  So is one at offset 0 of
+                // what the enclosing routine's slot points to, FILE_'s
+                // priv_lock_check_rights 0xE5EDDE `movea.l (0x24,A3),A0;
+                // movea.l (A0),A4; ...; pea (A4)` (the only site; the same
+                // through the routine's own slot is pushed, /lib/streams
+                // pipe_io 0x285EC `movea.l (8,A6),A0; move.l (A0),-(SP)`).
                 Addr::Indirect { base, offset: 0 }
                     if matches!(
                         &**base,
                         Expr::Load {
-                            addr: Addr::Indirect { offset, .. },
+                            addr: Addr::Indirect { base: rec, offset },
                             ty: Scalar {
                                 width: Width::Long,
                                 ..
                             },
                         } if offset % 4 == 0
+                            && !(*offset == 0
+                                && matches!(
+                                    &**rec,
+                                    Expr::Load {
+                                        addr: Addr::Enclosing(_),
+                                        ..
+                                    }
+                                ))
                     ) =>
                 {
                     let Expr::Load { addr: field, .. } = &**base else {

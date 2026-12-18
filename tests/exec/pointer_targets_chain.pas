@@ -5,7 +5,10 @@
     `move.l (4,A1),-(SP)' (/lib/gprlib autorefresh 0x209BC);
   - at offset 2: loaded, `movea.l (2,A1),A2; pea (A2)' (/lib/streams
     dir_io 0x166D2);
-  - two such arguments of one call, and one of a record in the middle.
+  - two such arguments of one call;
+  - through a by-address pointer parameter, the routine's own (pushed,
+    /lib/streams pipe_io 0x285EC) and the enclosing one's (loaded, FILE_
+    0xE5EDDE).
 
   call: POINTER_TARGETS_CHAIN_$RUN
   expect:
@@ -14,6 +17,8 @@
     33 11
     12
     23
+    13
+    14
 }
 module pointer_targets_chain;
 %include 'exec.ins.pas';
@@ -65,6 +70,16 @@ begin
   two(t^.m^.q^, t^.m^.p^);
 end;
 
+procedure outer(in p: leaf_p);
+  procedure inner;
+  begin
+    bump(p^);
+  end;
+begin
+  bump(p^);
+  inner;
+end;
+
 procedure pointer_targets_chain_$run;
 begin
   a.v := 11;
@@ -80,4 +95,5 @@ begin
   pair(addr(top));
   a.v := a.v + 1;
   work(addr(top), addr(otop));
+  outer(addr(a));
 end;

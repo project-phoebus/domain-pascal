@@ -76,6 +76,27 @@ move.l (8,%a0),-(%sp)
 bsr.w TWO
 unlk %fp
 rts
+INNER:
+link.w %fp,#-4
+pea (%a2)
+movea.l (%fp),%a2
+movea.l (8,%a2),%a0
+movea.l (%a0),%a1
+pea (%a1)
+bsr.w BUMP
+movea.l (-8,%fp),%a2
+unlk %fp
+rts
+.globl OUTER
+OUTER:
+link.w %fp,#0
+movea.l (8,%fp),%a0
+move.l (%a0),-(%sp)
+bsr.w BUMP
+addq.w #4,%sp
+bsr.s INNER
+unlk %fp
+rts
 .globl POINTER_TARGETS_CHAIN_$RUN
 POINTER_TARGETS_CHAIN_$RUN:
 link.w %fp,#-8
@@ -119,6 +140,11 @@ lea (0x24,%a5),%a1
 move.l %a1,(-8,%fp)
 pea (-8,%fp)
 bsr.w WORK
+addq.w #8,%sp
+lea (%a5),%a0
+move.l %a0,(-4,%fp)
+pea (-4,%fp)
+bsr.w OUTER
 movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts

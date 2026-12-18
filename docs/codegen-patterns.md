@@ -846,7 +846,13 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   start is passed (/lib/clib unix_ipc's `unix_ipc_$db_p^.lock` is
   pushed).  At offset 2 it is loaded, `movea.l (2,A1),A2; pea (A2)`:
   /lib/streams dir_io 0x166D2, 0x1670E, 0x1685A, the only three sites,
-  all one field.  Not modelled: a pointer an earlier statement left in a
+  all one field.  Loaded too at offset 0 through the enclosing routine's
+  by-address parameter: FILE_'s priv_lock_check_rights 0xE5EDDE
+  `movea.l (0x24,A3),A0; movea.l (A0),A4`, before the list's first push,
+  and `pea (A4)` at 0xE5EE04, the only site (found by ../source; `dpc`
+  loads it at its push); through the routine's own parameter offset 0 is
+  pushed (/lib/streams pipe_io 0x285EC, passthru throughout).  Not
+  modelled: a pointer an earlier statement left in a
   register is `pea (An)` (/lib/streams fork 0xC534 after `tst.l (A1)`).
   Exec test `pointer_targets_chain`.
 - **An object through a pointer the push loads** (Verified at the sites;
