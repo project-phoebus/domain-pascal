@@ -303,18 +303,30 @@ fn data_area(p: &Program) -> Result<(Vec<DataArea>, Vec<DataArea>), Vec<Diagnost
     let mut used: Vec<&str> = Vec::new();
     let mut globals: Vec<(&str, String, u32)> = Vec::new();
     let mut inits: Vec<(&str, DataInit)> = Vec::new();
+    // A `define`d variable at the start of an overlay section of its own
+    // name is the section itself, whose symbol the target defines: no
+    // clash and no label of its own.  Reported by domain-c: DOMAIN C
+    // 6.9's `var (instruction_assembly) instruction_assembly: ...`,
+    // `define`d with its data in asm.pas (its gap 32, bead
+    // domain-pascal-28zy).
+    let is_section = |symbol: &str, section: &str, offset: u32| {
+        offset == 0
+            && is_overlay(p, section)
+            && symbol.eq_ignore_ascii_case(&crate::overlay_symbol(section))
+    };
     // The symbols the unit defines or references, for the overlay names.
     let symbols: Vec<&str> = p
         .routines
         .iter()
         .map(|r| r.symbol.as_str())
         .chain(p.vars.iter().filter_map(|v| match &v.storage {
-            Storage::Extern { symbol }
-            | Storage::Static {
+            Storage::Extern { symbol } => Some(symbol.as_str()),
+            Storage::Static {
                 symbol,
                 global: true,
-                ..
-            } => Some(symbol.as_str()),
+                section,
+                offset,
+            } if !is_section(symbol, section, *offset) => Some(symbol.as_str()),
             _ => None,
         }))
         .collect();
@@ -378,7 +390,9 @@ fn data_area(p: &Program) -> Result<(Vec<DataArea>, Vec<DataArea>), Vec<Diagnost
             used.push(section);
         }
         if *global {
-            globals.push((section, symbol.clone(), *offset));
+            if !is_section(symbol, section, *offset) {
+                globals.push((section, symbol.clone(), *offset));
+            }
         }
     }
     if !errors.is_empty() {

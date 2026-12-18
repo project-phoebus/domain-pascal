@@ -14448,7 +14448,13 @@ A5 offsets aside):
     global labels at their offsets, in `.data.overlay.<SYM>` with
     initial values and otherwise in the NOBITS `.bss.overlay.<SYM>`
     (zeros); its routines still address the variables as offsets into
-    SYM.  An object file cannot define a symbol inside a common block
+    SYM.  Such a variable at offset 0 of a section of its own name is the
+    section itself: SYM is its only label (Reported by domain-c: DOMAIN C
+    6.9's `var (instruction_assembly) instruction_assembly: ...`, given
+    its data by a `define` in asm.pas, in whose object the variable is
+    the section, offset 0; exec test `overlay_own_name`; bead
+    domain-pascal-28zy).  An object file cannot define a symbol inside a
+    common block
     (gas: "`X' can't be equated to common symbol `SEC'").  Best effort
     (not byte-identical): no map symbol lies inside an overlay section
     past its start, and which unit defined NET_PORT_TABLE, whose start

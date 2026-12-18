@@ -1,0 +1,93 @@
+.text
+.globl SHOW
+SHOW:
+link.w %fp,#0
+move.w #1,-(%sp)
+pea (8,%fp)
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0xa60,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+subq.l #2,%sp
+pea (.Lc0,%pc)
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0x102,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+move.w #1,-(%sp)
+pea (0xa,%fp)
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0xa60,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+subq.l #2,%sp
+pea (.Lc0,%pc)
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0x102,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+move.w #1,-(%sp)
+pea (0xc,%fp)
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0xa60,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+move.l #PAS_$OUTPUT,-(%sp)
+jsr (PAS_$WRITELN).l
+unlk %fp
+rts
+.Lc0:
+.short 0x2000
+.globl OVERLAY_OWN_NAME_$RUN
+OVERLAY_OWN_NAME_$RUN:
+link.w %fp,#0
+subq.l #2,%sp
+move.w (TAB+4).l,-(%sp)
+move.w (TAB+2).l,-(%sp)
+move.w (TAB).l,-(%sp)
+bsr.w SHOW
+addq.w #8,%sp
+move.w (TAB+2).l,(TAB).l
+addq.w #1,(TAB+4).l
+subq.l #2,%sp
+move.w (TAB+4).l,-(%sp)
+move.w (TAB+2).l,-(%sp)
+move.w (TAB).l,-(%sp)
+bsr.w SHOW
+addq.w #8,%sp
+move.w #5,(BARE+2).l
+move.w #1,-(%sp)
+move.l #BARE,-(%sp)
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0xa60,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+subq.l #2,%sp
+pea (.Lc0,%pc)
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0x102,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+move.w #1,-(%sp)
+pea (BARE+2).l
+move.l #PAS_$OUTPUT,-(%sp)
+move.w #0xa60,-(%sp)
+jsr (PAS_$WRITE).l
+lea (0xc,%sp),%sp
+move.l #PAS_$OUTPUT,-(%sp)
+jsr (PAS_$WRITELN).l
+unlk %fp
+rts
+.balignw 4,0x2048
+.section ".data.overlay.TAB","aw",@progbits
+.balign 4
+.globl TAB
+.type TAB,@object
+.size TAB,8
+TAB:
+.byte 0x00,0x01,0x00,0x02
+.globl TAB_LEN
+TAB_LEN:
+.byte 0x00,0x1e
+.space 2
+.comm BARE,4,4

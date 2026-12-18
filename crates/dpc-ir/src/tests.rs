@@ -4894,8 +4894,12 @@ end;
         StmtKind::Store { addr, .. } => assert_eq!(addr, &at("SEC", 8)),
         k => panic!("{k:?}"),
     }
-    // the section named like a `define`d variable of the unit
-    let e = errs("module m;\nvar (v) v: define integer;\n");
+    // the section named like its first variable: the variable is the
+    // section (domain-c gap 32, bead domain-pascal-28zy); like a later one,
+    // refused
+    let m = lower_src("module m;\nvar (v) v: define integer; w: define integer;\n").unwrap();
+    assert_eq!(m.overlays[0].globals, [("W".to_string(), 2)]);
+    let e = errs("module m;\nvar (v) w: integer; v: define integer;\n");
     assert!(
         e[0].contains("named like a routine or variable symbol of the unit (`V`)"),
         "{e:?}"
