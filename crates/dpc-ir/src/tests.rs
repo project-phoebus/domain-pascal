@@ -766,16 +766,8 @@ end;
             "a record function result assigned other than a record variable",
         ),
         (
-            "function g(var s: status_$t): status_$t; begin g := s; g := s; end;",
-            "a record function result assigned other than once",
-        ),
-        (
-            "function g(var s: status_$t): status_$t; begin if s.all = 0 then g := s else g := s; end;",
-            "a record function result assigned other than once",
-        ),
-        (
             "function g(var s: status_$t): status_$t; begin if s.all = 0 then return; g := s; end;",
-            "a record function result assigned other than once",
+            "a record function result in a function with a `return`",
         ),
         (
             "function g(s: status_$t): status_$t; options(val_param); begin g := s; end;",

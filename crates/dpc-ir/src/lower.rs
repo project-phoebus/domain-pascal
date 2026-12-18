@@ -3776,9 +3776,21 @@ fn lower_body(
     // function's own assignments store into it too, and it is loaded into
     // the result register at each `return` and at the end (db's fp,
     // get_fp_input's result at -0x1B0, written by bad_spec).
+    // So is a result in a register assigned by elements or fields, whether
+    // or not it is assigned whole too, and a record result assigned other
+    // than once by the last statement (Reported by ../source: /lib/gprlib
+    // text.pas gpr_status 0x130D0..0x1312E, `move.l #..,(-8,A6)` in four
+    // arms of a case, `move.l (8,A6),(-8,A6)` in the last, then one
+    // `move.l (-8,A6),D0` before the epilogue, 0x13128; gprlib gap 99,
+    // bead domain-pascal-y175).
+    let parts = r.result.is_some() && !is_hidden_result(r) && assigns_result_part(&block.stmts, id);
     if let (Some(res), Some(v)) = (result, r.result.as_ref().and_then(|x| x.var)) {
         if let dpc_sema::Storage::Frame { offset } = p.var(v).storage {
-            if uplevel.iter().any(|&(o, _)| o == offset) && !is_hidden_result(r) && !is_record_result(r) {
+            let nested = uplevel.iter().any(|&(o, _)| o == offset) && !is_hidden_result(r);
+            if nested || parts || (is_record_result(r) && !record_result_once(&out)) {
+                if parts || is_record_result(r) {
+                    record_result_note(&out, r.span, nested)?;
+                }
                 fn rewrite(body: &mut Vec<Stmt>, slot: i32, ty: Scalar) {
                     let load = || Expr::Load {
                         addr: Addr::Frame(slot),
@@ -3787,6 +3799,14 @@ fn lower_body(
                     let mut k = 0;
                     while k < body.len() {
                         match &mut body[k].kind {
+                            // The slot itself, just stored
+                            // ([`record_result_assignment`]).
+                            StmtKind::SetResult(Expr::Load {
+                                addr: Addr::Frame(o), ..
+                            }) if *o == slot => {
+                                body.remove(k);
+                                continue;
+                            }
                             StmtKind::SetResult(e) => {
                                 let e = std::mem::replace(e, Expr::Const { value: 0, ty });
                                 body[k].kind = StmtKind::Store {
@@ -3844,30 +3864,11 @@ fn lower_body(
         crate::visit_stmts(&out, &mut |s| {
             assigned |= matches!(s.kind, StmtKind::SetResult(_));
         });
-        // The result assigned only by elements or fields (`f[i] := x`,
-        // `f.a := x`; SR9's /com/lbr fix_oname): through a hidden address
-        // the stores reach the caller's object already; a result in a
-        // register is loaded from its variable at the end.  Best effort:
-        // where the original loads it is not seen.
-        if !assigned && assigns_result_part(&block.stmts, id) {
-            assigned = true;
-            if !is_hidden_result(r) {
-                if let (Some(v), Some(res)) = (r.result.as_ref().and_then(|x| x.var), result) {
-                    best_effort(
-                        r.span,
-                        "a function result assigned only by elements or fields (loaded from its \
-                         variable at the end; where the original loads it is not seen) is",
-                    )?;
-                    out.push(Stmt {
-                        kind: StmtKind::SetResult(Expr::Load {
-                            addr: var_addr(p, v, r.span)?,
-                            ty: res.ty,
-                        }),
-                        span: r.span,
-                    });
-                }
-            }
-        }
+        // Assigned only by elements or fields (`f[i] := x`, `f.a := x`;
+        // SR9's /com/lbr fix_oname) through a hidden address: the stores
+        // reach the caller's object already.  (One in a register is loaded
+        // from its slot, above.)
+        assigned |= is_hidden_result(r) && assigns_result_part(&block.stmts, id);
         // Ref 9 Diagnostic Messages: "No assignment to function variable"
         // is an error only under -std (p. 9-44: "NOTE: This is an error only
         // if you compile with the -std option"): otherwise compiled, the
@@ -3879,9 +3880,6 @@ fn lower_body(
                 "a function with no assignment to its result (compiled, the result left \
                  unset: an error only under -std) is",
             )?;
-        }
-        if is_record_result(r) {
-            check_record_result(&out, r.span)?;
         }
     }
     Ok((out, with_temps, elem_temps, result_temps))
@@ -8822,7 +8820,7 @@ fn hidden_result_assignment(p: &Program, r: &Routine, s: &SStmt, value: &SExpr) 
 /// functions of that class).  Both sites' C (`peb/get_status.c`,
 /// `volx/shutdown.c`) returns `status_$t`; that their Pascal did is not
 /// known.  So: a [`StmtKind::Store`] into the slot and a
-/// [`StmtKind::SetResult`] of the slot, which [`check_record_result`]
+/// [`StmtKind::SetResult`] of the slot, which [`record_result_once`]
 /// keeps to the last statement of the body.
 ///
 /// Only a record in memory is accepted: a function's result (`f :=
@@ -8920,8 +8918,8 @@ fn record_result_assignment(p: &Program, r: &Routine, s: &SStmt, value: &SExpr) 
     if matches!(&v, Expr::Load { addr: Addr::Frame(o), .. } if *o > 0) {
         best_effort(
             value.span,
-            "a record function result assigned from a parameter passed by value (no site \
-             seen) is",
+            "a record function result assigned from a parameter passed by value (memory to \
+             memory in /lib/gprlib gpr_status, 0x13122) is",
         )?;
     }
     let ty = v.ty();
@@ -8943,13 +8941,13 @@ fn record_result_assignment(p: &Program, r: &Routine, s: &SStmt, value: &SExpr) 
     ])
 }
 
-/// A function returning a 4-byte record assigns its result once, as the
-/// last statement of its body, with no `return` before it: the two sites
-/// of [`record_result_assignment`] store into the result slot and load it
-/// right before the epilogue; where the load would be with several
-/// assignments, or with a `return` (at the epilogue, where `return`
-/// branches, or after each store), is not seen.
-fn check_record_result(body: &[Stmt], span: Span) -> Res<()> {
+/// Whether a function returning a 4-byte record assigns its result once, as
+/// the last statement of its body, with no `return` before it: the form of
+/// the two sites of [`record_result_assignment`], which store into the
+/// result slot and load it right before the epilogue.  Otherwise every
+/// assignment stores the slot, which is loaded at the end and at each
+/// `return` ([`lower_body`]).
+fn record_result_once(body: &[Stmt]) -> bool {
     let mut sets = 0;
     let mut returns = false;
     crate::visit_stmts(body, &mut |s| match s.kind {
@@ -8958,15 +8956,22 @@ fn check_record_result(body: &[Stmt], span: Span) -> Res<()> {
         _ => {}
     });
     let last = matches!(body.last().map(|s| &s.kind), Some(StmtKind::SetResult(_)));
-    if sets != 1 || !last || returns {
-        // Best effort: each assignment stores the slot and sets the
-        // result from it, a longword result as any other (bead
-        // domain-pascal-5kgg).
+    sets == 1 && last && !returns
+}
+
+/// The best-effort note of a result held in its slot ([`record_result_once`])
+/// where the place of its load is not seen: at a `return`, or with a nested
+/// routine assigning it.  One load after the arms is /lib/gprlib text.pas
+/// gpr_status 0x13128.
+fn record_result_note(body: &[Stmt], span: Span, nested: bool) -> Res<()> {
+    let mut returns = false;
+    crate::visit_stmts(body, &mut |s| returns |= matches!(s.kind, StmtKind::Return));
+    if returns || nested {
         best_effort(
             span,
-            "a record function result assigned other than once, by the last statement of the \
-             body with no `return` (where the result slot is loaded is not seen, \
-             codegen-patterns 3, \"Record results\") is",
+            "a record function result in a function with a `return`, or assigned by a nested \
+             routine (where the result slot is loaded is not seen, codegen-patterns 3, \"Record \
+             results\") is",
         )?;
     }
     Ok(())

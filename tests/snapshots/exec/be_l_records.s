@@ -7,12 +7,11 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 ble.s 1f
 move.l (%a5),(-4,%fp)
-bra.s 3f
+bra.s 2f
 1:
 move.l (4,%a5),(-4,%fp)
-3:
-move.l (-4,%fp),%d0
 2:
+move.l (-4,%fp),%d0
 movea.l (-8,%fp),%a5
 unlk %fp
 rts
@@ -21,14 +20,15 @@ EARLY:
 link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
-move.w (8,%fp),%d1
+move.w (8,%fp),%d0
 move.l (8,%a5),(-4,%fp)
-move.l (-4,%fp),%d0
-tst.w %d1
-bmi.s 1f
-move.l (4,%a5),(-4,%fp)
-move.l (-4,%fp),%d0
+tst.w %d0
+bmi.s 3f
 1:
+move.l (4,%a5),(-4,%fp)
+3:
+move.l (-4,%fp),%d0
+2:
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

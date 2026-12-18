@@ -23,15 +23,15 @@ rts
 TWICE:
 link.w %fp,#-4
 move.l %d2,-(%sp)
-move.l (8,%fp),%d0
-move.l (0xc,%fp),%d1
-move.w (0x10,%fp),%d2
-move.l %d0,(-4,%fp)
-tst.w %d2
+move.l (8,%fp),%d2
+move.l (0xc,%fp),%d0
+move.w (0x10,%fp),%d1
+move.l %d2,(-4,%fp)
+tst.w %d1
 ble.s 1f
-move.l %d1,(-4,%fp)
-move.l %d1,%d0
+move.l %d0,(-4,%fp)
 1:
+move.l (-4,%fp),%d0
 move.l (-8,%fp),%d2
 unlk %fp
 rts

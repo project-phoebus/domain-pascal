@@ -3,7 +3,6 @@
   SR9's /com/lbr fix_oname, a function returning a char array; bind_sr9.7).
   An array result through the hidden address, a 4-byte record in D0.
   call: RESULT_PARTS
-  warns: best effort (not byte-identical): a function result assigned only by elements or fields
   expect:
     mark 66
     mark 67

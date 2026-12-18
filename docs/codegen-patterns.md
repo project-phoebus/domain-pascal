@@ -3352,14 +3352,24 @@ module supplies the two run-time routines).
   - Not seen: records of fewer than 4 bytes, sets, reals (records of
     more than 4 bytes: next item); a 4-byte record under `a0_return`; a
     record result through a routine pointer; in the callee, `f :=
-    g(x)`, several assignments, an assignment before other statements or
-    a `return` (where the slot is loaded is not seen), a value parameter
-    as the value (beads domain-pascal-e2ei for other sizes, -jnze for the
-    4-byte forms).
+    g(x)` and a `return` (where the slot is loaded is not seen) (beads
+    domain-pascal-e2ei for other sizes, -jnze for the 4-byte forms).
+  - **Assigned in several arms (Reported by ../source, read in the
+    image; not the kernel; bead domain-pascal-y175):** /lib/gprlib
+    text.pas gpr_status 0x130D0..0x1312E, a `case` whose arms assign
+    `f.all` a constant or `f` the value parameter: each stores the slot,
+    `move.l #..,(-8,A6)` and, memory to memory, `move.l (8,A6),(-8,A6)`
+    (0x13122), and after the join the slot is loaded once, 0x13128
+    `move.l (-8,A6),D0; unlk A6; rts`.  dpc so for every record result
+    not assigned once by the last statement, and for a result in a
+    register assigned by elements or fields; at a `return` too, and when
+    a nested routine assigns it (best effort).  Before, a field's store
+    beside a whole assignment left D0 unloaded: wrong code.  Exec test
+    `record_result_arms`.
   **Implemented** (`dpc-sema` `conv::result_reg`, `ResultReg::Record`:
   a record of exactly 4 bytes, extended from `status_$t` to every
   4-byte record, Uncertain for the others; `dpc-ir`
-  `record_result_assignment`, `check_record_result`): callers as for a
+  `record_result_assignment`, `record_result_once`): callers as for a
   longword data result (`move.l D0,<dst>`; passed by address through a
   temporary, section 1.5; `discard`); the callee's `f := r` from a
   record in memory, as the last statement of the body, assigned once,

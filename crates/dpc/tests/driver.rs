@@ -4474,6 +4474,28 @@ end;
         g.contains("\tmove.l\t(-4,%fp),(-8,%fp)\n\tmove.l\t(-8,%fp),%d0\n\tunlk\t%fp\n"),
         "{g}"
     );
+    // Assigned in two arms, one by a field: the slot stored in each, one
+    // load after the join (/lib/gprlib text.pas gpr_status, 0x13128;
+    // gprlib gap 99, bead domain-pascal-y175).
+    let asm = compile_with(
+        "record_result_arms",
+        "module m;
+type status_$t = packed record case integer of
+    1: (fail: boolean; subsys: 0..127; modc: 0..255; code: integer);
+    2: (all: integer32);
+  end;
+function g(var s: status_$t): status_$t;
+begin
+  if s.all = 1 then g.all := 16#6010016 else g := s;
+end;
+",
+        &[],
+    )
+    .unwrap();
+    let g = routine(&asm, "G");
+    assert!(g.contains("\tmove.l\t#0x6010016,(-4,%fp)\n"), "{g}");
+    assert!(g.contains(":\n\tmove.l\t(-4,%fp),%d0\n\tunlk\t%fp\n"), "{g}");
+    assert_eq!(g.matches("(-4,%fp),%d0").count(), 1, "{g}");
     let (code, err) = compile_with(
         "record_result_twice",
         "module m;
@@ -4483,7 +4505,8 @@ type status_$t = packed record case integer of
   end;
 function g(var s: status_$t): status_$t;
 begin
-  if s.all = 0 then g := s else g := s;
+  if s.all = 0 then return;
+  g := s;
 end;
 ",
         &[],
@@ -4491,7 +4514,7 @@ end;
     .unwrap_err();
     assert_eq!(code, Some(1), "{err}");
     assert!(
-        err.contains("a record function result assigned other than once")
+        err.contains("a record function result in a function with a `return`")
             && err.contains("m.pas:6:"),
         "{err}"
     );

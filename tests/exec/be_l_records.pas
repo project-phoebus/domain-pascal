@@ -8,7 +8,7 @@
   call: BE_L_RECORDS_$MAIN w:1
   call: BE_L_RECORDS_$MAIN w:0
   call: BE_L_RECORDS_$MAIN w:-1
-  warns: best effort (not byte-identical): a record function result assigned other than once
+  warns: best effort (not byte-identical): a record function result in a function with a `return`
   warns: best effort (not byte-identical): a record function result assigned from a parameter passed by value
   expect:
     1
