@@ -3812,7 +3812,12 @@ variables.  Each module's static data is a data segment, addressed off
     rw.pas pas_$output A5-20, pas_$write -24, pas_$writeln -28;
     asm_expression m$mis$lll -152 and m$dis$lll -156 after get_suffix
     -148; os_cmds_$data, eval A5-72).  M$ARITH's calls are the
-    selector's, so `dpc` places their cells from a first compile.  A routine nothing
+    selector's, so `dpc` places their cells from a first compile.  fpp_$'s
+    cell is placed the same way (Reported by ../source: /lib/gprlib
+    tri_decomp's pgon_pure_data$ 0x8C5E8, fpp_$ at -600, first used at row
+    277, between pas_$new -596 and gpr_$$clip_triangle_list -604; gap 90,
+    bead domain-pascal-z36t); a run-time call of a statement's own
+    expression comes before the calls of the statements inside it.  A routine nothing
     references keeps its stub in pass A, a bare `jmp` to the unit's
     .text start minus 1, its code dropped (Reported by ../source: /com/ftp
     glob.c's Gmatch between amatch's and Gcat's stubs, 4.3BSD's unused

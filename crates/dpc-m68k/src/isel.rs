@@ -143,9 +143,22 @@ const TWO_CALLS: &str = "two function calls in one statement are";
 /// ([`DROPPED_PTRS`]).
 const DROP_PTR: &str = "internal: a free pointer local given back to its frame slot";
 
-/// The run-time routines called without a cell in the units selected so
-/// far under `--pic` ([`Selector::runtime_jsr`]), with their statements'
-/// spans, taken.
+/// The entry of the floating point interpreter a call with `words` uses:
+/// `entry` (`FPP_$`), or its short form for a first word that loads a
+/// single (codegen-patterns 8.9).
+fn fpp_entry(entry: &str, words: &[u8]) -> String {
+    match words.get(..2).map(|w| u16::from_be_bytes([w[0], w[1]])) {
+        Some(0xFF8A) => format!("{entry}ESLA"),
+        Some(0xFF6A) => format!("{entry}ESLV"),
+        Some(0xFFAA) => format!("{entry}ESLC"),
+        _ => entry.to_string(),
+    }
+}
+
+/// The run-time routines whose cells the units selected so far under
+/// `--pic` need placed, with their statements' spans, taken: those called
+/// without a cell ([`Selector::runtime_jsr`]) and the floating point
+/// interpreter's entries.
 pub fn take_pic_runtime_calls() -> Vec<(Span, String)> {
     PIC_RUNTIME_CALLS.with(|c| c.take())
 }
@@ -19766,8 +19779,17 @@ impl Selector {
             // fpp_$eslv; stest`; codegen-patterns 8.9).  fpp_$eslc is
             // imported by no SR10.2 /com program (best effort,
             // `dpc-ir`'s `real.rs`).
-            // Position-independent: through the entry's cell.
-            Callee::Fpp { cell: Some(o), .. } => {
+            // Position-independent: through the entry's cell.  The call is
+            // noted like M$ARITH's ([`Self::runtime_jsr`]), so that a
+            // second compile gives the cell its place among the other
+            // routines' by first use (Reported by ../source: /lib/gprlib
+            // tri_decomp's pgon_pure_data$ 0x8C5E8, fpp_$ at -600 between
+            // pas_$new and gpr_$$clip_triangle_list; gap 90, bead
+            // domain-pascal-z36t).
+            Callee::Fpp { cell: Some(o), entry, words } => {
+                let sym = fpp_entry(entry, words);
+                let span = self.span;
+                PIC_RUNTIME_CALLS.with(|c| c.borrow_mut().push((span, sym)));
                 self.out.push(Insn::Movea {
                     size: Size::L,
                     src: Ea::Disp(*o, DATA_BASE_A),
@@ -19775,16 +19797,7 @@ impl Selector {
                 });
                 Insn::Jsr(Ea::Ind(0))
             }
-            Callee::Fpp { entry, words, .. } => {
-                let first = words.get(..2).map(|w| u16::from_be_bytes([w[0], w[1]]));
-                let sym = match first {
-                    Some(0xFF8A) => format!("{entry}ESLA"),
-                    Some(0xFF6A) => format!("{entry}ESLV"),
-                    Some(0xFFAA) => format!("{entry}ESLC"),
-                    _ => entry.clone(),
-                };
-                Insn::Jsr(Ea::AbsL(sym, 0))
-            }
+            Callee::Fpp { entry, words, .. } => Insn::Jsr(Ea::AbsL(fpp_entry(entry, words), 0)),
         };
         let fpp = matches!(&c.callee, Callee::Fpp { .. });
         // ref 5.5.8, p. 5-19: an `options(nosave)` callee does not

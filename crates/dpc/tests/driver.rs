@@ -5220,6 +5220,27 @@ fn pic_marith_cells() {
     assert!(!asm.contains("jsr\t(M$"), "{asm}");
 }
 
+/// --pic: fpp_$'s pass-B cell in the order of first use among the other
+/// routines' (/lib/gprlib tri_decomp's pgon_pure_data$ 0x8C5E8, gap 90;
+/// bead domain-pascal-z36t): after the call before it, before the one in
+/// the condition's branch.
+#[test]
+fn pic_fpp_cell_at_first_use() {
+    let src = "module fc;\nprocedure first; extern;\nprocedure third; extern;\n\
+               procedure p(in x: double; in y: double);\n\
+               begin\n  first;\n  if x < y then third;\nend;\n";
+    // A compare in double is best effort (a warning).
+    let (code, asm, err) = compile_default("fc.pas", src, &["--pic"]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.expect("an output");
+    let cells: Vec<&str> = asm.lines().map(|l| l.trim()).filter(|l| l.ends_with("| cell")).collect();
+    assert_eq!(
+        cells,
+        [".long\tTHIRD\t| cell", ".long\tFPP_$\t| cell", ".long\tFIRST\t| cell"],
+        "{asm}"
+    );
+}
+
 /// A program's plain `or` chain: 8.7(127), db's compiler, tests it in
 /// written order (db run 5a); v2050 tests a simple right operand first
 /// (siotf rcv_rec).

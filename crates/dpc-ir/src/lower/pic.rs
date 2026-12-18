@@ -303,10 +303,17 @@ fn stmt(w: &mut Walk, s: &SStmt) {
         .collect();
     let outer = std::mem::replace(&mut w.pending, mine);
     stmt_inner(w, s);
+    place_pending(w);
+    w.pending = outer;
+}
+
+/// The run-time calls of the statement not placed yet: after its own
+/// expressions, before the statements inside it (first use in code order:
+/// `if x < y then third`, fpp_$'s cell before third's).
+fn place_pending(w: &mut Walk) {
     for n in std::mem::take(&mut w.pending) {
         w.call_of(n);
     }
-    w.pending = outer;
 }
 
 fn stmt_inner(w: &mut Walk, s: &SStmt) {
@@ -394,6 +401,7 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
             else_branch,
         } => {
             expr(w, cond);
+            place_pending(w);
             stmt(w, then_branch);
             if let Some(x) = else_branch {
                 stmt(w, x);
@@ -401,6 +409,7 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
         }
         StmtKind::Case { expr: x, arms, otherwise } => {
             expr(w, x);
+            place_pending(w);
             for a in arms {
                 stmt(w, &a.stmt);
             }
@@ -426,12 +435,14 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
             expr(w, var);
             expr(w, from);
             expr(w, to);
+            place_pending(w);
             stmt(w, body);
         }
         StmtKind::With { items, body } => {
             for (_, x) in items {
                 expr(w, x);
             }
+            place_pending(w);
             stmt(w, body);
         }
     }
@@ -470,6 +481,10 @@ fn call(w: &mut Walk, c: &dpc_sema::Call) {
             expr(w, &a.expr);
         }
     }
+}
+
+fn is_real(p: &Program, x: &SExpr) -> bool {
+    matches!(p.types.kind(p.types.canon(x.ty)), super::TypeKind::Real { .. })
 }
 
 /// Whether `x` calls a routine of the unit's cells (a function).
@@ -543,10 +558,21 @@ fn expr(w: &mut Walk, x: &SExpr) {
             // An M$ARITH call of the selector's, after its operands.
             if matches!(op, dpc_syntax::ast::BinOp::Mul | dpc_syntax::ast::BinOp::Div | dpc_syntax::ast::BinOp::Mod)
                 && w.p.types.size(x.ty) == 4
-                && !w.pending.is_empty()
+                && !is_real(p, lhs)
+                && !is_real(p, rhs)
             {
-                let n = w.pending.remove(0);
-                w.call_of(n);
+                if let Some(k) = w.pending.iter().position(|n| !n.starts_with("FPP_$")) {
+                    let n = w.pending.remove(k);
+                    w.call_of(n);
+                }
+            }
+            // Real arithmetic and compares: the floating point
+            // interpreter, after the operands.
+            if is_real(p, lhs) || is_real(p, rhs) {
+                if let Some(k) = w.pending.iter().position(|n| n.starts_with("FPP_$")) {
+                    let n = w.pending.remove(k);
+                    w.call_of(n);
+                }
             }
         }
         ExprKind::SetCons(items) => {
