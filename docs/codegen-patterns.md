@@ -4968,7 +4968,10 @@ model run against the bit model of Figure 3-6).
   (MSG_$CLOSEI 0xE59454..0xE5948C; 12 such loops); `[k] + s` into the
   temporary too (MSG_$SHARE_SOCKET 0xE5A0D6); `s = []` as `lea; moveq
   #longwords-1,Dc; tst.l (A1)+; bne` per longword, the count unused
-  (MSG_$OPENI 0xE5920A, MSG_$CLOSEI 0xE59490..0xE5949C); a constant
+  (MSG_$OPENI 0xE5920A, MSG_$CLOSEI 0xE59490..0xE5949C), and of 32 bytes
+  by a loop, `lea (304,A0),A2; moveq #7,D1; tst.l (A2)+; dbne D1; beq`
+  (/lib/gprlib 0x1B7E6, 0x1B3C2, 0x1BD82, Reported by ../source, gap 129;
+  SAU8 0x3C7F6A4); which sizes between loop is not known; a constant
   stored a longword at a time, `move.l #imm`/`clr.l` (MSG_$INIT
   0xE31BD4 `move.l #0x4000000,(0x1e0,A0); clr.l (0x1e4,A0)` for `[58]`,
   MST_$INIT 0xE30B98 `clr.l; move.l #1` for `[0]`, no `moveq`).  `dpc`
@@ -5056,8 +5059,7 @@ model run against the bit model of Figure 3-6).
   second temporary, `and`ed with the complement of the constructor's
   (`moveq #7; move.l (A3)+,D5; not.l D5; and.l (A1)+,D5; move.l
   D5,(A4)+; dbf`) into `private` (-40), then `private <> []` as `moveq
-  #7; tst.l (A1)+; dbne` (0x3C7F6A4; dpc unrolls it, bead
-  domain-pascal-xvxu) (../source finding 646).  `dpc` (`large_set_into`,
+  #7; tst.l (A1)+; dbne` (0x3C7F6A4; bead domain-pascal-xvxu) (../source finding 646).  `dpc` (`large_set_into`,
   `large_set_unit`): `s := t` widens into `s` itself, the leading bytes
   as a constant store, then the block copy (best effort, not
   byte-identical); as an operand of `+`, `*`, `-` its leading units are

@@ -30031,9 +30031,14 @@ impl Selector {
     /// and a branch per longword (MSG_$OPENI 0xE5920A..0xE59216 `lea
     /// (0x1d8,A0),A1; moveq #1,D0; tst.l (A1)+; bne.b; tst.l (A1)+;
     /// bne.b`; MSG_$CLOSEI 0xE59490..0xE5949C), as the unrolled `cmpm.l`
-    /// of an 8-byte record has its count ([`Self::block_flags`]).  Other
-    /// sizes than 8: best effort (not byte-identical), the same form
-    /// unrolled, a last word tested with `tst.w (An)+`; no site.
+    /// of an 8-byte record has its count ([`Self::block_flags`]).  A
+    /// 32-byte set is tested by a loop, as a record of that size is:
+    /// `moveq #7,D6; tst.l (A1)+; dbne D6,*-2; beq` (MST_$FREE_ASID, SAU8
+    /// 0x3C7F6A4; /lib/gprlib set_event_mask 0x1B7E6, process_event
+    /// 0x1B3C2; beads domain-pascal-xvxu, domain-pascal-v8n9).  Other
+    /// sizes: best effort (not byte-identical), the loop from three
+    /// longwords (as the 6-byte `cmpm.w` one), unrolled with a last word,
+    /// `tst.w (An)+`; no site.
     fn set_empty_branch(&mut self, set: &Addr, size: u32, when: bool, l: u32) -> Res<()> {
         if when {
             let nonempty = self.new_label();
@@ -30051,12 +30056,12 @@ impl Selector {
     /// `tst` (Z set when the set is empty), each `tst` but the last
     /// followed by `bne` to `nonempty`; gives the count's register.
     fn set_empty_flags(&mut self, set: &Addr, size: u32, nonempty: u32) -> Res<RegNo> {
-        if size != 8 {
+        if !matches!(size, 8 | 32) {
             best_effort(
                 self.span,
                 format!(
-                    "`= []` of a {size}-byte set (the 8-byte form, MSG_$OPENI 0xE5920A, \
-                     unrolled; no site, codegen-patterns 5.1) is"
+                    "`= []` of a {size}-byte set (the forms of 8 bytes, MSG_$OPENI 0xE5920A, \
+                     and 32, SAU8 0x3C7F6A4; no site, codegen-patterns 5.1) is"
                 ),
             )?;
         }
@@ -30069,6 +30074,21 @@ impl Selector {
             value: (longs.max(1) - 1) as i8,
             dst: count,
         });
+        if size % 4 == 0 && longs >= 3 {
+            let head = self.new_label();
+            self.out.push(Insn::Align4);
+            self.place(head);
+            self.out.push(Insn::Tst {
+                size: Size::L,
+                dst: Ea::PostInc(a),
+            });
+            self.out.push(Insn::Dbf {
+                reg: count,
+                label: head,
+                until: Some(Cond::Ne),
+            });
+            return Ok(count);
+        }
         let mut units: Vec<Size> = (0..longs).map(|_| Size::L).collect();
         if size % 4 != 0 {
             units.push(Size::W);
