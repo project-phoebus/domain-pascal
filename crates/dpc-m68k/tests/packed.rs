@@ -439,7 +439,7 @@ fn best_effort_forms() {
     // A set field: a constant member as a boolean field's bit, a
     // run-time one on the value extracted (a `moveq` mask: the register
     // all clear above it).
-    let set = "type sr = packed record a: boolean; s: set of 0..3 end;\n";
+    let set = "type sr = packed record a: boolean; s: set of 0..3 end;\nvar gs: extern 0..3;\n";
     assert_eq!(
         lax_body(
             &format!("{set}procedure t(var x: sr); begin gb := 2 in x.s end;"),
@@ -454,11 +454,11 @@ fn best_effort_forms() {
     );
     assert_eq!(
         lax_body(
-            &format!("{set}procedure t(var x: sr); begin gb := gw in x.s end;"),
+            &format!("{set}procedure t(var x: sr); begin gb := gs in x.s end;"),
             "set of 0..3"
         ),
         [
-            "move.w\t(GW).l,%d0",
+            "move.w\t(GS).l,%d0",
             "movea.l\t(8,%fp),%a0",
             "moveq\t#0x78,%d1",
             "and.b\t(%a0),%d1",

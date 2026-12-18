@@ -11051,7 +11051,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
     let set = value_of(p, rhs)?;
     let mut elem = value_of(p, lhs)?;
     let Expr::Const { value, .. } = set else {
-        let guard = lhs.value.is_none() && leaves_set(p, lhs, &elem, set_width);
+        let guard = lhs.value.is_none() && leaves_set(p, lhs, &elem, last_member(p, rhs, set_width));
         return Ok(Expr::SetMember {
             elem: Box::new(elem),
             set: Box::new(set),
@@ -11108,7 +11108,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
                 if w == Width::Byte {
                     elem = convert(elem, Scalar::unsigned(Width::Long));
                 }
-                let guard = leaves_set(p, lhs, &elem, Width::Long);
+                let guard = leaves_set(p, lhs, &elem, 31);
                 return Ok(Expr::SetMember {
                     elem: Box::new(elem),
                     set: Box::new(Expr::Const {
@@ -11132,7 +11132,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
         }
     }
     // A constant set is tested as a longword, its element against 31.
-    let guard = runtime && leaves_set(p, lhs, &elem, Width::Long);
+    let guard = runtime && leaves_set(p, lhs, &elem, 31);
     let (set, set_width) = if wide {
         elem = convert(elem, Scalar::unsigned(Width::Long));
         (
@@ -11153,17 +11153,32 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
     })
 }
 
+/// The last member a set's type declares, at most its storage's last bit.
+fn last_member(p: &Program, set: &SExpr, width: Width) -> i64 {
+    let top = 8 * i64::from(width.bytes()) - 1;
+    match p.types.kind(set.ty) {
+        TypeKind::Set { elem } if !integer_constructor(p, set) => p
+            .types
+            .ordinal_range(*elem)
+            .map_or(top, |(_, hi)| hi.min(top)),
+        _ => top,
+    }
+}
+
 /// Whether the run-time element `e` (`v` in the IR) of an `in` has values
-/// outside the bits of a set of `width`, which are no members (ref 3.9.3,
-/// p. 3-16) and which the register `btst` would take modulo 32: its type's
-/// range reaches beyond 0..bits-1, and it is not masked to them (`x & 7`).
+/// outside 0..`top`, `top` the last member the set's type declares, which
+/// are no members (ref 3.9.3, p. 3-16) and which the register `btst` would
+/// take modulo 32: its type's range reaches beyond them, and it is not
+/// masked to them (`x & 7`).  A `0..15` unit in a `set of 0..7` is checked
+/// (PBU_$DELETE_PPN, SAU4 0xF862694; against the storage's 15), in a `set
+/// of 0..15` it is not (SAU7 0x3C4B66E4).
 /// The image checks such elements, `moveq #31,Dx; cmp.w Dk,Dx; bcs`
 /// (/lib/gprlib 0x107EE, `i in pl_mask`, i an integer; about 85 sites in
-/// the kernel, /lib and /com), and tests others unchecked.  **Uncertain:**
+/// the kernel, /lib and /com), computed ones too (SAU4 0xF8821C4
+/// `rshft(asid, 3)`), and tests others unchecked.  **Uncertain:**
 /// the elements' types are not visible in the image; bead
 /// domain-pascal-h7ex.
-fn leaves_set(p: &Program, e: &SExpr, v: &Expr, width: Width) -> bool {
-    let top = 8 * i64::from(width.bytes()) - 1;
+fn leaves_set(p: &Program, e: &SExpr, v: &Expr, top: i64) -> bool {
     let within = |lo: i64, hi: i64| lo >= 0 && hi <= top;
     if let Expr::Binary {
         op: IrBinOp::And,
@@ -11286,11 +11301,13 @@ fn byte_set_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
         if elem.ty().width == Width::Byte {
             elem = convert(elem, Scalar::unsigned(Width::Word));
         }
+        let guard = lhs.value.is_none()
+            && leaves_set(p, lhs, &elem, last_member(p, rhs, Width::Byte));
         return Ok(Expr::SetMember {
             elem: Box::new(elem),
             set: Box::new(value_of(p, rhs)?),
             set_width: Width::Byte,
-            guard: false,
+            guard,
         });
     }
     if rhs.value.is_some() {
@@ -11300,11 +11317,14 @@ fn byte_set_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
              sets\") is",
         ));
     }
+    let elem = value_of(p, lhs)?;
+    let guard =
+        lhs.value.is_none() && leaves_set(p, lhs, &elem, last_member(p, rhs, Width::Byte));
     Ok(Expr::SetMember {
-        elem: Box::new(value_of(p, lhs)?),
+        elem: Box::new(elem),
         set: Box::new(value_of(p, rhs)?),
         set_width: Width::Byte,
-        guard: false,
+        guard,
     })
 }
 
@@ -11354,11 +11374,12 @@ fn bit_field_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
     if elem.ty().width == Width::Byte {
         elem = convert(elem, Scalar::unsigned(Width::Word));
     }
+    let guard = leaves_set(p, lhs, &elem, i64::from(field.width) - 1);
     Ok(Expr::SetMember {
         elem: Box::new(elem),
         set: Box::new(Expr::Bits { addr, field, ty }),
         set_width: ty.width,
-        guard: false,
+        guard,
     })
 }
 

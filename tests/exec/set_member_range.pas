@@ -5,7 +5,10 @@
   - sets of one word and one longword in memory, in a register, constant;
   - elements: integers, a 0..65535 word, a longword, a char, negative ones;
     a subrange within the set, and a masked value, which need no check;
-  - as a condition, negated, and as a value.
+  - as a condition, negated, and as a value;
+  - the set's declared members, not its storage, decide: a `0..15' element
+    of a `set of 0..7' is checked (SAU4 0xF862688..0xF862696), and one-byte
+    sets, in memory and copied to a word.
 
   call: SET_MEMBER_RANGE_$RUN
   expect:
@@ -14,6 +17,7 @@
     3 10 1
     10000
     00111
+    2 3 1 10 2 2 1
 }
 module set_member_range;
 
@@ -85,10 +89,50 @@ begin
   writeln;
 end;
 
+procedure bytes;
+type
+  eight_t = set of 0..7;
+  byte_t = [byte] set of 0..7;
+  pack_t = packed record x: 0..7; e: eight_t; y: 0..31; end;
+var
+  i, n1, n2, n3, n4: integer;
+  s: small;
+  o: array[0..1] of byte_t;
+  u: eight_t;
+  r: pack_t;
+  b: boolean;
+begin
+  n1 := 0; n2 := 0; n3 := 0; n4 := 0;
+  o[0] := [0, 5]; o[1] := [0..7];
+  u := o[0];
+  for i := 1 to 10 do begin
+    if a[i] in o[0] then n1 := n1 + 1;
+    if not (a[i] in o[1]) then n4 := n4 + 1;
+    b := a[i] in o[0];
+    if b then n2 := n2 + 1;
+    if a[i] in u then n3 := n3 + 1;
+  end;
+  write(n1:1, ' ', (n2 + 1):1, ' ', (n3 - 1):1, ' ', (n4 + 2):1);
+  n1 := 0;
+  for i := 0 to 15 do begin
+    s := i;
+    if s in u then n1 := n1 + 1;
+  end;
+  write(' ', n1:1);
+  r.x := 7; r.e := [0, 5]; r.y := 31;
+  n1 := 0; n2 := 0;
+  for i := 1 to 10 do begin
+    if a[i] in r.e then n1 := n1 + 1;
+    if i in r.e then n2 := n2 + 1;
+  end;
+  writeln(' ', n1:1, ' ', n2:1);
+end;
+
 procedure set_member_range_$run;
 begin
   l := [0, 5];
   w := [0, 5];
   variables(l, l, w);
   others;
+  bytes;
 end;

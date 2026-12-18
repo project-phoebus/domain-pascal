@@ -10,20 +10,24 @@ rts
 .short 0x0008
 LOG_MEMBER:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 moveq #0xf,%d1
+moveq #0xf,%d2
 and.b (%a5),%d1
+cmp.w %d0,%d2
 btst %d0,%d1
-sne %d1
-move.b %d1,(0xc,%a5)
+shi %d0
+move.b %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl BIT_FIELDS_$RUN
 BIT_FIELDS_$RUN:
 link.w %fp,#-4
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
@@ -36,7 +40,7 @@ andi.b #0x3f,(4,%a5)
 andi.b #0xc0,(4,%a5)
 andi.l #-0xfff001,(4,%a5)
 andi.b #0xf7,(6,%a5)
-bsr.s DUMP
+bsr.w DUMP
 andi.b #0xf,(%a5)
 move.b %d2,%d0
 lsl.b #4,%d0
@@ -99,21 +103,25 @@ pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.w #2,(0xa,%a5)
-clr.w %d0
-move.w (0xa,%a5),%d1
-move.b (1,%a5),%d0
-btst %d1,%d0
-sne %d0
+move.w (0xa,%a5),%d0
+clr.w %d1
+moveq #0xf,%d4
+move.b (1,%a5),%d1
+cmp.w %d0,%d4
+btst %d0,%d1
+shi %d0
 move.b %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.w %d3,(0xa,%a5)
-clr.w %d0
-move.w %d3,%d1
-move.b (1,%a5),%d0
-btst %d1,%d0
-sne %d0
+move.w %d3,%d0
+clr.w %d1
+moveq #0xf,%d4
+move.b (1,%a5),%d1
+cmp.w %d0,%d4
+btst %d0,%d1
+shi %d0
 move.b %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -169,9 +177,11 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 2:
 moveq #0x3f,%d0
+moveq #0xf,%d1
 and.b (4,%a5),%d0
+cmp.w %d3,%d1
 btst %d3,%d0
-sne %d0
+shi %d0
 move.b %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -370,7 +380,7 @@ andi.b #0xf0,(%a5)
 andi.b #0xf,%d0
 or.b %d0,(%a5)
 bsr.w DUMP
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .Lc1:
@@ -378,7 +388,7 @@ rts
 .globl BIT_FIELDS_$WIDE
 BIT_FIELDS_$WIDE:
 link.w %fp,#0
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
@@ -397,10 +407,12 @@ addq.w #4,%sp
 move.l %d0,(0x18,%a5)
 clr.l %d0
 move.w #0x7fc0,%d0
+moveq #0xf,%d1
 and.w (0x10,%a5),%d0
 lsr.w #6,%d0
+cmp.w %d2,%d1
 btst %d2,%d0
-sne %d0
+shi %d0
 move.b %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -413,18 +425,22 @@ move.w %d2,%d0
 moveq #0x78,%d1
 subq.w #4,%d0
 and.b (0x14,%a5),%d1
+moveq #0xf,%d4
 lsr.w #3,%d1
+cmp.w %d0,%d4
 btst %d0,%d1
-sne %d1
-move.b %d1,(0xc,%a5)
+shi %d0
+move.b %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.l #0x3ffffe,%d0
+moveq #0x1f,%d1
 and.l (0x10,%a5),%d0
 lsr.l #1,%d0
+cmp.w %d3,%d1
 btst %d3,%d0
-sne %d0
+shi %d0
 move.b %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -436,39 +452,45 @@ pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.l #0x3ffffe,%d0
+moveq #0x1f,%d1
 and.l (0x10,%a5),%d0
 lsr.l #1,%d0
+cmp.w %d2,%d1
+bcs.s 1f
 btst %d2,%d0
-beq.s 1f
+bls.s 1f
 subq.l #2,%sp
 move.w #4,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 1:
 move.l #0x3ffffe,%d0
+moveq #0x1f,%d1
 and.l (0x10,%a5),%d0
 lsr.l #1,%d0
+cmp.w %d3,%d1
+bcs.s 3f
 btst %d3,%d0
-beq.s 2f
+bls.s 3f
 subq.l #2,%sp
 move.w #5,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
+3:
 tst.b (0x11,%a5)
-bpl.s 3f
+bpl.s 5f
 subq.l #2,%sp
 move.w #6,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-3:
+5:
 btst #0,(0x10,%a5)
-beq.s 4f
+beq.s 6f
 subq.l #2,%sp
 move.w #7,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
+6:
 andi.w #-0x7fc1,(0x10,%a5)
 move.l #0x3ffffe,%d0
 and.l (0x10,%a5),%d0
@@ -482,7 +504,7 @@ bset #4,(0x13,%a5)
 pea (.Lc2,%pc)
 pea (0x10,%a5)
 jsr (EXEC_$LOG_MEM).l
-movem.l (-0xc,%fp),%d2-%d3/%a5
+movem.l (-0x10,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .Lc2:

@@ -4410,10 +4410,21 @@ this pair.
     0xE6203A, 0xE740C6, 0xE3EF86; gprlib 0x107FA, 0x10912, 0x109E8.
     Constant sets: /com/db 0x11A2A, 0x233B2, /lib/dblib 0x117E6,
     /lib/swtlib 0x28DB6, /lib/tfp 0x1788C; none of the kernel's 51.
-  - The rule taken: checked when the element's type has values outside
-    0..31 (0..15 for a one-word variable), as `integer` and `0..65535`
-    have; tested as it is when the type lies within them (an enumeration, a
-    subrange such as `0..10`), or when it is masked (`x & 7`).
+  - The rule taken: checked when the element's type has values beyond the
+    set's *declared* members (0..31 for a constant set), as `integer` and
+    `0..65535` have; tested as it is when the type lies within them (an
+    enumeration, a subrange such as `0..10`), or when it is masked (`x &
+    7`).  The number compared with is the storage's last bit.  PBU_'s
+    `unit in owners` (the survey Reported by ../source, checked here at the
+    two sites): a `set of 0..7` on SAU3 and SAU4 is checked, against 15
+    (SAU4 0xF862688..0xF862696 `clr.w D1; moveq #15,D3; move.b set,D1;
+    cmp.w D0,D3; bcs.s; btst D0,D1; bhi.s`), a `set of 0..15` on SAU5..8 is
+    not (SAU7 0x3C4B66E4), which one unit type `0..15` explains.
+  - A computed element has its arithmetic type and is checked: `(signal -
+    1) in mask` (XPD_$CAPTURE_FAULT 0xE5B3B4..0xE5B3C4, 0xE5B3DA),
+    `rshft(asid, 3) in mst_$rar_pages` (MST's free_region, SAU4
+    0xF8821C4..0xF8821DA).  So is a byte field, `0..255` (AST 0xE0228A,
+    0xE022BC, 0xE02316, against 15).
     /lib/gprlib tests an element its insert files declare an enumeration
     unchecked, `event in events` of a `gpr_$event_t` (0x1B7DC `move.w
     (522,A0),D1; btst D0,D1; beq`, gap 130, Reported by ../source).

@@ -217,10 +217,18 @@ fn run_time_member() {
     // AREA's area_$free_slot_segments 0xE08328..0xE0832E `clr.w D6; and.w
     // D4,D5; move.b (A2),D6; btst D5,D6; beq.w` (bead domain-pascal-eoc6).
     // Best effort (refused under `--strict`, below; bead
-    // domain-pascal-5kgg).
+    // domain-pascal-5kgg).  An element whose type reaches beyond the
+    // set's members is checked (bead
+    // domain-pascal-h7ex; PBU_$DELETE_PPN, SAU4 0xF862688).
     let was = dpc_syntax::diag::set_strict(false);
     let b = std::panic::catch_unwind(|| {
-        body("procedure t(p: rp; k: integer); options(val_param); begin if k in p^.a then gn := 1 end;")
+        ["0..7", "0..15"].map(|t| {
+            body(&format!(
+                "type k_t = {t};
+                 procedure t(p: rp; k: k_t); options(val_param);
+                 begin if k in p^.a then gn := 1 end;"
+            ))
+        })
     });
     dpc_syntax::diag::set_strict(was);
     let w = dpc_syntax::diag::take_best_effort();
@@ -228,8 +236,9 @@ fn run_time_member() {
         w.iter().any(|d| d.message.contains("run-time element")),
         "{w:?}"
     );
+    let [within, beyond] = b.unwrap_or_else(|e| std::panic::resume_unwind(e));
     assert_eq!(
-        b.unwrap_or_else(|e| std::panic::resume_unwind(e)),
+        within,
         [
             "movea.l (8,%fp),%a0",
             "move.w (0xc,%fp),%d0",
@@ -239,6 +248,24 @@ fn run_time_member() {
             "beq.s 1f",
             "move.w #1,(GN).l",
             "1:",
+        ]
+    );
+    assert_eq!(
+        beyond,
+        [
+            "move.l %d2,-(%sp)",
+            "movea.l (8,%fp),%a0",
+            "move.w (0xc,%fp),%d0",
+            "clr.w %d1",
+            "moveq #0xf,%d2",
+            "move.b (%a0),%d1",
+            "cmp.w %d0,%d2",
+            "bcs.s 1f",
+            "btst %d0,%d1",
+            "bls.s 1f",
+            "move.w #1,(GN).l",
+            "1:",
+            "move.l (-4,%fp),%d2",
         ]
     );
 }

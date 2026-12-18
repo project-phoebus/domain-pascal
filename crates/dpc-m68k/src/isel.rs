@@ -13822,7 +13822,12 @@ impl Selector {
                     // A variable element of a packed record's set field:
                     // the field's value, `btst Dk,Dn`, the branch on Z
                     // ([`Self::bits_set_member_reg`]).
-                    Expr::SetMember { elem, set, .. } if matches!(**set, Expr::Bits { .. }) => {
+                    Expr::SetMember {
+                        elem,
+                        set,
+                        guard: false,
+                        ..
+                    } if matches!(**set, Expr::Bits { .. }) => {
                         self.bits_set_member_reg(elem, set)?;
                         self.jump(if when { Cond::Ne } else { Cond::Eq }, l);
                         return Ok(());
@@ -13832,7 +13837,7 @@ impl Selector {
                     Expr::SetMember {
                         elem,
                         set,
-                        set_width: width @ (Width::Word | Width::Long),
+                        set_width: width @ (Width::Byte | Width::Word | Width::Long),
                         guard: true,
                     } => {
                         let skip = self.new_label();
@@ -21960,7 +21965,7 @@ impl Selector {
                     });
                     return Ok(Val::Tmp(r));
                 }
-                if *set_width == Width::Byte || matches!(**set, Expr::Bits { .. }) {
+                if !*guard && (*set_width == Width::Byte || matches!(**set, Expr::Bits { .. })) {
                     let r = if *set_width == Width::Byte {
                         self.byte_set_member_reg(elem, set)?
                     } else {
@@ -28680,16 +28685,31 @@ impl Selector {
             Some(n) => n,
             None => self.eval_d(elem)?,
         };
-        let early = if out.is_none() {
+        // A one-byte set into a cleared word, before the check:
+        // PBU_$DELETE_PPN, SAU4 0xF862688 `clr.w D1; moveq #15,D3; move.b
+        // set,D1; cmp.w D0,D3; bcs.s; btst D0,D1; bhi.s`.
+        let mut top = None;
+        let early = if matches!(set, Expr::Bits { .. }) {
+            Some(self.load_bits_set(set)?)
+        } else if width == Width::Byte {
+            let r = self.alloc_d()?;
+            self.out.push(Insn::Clr {
+                size: Size::W,
+                dst: Ea::Reg(Reg::D(r)),
+            });
+            top = Some(self.load_const(15, Width::Word)?);
+            self.load_byte_set(set, r)?;
+            Some(r)
+        } else if out.is_none() {
             Some(load_set(self)?)
         } else {
             None
         };
-        let top = match (set, width) {
-            (Expr::Const { .. }, _) | (_, Width::Long) => 31,
-            _ => 15,
+        let x = match (top, set, width) {
+            (Some(x), ..) => x,
+            (_, Expr::Const { .. }, _) | (.., Width::Long) => self.load_const(31, Width::Word)?,
+            _ => self.load_const(15, Width::Word)?,
         };
-        let x = self.load_const(top, Width::Word)?;
         self.out.push(Insn::Cmp {
             size: size_of(elem.ty().width),
             src: Ea::Reg(Reg::D(k)),
@@ -28972,6 +28992,16 @@ impl Selector {
             dst: Ea::Reg(Reg::D(r)),
         });
         let bit = self.member_bit(elem)?;
+        self.load_byte_set(set, r)?;
+        self.out.push(Insn::Btst {
+            bit,
+            dst: Ea::Reg(Reg::D(r)),
+        });
+        Ok(r)
+    }
+
+    /// A one-byte set moved into the cleared word of `Dr`.
+    fn load_byte_set(&mut self, set: &Expr, r: RegNo) -> Res<()> {
         let src = match self.eval(set)? {
             Val::Mem(ea) => ea,
             Val::Reg(x) => Ea::Reg(x),
@@ -28988,11 +29018,7 @@ impl Selector {
             src,
             dst: Ea::Reg(Reg::D(r)),
         });
-        self.out.push(Insn::Btst {
-            bit,
-            dst: Ea::Reg(Reg::D(r)),
-        });
-        Ok(r)
+        Ok(())
     }
 
     /// The register holding a run-time `in` element for a register `btst`:
@@ -29023,10 +29049,20 @@ impl Selector {
     /// field (up to 31) tests 0; 32 and above wrap, as at every register
     /// `btst` (TTY_$K_SET_DELAY 0xE67A1C).
     fn bits_set_member_reg(&mut self, elem: &Expr, set: &Expr) -> Res<RegNo> {
+        let bit = self.member_bit(elem)?;
+        let r = self.load_bits_set(set)?;
+        self.out.push(Insn::Btst {
+            bit,
+            dst: Ea::Reg(Reg::D(r)),
+        });
+        Ok(r)
+    }
+
+    /// A packed set field's value in a register, the bits above it 0.
+    fn load_bits_set(&mut self, set: &Expr) -> Res<RegNo> {
         let Expr::Bits { addr, field, ty } = set else {
             unreachable!("a bit field set")
         };
-        let bit = self.member_bit(elem)?;
         let start = self.out.len();
         let r = self.bits_value(addr, *field, *ty)?;
         // The value is formed at its own width (a word mask `move.w`, a
@@ -29045,10 +29081,6 @@ impl Selector {
                 },
             );
         }
-        self.out.push(Insn::Btst {
-            bit,
-            dst: Ea::Reg(Reg::D(r)),
-        });
         Ok(r)
     }
 
