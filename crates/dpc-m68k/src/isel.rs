@@ -9898,6 +9898,9 @@ pub struct Selector {
     /// The register holding the static link of a nested routine, loaded
     /// at entry when the body needs it ([`Selector::load_link`]).
     link: Option<RegNo>,
+    /// Where the caller left the static link, until the link slot's store
+    /// at the entry has read it ([`Selector::load_link`]).
+    link_at_entry: Option<Ea>,
     /// The function's result variable is held in a register
     /// ([`Self::set_result_web`]): a function body of several statements.
     result_web: bool,
@@ -10328,6 +10331,7 @@ impl Selector {
             hoists: Vec::new(),
             park_parts: Vec::new(),
             link: None,
+            link_at_entry: None,
             uplevel: Vec::new(),
             result_web: false,
             web: None,
@@ -10475,8 +10479,21 @@ impl Selector {
         let Some(n) = &f.nesting else {
             return Ok(());
         };
+        let src = match n.link {
+            StaticLink::Passed => Ea::Reg(Reg::A(STATIC_LINK_A)),
+            StaticLink::CallerFrame => Ea::Ind(FP),
+        };
+        // The link slot's store, the body's first statement, reads the link
+        // where the caller left it.
+        let stored = matches!(f.body.first(), Some(Stmt { kind: StmtKind::Store {
+            addr: Addr::Frame(_),
+            value: Expr::AddrOf(Addr::Enclosing(0)),
+        }, .. }));
+        if stored {
+            self.link_at_entry = Some(src.clone());
+        }
         let mut needed = false;
-        walk(&f.body, &mut |node| match node {
+        walk(&f.body[usize::from(stored)..], &mut |node| match node {
             Node::Addr(Addr::Enclosing(_)) => needed = true,
             Node::Call(c) if matches!(c.link, Some(LinkArg::OwnLink | LinkArg::Outer(_))) => {
                 needed = true
@@ -10487,10 +10504,6 @@ impl Selector {
             return Ok(());
         }
         let a = self.alloc_a()?;
-        let src = match n.link {
-            StaticLink::Passed => Ea::Reg(Reg::A(STATIC_LINK_A)),
-            StaticLink::CallerFrame => Ea::Ind(FP),
-        };
         self.out.push(Insn::Movea {
             size: Size::L,
             src,
@@ -19348,6 +19361,12 @@ impl Selector {
             // `addr(x)` of an object of this unit's data or frame, or one
             // reached through a pointer or an index: `lea` into an address
             // register, then `move.l An,<dst>` ([`Self::addr_into_a`]).
+            // The static link stored at the entry: from A1, where the
+            // caller left it (DIR 0xE4F3BA `move.l A1,(-4,A6)`), or the
+            // saved A6 (0xE4DFFE `move.l (A6),(-0x1a4,A6)`).
+            Expr::AddrOf(Addr::Enclosing(0)) if self.link_at_entry.is_some() => {
+                Src::Ea(self.link_at_entry.take().unwrap())
+            }
             Expr::AddrOf(a) => Src::Ea(Ea::Reg(Reg::A(self.addr_into_a(a)?))),
             // A plain `and`/`or` stored: the value formed in a data register,
             // then `move.b Dn,<dst>` (`tools/boolsurvey.py`, 11 stores:
@@ -19680,6 +19699,7 @@ impl Selector {
             gotos_seen: _,
             open_back: _,
             label_clean: _,
+            link_at_entry: _,
         } = self;
         // The positions after an instruction recorded so far are at or
         // before the statement's start (the store's value and destination
@@ -33575,6 +33595,11 @@ impl Selector {
                 };
                 if !(-0x8000..0x8000).contains(o) {
                     return Err(unsupported(self.span, "a displacement beyond 16 bits is"));
+                }
+                // The frame pointer the enclosing routine saved (`lower.rs`
+                // `outer_frames`).
+                if *o == 0 {
+                    return Ok(Ea::Ind(l));
                 }
                 Ok(Ea::Disp(*o, l))
             }

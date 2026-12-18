@@ -11,7 +11,7 @@ addq.w #4,%sp
 cmp.w (2,%a5),%d2
 bne.s 1f
 move.l #.Lnlg.PROGRAM_GOTO.0,-(%sp)
-pea (0,%a2)
+pea (%a2)
 jsr (PAS_$NLG2).l
 1:
 st %d0

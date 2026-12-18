@@ -50,7 +50,7 @@ move.l %d0,(-4,%a2)
 tst.l %d2
 ble.s 1f
 move.l #.Lnlg.JUMPER.0,-(%sp)
-pea (0,%a2)
+pea (%a2)
 jsr (PAS_$NLG2).l
 1:
 subq.l #1,(-4,%a2)

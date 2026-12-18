@@ -1788,7 +1788,7 @@ begin say_hello; rcv; other; leave: n := 0; end.
     );
     let w = at("WAIT_ACK:");
     let j = w + lines[w..].iter().position(|l| l == "jsr\t(PAS_$NLG2).l").unwrap();
-    assert_eq!(lines[j - 2..j], ["move.l\t#.Lnlg.P.0,-(%sp)", "pea\t(0,%a2)"]);
+    assert_eq!(lines[j - 2..j], ["move.l\t#.Lnlg.P.0,-(%sp)", "pea\t(%a2)"]);
     assert_eq!(after("SAY_HELLO:", 3)[2], "movea.l\t%a1,%a2");
     assert_eq!(after("RCV:", 3)[2], "movea.l\t(%fp),%a2");
     assert_eq!(after("OTHER:", 2), ["link.w\t%fp,#-4", "move.w\t#5,(%a5)"]);
@@ -1826,5 +1826,5 @@ begin q; leave: end.
     .unwrap();
     dpc_syntax::diag::set_strict(was);
     assert!(out.iter().any(|l| l.contains("PAS_$NLG2")), "{out:?}");
-    assert!(out.iter().any(|l| l.starts_with("move.l\t(-4,%a")), "{out:?}");
+    assert!(out.iter().any(|l| l.starts_with("movea.l\t(-4,%a")), "{out:?}");
 }

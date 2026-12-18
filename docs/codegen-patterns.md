@@ -1188,6 +1188,23 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
       (0xE2FFA0, `move.l (SP),-(SP)`), formal `vfmt_$generic_signed_arg`
       (`[aligned(0)]` integer32 in Apollo's insert), and by LOG_$INIT
       0xE30214 for LOG_$ADD's `univ` data;
+    - cells for `univ` parameters are shared with typed ones of the size
+      (Verified: PEB_$LOAD_WCS 0xE3211A, 0xE32126 name for MST_$MAP's
+      integer32 the 0 of VFMT_$WRITE2's `univ` arguments, 0xE31F58;
+      ASKNODE_$SERVER 0xE65CEA an earlier 0, 0xE658CC, for a `univ`
+      record; SMD_$DISABLE_TRACKING 0xE6E492 and SMD_$LOC_EVENT 0xE6EAB4
+      SHOW_CURSOR's 0xE6E458, 0xE6E45A), except a constant that keeps its
+      own type for a formal of another kind (implemented,
+      `univ_cell_apart`, bead domain-pascal-4pgw; the types are ../source's
+      reading): a character for a larger array, DIR_$DO_OP_DIR_READU's
+      `chr(0)` for a `name_$long_name_t`, 0xE4DFFC, shared with
+      DO_OP_FIND_UID's but not with the `false` at 0xE4CFF4; an integer
+      for a non-integer formal of 1 or 2 bytes, NETWORK_$REQUEST_SERVER
+      0xE11D2E, the 0 for RING_$SENDP's `univ` flag set at 0xE11E70,
+      though 0xE11B58 names a word 0 at 0xE0F744, and PROC2 0xE41A7C,
+      `integer32(0)` for XPD_$WRITE's one-byte buffer at 0xE41ABC, though
+      a longword 0 is at 0xE3E95C.  All the repeated cells of the image:
+      `tools/pcsurvey.py shared`;
     - a string constant keeps its own type, whatever the parameter's size:
       its characters, an odd count followed by one `00` byte (43 of the
       101 distinct string cells end in a single `00`, the other 58 in a
@@ -8668,11 +8685,17 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   movea.l (-0x1a4,A6),A0; move.l (A0),(-4,A6)` (0xE4DFFE).
   **Implemented, best effort** (bead domain-pascal-ogf8; `dpc-ir`
   `lower_tree`, `outer`): a nested routine whose link slot a deeper
-  routine reads stores its static link at `(-4,A6)` at entry (as
-  0xE4F3BA; `dpc` forms it `lea (0,An),Ax; move.l Ax,(-4,A6)`), and a
-  reference k levels out walks the chain at each use (`movea.l (-4,An),Am`
-  per level) where 0xE4DFFE keeps a display in its own frame; the outer
-  routines keep the objects reached in memory (`uplevel_refs`).  A
+  routine reads stores its static link at `(-4,A6)` at entry (`move.l
+  A1,(-4,A6)`, 0xE4F3BA).  A routine that reaches a frame two or more
+  levels out loads it once at entry into a local of its own, held in an
+  address register like any other (`lower.rs` `outer_frames`): through
+  the link slot of the routine between when that one is A1-linked,
+  through its saved A6 when it is `(A6)`-linked, which then stores no
+  slot: /lib/gprlib blt 0x685E8 `link #-12; ...; movea.l (A6),A0; movea.l
+  (A0),A2` (Reported by ../source, soft in bw_plane_blt and four more; gap
+  181, bead domain-pascal-ni2n), and the level-3 0xE4F034 above.  The
+  aarch64 backend walks the slots at each use.  0xE4DFFE keeps its frames
+  in its own frame, why is not known.  The outer routines keep the objects reached in memory (`uplevel_refs`).  A
   routine calling a sibling of one of its enclosing routines, k levels
   out, that takes its link (`LinkArg::Outer`) passes that routine's
   frame: SAU7 FIM_FP's sp_tiny_result 0x3C46DDCC (nested in
@@ -8682,7 +8705,7 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   effort:** `dpc` walks the chain at the call (`movea.l (-4,An),A1` per
   level from the own link); the routines between store their links
   (`lower_tree`, `far_calls`).  `tests/exec/ogf8_nested.pas`,
-  `tests/exec/outer_sibling.pas`.
+  `tests/exec/outer_sibling.pas`, `tests/exec/outer_frames.pas`.
 - **Conformance: one nested routine alone; no whole family** (beads
   domain-pascal-5aw.3, -5aw.18).  A family (its nested routines, then the
   parent, contiguous) is the natural unit, and every family in the image

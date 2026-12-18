@@ -1,30 +1,27 @@
 .text
 INNER:
-link.w %fp,#-8
-pea (%a2)
+link.w %fp,#-0xc
+movea.l (%fp),%a0
+move.l (-4,%a0),(-0xc,%fp)
 subq.l #2,%sp
-movea.l (%fp),%a2
 move.w #7,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 cmpi.w #1,(%a5)
 bne.s 1f
 move.l #.Lnlg.PROGRAM_GOTO_DEEP.0,-(%sp)
-move.l (-4,%a2),-(%sp)
+move.l (-0xc,%fp),-(%sp)
 jsr (PAS_$NLG2).l
 addq.w #8,%sp
 1:
 subq.l #2,%sp
 move.w #8,-(%sp)
 jsr (EXEC_$MARK).l
-movea.l (-0xc,%fp),%a2
 unlk %fp
 rts
 OUTER:
 link.w %fp,#-4
-movea.l (%fp),%a0
-lea (0,%a0),%a1
-move.l %a1,(-4,%fp)
+move.l (%fp),(-4,%fp)
 bsr.s INNER
 subq.l #2,%sp
 move.w #9,-(%sp)

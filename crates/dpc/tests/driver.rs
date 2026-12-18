@@ -8111,6 +8111,42 @@ fn pic_sibling_of_another_section() {
     assert!(asm.contains("\t.long\tSIBLING$ecb\t| cell"), "{asm}");
 }
 
+/// The frame two levels out, loaded once at entry through the frame
+/// pointer the routine between saved (/lib/gprlib blt 0x685E8; gap 181,
+/// bead domain-pascal-ni2n), or through its link slot when a sibling calls
+/// it (DIR 0xE4EF8C).
+#[test]
+fn frame_two_levels_up() {
+    let unit = |sibling: &str| {
+        format!(
+            "module fr;\nprocedure q(i: integer); options(val_param); extern;\n\
+             procedure outer(n: integer); options(val_param);\nvar v: integer;\n  \
+             procedure middle;\n    procedure inner;\n    begin q(v); v := v + 1; q(v); end;\n  \
+             begin inner; end;\n{sibling}begin v := n; middle; end;\n"
+        )
+    };
+    let asm = compile_default("fr.pas", &unit(""), &[]).1.unwrap();
+    assert!(asm.contains("\tmovea.l\t(%a0),%a2\n"), "{asm}");
+    assert!(!asm.contains("-4,%fp)\n\tbsr"), "{asm}");
+    let asm = compile_default("fr2.pas", &unit("  procedure sib;\n  begin middle; end;\n"), &[]).1.unwrap();
+    assert!(asm.contains("\tmovea.l\t(-4,%a0),%a2\n"), "{asm}");
+    assert!(asm.contains("\tmove.l\t%a1,(-4,%fp)\n"), "{asm}");
+}
+
+/// An integer for a `univ` set of a word has a cell apart from the typed
+/// ones (NETWORK_$REQUEST_SERVER 0xE11E70); for a `univ` integer it shares
+/// theirs (PEB_$LOAD_WCS 0xE31F58); bead domain-pascal-4pgw.
+#[test]
+fn univ_constant_cells() {
+    let src = "module uc;\ntype s = set of 0..15;\nprocedure a(in i: integer); extern;\n\
+               procedure b(in f: univ s); extern;\nprocedure c(in j: univ integer); extern;\n\
+               procedure t;\nbegin\n  a(0);\n  b(0);\n  c(0);\n  b(0);\nend;\n";
+    let asm = compile_default("uc.pas", src, &[]).1.unwrap();
+    let cells: Vec<&str> = asm.lines().filter_map(|l| l.trim().strip_prefix("pea\t(.Lc")).collect();
+    assert_eq!(cells.len(), 4, "{asm}");
+    assert!(cells[0] == cells[2] && cells[1] == cells[3] && cells[0] != cells[1], "{asm}");
+}
+
 /// A longword parameter passed on for an integer by reference: an `in`
 /// one in place (/com/edsd put_sd_info 0x909C `movea.l (12,A6),A0; pea
 /// (2,A0)`), a value one, held in a register from the entry, through a

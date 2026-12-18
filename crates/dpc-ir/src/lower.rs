@@ -212,6 +212,11 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             let (code, data) = (f.code_section.clone(), f.data_section.clone());
             set_call_sections(program, &code, &data, &mut f.body, Some(&cells));
         }
+        // aarch64 keeps the chain of link slots.
+        if errors.is_empty() && !program.fp_args {
+            let main = program.main.map(|m| program.routine(m).symbol.as_str());
+            outer_frames(&mut functions, main);
+        }
     }
     if errors.is_empty() {
         let main = program.main.map(|m| program.routine(m).symbol.as_str());
@@ -815,8 +820,8 @@ fn lower_tree(
     if store_link {
         best_effort(
             r.span,
-            "a routine nested in a nested routine (the outer frames reached through the chain \
-             of links at each reference, where DIR 0xE4DFFE keeps them in its frame; \
+            "a routine nested in a nested routine (the outer frames loaded at entry, \
+             where DIR 0xE4DFFE keeps them in its own frame; \
              codegen-patterns 6, \"Deeper nesting\") is",
         )
         .unwrap_or_else(|d| errors.push(d));
@@ -1343,6 +1348,134 @@ fn set_body_links(p: &Program, fs: &mut [Function]) -> Result<(), Vec<Diagnostic
         Ok(())
     } else {
         Err(errors)
+    }
+}
+
+/// The frame of a routine two or more levels out, loaded once at the entry
+/// of a nested routine that reaches it, into a local of its own (codegen-
+/// patterns 6, "Deeper nesting"): from the link slot of the routine between
+/// when that one takes its link in A1 (DIR 0xE4EF8C `movea.l (A6),A0;
+/// movea.l (-4,A0),A2`), else through the frame pointer that one saved
+/// (Reported by ../source: /lib/gprlib blt 0x685F0 `movea.l (A6),A0;
+/// movea.l (A0),A2`, soft in bw_plane_blt; gap 181, bead
+/// domain-pascal-ni2n), which then needs no link slot of its own.  The
+/// chain [`outer`] wrote at each reference is the place replaced.
+///
+/// A routine of the program body (`main`) keeps its link slot and its nested
+/// routines read it there, however it is linked (Reported by ../source:
+/// /usr/apollo/bin/emt, term_timeout nested in process_terminator).
+fn outer_frames(fs: &mut [Function], main: Option<&str>) {
+    let nesting: std::collections::HashMap<String, (String, StaticLink)> = fs
+        .iter()
+        .filter_map(|f| {
+            f.nesting.as_ref().map(|n| {
+                let link = match main == Some(n.parent.as_str()) {
+                    true => StaticLink::Passed,
+                    false => n.link,
+                };
+                (f.symbol.clone(), (n.parent.clone(), link))
+            })
+        })
+        .collect();
+    let load = |addr: Addr| Expr::Load { addr, ty: ptr_ty() };
+    let hop = |base: Expr, offset: i32| {
+        load(Addr::Indirect {
+            base: Box::new(base),
+            offset,
+        })
+    };
+    // The routines whose link slot a call of a routine further out reads
+    // ([`LinkArg::Outer`]).
+    let mut read: std::collections::HashSet<String> = Default::default();
+    for f in fs.iter() {
+        let mut calls = Vec::new();
+        for st in &f.body {
+            stmt_calls(st, &mut calls);
+        }
+        for c in calls {
+            if let Some(LinkArg::Outer(k)) = c.link {
+                let mut at = f.symbol.clone();
+                for _ in 1..k {
+                    let Some((parent, _)) = nesting.get(&at) else { break };
+                    at = parent.clone();
+                    read.insert(at.clone());
+                }
+            }
+        }
+    }
+    for f in fs.iter_mut() {
+        // The routines around this one that are nested themselves, the
+        // nearest first: the frame of the one around entry `j` is `j + 2`
+        // levels out.
+        let mut around = Vec::new();
+        let mut at = f.symbol.clone();
+        while let Some((parent, _)) = nesting.get(&at) {
+            if let Some((_, link)) = nesting.get(parent) {
+                around.push(*link);
+            }
+            at = parent.clone();
+        }
+        let mut chains: Vec<Expr> = Vec::new();
+        for j in 0..around.len() {
+            chains.push(match j {
+                0 => load(Addr::Enclosing(link_slot())),
+                _ => hop(chains[j - 1].clone(), link_slot()),
+            });
+        }
+        // The deepest first: a chain holds the shorter ones.
+        let mut held: Vec<Option<i32>> = vec![None; around.len()];
+        for j in (0..around.len()).rev() {
+            let slot = -((f.frame_size.div_ceil(2) * 2 + link_bytes()) as i32);
+            let mut used = false;
+            crate::exprs_mut(&mut f.body, &mut |e| {
+                if *e == chains[j] {
+                    *e = load(Addr::Frame(slot));
+                    used = true;
+                }
+            });
+            if used {
+                held[j] = Some(slot);
+                f.frame_size = slot.unsigned_abs();
+                if f.nonlocal_labels.is_empty() {
+                    f.scalar_locals.push(ValueParam { offset: slot, ty: ptr_ty() });
+                }
+            }
+        }
+        let mut entry = Vec::new();
+        let mut frame: Option<Expr> = None;
+        for (j, link) in around.iter().enumerate() {
+            let offset = match link {
+                StaticLink::Passed => link_slot(),
+                StaticLink::CallerFrame => 0,
+            };
+            let value = match frame.take() {
+                None => load(Addr::Enclosing(offset)),
+                Some(base) => hop(base, offset),
+            };
+            frame = Some(match held[j] {
+                None => value,
+                Some(slot) => {
+                    entry.push(Stmt {
+                        kind: StmtKind::Store {
+                            addr: Addr::Frame(slot),
+                            value,
+                        },
+                        span: f.span,
+                    });
+                    load(Addr::Frame(slot))
+                }
+            });
+        }
+        let stores_link = matches!(f.body.first(), Some(Stmt { kind: StmtKind::Store {
+            addr: Addr::Frame(o),
+            value: Expr::AddrOf(Addr::Enclosing(0)),
+        }, .. }) if *o == link_slot());
+        let start = usize::from(stores_link);
+        f.body.splice(start..start, entry);
+        let by_frame = nesting.get(&f.symbol).is_some_and(|(_, link)| *link == StaticLink::CallerFrame);
+        if stores_link && by_frame && !read.contains(&f.symbol) {
+            f.body.remove(0);
+        }
     }
 }
 
@@ -10849,6 +10982,34 @@ fn size_key(p: &Program, ty: TypeId, size: u32) -> u32 {
     }
 }
 
+/// Whether a constant of type `cty` for a `univ` parameter of type `fty`
+/// has a cell apart from the typed ones of its size ([`size_key`]), shared
+/// with others of its kind only: one that keeps its own type for a
+/// parameter of another kind, in a size an integer is not extended to
+/// (bead domain-pascal-4pgw):
+///
+/// - a character for a larger parameter: DIR_$DO_OP_DIR_READU's `chr(0)`
+///   for `in name: univ name_$long_name_t`, 0xE4DFFC, which
+///   DO_OP_FIND_UID's shares, though a `false` is at 0xE4CFF4;
+/// - an integer for a non-integer parameter of 1 or 2 bytes:
+///   NETWORK_$REQUEST_SERVER 0xE11D2E, RING_$SENDP's `in flags: univ
+///   ring_$send_flags_t`, 0xE11E70, though 0xE11B58 names a word 0 at
+///   0xE0F744; PROC2 0xE41A7C, `integer32(0)` for XPD_$WRITE's one-byte
+///   `univ` buffer, 0xE41ABC, though a longword 0 is at 0xE3E95C.
+///
+/// Every other `univ` constant shares: PEB_$LOAD_WCS 0xE3211A names for
+/// MST_$MAP's integer32 the 0 of VFMT_$WRITE2's `univ` arguments,
+/// 0xE31F58; ASKNODE_$SERVER 0xE65CEA an integer32's 0, 0xE658CC, for a
+/// `univ` record; SMD_$DISABLE_TRACKING 0xE6E492 the `true` at 0xE6E458.
+fn univ_cell_apart(p: &Program, cty: TypeId, fty: TypeId) -> bool {
+    let size = p.types.size(fty);
+    if p.types.is_char(cty) {
+        size > 1 && !p.types.is_integer(fty)
+    } else {
+        p.types.is_integer(cty) && !p.types.is_integer(fty) && size <= 2
+    }
+}
+
 /// Whether `e` is `addr(x)` of a part of an `extern` variable (another
 /// unit's object) or `addr(r)` of a routine, also through a type transfer
 /// (`integer32(addr(x))`): the candidates for an address cell
@@ -16027,8 +16188,12 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     } else {
                         prm_ty
                     };
+                    let mut cell = pool_const(p, v, ty, a.expr.span)?;
+                    if univ && univ_cell_apart(p, a.expr.ty, prm_ty) {
+                        cell.key |= 1 << 31;
+                    }
                     args.push(Arg::Address {
-                        addr: Addr::Const(pool_const(p, v, ty, a.expr.span)?),
+                        addr: Addr::Const(cell),
                         slot,
                         writable: false,
                     });

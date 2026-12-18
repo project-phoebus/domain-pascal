@@ -10,7 +10,7 @@ addq.w #4,%sp
 cmpi.w #1,(%a5)
 bne.s 1f
 move.l #.Lnlg.PROGRAM_GOTO_NESTED.0,-(%sp)
-pea (0,%a2)
+pea (%a2)
 jsr (PAS_$NLG2).l
 1:
 addq.w #1,(2,%a5)
@@ -34,9 +34,7 @@ unlk %fp
 rts
 OUTER:
 link.w %fp,#-4
-movea.l (%fp),%a0
-lea (0,%a0),%a1
-move.l %a1,(-4,%fp)
+move.l (%fp),(-4,%fp)
 bsr.s INNER
 unlk %fp
 rts

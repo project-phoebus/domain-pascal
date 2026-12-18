@@ -11,7 +11,7 @@ addq.w #4,%sp
 cmp.w (8,%a2),%d2
 bne.s 1f
 move.l #.Lnlg.NLG_$RUN.0,-(%sp)
-pea (0,%a2)
+pea (%a2)
 jsr (PAS_$NLG2).l
 1:
 addq.w #1,(-2,%a2)
@@ -64,29 +64,25 @@ movem.l (-0x30,%fp),%d2-%d7/%a2-%a5
 unlk %fp
 rts
 INNER:
-link.w %fp,#-8
+link.w %fp,#-0xc
 pea (%a2)
-movea.l (%fp),%a2
-movea.l (-4,%a2),%a0
-tst.w (8,%a0)
+movea.l (%fp),%a0
+movea.l (%a0),%a2
+tst.w (8,%a2)
 bmi.s 1f
 subq.l #2,%sp
-movea.l (-4,%a2),%a0
-move.w (8,%a0),-(%sp)
+move.w (8,%a2),-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 move.l #.Lnlg.NLG_$DEEP.0,-(%sp)
-move.l (-4,%a2),-(%sp)
+pea (%a2)
 jsr (PAS_$NLG2).l
 1:
-movea.l (-0xc,%fp),%a2
+movea.l (-0x10,%fp),%a2
 unlk %fp
 rts
 MID:
 link.w %fp,#-4
-movea.l (%fp),%a0
-lea (0,%a0),%a1
-move.l %a1,(-4,%fp)
 bsr.s INNER
 subq.l #2,%sp
 move.w #0x63,-(%sp)

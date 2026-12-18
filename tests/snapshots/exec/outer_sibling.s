@@ -7,30 +7,28 @@ add.w %d0,(-2,%a0)
 unlk %fp
 rts
 INNER:
-link.w %fp,#-8
-pea (%a2)
-subq.l #2,%sp
+link.w %fp,#-0xc
+movem.l %a2-%a3,-(%sp)
 movea.l (%fp),%a2
+subq.l #2,%sp
+movea.l (%a2),%a3
 move.w #1,-(%sp)
 movea.l (-4,%a2),%a1
 bsr.s BUMP
 addq.w #4,%sp
-movea.l (-4,%a2),%a0
-pea (-2,%a0)
+pea (-2,%a3)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 subq.l #2,%sp
 move.w (-6,%a2),-(%sp)
 movea.l (-4,%a2),%a1
 bsr.s BUMP
-movea.l (-0xc,%fp),%a2
+movem.l (-0x14,%fp),%a2-%a3
 unlk %fp
 rts
 MID:
 link.w %fp,#-8
-movea.l (%fp),%a0
-lea (0,%a0),%a1
-move.l %a1,(-4,%fp)
+move.l (%fp),(-4,%fp)
 move.w #0xa,(-6,%fp)
 bsr.s INNER
 unlk %fp
