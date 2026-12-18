@@ -4493,9 +4493,11 @@ this pair.
   not this form.  `dpc` (`isel.rs`, `odd_test`): `odd` of a word or
   longword in memory as `move.<s>; lsr.b #1; bcs`/`bcc` in a condition;
   as a value refused (`scs` into another register at both sites, the
-  load in D3 at 0xE70E98: bead domain-pascal-uwfe); `odd` of a byte is
-  widened to a word first, best effort (no site; bead
-  domain-pascal-338r; refused under `--strict`); `odd` of a value held in
+  load in D3 at 0xE70E98: bead domain-pascal-uwfe); `odd` of a byte in
+  memory tests it there in a condition (SAU7 SCSI_$DO_COMMAND 0x3C4B897C
+  `btst #0,(-1,A0,D0.l); beq.s`, `odd(ord(cdb.b[n - 1]))`; /com/db
+  ringlog_$show_body 0x3A8D6 `btst #0,(19,A2)`), as a value is widened to
+  a word first, best effort; `odd` of a value held in
   an address register (`odd(integer32(p))`, SR10.2 /lib/dblib's xptb,
   reported) copied to a data register for the `btst`, best effort (bead
   domain-pascal-15kt).  Golden `control/one_bit`; exec test `onebit`.

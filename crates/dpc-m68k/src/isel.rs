@@ -252,6 +252,15 @@ fn left_compound_value(c: &IrCond) -> bool {
     }
 }
 
+/// The byte in memory `x` loads, under widenings: the operand of `odd`.
+fn odd_byte(x: &Expr) -> Option<&Addr> {
+    match x {
+        Expr::Load { addr, ty } if ty.width == Width::Byte => Some(addr),
+        Expr::Convert { value, .. } => odd_byte(value),
+        _ => None,
+    }
+}
+
 /// A plain `and` of comparisons and set tests only (no `or` inside):
 /// computed as a value when it is a non-last operand of a program's `or`
 /// chain ([`Selector::branch`]).
@@ -13802,6 +13811,20 @@ impl Selector {
             // (tty_$i_put_chars 0xE1B0F6 `move.l (12,A0),D1; lsr.b #1,D1;
             // bcc.s`).
             IrCond::Odd(x) => {
+                // A byte in memory, widened or not: `btst #0` there (SAU7
+                // SCSI_$DO_COMMAND 0x3C4B897C `btst #0,(-1,A0,D0.l); beq`
+                // for `odd(ord(cdb.b[n - 1]))`, bit 0 of a SCSI command's
+                // control byte).
+                if let Some(byte) = odd_byte(x).filter(
+                    |a| !matches!(a, Addr::Frame(o) if self.pinned(*o).is_some()),
+                ) {
+                    let ea = self.ea_of(byte)?;
+                    if !matches!(ea, Ea::Reg(_)) {
+                        self.out.push(Insn::BtstImm { bit: 0, dst: ea });
+                        self.jump(if when { Cond::Ne } else { Cond::Eq }, l);
+                        return Ok(());
+                    }
+                }
                 let (_, _, cc) = self.odd_test(x, false)?;
                 self.jump(if when { cc } else { cc.negate() }, l);
                 Ok(())

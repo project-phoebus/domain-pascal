@@ -11,12 +11,14 @@
     0 0 0 2 4 65536
     1
     3 1 4 1
+    2 2 2
 }
 module odd_computed;
 
 type
   pinteger = 0..65535;
   words_t = array[0..3] of integer;
+  bytes_t = array[1..4] of char;
 
 function next(x: integer): integer; options(val_param);
 begin
@@ -35,9 +37,29 @@ begin
   writeln(a:1, ' ', b:1, ' ', c:1, ' ', x:1, ' ', u:1, ' ', l:1);
 end;
 
+{ A byte in memory, tested there; one held in a register or just changed. }
+procedure bytes(var s: univ bytes_t; c: char); options(val_param);
+var
+  i, n, m, k: integer;
+  d: char;
+begin
+  n := 0; m := 0; k := 0;
+  for i := 1 to 4 do begin
+    if odd(ord(s[i])) then n := n + 1;
+    d := s[i];
+    if not odd(ord(d)) then m := m + 1;
+    if d = 'c' then d := 'd';
+    c := d;
+    if odd(ord(c)) then k := k + 1 else k := k + 10 * 0;
+    if c = 'd' then k := k + 1;
+  end;
+  writeln(n:1, ' ', m:1, ' ', k:1);
+end;
+
 procedure odd_computed_$run;
 var
   w: words_t;
+  t: bytes_t;
   i, n, m: integer;
   f, g: boolean;
 begin
@@ -58,4 +80,6 @@ begin
   m := 0;
   if odd(next(n)) then m := 9 else m := 1;
   writeln(n:1, ' ', ord(odd(next(n - 1))):1, ' ', i:1, ' ', m:1);
+  t := 'abch';
+  bytes(t, 'x');
 end;

@@ -65,10 +65,8 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.b #7,(4,%a5)
 move.b #8,(5,%a5)
-clr.w %d0
-move.b (4,%a5),%d0
-lsr.b #1,%d0
-bcc.s 1f
+btst #0,(4,%a5)
+beq.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 5f
@@ -79,10 +77,8 @@ clr.w -(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 2:
-clr.w %d0
-move.b (5,%a5),%d0
-lsr.b #1,%d0
-bcc.s 3f
+btst #0,(5,%a5)
+beq.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 6f
