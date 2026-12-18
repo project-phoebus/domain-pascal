@@ -45,6 +45,7 @@ add.l %d5,%d4
 add.l %d4,%d3
 add.l %d3,%d0
 move.l %d0,(-0xc,%fp)
+move.l %d0,(-8,%fp)
 move.l %d0,(-4,%a2)
 tst.l %d2
 ble.s 1f

@@ -63,7 +63,7 @@ move.w %d2,(0xe,%a1)
 move.w %d1,%d2
 addq.w #1,%d2
 move.w %d2,(0x10,%a1)
-addq.w #1,%d1
+move.w %d2,%d1
 addq.l #6,%a0
 dbf %d0,11b
 move.w #-2,(SDM_$X).l

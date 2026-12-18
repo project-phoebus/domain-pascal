@@ -637,7 +637,7 @@ pub fn rename(insn: &mut Insn, f: &dyn Fn(Reg) -> Reg) {
 /// The successors of each instruction: the next one, and a branch's or
 /// `dbf`'s label; `bra` only its label.  `None` stands for the end of the
 /// body (the epilogue).
-pub fn successors(insns: &[Insn]) -> Vec<Vec<Option<usize>>> {
+pub(crate) fn successors(insns: &[Insn]) -> Vec<Vec<Option<usize>>> {
     let labels: HashMap<u32, usize> = insns
         .iter()
         .enumerate()

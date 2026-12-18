@@ -582,7 +582,7 @@ fn bits(a: Addr) -> Expr {
 /// Load `e` into the accumulator of precision `want`.
 fn load(p: &Program, s: &mut Seq, e: &SExpr, want: Prec) -> Res<()> {
     match want {
-        Prec::S if prec_of(p, e.ty) == Some(Prec::D) && number(e).is_none() => {
+        Prec::S if prec_of(p, e.ty) == Some(Prec::D) && number(e).is_none() && !loose(p, e) => {
             d_load(p, s, e)?;
             s.op(op::DTOS);
             Ok(())
@@ -590,6 +590,25 @@ fn load(p: &Program, s: &mut Seq, e: &SExpr, want: Prec) -> Res<()> {
         Prec::S => s_load(p, s, e),
         Prec::D => d_load(p, s, e),
     }
+}
+
+/// Whether `e`, a double by `dpc-sema`, is computed from integers and
+/// constants alone: wanted as a single, it is computed as one, the
+/// constants rounded to it (Reported by ../source: /lib/gprlib gdm_debug
+/// 0x46AB6 `sflt16_v; smul_i 0x3F317218; sexp` for `scale := exp(shift *
+/// ln_2)`, gap 172, bead domain-pascal-ewu0; gsr_text 0x3E6C6 `sfltu32_v;
+/// srdiv_i 1.0` for `1.0 / lshft(1, n)`, and 0x3E70C, 0x3F030, 0x3F464).
+fn loose(p: &Program, e: &SExpr) -> bool {
+    if number(e).is_some() || p.types.is_integer(e.ty) {
+        return true;
+    }
+    prec_of(p, e.ty) == Some(Prec::D)
+        && match &e.kind {
+            ExprKind::Binary { lhs, rhs, .. } => loose(p, lhs) && loose(p, rhs),
+            ExprKind::Unary { operand, .. } => loose(p, operand),
+            ExprKind::Builtin { args, .. } => args.iter().all(|x| loose(p, x)),
+            _ => false,
+        }
 }
 
 // ---- single precision ----
@@ -694,7 +713,7 @@ fn s_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
         });
         return Ok(());
     };
-    if q == Prec::D {
+    if q == Prec::D && !loose(p, e) {
         return load(p, s, e, Prec::S);
     }
     match &e.kind {
@@ -849,14 +868,15 @@ fn s_arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr) -> Res<()>
             return Ok(());
         }
     }
-    // Two computed operands: of `+` and `*` the left one first, into the
-    // temporary (/lib/gprlib gsr_text 0x3E164 `path.x * up_y + path.y *
-    // up_x`), but a converted integer first when the left one has none
-    // (0x3EE8C `s * h + n`, 0x3F060 `scale * dx + m.tx`); of `-` and `/`
-    // the right one (0x3E1A6, 0x3E32C; /com/lst 0x89A4).
+    // Two computed operands: the right one first, into the temporary
+    // (/lib/gprlib gsr_text 0x3E1A6, 0x3E32C; /com/lst 0x89A4; of `+` and
+    // `*` too: /lib/gprlib spline gpr_$$dtau 0x7665C `dy * dy + dx * dx`,
+    // 0x7424A `w2 * b[k] + (dx + dx_prev)`, gsr_text 0x3EE8C `s * h + n`,
+    // 0x3F060 `scale * dx + m.tx`), but of `+` and `*` the left one when
+    // it converts an integer (0x3E164 `path.x * up_y + path.y * up_x`,
+    // 0x3E77E).
     let (first, second) = match op {
-        BinOp::Add | BinOp::Mul if prec_of(p, r.ty).is_none() && !converts(p, l) => (r, l),
-        BinOp::Add | BinOp::Mul => (l, r),
+        BinOp::Add | BinOp::Mul if converts(p, l) => (l, r),
         _ => (r, l),
     };
     let t = s_temp(p, s, first)?;

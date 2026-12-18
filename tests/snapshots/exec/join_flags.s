@@ -114,7 +114,7 @@ rts
 .globl JF_$RUN
 JF_$RUN:
 link.w %fp,#-0x10
-movem.l %d2-%d4/%a2-%a3/%a5,-(%sp)
+movem.l %d2-%d5/%a2-%a3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w (-6,%fp)
 clr.w (-8,%fp)
@@ -142,9 +142,10 @@ ext.l %d0
 move.l %d0,-(%sp)
 bsr.w KIND
 addq.w #4,%sp
-move.w %d4,%d1
-addq.w #1,%d1
-muls.w %d0,%d1
+move.w %d4,%d5
+move.w %d0,%d1
+addq.w #1,%d5
+muls.w %d5,%d1
 add.w (-0xa,%fp),%d1
 move.w %d1,(-0xa,%fp)
 pea (-0xc,%fp)
@@ -160,7 +161,7 @@ addq.w #8,%sp
 move.w (-0xe,%fp),%d1
 add.w %d0,%d1
 move.w %d1,(-0xe,%fp)
-addq.w #1,%d4
+move.w %d5,%d4
 addq.l #2,%a3
 dbf %d3,5b
 addq.l #2,%a2
@@ -179,7 +180,7 @@ jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (-0xe,%fp)
 jsr (EXEC_$LOG_W).l
-movem.l (-0x28,%fp),%d2-%d4/%a2-%a3/%a5
+movem.l (-0x2c,%fp),%d2-%d5/%a2-%a3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

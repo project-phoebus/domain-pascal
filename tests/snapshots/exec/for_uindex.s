@@ -132,14 +132,16 @@ move.w %d2,%d0
 clr.l %d1
 lsr.w #1,%d0
 move.w %d0,%d1
-subq.l #1,%d1
-bcs.s 28f
+tst.l %d1
+beq.s 28f
+move.l %d1,%d0
+subq.l #1,%d0
 .balignw 4,0x2048
 29:
 addq.l #1,(%a5)
-dbf %d1,29b
-clr.w %d1
-subq.l #1,%d1
+dbf %d0,29b
+clr.w %d0
+subq.l #1,%d0
 bcc.s 29b
 28:
 move.l (%a5),-(%sp)

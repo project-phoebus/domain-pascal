@@ -393,6 +393,11 @@ pub struct Function {
     /// [`dpc_sema::Program::compiler_date`]: the Apollo compiler build the
     /// unit's forms follow, YYYYMMDD; `None` for the latest.
     pub compiler_date: Option<u32>,
+    /// In a position-independent unit, the cells (offsets from the data
+    /// base) that hold the base of another data section of the unit's own:
+    /// what is reached through one is as aligned as its place in the
+    /// section.
+    pub section_cells: Vec<i32>,
     /// [`dpc_sema::Program::compiler_revision`]: the Apollo compiler
     /// revision the unit's forms follow (`--compiler-revision`).
     pub compiler_revision: Option<String>,

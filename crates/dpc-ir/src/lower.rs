@@ -2557,6 +2557,7 @@ fn lower_routine_in_context(
         body_statics: Vec::new(),
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
+        section_cells: pic_section_cells(p),
         compiler_revision: p.compiler_revision.clone(),
         redundant_zero_test: p.redundant_zero_test,
         call_compare_scc: p.is_program || p.program_forms,
@@ -6865,19 +6866,26 @@ impl Cx<'_> {
                             ty,
                             in_place: true,
                         })
+                    } else if let Some(n) = narrow_low(&v, ty) {
+                        // A sum or difference of longword variables: formed
+                        // from their low words (Reported by ../source:
+                        // /lib/gprlib fill_bg 0x2135E `move.w (18,A0),D0;
+                        // subq.w #1,D0; bmi.s` for `to prop_p^.planes - 1`,
+                        // planes an integer32 at 16; gap 97, bead
+                        // domain-pascal-pl4b; the kernel's MST_$INIT
+                        // 0xE30BF8 `words - 1`, `move.w D2,D0; subq.w
+                        // #1,D0`).
+                        Ok(n)
                     } else {
                         // Best effort (not byte-identical; bead
-                        // domain-pascal-trdz): a longword expression or
+                        // domain-pascal-trdz): another longword expression or
                         // function result is kept at its own width, as for
                         // the other index kinds above, the target computing
                         // the guard and the count there (`Selector::
                         // for_wide`, `for_domain`): a bound outside the
                         // index's type gives an empty range rather than a
                         // wrapped one (ref p. 4-90; reference-clarifications
-                        // question 47).  MST_$INIT 0xE30BF8..0xE30C00
-                        // `move.w D2w,D0w; subq.w #1,D0w` computes `words -
-                        // 1`, a longword expression, at the word's width
-                        // (and has no guard): not followed.
+                        // question 47).
                         let why = "a `for` bound of another width than the index, other than a \
                                    longword variable read as its low word (a longword \
                                    expression or function result narrowed: no site seen, \
@@ -7402,6 +7410,29 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         }
         _ => (operand(lhs, None)?, operand(rhs, None)?),
     };
+    // A longword's remainder by a word fits a word and stays one, compared
+    // with a constant (Reported by ../source: /lib/gprlib gdm_debug
+    // gdm_$$debug_p_load_lut 0x45C48 `jsr M$OIS$WLW; addq.w #8,SP; move.w
+    // D0,D1; cmpi.w #1,D1; beq.s; cmpi.w #2,D1`; gap 174, bead
+    // domain-pascal-6urx; of SAU2's 16 M$OIS$WLW results every one is used
+    // as a word).
+    let (l, r) = match (l, r) {
+        (
+            l @ Expr::Binary {
+                op: IrBinOp::Mod, ..
+            },
+            Expr::Const { value: c, ty },
+        ) if c != 0
+            && ty == Scalar::signed(Width::Long)
+            && l.ty() == ty
+            && fits(c, Scalar::signed(Width::Word))
+            && word_divisor(&l) =>
+        {
+            let word = Scalar::signed(Width::Word);
+            (convert(l, word), Expr::Const { value: c, ty: word })
+        }
+        x => x,
+    };
     // A word sum, difference, product or negation compared: both operands
     // computed in 32 bits, the word operation's own operands widened first
     // ([`convert`]), so that the comparison sees the value the operation
@@ -7648,6 +7679,18 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         lhs: l,
         rhs: r,
     })
+}
+
+/// Whether the division or remainder `e` is by a value that fits a word.
+fn word_divisor(e: &Expr) -> bool {
+    let Expr::Binary { rhs, .. } = e else {
+        return false;
+    };
+    match &**rhs {
+        Expr::Const { value, .. } => fits(*value, Scalar::signed(Width::Word)),
+        Expr::Convert { value, .. } => value.ty() == Scalar::signed(Width::Word),
+        _ => false,
+    }
 }
 
 /// The operands of a comparison brought to one type (ref 4.3.1 p. 4-5:
@@ -9347,6 +9390,37 @@ fn store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
     })
 }
 
+/// [`narrow`], and a longword variable as its low word, read in place, in a
+/// sum or difference.
+fn narrow_low(e: &Expr, ty: Scalar) -> Option<Expr> {
+    match e {
+        Expr::Binary {
+            op: op @ (IrBinOp::Add | IrBinOp::Sub),
+            lhs,
+            rhs,
+            ..
+        } => Some(Expr::Binary {
+            op: *op,
+            lhs: Box::new(narrow_low(lhs, ty)?),
+            rhs: Box::new(narrow_low(rhs, ty)?),
+            ty,
+        }),
+        Expr::Load { addr, ty: t }
+            if t.width == Width::Long
+                && !t.pointer
+                && ty.width == Width::Word
+                && !matches!(addr, Addr::Volatile { .. }) =>
+        {
+            Some(Expr::Convert {
+                value: Box::new(e.clone()),
+                ty,
+                in_place: true,
+            })
+        }
+        _ => narrow(e, ty),
+    }
+}
+
 /// Whether a sum of [`word_step`] reads its longword through a pointer.
 fn through_pointer(e: &Expr) -> bool {
     matches!(e, Expr::Binary { lhs, rhs, .. }
@@ -9416,6 +9490,27 @@ fn word_step(v: &Expr, ty: Scalar, at: &Addr) -> Option<Expr> {
 /// shift, a call).
 fn narrow(e: &Expr, ty: Scalar) -> Option<Expr> {
     match e {
+        // A mask written as a positive 16#FF80..16#FFFF keeps that value,
+        // as an unsigned word: `moveq` loads a written `~16#40`, not
+        // 16#FF9F (the selector's `and`; gprlib gap 98, bead
+        // domain-pascal-l3c2).
+        Expr::Binary {
+            op: IrBinOp::And,
+            lhs,
+            rhs,
+            ty: t,
+        } if ty.width == Width::Word
+            && ty.is_signed()
+            && t.width == Width::Long
+            && matches!(**rhs, Expr::Const { value, .. } if (0xff80..=0xffff).contains(&value)) =>
+        {
+            Some(Expr::Binary {
+                op: IrBinOp::And,
+                lhs: Box::new(narrow(lhs, ty)?),
+                rhs: Box::new(narrow(rhs, Scalar::unsigned(Width::Word))?),
+                ty,
+            })
+        }
         Expr::Const { value, .. } if ty.bytes() >= 8 => Some(Expr::Const { value: *value, ty }),
         Expr::Const { value, .. } => {
             let bits = ty.bytes() * 8;
@@ -11292,7 +11387,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
     let set = value_of(p, rhs)?;
     let mut elem = value_of(p, lhs)?;
     let Expr::Const { value, .. } = set else {
-        let guard = lhs.value.is_none() && leaves_set(p, lhs, &elem, last_member(p, rhs, set_width));
+        let guard = lhs.value.is_none() && leaves_set(p, lhs, last_member(p, rhs, set_width));
         return Ok(Expr::SetMember {
             elem: Box::new(elem),
             set: Box::new(set),
@@ -11352,7 +11447,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
                 if w == Width::Byte {
                     elem = convert(elem, Scalar::unsigned(Width::Long));
                 }
-                let guard = leaves_set(p, lhs, &elem, 31);
+                let guard = leaves_set(p, lhs, 31);
                 return Ok(Expr::SetMember {
                     elem: Box::new(elem),
                     set: Box::new(Expr::Const {
@@ -11376,7 +11471,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
         }
     }
     // A constant set is tested as a longword, its element against 31.
-    let guard = runtime && leaves_set(p, lhs, &elem, 31);
+    let guard = runtime && leaves_set(p, lhs, 31);
     let (set, set_width) = if wide {
         elem = convert(elem, Scalar::unsigned(Width::Long));
         (
@@ -11409,11 +11504,12 @@ fn last_member(p: &Program, set: &SExpr, width: Width) -> i64 {
     }
 }
 
-/// Whether the run-time element `e` (`v` in the IR) of an `in` has values
+/// Whether the run-time element `e` of an `in` has values
 /// outside 0..`top`, `top` the last member the set's type declares, which
 /// are no members (ref 3.9.3, p. 3-16) and which the register `btst` would
-/// take modulo 32: its type's range reaches beyond them, and it is not
-/// masked to them (`x & 7`).  A `0..15` unit in a `set of 0..7` is checked
+/// take modulo 32: its type's range reaches beyond them, though a mask
+/// keeps it within them (Reported by domain-c: cc.m68k 0xDE078 `and.w
+/// D0,D4; cmp.w D4,D5; bcs.s` with 31 in both).  A `0..15` unit in a `set of 0..7` is checked
 /// (PBU_$DELETE_PPN, SAU4 0xF862694; against the storage's 15), in a `set
 /// of 0..15` it is not (SAU7 0x3C4B66E4).
 /// The image checks such elements, `moveq #31,Dx; cmp.w Dk,Dx; bcs`
@@ -11422,22 +11518,8 @@ fn last_member(p: &Program, set: &SExpr, width: Width) -> i64 {
 /// `rshft(asid, 3)`), and tests others unchecked.  **Uncertain:**
 /// the elements' types are not visible in the image; bead
 /// domain-pascal-h7ex.
-fn leaves_set(p: &Program, e: &SExpr, v: &Expr, top: i64) -> bool {
+fn leaves_set(p: &Program, e: &SExpr, top: i64) -> bool {
     let within = |lo: i64, hi: i64| lo >= 0 && hi <= top;
-    if let Expr::Binary {
-        op: IrBinOp::And,
-        lhs,
-        rhs,
-        ..
-    } = v
-    {
-        if [lhs, rhs]
-            .iter()
-            .any(|x| matches!(&***x, Expr::Const { value, .. } if within(*value, *value)))
-        {
-            return false;
-        }
-    }
     !p.types
         .ordinal_range(e.ty)
         .is_some_and(|(lo, hi)| within(lo, hi))
@@ -11546,7 +11628,7 @@ fn byte_set_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
             elem = convert(elem, Scalar::unsigned(Width::Word));
         }
         let guard = lhs.value.is_none()
-            && leaves_set(p, lhs, &elem, last_member(p, rhs, Width::Byte));
+            && leaves_set(p, lhs, last_member(p, rhs, Width::Byte));
         return Ok(Expr::SetMember {
             elem: Box::new(elem),
             set: Box::new(value_of(p, rhs)?),
@@ -11563,7 +11645,7 @@ fn byte_set_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
     }
     let elem = value_of(p, lhs)?;
     let guard =
-        lhs.value.is_none() && leaves_set(p, lhs, &elem, last_member(p, rhs, Width::Byte));
+        lhs.value.is_none() && leaves_set(p, lhs, last_member(p, rhs, Width::Byte));
     Ok(Expr::SetMember {
         elem: Box::new(elem),
         set: Box::new(value_of(p, rhs)?),
@@ -11618,7 +11700,7 @@ fn bit_field_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
     if elem.ty().width == Width::Byte {
         elem = convert(elem, Scalar::unsigned(Width::Word));
     }
-    let guard = leaves_set(p, lhs, &elem, i64::from(field.width) - 1);
+    let guard = leaves_set(p, lhs, i64::from(field.width) - 1);
     Ok(Expr::SetMember {
         elem: Box::new(elem),
         set: Box::new(Expr::Bits { addr, field, ty }),
@@ -15380,6 +15462,37 @@ fn pic_cell_offset(symbol: &str) -> Option<i32> {
     PIC_REGION.with(|r| r.borrow_mut().as_mut().map(|r| r.get_mut(&section).cell(symbol)))
 }
 
+/// The cells of the region of the position-independent unit being lowered
+/// that hold another data section's base ([`Function::section_cells`]), an
+/// overlay section's too.
+fn pic_section_cells(p: &Program) -> Vec<i32> {
+    let section = pic_section();
+    let overlays: Vec<String> = p
+        .vars
+        .iter()
+        .filter_map(|v| match &v.storage {
+            Storage::Static { section, .. } if is_overlay(p, section) => {
+                Some(crate::overlay_symbol(section))
+            }
+            _ => None,
+        })
+        .collect();
+    PIC_REGION.with(|r| {
+        let r = r.borrow();
+        let region = r.as_ref().and_then(|r| r.get(&section));
+        let mut cells: Vec<i32> = region
+            .iter()
+            .flat_map(|g| &g.cells)
+            .filter(|(key, _)| {
+                key.starts_with("\0data:") && key.ends_with(":0") || overlays.contains(key)
+            })
+            .map(|(_, &o)| o)
+            .collect();
+        cells.sort();
+        cells
+    })
+}
+
 /// The data section whose region the routine being lowered uses: its own.
 fn pic_section() -> String {
     DATA_SECTION.with(|d| d.borrow().clone()).unwrap_or_default()
@@ -15739,6 +15852,23 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         }
                     }
                 }
+                // A real expression to a `univ` parameter of another type:
+                // its own value in a temporary (Reported by ../source:
+                // /lib/gprlib gdm_debug 0x46AF4, `instr[i] * scale` to a
+                // `univ` integer32 of vfmt_$ws; gap 171, bead
+                // domain-pascal-jt4w).
+                if univ && a.expr.value.is_none() && !a.expr.is_designator() {
+                    if let (Some(q), true) = (
+                        real::prec_of(p, a.expr.ty),
+                        hidden_call(p, &a.expr).is_none()
+                            && !matches!(a.expr.kind, ExprKind::Transfer(_)),
+                    ) {
+                        if let Some(arg) = real::arg(p, &a.expr, q)? {
+                            args.push(arg);
+                            continue;
+                        }
+                    }
+                }
                 // A bit field of a packed record has no address (ref
                 // 3.10.3): passed as an expression, its value in a frame
                 // temporary (below).  Best effort (not byte-identical; bead
@@ -15918,6 +16048,13 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     if mode == ParamMode::In
                         && in_place(x)
                         && p.types.size(x.ty) == p.types.size(a.expr.ty)
+                        // An integer of another size than an integer
+                        // parameter is converted, as any expression: the
+                        // callee would read beyond `v` (bead
+                        // domain-pascal-epys).
+                        && (p.types.size(a.expr.ty) == p.types.size(prm_ty)
+                            || !p.types.is_integer(a.expr.ty)
+                            || !p.types.is_integer(prm_ty))
                         && volatile_access(p, x).is_none()
                         && bit_field(p, x)?.is_none()
                     {

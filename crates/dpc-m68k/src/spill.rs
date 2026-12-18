@@ -80,7 +80,9 @@ pub struct Spilled {
 
 /// Colour `body` (over virtual registers, as `allocate_apart` takes it,
 /// with no constraints of form and no holds) with values spilled to frame
-/// slots at `(-(base + 4 (k + 1)),A6)`.  `Err` when a value finds no
+/// slots at `(-(base + 4 (k + 1)),A6)`.  `remat`: the parameter slots
+/// nothing writes, from which a parameter loaded once is loaded again.
+/// `Err` when a value finds no
 /// register and nothing it interferes with can be spilled.
 pub fn allocate_spilling(
     body: &[Insn],
@@ -142,6 +144,98 @@ pub fn allocate_spilling(
             slots += 1;
         }
     }
+}
+
+/// The local of `locals` (the registers of locals that have a frame place)
+/// that gives its register up where `body` does not colour: of those live
+/// where the value that found no register is (across a call that writes
+/// D2-D5 or more, where there is one), the one live longest per reference,
+/// a reference counted ten times for each loop around it.  `None` where
+/// the body colours or no local competes.
+///
+/// Reported by ../source: /lib/gprlib spline gpr_$spline_cubic_x 0x77B2A
+/// works on `idx` in its frame place and holds `k`, of the innermost loop,
+/// in D6; gdm_dn3000_4 load_lut 0x23282, 0x232BA `first` and `p` in theirs,
+/// the innermost loop's values in registers (gap 167, bead
+/// domain-pascal-7glq).  Over the units of /lib and /com: 72 routines
+/// nearer the image, 23 further; with unweighted references, or the fewest
+/// references, as many but less near.
+pub fn crowded_local(
+    body: &[Insn],
+    exit: &[Reg],
+    coalesce: &[(Reg, Reg)],
+    locals: &[Reg],
+) -> Option<Reg> {
+    let mut insns = body.to_vec();
+    let failed = match allocate_blame(&mut insns, exit, &[], &[], None, &[], coalesce, &[]) {
+        Err((_, Some(v))) => v,
+        _ => return None,
+    };
+    let live_out = liveness(body, exit, &[]);
+    let (near, across) = competing(body, &live_out, failed);
+    let mut depth = vec![0; body.len()];
+    for (k, next) in crate::regs::successors(body).iter().enumerate() {
+        for &at in next.iter().flatten().filter(|&&at| at <= k) {
+            for d in &mut depth[at..=k] {
+                *d += 1;
+            }
+        }
+    }
+    // Instructions live against weighted references, compared crosswise.
+    let cost = |r: Reg| {
+        let mut live = 0u64;
+        let mut refs = 0u64;
+        for (j, insn) in body.iter().enumerate() {
+            live += live_out[j].contains(&RegKey(r)) as u64;
+            let a = access(insn);
+            if a.uses.contains(&r) || a.defs.contains(&r) {
+                refs += 10u64.pow(depth[j].min(4));
+            }
+        }
+        (live, refs.max(1))
+    };
+    for set in [&across, &near] {
+        let mut best: Option<(Reg, (u64, u64))> = None;
+        for r in set.iter().map(|r| r.0) {
+            if !locals.contains(&r) || !same_class(r, failed) {
+                continue;
+            }
+            let c = cost(r);
+            if best.is_none_or(|(_, b)| c.0 * b.1 > b.0 * c.1) {
+                best = Some((r, c));
+            }
+        }
+        if let Some((r, _)) = best {
+            return Some(r);
+        }
+    }
+    None
+}
+
+/// The values live where `failed` is, and those live with it across a call
+/// that writes D2-D5 or more: they alone compete with it for D6 and D7 (or
+/// for no register at all).
+fn competing(
+    insns: &[Insn],
+    live_out: &[BTreeSet<RegKey>],
+    failed: Reg,
+) -> (BTreeSet<RegKey>, BTreeSet<RegKey>) {
+    let mut near: BTreeSet<RegKey> = BTreeSet::new();
+    let mut across: BTreeSet<RegKey> = BTreeSet::new();
+    near.insert(RegKey(failed));
+    for (insn, live) in insns.iter().zip(live_out) {
+        let a = access(insn);
+        if a.defs.contains(&failed) {
+            near.extend(live.iter().copied());
+        }
+        if live.contains(&RegKey(failed)) {
+            near.extend(a.defs.iter().map(|&r| RegKey(r)));
+            if !a.defs.contains(&failed) && a.defs.contains(&Reg::D(2)) {
+                across.extend(live.iter().filter(|r| !a.defs.contains(&r.0)));
+            }
+        }
+    }
+    (near, across)
 }
 
 /// New virtual register numbers, after the highest the body uses.
@@ -296,46 +390,6 @@ enum Form {
     Cross,
 }
 
-/// Whether the body writes, or takes the address of, any frame byte of
-/// `d..d+4` (or of an unknown part of the frame).
-fn frame_touched(insns: &[Insn], d: i32) -> bool {
-    let hits = |ea: &Ea, n: i32| match ea {
-        Ea::Disp(o, 6) => *o < d + 4 && d < *o + n,
-        Ea::Ind(6) => 0 < d + 4 && d < n,
-        // An array element, however its frame offset is folded into the
-        // index (`lea (0,A6,Dn)` for an array beyond the 8-bit
-        // displacement), never reaches a by-address parameter's slot, the
-        // only slots asked about here ([`spill_form_dbf`]'s `remat`): that
-        // slot holds a pointer, not an array (beads domain-pascal-mfza,
-        // domain-pascal-dfb8).
-        Ea::Idx(_, 6, ..) => false,
-        Ea::PreDec(6) | Ea::PostInc(6) => true,
-        _ => false,
-    };
-    insns.iter().any(|i| match i {
-        // A local's address reaches the locals only; another's anything
-        // after it.
-        Insn::Pea(ea) | Insn::Lea { src: ea, .. } => match ea {
-            Ea::Disp(o, 6) if *o < 0 => hits(ea, -*o),
-            _ => hits(ea, 1 << 16),
-        },
-        _ => {
-            let eas = i.eas();
-            // Every operand but a whole-register load's source may be
-            // written (conservative: also those only read).
-            let reads_only = match i {
-                Insn::Move { .. }
-                | Insn::Movea { .. }
-                | Insn::Cmp { .. }
-                | Insn::Cmpa { .. }
-                | Insn::Alu { .. } => 1,
-                _ => 0,
-            };
-            eas.iter().skip(reads_only).any(|ea| hits(ea, 4))
-        }
-    })
-}
-
 /// How `v` can be spilled in `insns`, or `None`: every reload and store
 /// it needs keeps the condition codes, and no instruction that names it is
 /// a `dbf` or a `case` dispatch.
@@ -433,7 +487,7 @@ fn spill_form_dbf(
     if counts || kept {
         return Some(Form::Slot);
     }
-    // A parameter slot's address loaded once, at full width.
+    // A parameter's slot loaded once: its address, or its value as a whole.
     if let [j] = defs[..] {
         let load = match &insns[j] {
             Insn::Movea {
@@ -442,14 +496,14 @@ fn spill_form_dbf(
                 dst,
             } if Reg::A(*dst) == v => Some(*d),
             Insn::Move {
-                size: Size::L,
                 src: Ea::Disp(d, 6),
                 dst: Ea::Reg(r),
+                ..
             } if *r == v => Some(*d),
             _ => None,
         };
         if let Some(d) = load {
-            if remat.contains(&d) && !frame_touched(insns, d) {
+            if remat.contains(&d) {
                 // Parked in a data register where one looks free, the
                 // image's more common choice when A2-A4 are all in use (of
                 // the longword slots of such routines, 212 are held in
@@ -512,30 +566,9 @@ fn choose(
 ) -> Option<(Reg, Form)> {
     let live_out = liveness(insns, exit, &[]);
     let (cc_in, cc_out) = cc_live(insns);
-    let mut near: BTreeSet<RegKey> = BTreeSet::new();
-    near.insert(RegKey(failed));
-    for (j, insn) in insns.iter().enumerate() {
-        let a = access(insn);
-        if a.defs.contains(&failed) {
-            near.extend(live_out[j].iter().copied());
-        }
-        if live_out[j].contains(&RegKey(failed)) {
-            near.extend(a.defs.iter().map(|&r| RegKey(r)));
-        }
-    }
-    // The values live, with `failed`, across a call that writes D2-D5 or
-    // more: they alone compete with it for D6 and D7 (or for no register
-    // at all), so one of them goes where one can.
-    let mut across: BTreeSet<RegKey> = BTreeSet::new();
-    for (j, insn) in insns.iter().enumerate() {
-        let a = access(insn);
-        if live_out[j].contains(&RegKey(failed))
-            && !a.defs.contains(&failed)
-            && a.defs.contains(&Reg::D(2))
-        {
-            across.extend(live_out[j].iter().filter(|r| !a.defs.contains(&r.0)));
-        }
-    }
+    // One of the values live with `failed` across a call goes first, where
+    // one can.
+    let (near, across) = competing(insns, &live_out, failed);
     let mut span: HashMap<RegKey, usize> = HashMap::new();
     let mut names: HashMap<RegKey, usize> = HashMap::new();
     for (j, insn) in insns.iter().enumerate() {

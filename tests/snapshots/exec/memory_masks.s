@@ -24,14 +24,12 @@ SAME:
 link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
-movea.l (8,%fp),%a0
-move.l (%a0),%d0
 lea (%a5),%a0
-move.l %a0,%d1
+movea.l (8,%fp),%a1
+cmpa.l (%a1),%a0
+seq %d0
 movea.l (0xc,%fp),%a0
-cmp.l %d1,%d0
-seq %d1
-move.b %d1,(%a0)
+move.b %d0,(%a0)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

@@ -1,13 +1,12 @@
 .text
 .globl NOSAVE_$REPRO
 NOSAVE_$REPRO:
-link.w %fp,#-4
+link.w %fp,#0
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.w (8,%fp),%d0
-move.l %d0,(-4,%fp)
 jsr (EXEC_$NOSAVE).l
 jsr (EXEC_$NOSAVE).l
-move.l (-4,%fp),%d0
+move.w (8,%fp),%d0
 cmpi.w #3,%d0
 ble.s 1f
 subq.l #2,%sp
@@ -21,14 +20,14 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 2:
 jsr (EXEC_$NOSAVE).l
-move.l (-4,%fp),%d0
+move.w (8,%fp),%d0
 cmpi.w #3,%d0
 ble.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
 jsr (EXEC_$MARK).l
 3:
-movem.l (-0x28,%fp),%d2-%d7/%a2-%a4
+movem.l (-0x24,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .globl NOSAVE_$BYADDR
@@ -96,95 +95,84 @@ unlk %fp
 rts
 .globl NOSAVE_$LOOP
 NOSAVE_$LOOP:
-link.w %fp,#-0x14
+link.w %fp,#-0xc
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.w (8,%fp),%d0
-clr.w %d1
-move.l %d1,(-0xc,%fp)
+clr.w (-4,%fp)
 move.w %d0,%d1
-subq.w #1,%d1
+move.l %d1,(-0xc,%fp)
+move.l %d1,%d0
+subq.w #1,%d0
+movem.l %d0,(-0xc,%fp)
 bmi.s 1f
-move.w %d1,%d0
-move.l %d0,(-0x14,%fp)
-moveq #1,%d0
-move.l %d0,(-0x10,%fp)
+move.w #1,(-2,%fp)
 .balignw 4,0x2048
 2:
-move.l (-0xc,%fp),%d0
-move.l (-0x10,%fp),%d1
-add.w %d1,%d0
-move.l %d0,(-0xc,%fp)
+move.w (-2,%fp),%d0
+add.w %d0,(-4,%fp)
 jsr (EXEC_$NOSAVE).l
 subq.l #2,%sp
-move.l (-0xc,%fp),%d0
-move.w %d0,-(%sp)
+move.w (-4,%fp),-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-move.l (-0x10,%fp),%d0
-addq.w #1,%d0
-move.l %d0,(-0x10,%fp)
-subq.w #1,(-0x12,%fp)
+addq.w #1,(-2,%fp)
+subq.w #1,(-0xa,%fp)
 bcc.s 2b
 1:
-move.l (-0xc,%fp),%d0
-move.w %d0,%d1
-move.w %d1,%d0
-movem.l (-0x38,%fp),%d2-%d7/%a2-%a4
+move.w (-4,%fp),%d0
+movem.l (-0x30,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .globl NOSAVE_$RESULT
 NOSAVE_$RESULT:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.l (0xc,%fp),%d0
-move.l %d0,(-0xc,%fp)
 pea (8,%fp)
 jsr (EXEC_$NOSAVE_ID_L).l
 addq.w #4,%sp
-move.l %d0,%d2
-move.l %d2,-(%sp)
+move.l %d0,(-4,%fp)
+move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l %d2,%d0
-move.l (-0xc,%fp),%d1
+move.l (-4,%fp),%d0
+move.l (0xc,%fp),%d1
 add.l %d1,%d0
-movem.l (-0x30,%fp),%d2-%d7/%a2-%a4
+movem.l (-0x2c,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .globl NOSAVE_$MIXED
 NOSAVE_$MIXED:
-link.w %fp,#-0xc
+link.w %fp,#-4
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.w (8,%fp),%d0
-move.l %d0,(-8,%fp)
 move.l (0xa,%fp),%d0
-move.l %d0,(-0xc,%fp)
 subq.l #2,%sp
-move.l (-8,%fp),%d0
+move.w (8,%fp),%d0
 move.w %d0,-(%sp)
-move.l (-0xc,%fp),%d0
+move.l (0xa,%fp),%d0
 move.l %d0,-(%sp)
 jsr (M$MIS$LLW).l
 addq.w #8,%sp
 move.l %d0,(-4,%fp)
 jsr (EXEC_$CLOBBER).l
 subq.l #2,%sp
-move.l (-8,%fp),%d0
+move.w (8,%fp),%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$NOSAVE_W).l
 addq.w #4,%sp
-move.l (-0xc,%fp),%d0
+move.l (0xa,%fp),%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 jsr (EXEC_$CLOBBER).l
 subq.l #2,%sp
-move.l (-8,%fp),%d0
+move.w (8,%fp),%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$NOSAVE_W).l
 addq.w #4,%sp
 move.l (-4,%fp),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x30,%fp),%d2-%d7/%a2-%a4
+movem.l (-0x28,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .globl NOSAVE_$NOTHING_LIVE

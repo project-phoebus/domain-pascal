@@ -90,11 +90,11 @@ move.l %d0,(-0x20,%fp)
 pea (-0x20,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-pea (-0x14,%fp)
 moveq #1,%d0
 movea.l (0x14,%fp),%a0
 move.w (%a0),%d1
 lsl.l %d1,%d0
+pea (-0x14,%fp)
 move.l %d0,-(%sp)
 jsr (FPP_$).l
 .short 0x01d4,0xff3e
@@ -106,12 +106,12 @@ move.l %d0,(-0x20,%fp)
 pea (-0x20,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-pea (-0x14,%fp)
 move.w (%a2),%d0
 move.w (%a2),%d1
 muls.w #0xc8,%d0
 ext.l %d1
 sub.l %d1,%d0
+pea (-0x14,%fp)
 move.l %d0,-(%sp)
 jsr (FPP_$).l
 .short 0x005c,0xff3e

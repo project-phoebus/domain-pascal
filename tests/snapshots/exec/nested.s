@@ -68,9 +68,7 @@ SIB:
 link.w %fp,#-4
 pea (%a2)
 movea.l (%fp),%a2
-move.w (-2,%a2),%d0
-add.w %d0,%d0
-move.w %d0,(-2,%a2)
+lsl.w (-2,%a2)
 movea.l %a2,%a1
 bsr.s MID
 movea.l (-8,%fp),%a2

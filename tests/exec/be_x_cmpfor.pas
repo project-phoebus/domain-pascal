@@ -19,7 +19,6 @@
   call: BX_CMPFOR_$EQCOUNT
   call: BX_CMPFOR_$NOCALL w:6
   call: BX_CMPFOR_$NOCALL w:0
-  warns: best effort (not byte-identical): comparing two pointer variables
   warns: best effort (not byte-identical): an ordered test of a parameter right after its entry load
   warns: best effort (not byte-identical): a plain `and`/`or` with a call in its right operand
   warns: best effort (not byte-identical): a `for` index whose initial value equals the `dbf` count

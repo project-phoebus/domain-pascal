@@ -19,8 +19,8 @@ lea (-4,%fp),%a0
 5:
 move.l %a0,(8,%a5)
 2:
-move.l (4,%a5),%d0
-cmp.l (8,%a5),%d0
+movea.l (4,%a5),%a0
+cmpa.l (8,%a5),%a0
 bne.s 3f
 move.w #1,(2,%a5)
 bra.s 4f

@@ -96,12 +96,12 @@ link.w %fp,#-0xc
 movem.l %d2-%d6/%a2,-(%sp)
 move.w (0xc,%fp),%d6
 movea.l (%fp),%a2
-pea (-0xc,%fp)
 move.w %d6,%d0
 move.w (8,%a2),%d1
 ext.l %d0
 ext.l %d1
 add.l %d1,%d0
+pea (-0xc,%fp)
 move.l %d0,-(%sp)
 jsr (FPP_$).l
 .short 0x00c4,0x0080

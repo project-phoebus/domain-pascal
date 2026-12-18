@@ -3925,11 +3925,6 @@ end;
             "if integer16(k + 1) > integer16(n + 1) then u := 0;",
             "with one whose evaluation calls",
         ),
-        (
-            "cc_pointer",
-            "if p = addr(u) then u := 0;",
-            "a computed pointer",
-        ),
         // The OLD_DIR module-local 0xE57CE0 at 0xE57ECC: a value kept for
         // a later reuse live across the compare (bead domain-pascal-1mlp).
         (
@@ -7916,7 +7911,153 @@ fn pic_calls_that_write_callee_saved_registers() {
     let body = &asm[asm.find("\nT:").unwrap()..];
     assert!(body.contains("\tmovem.l\t%d2-%d7/%a2-%a5,-(%sp)"), "{asm}");
     let after = &body[body.find("\tjsr\t(%a0)").unwrap()..];
-    assert!(after.contains("(-8,%fp),%d0\n\tmove.w\t%d0,(%a0)"), "{asm}");
+    assert!(after.contains("\tmove.w\t(-2,%fp),(%a0)"), "{asm}");
+}
+
+/// More values live across the interpreter's calls than D6 and D7 hold: a
+/// local is worked on in its own frame place, with no slot below the
+/// variables, and the loops' counts keep their registers (/lib/gprlib
+/// spline gpr_$spline_cubic_x 0x77B2A; gap 167, bead domain-pascal-7glq).  An integer
+/// expression of constants for a single is computed as one (gdm_debug
+/// 0x46AB6 `sflt16_v; smul_i`, gap 172), and of two products added the
+/// right one is first (spline 0x7665C, gap 176).
+#[test]
+fn crowded_locals_at_home() {
+    let src = "module cl;\nprocedure t(in n: integer; in u: real; out r: real);\n\
+               var a: array[0..39] of real; v: real; idx, k, i, j: integer;\nbegin\n  v := u;\n  \
+               idx := n;\n  for j := 1 to n do\n    for i := n downto 1 do begin\n      \
+               k := idx;\n      idx := idx - 1;\n      if idx < 0 then idx := 39;\n      \
+               v := v / a[k];\n      a[idx] := v;\n      a[j] := v;\n    end;\n  r := v;\nend;\n";
+    let asm = compile_default("cl.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tlink.w\t%fp,#-0xb0\n"), "{asm}");
+    assert!(asm.contains("\tsubq.w\t#1,(-0x"), "{asm}");
+    assert!(asm.contains("\tmove.w\t#0x27,(-0x"), "{asm}");
+    assert!(asm.contains("\tdbf\t%d7,"), "{asm}");
+    let src = "module lo;\nprocedure s(in n: integer; out r: real);\nbegin\n  r := n * 0.5;\nend;\n\
+               procedure t(in x, y: real; out r: real);\nbegin\n  r := y * y + x * x;\nend;\n";
+    let asm = compile_default("lo.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\t.short\t0x0054,0x002c,0x3f00,0x0000,0xff3e"), "{asm}");
+    let t = &asm[asm.find("\nT:").unwrap()..];
+    let pushed = |a| t.find(a).unwrap_or_else(|| panic!("{asm}"));
+    let (x, y) = (pushed("\tmove.l\t(%a2),-(%sp)"), pushed("\tmove.l\t(%a3),-(%sp)"));
+    assert!(y < x, "{asm}");
+}
+
+/// `--pic`: a literal stored in a character array of another data section
+/// of the unit's own, reached through the section's cell, goes by longwords
+/// as in the unit's data, and by displacement up to 8 bytes; through a
+/// pointer it goes by bytes (/lib/gprlib gdm_debug gdm_$$debug_init_dev
+/// 0x4292C, 0x4339A; gap 173, bead domain-pascal-i00u).
+#[test]
+fn literal_to_a_section_array() {
+    let src = "module ls;\ntype r_t = record n: integer32; name: array[0..31] of char; \
+               text: array[0..7] of char; end;\n  q_t = ^r_t;\nvar (tables) e: array[0..3] of r_t;\n\
+               procedure t;\nbegin\n  e[1].name := 'gsr_$nop_cntd';\n  e[1].text := '_adst_r ';\n\
+               end;\nprocedure u(p: q_t); options(val_param);\nbegin\n  p^.name := 'gsr_$nop_cntd';\n\
+               end;\n";
+    let asm = compile_default("ls.pas", src, &["--pic"]).1.unwrap();
+    let (t, u) = asm.split_at(asm.find("\nU:").unwrap());
+    assert!(t.contains("\tmove.l\t#0x5f616473,(0x50,%a"), "{asm}");
+    assert_eq!(t.matches("\tmove.l\t(%a0)+,(%a").count(), 3, "{asm}");
+    assert!(!t.contains("dbf"), "{asm}");
+    assert!(u.contains("\tmove.b\t(%a0)+,(%a"), "{asm}");
+}
+
+/// One remainder compared with two constants: computed once, compared as a
+/// word (/lib/gprlib gdm_debug gdm_$$debug_p_load_lut 0x45C48; gap 174,
+/// bead domain-pascal-6urx).
+#[test]
+fn shared_remainder() {
+    let src = "module sr;\nprocedure p; extern;\n\
+               procedure t(in n, left: integer32); options(val_param);\nbegin\n  \
+               if (left > 0) and ((n mod 4 = 1) or (n mod 4 = 2)) then p;\nend;\n";
+    let asm = compile_default("sr.pas", src, &[]).1.unwrap();
+    assert_eq!(asm.matches("\tjsr\t(M$OIS$WLW)").count(), 1, "{asm}");
+    assert!(asm.contains("\tmove.w\t%d0,%d1\n\tcmpi.w\t#1,%d1\n\tbeq.s"), "{asm}");
+    assert!(asm.contains("\n\tcmpi.w\t#2,%d1\n\tbne.s"), "{asm}");
+}
+
+/// An element passed to two adjacent parameters: its address formed once
+/// and copied (/lib/gprlib gdm_debug gdm_$$debug_p_mesh_f3 0x45ED0; gap
+/// 175, bead domain-pascal-mnzi); another element's is formed.
+#[test]
+fn element_passed_twice() {
+    let src = "module et;\ntype words_t = array[0..32766] of integer;\n\
+               procedure list(in i: integer32; in hex, dec: integer); extern;\n\
+               procedure t(in w: words_t; in n: integer32); options(val_param);\nbegin\n  \
+               list(n, w[n + 2], w[n + 2]);\nend;\n\
+               procedure u(in w: words_t; in n: integer32); options(val_param);\nbegin\n  \
+               list(n, w[n + 2], w[n + 3]);\nend;\n";
+    let asm = compile_default("et.pas", src, &[]).1.unwrap();
+    let (t, u) = asm.split_at(asm.find("\nU:").unwrap());
+    assert!(t.contains(",%d1.l)\n\tmove.l\t(%sp),-(%sp)\n\tpea\t(0xc,%fp)"), "{asm}");
+    assert!(!u.contains("(%sp),-(%sp)"), "{asm}");
+}
+
+/// A word in memory doubled or halved in place (PMAP_ 0xE1401E,
+/// /lib/gprlib alloc 0x16AFE; gap 165, bead domain-pascal-1qhh); a
+/// difference converted to a single is complete before the result's
+/// address is pushed (spline gpr_$$dtau 0x765AA; gap 170, bead
+/// domain-pascal-vu9q).
+#[test]
+fn word_shifted_in_place() {
+    let src = "module ws;\ntype r_t = record a, w: integer; u: 0..65535; l: integer32; end;\n\
+               procedure t(in out r: r_t);\nbegin\n  r.w := r.w * 2;\n  r.u := r.u div 2;\n  \
+               r.l := r.l * 2;\nend;\n\
+               procedure d(in a, b: integer; out r: real);\nvar x: real;\nbegin\n  x := a - b;\n  \
+               r := x;\nend;\n";
+    let asm = compile_default("ws.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tlsl.w\t(2,%a"), "{asm}");
+    assert!(asm.contains("\tlsr.w\t(4,%a"), "{asm}");
+    assert!(!asm.contains("lsl.l\t(") && !asm.contains("asl"), "{asm}");
+    assert!(asm.contains("\tsub.l\t%d1,%d0\n\tpea\t(-8,%fp)\n\tmove.l\t%d0,-(%sp)"), "{asm}");
+}
+
+/// The index's next value computed in a `for` loop's body: kept and moved
+/// into the index in place of the step (NETBUF_$INIT 0xE2F64C; /lib/gprlib
+/// spline 0x77B10; gap 169, bead domain-pascal-rxq4); computed in a part
+/// that may not run, the index is stepped.
+#[test]
+fn next_value_kept() {
+    let src = "module nv;\nprocedure p(i: integer); options(val_param); extern;\n\
+               procedure t(in n: integer);\nvar i: integer;\nbegin\n  \
+               for i := n - 2 downto 1 do begin\n    p(i - 1);\n    p(n);\n    p(i - 1);\n  end;\nend;\n\
+               procedure u(in n: integer);\nvar i: integer;\nbegin\n  \
+               for i := n - 2 downto 1 do begin\n    if n > 4 then next;\n    p(i - 1);\n  end;\nend;\n";
+    let asm = compile_default("nv.pas", src, &[]).1.unwrap();
+    let (t, u) = asm.split_at(asm.find("\nU:").unwrap());
+    assert!(t.contains("\tsubq.w\t#1,%d4\n\tmove.w\t%d4,-(%sp)"), "{asm}");
+    assert!(t.contains("\tmove.w\t%d4,%d2\n\tdbf\t%d3,"), "{asm}");
+    assert_eq!(t.matches("subq.w\t#1,").count(), 2, "{asm}");
+    assert!(u.contains("\tsubq.w\t#1,%d2\n\tdbf"), "{asm}");
+}
+
+/// A program's `or` with a rounding division in a term: the division's
+/// branch is no call, the term is tested in the order of the others
+/// (/lib/gprlib alloc gpr_$open_bitmap_file 0x16BBA; gap 164, bead
+/// domain-pascal-czav).
+#[test]
+fn division_in_a_jumping_or() {
+    let src = "module dj;\nprocedure t(in a, b, c, x: integer; in line, size, n: integer32; out bad: boolean);\n\
+               begin\n  bad := false;\n  if (a <= 0) or (b <= 0) or (c < b) or\n     \
+               (line < (integer32(x) * c + 7) div 8) or (size < n) then\n    bad := true;\nend;\n";
+    let asm = compile_default("dj.pas", src, &["--program-forms", "--compiler-revision=8.7.127"]).1.unwrap();
+    assert!(!asm.contains("\tsgt") && !asm.contains("\tslt"), "{asm}");
+    let at = |x: &str| asm.find(x).unwrap_or_else(|| panic!("{x}: {asm}"));
+    assert!(at("(0x20,%fp)") < at("asr.l\t#3"), "{asm}");
+    assert!(at("asr.l\t#3") < at("\ttst.w"), "{asm}");
+}
+
+/// A word in memory masked by a constant written 16#FF80..16#FFFF is
+/// loaded first, one written with `~` second (/lib/gprlib gdm_dn580_blt
+/// 0x32C86; 0xE5F592; gap 98, bead domain-pascal-l3c2).
+#[test]
+fn mask_written_unsigned() {
+    let src = "module mw;\nprocedure t(in h: integer; out r, s: integer);\nbegin\n  \
+               r := h & 16#FF9F;\n  s := h & ~16#40;\nend;\n";
+    let asm = compile_default("mw.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tandi.w\t#-0x61,") || asm.contains("\tandi.w\t#-97,"), "{asm}");
+    assert!(asm.contains("\tmoveq\t#-0x41,"), "{asm}");
 }
 
 /// A longword parameter passed on for an integer by reference: an `in`

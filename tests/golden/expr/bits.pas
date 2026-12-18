@@ -18,12 +18,12 @@ var
   n: extern integer;
 function mask(x: integer): integer; internal;
 begin
-  mask := x & 16#FFFE;
+  mask := x & ~1;
 end;
 procedure held(x: integer; y: integer); internal;
 begin
   w := y;
-  r := x & 16#FFFE;
+  r := x & ~1;
 end;
 function mask_or(x: integer): integer; internal;
 begin

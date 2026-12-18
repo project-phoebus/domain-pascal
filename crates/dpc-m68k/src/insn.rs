@@ -933,6 +933,10 @@ pub enum BitOp {
 pub enum UnaryOp {
     Neg,
     Not,
+    /// `lsl.w <ea>`, a word in memory shifted left by one.
+    Lsl1,
+    /// `lsr.w <ea>`.
+    Lsr1,
 }
 
 /// Logical left, logical right, arithmetic right.
@@ -1161,6 +1165,8 @@ impl fmt::Display for Insn {
                 let mn = match op {
                     UnaryOp::Neg => "neg",
                     UnaryOp::Not => "not",
+                    UnaryOp::Lsl1 => "lsl",
+                    UnaryOp::Lsr1 => "lsr",
                 };
                 write!(f, "{mn}.{size}\t{dst}")
             }

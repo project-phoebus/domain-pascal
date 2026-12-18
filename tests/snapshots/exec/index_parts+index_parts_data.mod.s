@@ -15,8 +15,7 @@ neg.l %d1
 lsl.l #3,%d2
 add.l %d2,%d1
 addq.l #3,%d1
-move.l %d1,(%a0)
-addq.l #4,%a0
+move.l %d1,(%a0)+
 addq.l #1,%d0
 2:
 cmpi.l #0x3ff,%d0
@@ -28,8 +27,7 @@ bra.s 5f
 4:
 move.l %d0,%d1
 addi.l #0x3e8,%d1
-move.l %d1,(%a0)
-addq.l #4,%a0
+move.l %d1,(%a0)+
 addq.l #1,%d0
 5:
 cmpi.l #0x38,%d0
@@ -44,8 +42,7 @@ add.l %d1,%d1
 move.l %d1,%d2
 lsl.l #2,%d2
 add.l %d2,%d1
-move.w %d1,(%a0)
-addq.l #2,%a0
+move.w %d1,(%a0)+
 addq.l #1,%d0
 8:
 cmpi.l #8,%d0
@@ -57,8 +54,7 @@ bra.s 11f
 10:
 move.l %d0,%d1
 addi.l #0x1f4,%d1
-move.l %d1,(%a0)
-addq.l #4,%a0
+move.l %d1,(%a0)+
 addq.l #1,%d0
 11:
 cmpi.l #8,%d0

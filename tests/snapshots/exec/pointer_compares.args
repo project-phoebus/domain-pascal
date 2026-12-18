@@ -1,0 +1,1 @@
+tests/exec/pointer_compares.pas -I tests/exec

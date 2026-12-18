@@ -1,0 +1,1 @@
+tests/exec/crowded_locals.pas -I tests/exec

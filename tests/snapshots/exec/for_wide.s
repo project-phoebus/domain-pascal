@@ -194,9 +194,10 @@ movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d2
 clr.l (%a5)
+tst.l %d2
+beq.s 1f
 move.l %d2,%d0
 subq.l #1,%d0
-bcs.s 1f
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -253,10 +254,10 @@ lsr.l #2,%d2
 lsr.l #2,%d1
 sub.l %d1,%d2
 addq.l #1,%d2
+beq.s 1f
 move.l %d2,%d3
-subq.l #1,%d3
-bcs.s 1f
 moveq #1,%d2
+subq.l #1,%d3
 .balignw 4,0x2048
 2:
 move.l %d2,-(%sp)

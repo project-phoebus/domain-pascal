@@ -1081,7 +1081,12 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     REM_FILE_$SERVER 0xE64114 `move.l (-1068,A6),-(SP)` twice, the second
     the target of 0xE64134 `bra.s`.  `dpc` (`isel.rs`,
     `copy_repeated_pushes`) copies, but for a volatile object, which it
-    reads each time.
+    reads each time.  An element or a field passed to two adjacent
+    parameters has its address formed once: the base is not loaded nor
+    the index scaled again (`Selector::call`; Reported by ../source:
+    /lib/gprlib gdm_debug gdm_$$debug_p_mesh_f3 0x45ED0 `pea
+    (0,A3,D3.l); move.l (SP),-(SP)`; gap 175, bead domain-pascal-mnzi;
+    with a stepped pointer 0x45E98 has `pea (A4)` twice, as the table).
   - **Equal constants of different
     types in adjacent arguments** whose formals have the same size share
     the right one's cell, so the second is the repeated push (`dpc-ir`
@@ -4431,8 +4436,10 @@ this pair.
   - The rule taken: checked when the element's type has values beyond the
     set's *declared* members (0..31 for a constant set), as `integer` and
     `0..65535` have; tested as it is when the type lies within them (an
-    enumeration, a subrange such as `0..10`), or when it is masked (`x &
-    7`).  The number compared with is the storage's last bit.  PBU_'s
+    enumeration, a subrange such as `0..10`).  A masked element is an
+    integer like any computed one (Reported by domain-c: cc.m68k 0xDE078,
+    0xDE122 `moveq #31,D4; moveq #31,D5; and.w D0,D4; cmp.w D4,D5;
+    bcs.s`).  The number compared with is the storage's last bit.  PBU_'s
     `unit in owners` (the survey Reported by ../source, checked here at the
     two sites): a `set of 0..7` on SAU3 and SAU4 is checked, against 15
     (SAU4 0xF862688..0xF862696 `clr.w D1; moveq #15,D3; move.b set,D1;
@@ -4449,7 +4456,11 @@ this pair.
     **Uncertain:** the elements' types are not visible in the image.  It
     makes the unguarded elements subranges or enumerations: the DISK_
     volume index of `[1..10]`, a port's state, a slot number.
-  - As a value (`b := k in s`) no site is known: `shi`, best effort.
+  - As a value (`b := k in s`): `moveq #31; cmp; bcs.s` to the `shi`
+    itself, then the set, `btst`, `shi` (Reported by domain-c: DOMAIN C
+    6.9's cc.m68k 0x77C6C, 0x83F34, 0xADD72, 0x1062DE).  The same
+    binaries (Rev 8.89) have the checked form about 45 times in cc.m68k
+    and 125 in cc.a88k against 358 and 1062 unchecked.
 - **Constant member of a one-word or one-longword set (Verified;
   implemented):** see "`in` on sets in memory, constant member" below:
   a set in memory is read only as far as the part holding bit k at the
@@ -5908,6 +5919,12 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       characters are `move.b #c,(Ad)+` (/com/wbak 0xA49C), 3 are unrolled
       from the cell (/com/cmf 0x821C), 5 and up are a loop (/com/obty
       0x8462); 4 is not seen.  Then `moveq #32,Dv`, and a `move.b` loop.
+      A named section's variable under `--pic`, reached through its cell in
+      the offset table, is as even as its offset: by longwords, and by
+      displacement from the cell's register (Reported by ../source:
+      /lib/gprlib gdm_debug gdm_$$debug_init_dev 0x4292C, 0x4339A `move.l
+      #'_ads',(2330,A3)`; `Function::section_cells`; gap 173, bead
+      domain-pascal-i00u).
     - *One repeated character, 3 or longer,* is a fill from a longword of
       it, loaded before the address (acl 0x8292 `move.l #'----',D3; lea
       (A1),A3`, stored by bytes; all blanks, by longwords, /com/lopstr
@@ -9278,10 +9295,18 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   **Implemented** (bead domain-pascal-aaj; `isel.rs`, `compare` and
   `compare_computed`): the left operand loaded into a new data register
   (Uncertain: the image cannot say which source operand that was), the
-  right one the `cmp` operand.  Best effort: two pointer variables in
-  memory (20 `movea.l M1,An; cmpa.l M2,An` in compiled code, e.g.
-  0xE01A7E, against `move.l; cmp.l` pairs that may be integers or
-  pointers: not told apart).  A pointer held in an address register
+  right one the `cmp` operand.  Two pointer variables in memory:
+  `movea.l M1,An; cmpa.l M2,An` (20 in the kernel's compiled code, e.g.
+  0xE01A7E; with the types known, Reported by ../source: /lib/gprlib
+  tri_decomp 0x7009C, 0x709CE, 0x70F86; gap 92, bead domain-pascal-bxzi;
+  61 routines of /lib and /com nearer the image with it, 11 further,
+  those looked at for holding one of the pointers in a register), so
+  `move.l; cmp.l` is of integers.  A pointer `=` or `<>` the address of a
+  variable forms the address in an address register, `lea (8,A2),A0;
+  cmpa.l (16,A2),A0` (tri_decomp 0x705F6, 0x707F6), but in a data
+  register where the arm uses the address again (gdm_dn570_blt 0x2E50A
+  `move.l #320,D0; add.l A2,D0; cmp.l (1284,A2),D0`, 14 sites, not
+  modelled: gap 104, bead domain-pascal-bpvp).  A pointer held in an address register
   against a variable is `cmpa.l M,An` (SAU9 PROC1_$SET_VT 0x3C416C7A
   `cmpa.l PROC1_$CURRENT_PCB,A2`, `pcb = proc1_$current_pcb` with the
   local in A2; the same instruction as the 20 sites), and a value held
@@ -10591,7 +10616,10 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   (attrib 0xE998), `a and not bool and c` with the first two a value
   (real_initialize 0x6E2A0), an `or` of two real comparisons with calls
   (find_center 0x541F4).  Only operands that are
-  comparisons or set tests (`x in s`) without calls take this form, at
+  comparisons or set tests (`x in s`) without calls (the branch of a
+  rounding `div` by a power of two is none: /lib/gprlib alloc
+  gpr_$open_bitmap_file 0x16BBA, the fourth of five terms, tested second;
+  gap 164, bead domain-pascal-czav) take this form, at
   the top level of the condition; a plain `and` of comparisons and set
   tests only that is a non-last operand of an `or` chain (plain `or` or
   `or else`, flattened) is computed as values, Scc per operand, `and.b`,
@@ -11354,6 +11382,18 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
 - **The step**: the index first, then the pointers (below), then `dbf`
   (PKT_$DUMP_DATA 0xE12822 `addq.w #1,D3; addq.l #4,A2; dbf D2`; 0xE0C388;
   0xE4225E; 0xE75298).
+- **The next value computed in the body (Verified; implemented, gprlib gap
+  169, bead domain-pascal-rxq4)**: `i + 1` (`i - 1` of a `downto`) that the
+  body computes on every pass is kept and moved into the index at the end,
+  in place of the step: NETBUF_$INIT 0xE2F64C `move.l D1,D2; addq.l #1,D2;
+  move.l D2,(A0)+; move.l D2,D1; dbf D0` (`slots[i] := i + 1`);
+  /com/pst, file offset 0x908, `move.w D5,D2; addq.w #1,D2`, stored by two
+  statements, and `move.w D2,D5` at the end (0x964); Reported by
+  ../source: /lib/gprlib spline gpr_$spline_cubic_x 0x77B10 and 0x77EC4 and
+  the other five splines', `i - 1` passed to a routine, kept in the frame
+  (12.4, "Spilling").  `dpc` (`isel.rs`, `NextValue`) keeps it when a
+  statement of the body itself computes it, not a part that may not run,
+  and reads it again for a later `i + 1`.
 - **Calls in the body**: the count and the index are values live across
   the call, so callee-saved (12.4 R3): DISK_$UNASSIGN_ALL 0xE6BE24
   `moveq #9,D2; moveq #1,D3`, the body `move.w D3,(-6,A6); pea (-4,A6);
@@ -11465,8 +11505,15 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
   (section 8), although the image shows only variables of the unit's
   data and the frame: a pointer's target, an element, a parameter
   passed by address or by value (`val_param`) as the bound are not seen.
-  A longword expression or function result as a bound is refused (no
-  site).  A longword index is refused as before (no `dbf` loop with
+  A sum or difference of longword variables and constants is formed from
+  their low words (Reported by ../source: /lib/gprlib fill_bg 0x2135E
+  `move.w (18,A0),D0; subq.w #1,D0; bmi.s` for `to prop_p^.planes - 1`,
+  planes an integer32 at 16; gap 97, bead domain-pascal-pl4b; the kernel's
+  MST_$INIT 0xE30BF8 `move.w D2,D0; subq.w #1,D0`, `words - 1`, whose
+  missing guard is not followed; six routines of /lib nearer the image,
+  none further): a bound outside the index's type, an error (ISO 7185
+  6.8.3.9), wraps.  Another longword expression or a function result is
+  best effort (7.4 below).  A longword index is refused as before (no `dbf` loop with
   a longword index is catalogued).
 - **An index read through an element (survey of the srcsurvey sites,
   bead domain-pascal-h1io; implemented).**  An element whose index reads
@@ -12205,13 +12252,12 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
       seen).  From 0 or 1 the image's `subq.w #k; bmi`, with the same
       edge (a `to` of -32768 + c - 1 or below wrapping).  The aarch64
       backend compares the bounds and is right for every `to`;
-    - a bound of a signed word index that is a longword expression or a
-      longword function's result: kept at its width, the loop made by
-      `for_wide` in `for_domain`'s type, as for the other index kinds (a
-      bound of -40000 runs no pass).  MST_$INIT 0xE30BF8 `move.w
-      D2w,D0w; subq.w #1,D0w` computes `words - 1`, a longword
-      expression, at the word's width with no guard: not followed (the
-      word form stays for a longword variable read as its low word);
+    - a bound of a signed word index that is another longword expression
+      than a sum or difference of variables and constants (those from
+      their low words: "A longword bound", above), or a longword
+      function's result: kept at its width, the loop made by `for_wide` in
+      `for_domain`'s type, as for the other index kinds (a bound of
+      -40000 runs no pass);
     - `for_wide` sets up the index's register for any read of the index,
       an element `a[i]` too (it steps no pointer): the word index of a
       `downto` loop with a run-time bound, an unsigned word index up to a
@@ -12349,9 +12395,15 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   ../source: SR10.2 /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;
   bmi.s`, edsd, mtvol, dmtvol, uctnode; no kernel site known) (`bcs`
   for an unsigned index; `tst; bmi` from a signed
-  0; none from an unsigned 0).  The image tests a `linteger` bound from 1
-  with `beq` before `move.l; subq.l #1,Dc` (MST_$WIRE_AREA 0xE44BDC,
-  MMAP_$TRIM_WSL 0xE0C7AE);
+  0; none from an unsigned 0), except a `linteger` bound from 1
+  (Verified; implemented, gprlib gap 113, bead domain-pascal-raov): the
+  bound against 0, `beq`, on the flags of the operation that formed it or
+  a `tst.l` in memory, then the count in a register of its own, `move.l;
+  subq.l #1,Dc` (MST_$WIRE_AREA 0xE44BDA..0xE44BE0 `move.l D1,D0; beq.s;
+  move.l D0,D2; subq.l #1,D2`, MMAP_$TRIM_WSL 0xE0C7AE `tst.l (48,A0);
+  beq.w; move.l (48,A0),D5; subq.l #1,D5`, /lib/gprlib
+  gpr_gao_write_pixels 0x64994 `ext.l D0; beq.w; move.l D0,D5; subq.l
+  #1,D5`);
 - arrays indexed by the index are reached with the index register each
   pass, not through a stepped pointer (NETBUF_$INIT `move.l D2,(A0)+`);
 - byte indices: no site looked at; a run-time count is widened with
@@ -12875,6 +12927,11 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   constant-first word `and`s with a constant `moveq` cannot load all
   have one of 16#0080..16#7FFF; Reported by ../source: /lib/swtlib
   swtu_$print 0xE230; bead domain-pascal-duw5).
+  So is one written as 16#FF80..16#FFFF, though `moveq` could load its
+  word (Reported by ../source: `op & 16#FF9F` in /lib/gprlib
+  gdm_dn580_blt 0x32C86, 0x33138, 0x3360C, 0x33C94 `andi.w #-97`; gap 98,
+  bead domain-pascal-l3c2); written `~16#40` the constant is negative and
+  goes first (`moveq #-65`, 0xE5F592).
   And: a longword in memory with a constant of 16 bits `moveq` cannot
   load is loaded, then `andi.l` (Verified by an ad-hoc scan of the SAU2
   image, /lib and /com, script not kept: 41 such sites, 0xE10B9E with
@@ -12933,6 +12990,16 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   invert_bw_vdcs 0x68DB8, ten longwords, gpr_$$invert 0x110C4 `not.w
   (54,A0)`, 0x110A4 `not.b (A1)`; gprlib gap 147, bead
   domain-pascal-p5li).
+- **A word doubled or halved in memory (Verified; implemented, gprlib gap
+  165, bead domain-pascal-1qhh):** `x := x * 2`, `lshft(x, 1)` and an
+  unsigned `x div 2` of a word: `lsl.w x`, `lsr.w x` in place.  PMAP_
+  0xE1401E `lsr.w (1940,A5)`; Reported by ../source: /lib/gprlib alloc
+  0x16AFE and 0x17166 `lsl.w (4,A1)`, four of a local at `(-142,A6)`
+  (0x49E8).  No load, shift and store of one word is in SAU2, /lib or
+  /com; a longword, which the 68000 cannot shift in memory, is loaded and
+  stored (/lib/gprlib 0x17D7C, /com/db 0x40252, 17 sites).  `dpc` keeps
+  the register form for an array element and a volatile object (not seen).
+  Exec test `shift_in_place`.
 - **`abs(x)` (ref "Abs", p. 4-12; survey Verified, 17 sites in 6
   routines; implemented, bead domain-pascal-g6xa; `dpc-sema`
   `abs_result`, `dpc-ir` `abs_value`, `dpc-m68k` `Selector::abs`).**
@@ -13092,6 +13159,20 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   D1; dpc copies always.  Row 1264 reuses `width div 2` from the `if`
   before it (D3, 0x382B6), as gap 75 does.  dpc: `UnOp::Sqr`,
   `Selector::sqr`.
+- **Two `integer`s multiplied for an unsigned longword (Reported by
+  ../source; implemented, gprlib gap 114, bead domain-pascal-a7ec):**
+  `muls.w`, whose 32 bits are the same, not M$ARITH: /lib/gprlib
+  gpr_gao_read_pixels 0x647F8 `move.w (-36,A6),D0; muls.w (-34,A6),D0;
+  subq.l #1,D0`, the bound `x_size * y_size - 1` of a `linteger` `for`.
+- **A pointer stepped right after an access of the step's size (Reported
+  by ../source; implemented, gprlib gap 118, bead domain-pascal-4f1m):**
+  the access is `(An)+`, though the step is a statement of its own:
+  /lib/gprlib gao_data_move 0x643DC `move.l (A0)+,(A1)+` for `d^ := s^` and
+  two steps of 4 (its line table has the three rows).  Nearer the image in
+  eight routines of /lib (/lib/ftnlib pas_$ctov, /lib/pmlib string_eq,
+  /lib/streams dfile3_$find_nl).  dpc: a `move` or `clr`
+  (`Selector::step_merged`), the pointer in a register; not across a
+  branch (/lib/swtlib wild_$strcmp 0x12EA6 `addq.l #1,A0`).
 - **`odd(x)` (ref "Odd", p. 4-128; register form Verified at two sites;
   memory form read off 9 sites, Uncertain; implemented, beads
   domain-pascal-5aw.19, domain-pascal-3xwx).**  `btst #0` on the integer
@@ -13390,7 +13471,13 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     move.w D0,D1`; 0xE07A3A, 0xE07DD2, 0xE5AA4C); the 16 `M$OIS$WLW`
     results are all used as words; one used as a longword is **best
     effort** (bead domain-pascal-sq4a): copied and sign-extended, `move.w
-    D0,Dn; ext.l Dn`, as the unsigned one is zero-extended;
+    D0,Dn; ext.l Dn`, as the unsigned one is zero-extended.  Compared
+    with a constant it stays a word, and the operands of an `and`/`or`
+    that all compare one remainder share it, copied from D0 and tested in
+    written order (Reported by ../source: /lib/gprlib gdm_debug
+    gdm_$$debug_p_load_lut 0x45C48 `move.w D0,D1; cmpi.w #1,D1; beq.s;
+    cmpi.w #2,D1; bne.s`; gap 174, bead domain-pascal-6urx; driver test
+    `shared_remainder`);
   - a non-M$ARITH word result kept in a register is widened the same
     way: of 71 `jsr ML_$SPIN_LOCK` sites, 68 store `move.w D0,(d,A6)`
     and the 3 that keep the token in a register zero-extend it, `clr.l
@@ -13965,13 +14052,15 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | The first load of a sequence is folded into the entry: a variable `fpp_$eslv`, a temporary `fpp_$esla` | /com/lst 0x92CA, 0x938E; /com/lvolfs 0x88E4; /com/lst 0x91F6 |
 | An integer is pushed by value as a longword and converted: `sfltu32_v` when unsigned (`linteger`, a sum or product of such, `dpc-ir` `unsigned_operand`), else `sflt32_v` | /com/lst 0x8944 (`nfiles * nfiles`), 0x93D6 (`max_lev + 1`); /com/db 0x24512; /com/lvolfs 0x8210 and /com/prf 0xCAEA (integer32) |
 | An integer computed with a call (an M$ARITH product) as the first operand is computed before the pushes and pushed last from D0 | /com/lst 0x892A..0x893C |
+| So is a sum or difference (an extended or longword one), complete before the result's address: nothing is scheduled into it | /lib/gprlib spline gpr_$$dtau 0x765AA `sub.l D0,D1; pea (-12,A6); move.l D1,-(SP)` (`x[1] - x0`), 0x77158, 0x771D8 (gap 170, bead domain-pascal-vu9q) |
 | A value pushed right after the same one: `move.l (SP),-(SP)` | /com/lst 0x91F0 (`cur[1] * cur[1]`), 0x921E, 0x924C, 0x927A, 0x92A8 |
 | `l op r`: a variable or constant `r` is `op`'s operand after `l` is loaded | /com/lst 0x92E0 (`cur[3] / cur[1]`), 0x9394 (`tot[k] + cur[k]`) |
 | A computed `r` with a variable `l`: `r` loaded, `l` by the reversed word (`srsub`, `srdiv`; `sadd`, `smul` themselves) | /com/lst 0x8946 (`sq + n * n`: `sfltu32_v; sadd_v`), 0x9200 `srsub_v`; /com/db 0x24530 `srdiv_v` |
-| Two computed operands of `-` or `/`: `r` into a temporary (`sstore_a`), then `l`, then `op_a` of it | /com/lst 0x89A4..0x89AA (`fstore / nfiles`); /lib/gprlib gsr_text 0x3E1A6, 0x3E32C |
-| Two computed operands of `+` or `*`: `l` into the temporary, then `r`, then `op_a` of it | /lib/gprlib gsr_text 0x3E164, 0x3E77E |
-| The same with `r` an integer converted and none converted in `l`: `r` first | /lib/gprlib gsr_text 0x3EE8C, 0x3F060 (`scale * dx + m.tx`) |
+| Two computed operands: `r` into a temporary (`sstore_a`), then `l`, then `op_a` of it | /com/lst 0x89A4..0x89AA (`fstore / nfiles`); /lib/gprlib gsr_text 0x3E1A6, 0x3E32C; of `+` and `*` too: spline gpr_$$dtau 0x7665C (`dy * dy + dx * dx`), 0x7424A (`w2 * b[k] + (dx + dx_prev)`), gsr_text 0x3EE8C, 0x3F060 (`scale * dx + m.tx`); gap 176, bead domain-pascal-admk |
+| The same of `+` or `*` with an integer converted in `l`: `l` first | /lib/gprlib gsr_text 0x3E164, 0x3E77E, 0x3F874 |
 | A single used again (an integer converted, an operation's result, as a whole): `sstore_a` into a temporary where it is computed, the `_a` words after ("Values kept", below) | /lib/gprlib gsr_text 0x3E77E, 0x3E164 |
+| An expression of integers and constants alone, wanted as a single, is computed as one, the constants rounded (a double otherwise, best effort) | /lib/gprlib gdm_debug 0x46AB6 `sflt16_v; smul_i 0x3F317218; sexp` (`scale := exp(shift * ln_2)`, gap 172, bead domain-pascal-ewu0); gsr_text 0x3E6C6, 0x3E70C, 0x3F030, 0x3F464 `sfltu32_v; srdiv_i 1.0` |
+| A real expression to a `univ` parameter of another type: its value in a temporary, as to a real one | /lib/gprlib gdm_debug 0x46AF4 (gap 171, bead domain-pascal-jt4w) |
 | An integer quotient `i / j` is a single (`dpc-sema`) | /com/lst 0x899E; /com/db 0x2452C |
 | A function's result is stored into a temporary before the sequence (`move.l D0,(d,A6)`), in the order the operands are evaluated (the right operand's first when both are computed), and loaded from it | /com/lvolfs 0x88C0..0x88E4 (`float(free_sum) * 100.0 / float(total_sum)`: total_sum's call first, -8, then free_sum's, -12) |
 | An assignment computes into a temporary (`sstore_a_ret`) and copies it with `move.l`; a constant is stored as its bits (`clr.l` for 0.0) | /com/lst 0x894A, 0x89AE, 0x9162, 0x8916; /com/lvolfs 0x88F4; /com/db 0x24516; /com/prf 0xCAEE |
@@ -13980,7 +14069,7 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | A relation against 0.0: `stest`, the condition codes branched on with no `tst` | /com/lst 0x92CA `eslv; stest; ble` (`cur[1] > 0.0`); of a double too, SA and DA being the same registers: /lib/gprlib find_center 0x5405A `dload_a; stest; bne`, and its `abs`, `sabs`, 0x541FE (gap 122, bead domain-pascal-uz5e); FORTRAN's /com/dcalc 0x8604..0x860E `dcmp_a; bne` |
 | `round(x)`: `sanint; sfix32`, D0 used | /com/prf 0xAAC0 |
 | `sqrt`: `ssqrt` | /com/lst 0x9204 |
-| A routine that calls the interpreter saves D2-D5 at entry with its other registers (the interpreter writes D0-D5, A0, A1) and holds nothing in D2-D5 across a call; no save around the calls | /com/lvolfs `float` 0x81FC `movem.l D2-D6` (D2-D5 used by nothing else); /com/prf 0xBD9A `movem.l D2-D5/A5` and eight more; /lib/syslib cvfp_$e61 (../source evidence/lib/syslib/lib_$cvfp_io_subs.codegen.md); no value in D2-D5 across any call in lst, vol_$validate_vtoc or prf, the values live across them in D6, D7, A2-A4; the same with the call through a cell (`--pic`; /lib/gprlib, gap 151, bead domain-pascal-9xuw).  More values than that live across a call: `dpc` gives them frame slots (best effort, `spill.rs`), reloaded with `movem.l (d,A6),Dn` where the condition codes are live |
+| A routine that calls the interpreter saves D2-D5 at entry with its other registers (the interpreter writes D0-D5, A0, A1) and holds nothing in D2-D5 across a call; no save around the calls | /com/lvolfs `float` 0x81FC `movem.l D2-D6` (D2-D5 used by nothing else); /com/prf 0xBD9A `movem.l D2-D5/A5` and eight more; /lib/syslib cvfp_$e61 (../source evidence/lib/syslib/lib_$cvfp_io_subs.codegen.md); no value in D2-D5 across any call in lst, vol_$validate_vtoc or prf, the values live across them in D6, D7, A2-A4; the same with the call through a cell (`--pic`; /lib/gprlib, gap 151, bead domain-pascal-9xuw).  More values than that live across a call: the locals among them are worked on in their frame places (12.4, "Spilling"); `dpc` gives another value a frame slot (best effort, `spill.rs`), reloaded with `movem.l (d,A6),Dn` where the condition codes are live |
 
 Not reproduced: the image moves loop-invariant conversions out of loops
 (/com/lst 0x9132 `tree_count` converted once into -8 before the level
@@ -17682,19 +17771,38 @@ into D0 for a function result is not subject to R2 (PROC1_$GET_LOCKS
 
 #### Spilling (best effort, not byte-identical; bead domain-pascal-qea9)
 
-The original has no conventional spills: where `dpc` runs out of
-registers, which values the original reloads from memory instead of
-holding is bead domain-pascal-ei42's question, not settled.  Until it is,
-a body that does not colour even without its constraints of form and
+The original has no conventional spills: where the registers run out, a
+variable stays in its own place in the frame and is worked on there
+(Reported by ../source: /lib/gprlib spline gpr_$spline_cubic_x 0x77B2A
+`move.w (-794,A6),D6; subq.w #1,(-794,A6); bpl.s; move.w #39,(-794,A6)`
+for `k := idx; idx := idx - 1; if idx < 0 then idx := 39`, `k` in D6;
+gdm_dn3000_4 load_lut 0x23282 and 0x232BA, `first` and the outer loop's
+index, its count in D3; gap 167, bead domain-pascal-7glq).  Which
+variables is bead domain-pascal-ei42's question, not settled.  `dpc`
+(**best effort**), where the body does not colour:
+
+- a data local or a `for` index gives its register up, the body is
+  selected again with it in its frame place (the loop as with an index
+  of another scope, 7.4 "An index kept in memory"), and so on until it
+  colours: of those live where a value found no register (across a call
+  that writes D2-D5, where there is one), the one live longest per
+  reference, a reference counted ten times for each loop around it
+  (`spill::crowded_local`).  Measured with the instruction sequences of
+  /lib and /com: 72 routines nearer the image and 23 further for the
+  locals, 14 and 8 for the indices; with references not weighted, or the
+  fewest references, as many but less near;
+- a parameter in its register is loaded from its slot again, by value or
+  by address, where nothing writes the slot (37 nearer, 2 further).
+
+Until it is settled, a body that does not colour even without its constraints of form and
 without its holds through calls is coloured with values spilled
 (`crates/dpc-m68k/src/spill.rs`; `dpc --strict` still refuses it, "more
 values live at once than there are registers"):
 
 - the value spilled is the one that found no register or one of its
   class live where it is, the one live longest per instruction naming it;
-- an address loaded once from a by-address parameter's slot is loaded
-  from that slot again before each use (no store; the slot is never
-  written);
+- a value loaded once from a parameter's slot is loaded from that slot
+  again before each use (no store; the slot is never written);
 - another address value is parked in a data value, `move.l An,Dn` after
   each write and `movea.l Dn,An` before each read, where data registers
   look free over its range (the image keeps address values in data

@@ -141,6 +141,8 @@ const TWO_CALLS: &str = "two function calls in one statement are";
 /// The internal refusal that asks [`select_body_in_unit`] to select the
 /// body again with one more free pointer local in its frame slot
 /// ([`DROPPED_PTRS`]).
+const DROP_DATA: &str = "internal: a data local given back to its frame slot";
+/// As [`DROP_DATA`], a free pointer local ([`DROPPED_PTRS`]).
 const DROP_PTR: &str = "internal: a free pointer local given back to its frame slot";
 
 /// The entry of the floating point interpreter a call with `words` uses:
@@ -184,6 +186,10 @@ thread_local! {
     /// being selected that stay in their frame slots because the body did
     /// not colour with them held.
     static DROPPED_PTRS: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The data locals held in a register ([`register_locals`]) of the
+    /// routine being selected that stay in their frame slots, as
+    /// [`DROPPED_PTRS`].
+    static DROPPED_DATA: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Dropping every free pointer local did not let the body colour:
     /// none is dropped ([`DROPPED_PTRS`]).
     static NO_DROP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -282,7 +288,13 @@ fn and_of_simple(c: &IrCond) -> bool {
 /// domain-pascal-lw3w; the source could have `and then` there).
 fn simple_relation(c: &IrCond) -> bool {
     match c {
-        IrCond::Compare { .. } => !cond_has_call(c),
+        // The branch of a rounding `div` by a power of two is no call
+        // (Reported by ../source: /lib/gprlib alloc gpr_$open_bitmap_file
+        // 0x16BBA, the fourth of five terms `bytes_per_line <
+        // (integer32(x_size) * allocated_size + 7) div 8`, `addq.l #7;
+        // bpl; addq.l #7; asr.l #3; cmp.l; blt`, in the order of the
+        // others; gap 164, bead domain-pascal-czav).
+        IrCond::Compare { .. } => !cond_calls(c),
         IrCond::Test(Expr::SetMember { .. } | Expr::SetMemberAt { .. }) => !cond_has_call(c),
         _ => boolean_leaf(c),
     }
@@ -1120,6 +1132,53 @@ pub fn select_body_scheduled(f: &Function, sched: Schedule) -> Result<Body, Diag
     select_body_in_unit(&f, sched, &[], Cpu::M68010)
 }
 
+/// `f` with each `for` index that gave its register up ([`DROPPED_DATA`])
+/// kept in its frame place ([`dpc_ir::ForLoop::home`]), or `None` where
+/// there is none (/lib/gprlib gdm_dn3000_4 load_lut 0x232BA `clr.w
+/// (-90,A6)`, the count in D3; gap 167, bead domain-pascal-7glq).
+fn indices_at_home(f: &Function) -> Option<Function> {
+    fn go(body: &mut [Stmt], dropped: &[i32], any: &mut bool) {
+        for st in body {
+            match &mut st.kind {
+                StmtKind::For(l) => {
+                    if l.home.is_none() && dropped.contains(&l.index.offset) {
+                        l.home = Some(Addr::Frame(l.index.offset));
+                        l.index.offset = 0;
+                        *any = true;
+                    }
+                    go(&mut l.body, dropped, any);
+                }
+                StmtKind::If { then_, else_, .. } => {
+                    go(then_, dropped, any);
+                    go(else_, dropped, any);
+                }
+                StmtKind::Case {
+                    arms, otherwise, ..
+                } => {
+                    for arm in arms {
+                        go(&mut arm.body, dropped, any);
+                    }
+                    if let Some(b) = otherwise {
+                        go(b, dropped, any);
+                    }
+                }
+                StmtKind::While { body, .. } | StmtKind::Repeat { body, .. } => {
+                    go(body, dropped, any)
+                }
+                _ => {}
+            }
+        }
+    }
+    let dropped = DROPPED_DATA.with(|d| d.borrow().clone());
+    if dropped.is_empty() {
+        return None;
+    }
+    let mut g = f.clone();
+    let mut any = false;
+    go(&mut g.body, &dropped, &mut any);
+    any.then_some(g)
+}
+
 /// [`select_body_scheduled`] for a routine of a unit with overlay sections
 /// `overlays` ([`select_in_unit`]).
 fn select_body_in_unit(
@@ -1134,9 +1193,20 @@ fn select_body_in_unit(
     // statements keep the form they had.
     let mut modes: Vec<(Span, CallMode)> = Vec::new();
     DROPPED_PTRS.with(|d| d.borrow_mut().clear());
+    DROPPED_DATA.with(|d| d.borrow_mut().clear());
     NO_DROP.with(|n| n.set(false));
     loop {
+        let homed = indices_at_home(f);
+        let f = homed.as_ref().unwrap_or(f);
         let err = match select_body_moded(f, sched, overlays, &modes, cpu) {
+            Err(e) if e.message == format!("{DROP_DATA} not supported yet") => {
+                best_effort(
+                    f.span,
+                    "a data local kept in its frame slot where the registers run out (the \
+                     image's choice of which is not found, codegen-patterns 12.4 \"Spilling\") is",
+                )?;
+                continue;
+            }
             Err(e) if e.message == format!("{DROP_PTR} not supported yet") => {
                 if NO_DROP.with(|n| n.get()) {
                     continue;
@@ -1557,6 +1627,7 @@ fn select_body_once(
     s.uplevel = f.uplevel_refs.clone();
     s.escaped = escaped_frame_objects(f);
     s.address_slots = f.address_params.clone();
+    s.section_cells = f.section_cells.clone();
     s.assigned_params = assigned_params(f);
     s.partial_params = partly_read_params(f);
     s.unread_assigned = s
@@ -2403,12 +2474,39 @@ fn select_body_once(
                     if f.body_statics.iter().any(|b| b.local.is_some()) {
                         return Err(unsupported(f.span, STATICS_PRESSURE));
                     }
+                    // A data local that gives its register up is worked on
+                    // in its own frame place, and the body is selected again
+                    // ([`crate::spill::crowded_local`]).
+                    let data = register_locals(f);
+                    let mut at: Vec<(i32, Reg)> =
+                        s.webs.iter().map(|&(o, d)| (o, Reg::D(d))).collect();
+                    at.extend(s.pinned.iter().copied());
+                    at.retain(|(o, _)| data.iter().any(|(l, _)| l == o));
+                    // A `for` index: the loop keeps it in memory there
+                    // ([`indices_at_home`]).
+                    at.extend(
+                        s.index_regs
+                            .iter()
+                            .filter(|(o, _)| !f.body_statics.iter().any(|b| b.local == Some(*o)))
+                            .map(|&(o, d)| (o, Reg::D(d))),
+                    );
+                    let regs: Vec<Reg> = at.iter().map(|&(_, r)| r).collect();
+                    let crowded =
+                        crate::spill::crowded_local(&pre, exit, &s.colour_coalesce, &regs);
+                    if let Some(&(o, _)) = at.iter().find(|&&(_, r)| Some(r) == crowded) {
+                        DROPPED_DATA.with(|d| d.borrow_mut().push(o));
+                        return Err(unsupported(f.span, DROP_DATA));
+                    }
+                    // A parameter's home is its slot: its address, or its
+                    // value where nothing writes it.
+                    let mut homes = s.address_slots.clone();
+                    homes.extend(unwritten_params(f));
                     let Ok(sp) = crate::spill::allocate_spilling(
                         &pre,
                         exit,
                         &s.colour_coalesce,
                         crate::M68k::link_size(f.frame_size),
-                        &s.address_slots,
+                        &homes,
                     ) else {
                         return Err(refusal);
                     };
@@ -5351,8 +5449,10 @@ fn long_argument_list(span: Span) -> Diagnostic {
 /// computed in at the assignment, as before; every other local is a web.
 fn register_locals(f: &Function) -> Vec<(i32, bool)> {
     let uses = crate::locals::body_uses(f);
+    let dropped = DROPPED_DATA.with(|d| d.borrow().clone());
     uses.locals
         .iter()
+        .filter(|l| !dropped.contains(&l.offset))
         .filter(|l| {
             // A program's own variable ([`statics`]): the same rule, its
             // address passed to a call counting as an argument pushed (so
@@ -6229,6 +6329,13 @@ pub fn copy_repeated_pushes(out: &mut [Insn]) {
     }
 }
 
+/// Whether `addr` or a value it is formed from is a volatile object's.
+fn addr_reads_volatile(addr: &Addr) -> bool {
+    let mut hit = false;
+    walk_addr(addr, &mut |n| hit |= matches!(n, Node::Addr(Addr::Volatile { .. })));
+    hit
+}
+
 /// The call of `e` when `e` is the value of a function whose result is in
 /// A0 (codegen-patterns 3, "Callers of pointer functions").
 fn a0_call(e: &Expr) -> Option<&Call> {
@@ -6524,6 +6631,35 @@ fn partly_read_params(f: &Function) -> Vec<i32> {
         }
     });
     out
+}
+
+/// The by-value parameters (frame offsets) whose slots hold the argument
+/// for the whole of `f`'s body: read only as a whole, never assigned,
+/// passed to be written, or reached by a nested routine.
+fn unwritten_params(f: &Function) -> Vec<i32> {
+    let mut out = partly_read_params(f);
+    out.extend(assigned_params(f));
+    let mut written = escaped_frame_objects(f);
+    written.extend(f.uplevel_refs.iter().map(|&(o, _)| o));
+    dpc_ir::visit_stmts(&f.body, &mut |st| match &st.kind {
+        StmtKind::StoreSetMember { set, .. }
+        | StmtKind::StoreSetRange { set, .. }
+        | StmtKind::StoreSetConst { set, .. } => {
+            if let Addr::Frame(o) = set.unwrap_volatile().0 {
+                written.push(*o);
+            }
+        }
+        StmtKind::For(l) => written.push(l.index.offset),
+        _ => {}
+    });
+    f.value_params
+        .iter()
+        .filter(|p| {
+            let end = p.offset + p.ty.bytes() as i32;
+            !out.contains(&p.offset) && !written.iter().any(|&o| p.offset <= o && o < end)
+        })
+        .map(|p| p.offset)
+        .collect()
 }
 
 /// The by-value parameters (frame offsets) that `f`'s body assigns as a
@@ -8621,6 +8757,47 @@ fn label_tails(body: &[Stmt], count: usize) -> Vec<bool> {
     }
 }
 
+/// The word value every operand of the `and` or `or` `c` compares with a
+/// constant other than 0, when M$ARITH computes it
+/// ([`Selector::branch_on_shared`]): the same remainder in each, its
+/// operands free of function calls.
+fn shared_call_operand(c: &IrCond) -> Option<&Expr> {
+    let is_or = match c {
+        IrCond::Or(..) => true,
+        IrCond::And(..) => false,
+        _ => return None,
+    };
+    let mut ops = Vec::new();
+    same_kind_ops(c, is_or, &mut ops);
+    let mut shared: Option<&Expr> = None;
+    for o in ops {
+        let IrCond::Compare { lhs, rhs, .. } = o else {
+            return None;
+        };
+        let word_constant = matches!(rhs, Expr::Const { value, ty }
+            if *value != 0 && ty.width == Width::Word);
+        if !word_constant || shared.is_some_and(|x| x != lhs) {
+            return None;
+        }
+        shared = Some(lhs);
+    }
+    let x = shared?;
+    let mut inner = x;
+    while let Expr::Convert { value, .. } = inner {
+        inner = value;
+    }
+    let Expr::Binary {
+        op: BinOp::Mod,
+        lhs,
+        rhs,
+        ..
+    } = inner
+    else {
+        return None;
+    };
+    (expr_has_call(x) && !expr_has_call(lhs) && !expr_has_call(rhs)).then_some(x)
+}
+
 /// Whether evaluating `e` calls a function, an M$ARITH entry included, or
 /// branches conditionally (a signed `div` by a power of two,
 /// [`Selector::div_pow2`]).
@@ -8732,7 +8909,10 @@ fn arith_calls(op: BinOp, lhs: &Expr, rhs: &Expr, ty: Scalar, narrowed: bool) ->
                 let x = if konst(rhs).is_some() { lhs } else { rhs };
                 !(by_shifts(c) || (word(x) && word(&Expr::Const { value: c, ty })))
             }
-            (None, None) => !(word(lhs) && word(rhs)),
+            (None, None) => {
+                let signed = |e| Selector::word_part(e, Sign::Signed).is_some();
+                !(word(lhs) && word(rhs) || signed(lhs) && signed(rhs))
+            }
         },
         BinOp::Div => {
             let pow2 = konst(rhs).is_some_and(|c| c > 1 && c & (c - 1) == 0);
@@ -9506,6 +9686,12 @@ pub struct Selector {
     /// offset and the (virtual) data register, while the register holds
     /// the variable (its loop, and after it when read there).
     for_regs: Vec<(i32, RegNo)>,
+    /// The `for` loops being selected whose body computes the index's next
+    /// value ([`NextValue`]), innermost last.
+    next_values: Vec<NextValue>,
+    /// The register of every `for` index the body holds in one, kept
+    /// after its loop (for [`crate::spill::crowded_local`]).
+    index_regs: Vec<(i32, RegNo)>,
     /// The size of each byte or longword `for` index ([`Self::for_wide`]),
     /// by frame offset; a `for` index not listed is a word.
     for_sizes: Vec<(i32, Size)>,
@@ -9751,6 +9937,8 @@ pub struct Selector {
     /// The slots of the routine's parameters passed by address
     /// ([`dpc_ir::Function::address_params`]).
     address_slots: Vec<i32>,
+    /// [`Function::section_cells`].
+    section_cells: Vec<i32>,
     /// The operands of the references to volatile objects selected so far
     /// ([`Addr::Volatile`]), over virtual registers, with their access.
     volatile_eas: Vec<(Ea, Access)>,
@@ -9899,7 +10087,28 @@ enum CseKey {
     Scaled(Expr, i64),
 }
 
-/// A computation that may be reused (codegen-patterns 12.4 R7).
+/// The next value of a `for` index, `i + 1` (`i - 1` of a `downto`), that
+/// the body computes on every pass before anything else may end it: kept,
+/// and moved into the index at the loop's end in place of the step
+/// (NETBUF_$INIT 0xE2F64C `move.l D1,D2; addq.l #1,D2; move.l D2,(A0)+;
+/// move.l D2,D1; dbf D0`; Reported by ../source: /lib/gprlib spline
+/// gpr_$spline_cubic_x 0x77B10 `move.w (-784,A6),D0; subq.w #1,D0; move.w
+/// D0,(-830,A6); move.w D0,-(SP)` and `move.w (-830,A6)` into the index
+/// before the `dbf`; gap 169, bead domain-pascal-rxq4).
+#[derive(Clone, Debug)]
+struct NextValue {
+    /// The index's place, as the body's expressions read it.
+    index: Addr,
+    down: bool,
+    /// The index in `out` where the body starts.
+    start: usize,
+    /// The register holding the value and the index in `out` after its
+    /// computation, once the body has computed it.
+    def: Option<(RegNo, usize)>,
+}
+
+/// A computation that a later one of the same value may reuse
+/// ([`Selector::cse_value`]).
 #[derive(Clone, Debug)]
 struct Cse {
     key: CseKey,
@@ -9911,6 +10120,65 @@ struct Cse {
     reg: RegNo,
     /// The index in `out` after the computation.
     at: usize,
+}
+
+/// Whether `body` has a `next` or a `goto`, after which the rest of a
+/// loop's pass may not run ([`NextValue::computed_each_pass`]).
+fn leaves_pass(body: &[Stmt]) -> bool {
+    body.iter().any(|st| match &st.kind {
+        StmtKind::Next | StmtKind::Goto(_) | StmtKind::Label(_) => true,
+        StmtKind::If { then_, else_, .. } => leaves_pass(then_) || leaves_pass(else_),
+        StmtKind::Repeat { body, .. } | StmtKind::While { body, .. } => leaves_pass(body),
+        StmtKind::For(l) => leaves_pass(&l.body),
+        StmtKind::Case {
+            arms, otherwise, ..
+        } => {
+            arms.iter().any(|a| leaves_pass(&a.body))
+                || otherwise.as_ref().is_some_and(|o| leaves_pass(o))
+        }
+        _ => false,
+    })
+}
+
+impl NextValue {
+    /// Whether `e` is the value.
+    fn is(&self, e: &Expr) -> bool {
+        let Expr::Binary { op, lhs, rhs, ty } = e else {
+            return false;
+        };
+        let step = match (op, &**rhs) {
+            (BinOp::Add, Expr::Const { value, .. }) => *value,
+            (BinOp::Sub, Expr::Const { value, .. }) => -*value,
+            _ => return false,
+        };
+        step == if self.down { -1 } else { 1 }
+            && matches!(&**lhs, Expr::Load { addr, ty: t } if *addr == self.index && t == ty)
+    }
+
+    /// Whether a statement of `body` itself computes the value (not in a
+    /// part that may not run) before one that may go to the next pass.
+    fn computed_each_pass(&self, body: &[Stmt]) -> bool {
+        for st in body {
+            let mut hit = false;
+            let mut v = |n: Node| hit |= matches!(n, Node::Expr(e) if self.is(e));
+            match &st.kind {
+                StmtKind::Store { addr, value } => {
+                    walk_addr(addr, &mut v);
+                    walk_expr(value, &mut v);
+                }
+                StmtKind::Call(c) => walk_call(c, &mut v),
+                StmtKind::If { cond, .. } => walk_cond(cond, &mut v),
+                _ => {}
+            }
+            if hit {
+                return true;
+            }
+            if leaves_pass(std::slice::from_ref(st)) {
+                return false;
+            }
+        }
+        false
+    }
 }
 
 /// An element of the unit's array whose address an `if`'s test forms
@@ -10005,6 +10273,8 @@ impl Selector {
             call_compare_scc: false,
             pic: false,
             for_regs: Vec::new(),
+            next_values: Vec::new(),
+            index_regs: Vec::new(),
             for_sizes: Vec::new(),
             held_after: Vec::new(),
             param_webs: Vec::new(),
@@ -10079,6 +10349,7 @@ impl Selector {
             stored: Vec::new(),
             escaped: Vec::new(),
             address_slots: Vec::new(),
+            section_cells: Vec::new(),
             volatile_eas: Vec::new(),
             a0_bases: Vec::new(),
             cse_plan: CsePlan::Probe,
@@ -12033,6 +12304,7 @@ impl Selector {
                 });
                 self.pinned.push((off, Reg::D(d)));
                 self.for_regs.push((off, d));
+                self.index_regs.push((off, d));
                 Some(d)
             }
             (None, None) if uses_index => Some(self.for_index_init(span, off, init, &mut setup)?),
@@ -12050,6 +12322,7 @@ impl Selector {
         self.place(head);
         let body_start = self.out.len();
         self.loops.push((Some(step), Some(exit)));
+        let begun = index.is_some() && self.begin_next_value(Addr::Frame(off), l.down, &body);
         self.seq(
             f,
             &body,
@@ -12076,6 +12349,7 @@ impl Selector {
         (self.span, self.multi) = (span, multi);
         (self.call_no_pop, self.called) = (false, false);
         self.place(step);
+        let next = self.end_next_value(begun);
         if let (true, Some(d)) = (after, index) {
             // Coloured before the count (PROC2_$PGROUP_SET 0xE41EF2 `moveq
             // #69,D1; ...; moveq #1,D0`, CAL_$DECODE_TIME 0xE6882E `moveq
@@ -12089,7 +12363,13 @@ impl Selector {
                 value: 1,
                 dst: Ea::Reg(Reg::D(d)),
             };
-            self.out.push(if l.down {
+            self.out.push(if let Some(n) = next {
+                Insn::Move {
+                    size: Size::W,
+                    src: Ea::Reg(Reg::D(n)),
+                    dst: Ea::Reg(Reg::D(d)),
+                }
+            } else if l.down {
                 Insn::Subq {
                     size: Size::W,
                     value: 1,
@@ -12144,6 +12424,51 @@ impl Selector {
         Ok(())
     }
 
+    /// Whether every path from `start` to here passes `at`: no branch from
+    /// before `at` goes to a label after it.
+    fn reaches(&self, start: usize, at: usize) -> bool {
+        if start > at || at > self.out.len() {
+            return false;
+        }
+        let after: Vec<u32> = self.out[at..]
+            .iter()
+            .filter_map(|i| match i {
+                Insn::Label(l) => Some(*l),
+                _ => None,
+            })
+            .collect();
+        !self.out[start..at].iter().any(|i| match i {
+            Insn::Branch { label, .. } | Insn::Dbf { label, .. } => after.contains(label),
+            Insn::TableJump { targets, .. } => targets.iter().any(|l| after.contains(l)),
+            Insn::TableEntry { target, .. } => after.contains(target),
+            _ => false,
+        })
+    }
+
+    /// Start the body of a `for` loop whose index is read at `index`: its
+    /// next value is kept if the body computes it ([`NextValue`]).
+    fn begin_next_value(&mut self, index: Addr, down: bool, body: &[Stmt]) -> bool {
+        let n = NextValue {
+            index,
+            down,
+            start: self.out.len(),
+            def: None,
+        };
+        let wanted = n.computed_each_pass(body);
+        if wanted {
+            self.next_values.push(n);
+        }
+        wanted
+    }
+
+    /// The register holding the next value at the end of the body started
+    /// by [`Self::begin_next_value`], which returned `begun`.
+    fn end_next_value(&mut self, begun: bool) -> Option<RegNo> {
+        let n = if begun { self.next_values.pop() } else { None }?;
+        let (r, at) = n.def?;
+        self.reaches(n.start, at).then_some(r)
+    }
+
     /// [`Self::for_`]'s index register, set to `init` (`clr.w`, `moveq`)
     /// and held for the variable at `off`; `setup` gets the instruction's
     /// index in `out`.
@@ -12183,6 +12508,7 @@ impl Selector {
         });
         self.pinned.push((off, Reg::D(d)));
         self.for_regs.push((off, d));
+        self.index_regs.push((off, d));
         Ok(d)
     }
 
@@ -12316,7 +12642,19 @@ impl Selector {
             && !l.index.ty.is_signed()
             && !l.down
             && konst(&l.from) == Some(0);
-        if (konst(&l.from).is_none() || konst(&l.to).is_none()) && !unguarded {
+        // The type the guard and the count are computed in ([`for_domain`]).
+        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program || self.pic);
+        // A `linteger` count from 1: the bound against 0, `beq`, then the
+        // count in a register of its own, `move.l; subq.l #1` (MST_$WIRE_AREA
+        // 0xE44BDA..0xE44BE0, MMAP_$TRIM_WSL 0xE0C7AE `tst.l (48,A0); beq.w;
+        // move.l (48,A0),D5; subq.l #1,D5`; Reported by ../source: /lib/gprlib
+        // gpr_gao_write_pixels 0x64994, gap 113, bead domain-pascal-raov).
+        let from_one = !l.down
+            && dom.width == Width::Long
+            && !dom.is_signed()
+            && konst(&l.from) == Some(1)
+            && konst(&l.to).is_none();
+        if (konst(&l.from).is_none() || konst(&l.to).is_none()) && !unguarded && !from_one {
             best_effort(
                 span,
                 "the guard of a `for` loop over a byte or longword index, or one kept in \
@@ -12341,8 +12679,6 @@ impl Selector {
         }
         // A run-time `from` is kept in a register for the index or its home.
         let keep = uses_index || home.is_some();
-        // The type the guard and the count are computed in ([`for_domain`]).
-        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program || self.pic);
         let (dw, dz, dsigned) = (dom.width, size_of(dom.width), dom.is_signed());
         let exit = self.new_label();
         // `to - from` (or `from - to`) in `c`, less the constant `k` when
@@ -12430,6 +12766,7 @@ impl Selector {
                         self.const_into(a, w, d);
                         self.pinned.push((off, Reg::D(d)));
                         self.for_regs.push((off, d));
+                        self.index_regs.push((off, d));
                         self.held_after.push(off);
                     }
                     return Ok(());
@@ -12478,7 +12815,37 @@ impl Selector {
                     }
                 };
                 let vt = self.eval(&to_d)?;
-                let c = if !l.down {
+                let c = if from_one {
+                    let d = match vt {
+                        Val::Mem(ea) => {
+                            self.tst(Size::L, ea.clone(), Cond::Eq)?;
+                            ea
+                        }
+                        Val::Reg(Reg::D(d)) | Val::Tmp(d) => {
+                            let r = Ea::Reg(Reg::D(d));
+                            if self.sets_flags(d, Width::Long) {
+                                self.note_kept_flags();
+                            } else {
+                                self.tst(Size::L, r.clone(), Cond::Eq)?;
+                            }
+                            r
+                        }
+                        v => Ea::Reg(Reg::D(self.in_tmp(v, dw)?)),
+                    };
+                    self.jump(Cond::Eq, exit);
+                    let c = self.alloc_d()?;
+                    self.out.push(Insn::Move {
+                        size: Size::L,
+                        src: d,
+                        dst: Ea::Reg(Reg::D(c)),
+                    });
+                    self.out.push(Insn::Subq {
+                        size: Size::L,
+                        value: 1,
+                        dst: Ea::Reg(Reg::D(c)),
+                    });
+                    c
+                } else if !l.down {
                     let c = self.in_tmp(vt, dw)?;
                     match &vf {
                         Some(v) => {
@@ -12553,6 +12920,7 @@ impl Selector {
             };
             self.pinned.push((off, Reg::D(d)));
             self.for_regs.push((off, d));
+            self.index_regs.push((off, d));
             index = Some(d);
         }
         if let Some(h) = &home {
@@ -12583,6 +12951,11 @@ impl Selector {
         self.out.push(Insn::Align4);
         self.place(head);
         self.loops.push((Some(step), Some(exit)));
+        let begun = match (&home, index) {
+            (Some(h), _) => self.begin_next_value(h.clone(), l.down, &l.body),
+            (None, Some(_)) => self.begin_next_value(Addr::Frame(off), l.down, &l.body),
+            (None, None) => false,
+        };
         self.seq(
             f,
             &l.body,
@@ -12595,7 +12968,15 @@ impl Selector {
         (self.span, self.multi) = (span, multi);
         (self.call_no_pop, self.called) = (false, false);
         self.place(step);
-        if let Some(h) = &home {
+        let next = self.end_next_value(begun);
+        if let (Some(h), Some(n)) = (&home, next) {
+            let dst = self.operand(h)?;
+            self.out.push(Insn::Move {
+                size: z,
+                src: Ea::Reg(Reg::D(n)),
+                dst,
+            });
+        } else if let Some(h) = &home {
             // 0xE7220A `addq.w #1,(-2,A2)`.
             store_home(
                 self,
@@ -12616,7 +12997,13 @@ impl Selector {
         }
         if let Some(d) = index {
             let dst = Ea::Reg(Reg::D(d));
-            self.out.push(if l.down {
+            self.out.push(if let Some(n) = next {
+                Insn::Move {
+                    size: z,
+                    src: Ea::Reg(Reg::D(n)),
+                    dst,
+                }
+            } else if l.down {
                 Insn::Subq {
                     size: z,
                     value: 1,
@@ -13570,6 +13957,56 @@ impl Selector {
         Ok(())
     }
 
+
+    /// The branch on `c`, an `and` or `or` whose operands all compare one
+    /// word value `x` that M$ARITH computes with constants
+    /// ([`shared_call_operand`]): computed once, copied from D0, then
+    /// jumping code in the written order (Reported by ../source:
+    /// /lib/gprlib gdm_debug gdm_$$debug_p_load_lut 0x45C48 `move.w D0,D1;
+    /// cmpi.w #1,D1; beq.s; cmpi.w #2,D1; bne.s`, `(left > 0) and ((n mod 4
+    /// = 1) or (n mod 4 = 2))`; gap 174, bead domain-pascal-6urx).
+    fn branch_on_shared(&mut self, x: &Expr, c: &IrCond, when: bool, l: u32) -> Res<()> {
+        let is_or = matches!(c, IrCond::Or(..));
+        let mut ops = Vec::new();
+        same_kind_ops(c, is_or, &mut ops);
+        let v = self.eval(x)?;
+        let d = self.alloc_d()?;
+        self.out.push(Insn::Move {
+            size: Size::W,
+            src: Self::ea_val(&v),
+            dst: Ea::Reg(Reg::D(d)),
+        });
+        let skip = (when != is_or).then(|| self.new_label());
+        let n = ops.len();
+        for (i, o) in ops.iter().enumerate() {
+            let IrCond::Compare { op, rhs, .. } = o else {
+                unreachable!("shared_call_operand")
+            };
+            let Expr::Const { value, ty } = rhs else {
+                unreachable!("shared_call_operand")
+            };
+            self.out.push(Insn::Cmpi {
+                size: Size::W,
+                imm: imm(*value, Width::Word),
+                dst: Ea::Reg(Reg::D(d)),
+            });
+            let signed = ty.sign == Sign::Signed;
+            let (sense, label) = if i == n - 1 {
+                (when, l)
+            } else if let Some(k) = skip {
+                (is_or, k)
+            } else {
+                (when, l)
+            };
+            let cc = rel_cond(*op, signed);
+            self.jump(if sense { cc } else { cc.negate() }, label);
+        }
+        if let Some(k) = skip {
+            self.place(k);
+        }
+        Ok(())
+    }
+
     /// Branch to `l` when condition `c` is `when`; fall through otherwise.
     ///
     /// Jumping code: `not` swaps `when`; `a and then b` / `a or else b`
@@ -13580,6 +14017,9 @@ impl Selector {
     /// #14,D5; bne.s <head>`: every operand but the last branches out when
     /// it is true, the last one back to the head.
     fn branch(&mut self, c: &IrCond, when: bool, l: u32) -> Res<()> {
+        if let Some(x) = shared_call_operand(c) {
+            return self.branch_on_shared(x, c, when, l);
+        }
         match c {
             // `not (a or b)` on a plain `and`/`or`: the value complemented
             // with `not.b` and the branch on its sign (0xE0AED6..0xE0AEDA
@@ -15279,15 +15719,16 @@ impl Selector {
                              (not catalogued) is",
                         )?;
                     }
-                    if ty == Scalar::POINTER {
-                        // `movea.l p,An; cmpa.l q,An` (20 sites, 0xE01A7E)
-                        // or `move.l p,Dn; cmp.l q,Dn`: an integer32 and a
-                        // pointer look alike in the image.
-                        best_effort(
-                            self.span,
-                            "comparing two pointer variables (`cmpa.l` or `cmp.l`: not \
-                             catalogued) is",
-                        )?;
+                    if ty == Scalar::POINTER && rheld.is_none() {
+                        // Two pointers: `movea.l p,An; cmpa.l q,An` (20 sites
+                        // of the kernel, 0xE01A7E; Reported by ../source with
+                        // the types: /lib/gprlib tri_decomp 0x7009C, 0x709CE,
+                        // 0x70F86, 0x71110, 0x71142, gap 92, bead
+                        // domain-pascal-bxzi).
+                        let a = self.eval_a(lhs)?;
+                        let src = self.operand(raddr)?;
+                        self.out.push(Insn::Cmpa { src, dst: a });
+                        return Ok(rel_cond(op, signed));
                     }
                     // Two variables in memory: the left one loaded into a
                     // new data register, the right one its operand
@@ -15355,6 +15796,49 @@ impl Selector {
                 });
                 let src = self.operand(m)?;
                 self.out.push(Insn::Cmpa { src, dst: a });
+                Ok(rel_cond(op, signed))
+            }
+            // A pointer against the address of a variable, `=` or `<>`: the
+            // address formed in an address register, `lea (8,A2),A0; cmpa.l
+            // (16,A2),A0` (Reported by ../source: /lib/gprlib tri_decomp
+            // 0x705F6, 0x707F6, `r^.tos <> addr(r^.vert1)`; gap 92, bead
+            // domain-pascal-bxzi); a pointer held in An is compared there
+            // (0xE08424 `lea (-20,A0,D1.w),A2; cmpa.l A2,A3`), with a
+            // by-address parameter's slot itself (TIME_Q_ 0xE16BA6 `cmpa.l
+            // (12,A6),A0`, `cur = addr(elem)`).
+            _ if lhs.ty().pointer
+                && matches!(op, Rel::Eq | Rel::Ne)
+                && matches!(rhs, Expr::AddrOf(x) if !addr_has_call(x))
+                && !matches!(addr, Addr::Frame(o)
+                    if matches!(self.pinned(*o), Some(Reg::D(_)))) =>
+            {
+                let Expr::AddrOf(x) = rhs else { unreachable!() };
+                let held = match addr {
+                    Addr::Frame(o) => self.pinned(*o),
+                    _ => None,
+                };
+                let (src, dst) = match held {
+                    Some(Reg::A(p)) => {
+                        let slot = match x {
+                            Addr::Indirect { base, offset: 0 } => match &**base {
+                                Expr::Load { addr: m @ Addr::Frame(o), .. }
+                                    if self.pinned(*o).is_none() => Some(m),
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        let src = match slot {
+                            Some(m) => self.operand(m)?,
+                            None => Ea::Reg(Reg::A(self.addr_into_a(x)?)),
+                        };
+                        (src, p)
+                    }
+                    _ => {
+                        let a = self.addr_into_a(x)?;
+                        (self.operand(addr)?, a)
+                    }
+                };
+                self.out.push(Insn::Cmpa { src, dst });
                 Ok(rel_cond(op, signed))
             }
             _ if matches!(rhs, Expr::AddrOf(_)) || ty == Scalar::POINTER => {
@@ -16483,7 +16967,35 @@ impl Selector {
     ///   0x8368): that form in longwords for other than blanks is not seen.
     /// - An array of 2, 4, 6 or 8 bytes in the frame or the data takes none
     ///   of this: it is stored by displacement (below).
+    ///
+    /// A variable of another data section of the unit's own, through the
+    /// cell holding the section's base, is as even as its offset and is
+    /// stored by displacement too (Reported by ../source: /lib/gprlib
+    /// gdm_debug gdm_$$debug_init_dev 0x4292C, 0x4339A `move.l
+    /// #'_ads',(2330,A3)`; gap 173, bead domain-pascal-i00u).
     fn string_store(&mut self, dst: &Addr, src: &Addr, cell: &dpc_ir::PoolConst, bytes: u32) -> Res<()> {
+        let sectioned = |a: &Addr| match a {
+            Addr::Indirect { base, offset } => {
+                offset % 2 == 0
+                    && matches!(&**base, Expr::Load { addr: Addr::Static(o), .. }
+                        if self.section_cells.contains(o))
+            }
+            Addr::Index {
+                base,
+                scale,
+                offset,
+                ..
+            } => {
+                scale % 2 == 0
+                    && offset % 2 == 0
+                    && matches!(&**base, Addr::Indirect { base, offset }
+                        if offset % 2 == 0
+                            && matches!(&**base, Expr::Load { addr: Addr::Static(o), .. }
+                                if self.section_cells.contains(o)))
+            }
+            _ => false,
+        };
+        let own = sectioned(dst);
         let mut text = cell.bytes.as_slice();
         if let Some(n) = cell.text {
             // A text ending in a NUL ([`dpc_ir::PoolConst::text`]).
@@ -16499,13 +17011,14 @@ impl Selector {
         // /lib/tfp 0x833C ('rmt tape'), /com/db 0x398E6, all blanks /com/db
         // 0x3A55E (41 sites, none copied from a cell; no run of 10 bytes or
         // more is stored as immediates: `tools/str8survey.py`).
-        if matches!(dst, Addr::Frame(o) | Addr::Static(o) if o % 2 == 0)
+        if (matches!(dst, Addr::Frame(o) | Addr::Static(o) if o % 2 == 0)
+            || own && matches!(dst, Addr::Indirect { .. }))
             && matches!(bytes, 2 | 4 | 6 | 8)
         {
             let at = |k: i32| match dst {
                 Addr::Frame(o) => Addr::Frame(o + k),
                 Addr::Static(o) => Addr::Static(o + k),
-                _ => unreachable!("matched above"),
+                a => a.clone().offset_by(k),
             };
             let word = |k: usize| i64::from(*text.get(k).unwrap_or(&b' '));
             let mut k = 0;
@@ -16523,7 +17036,7 @@ impl Selector {
             }
             return Ok(());
         }
-        let long = self.cpu.is_68020() || even_known(dst);
+        let long = self.cpu.is_68020() || even_known(dst) || own;
         let n = text.len() as u32;
         let repeated = n != 1 && n != 2 && text.windows(2).all(|w| w[0] == w[1]);
         let blanks = repeated && text.first().is_none_or(|&c| c == b' ');
@@ -18441,6 +18954,9 @@ impl Selector {
                 // char_ptr_t(integer32(cp) - 1)` is `subq.l #1,A1`; the
                 // kernel has 9 `subq.l #k,An`, 0xE06450 `subq.l #4,A2`).
                 if let Some(c) = self_plus_const(value, *o) {
+                    if c > 0 && self.pinned(*o) == Some(Reg::A(a)) && self.step_merged(a, c) {
+                        return Ok(());
+                    }
                     if (1..=8).contains(&c.abs()) && self.pinned(*o) == Some(Reg::A(a)) {
                         self.ptr_defs.push((*o, self.out.len(), self.span));
                         let (value, dst) = (c.unsigned_abs() as u8, Ea::Reg(Reg::A(a)));
@@ -19094,6 +19610,8 @@ impl Selector {
             call_compare_scc: _,
             pic: _,
             for_regs: _,
+            next_values: _,
+            index_regs: _,
             for_sizes: _,
             held_after: _,
             param_webs: _,
@@ -19147,6 +19665,7 @@ impl Selector {
             slot_wanted: _,
             escaped: _,
             address_slots: _,
+            section_cells: _,
             volatile_eas: _,
             entry_regs: _,
             data_ptr_regs: _,
@@ -19911,10 +20430,20 @@ impl Selector {
         // 0x892A..0x893C `jsr m$miu$lll; addq.w #8,SP; pea (-200,A6);
         // move.l (4,A3),-(SP); move.l D0,-(SP)` for `sq_files + nfiles *
         // nfiles`; codegen-patterns 8.9).
+        // So is a sum or difference, whole before the result's address
+        // (Reported by ../source: /lib/gprlib spline gpr_$$dtau 0x765AA
+        // `move.w; ext.l; movea.l; move.w; ext.l; sub.l D0,D1; pea
+        // (-12,A6); move.l D1,-(SP)` for `x[1] - x0`, 0x77158, 0x771D8;
+        // gap 170, bead domain-pascal-vu9q).
         let mut first_reg: Option<Ea> = None;
+        let mut first_reg_end = 0;
         if matches!(c.callee, Callee::Fpp { .. }) && c.args.len() > 1 {
             if let Some(Arg::Value { value, slot: 4 }) = c.args.first() {
-                if expr_has_call(value)
+                let mut inner = value;
+                while let Expr::Convert { value, .. } = inner {
+                    inner = value;
+                }
+                if (expr_has_call(value) || matches!(inner, Expr::Binary { .. }))
                     && !c.args[1..].iter().any(|a| match a {
                         Arg::Value { value, .. } | Arg::Temp { value, .. } => expr_has_call(value),
                         Arg::Call { .. } => true,
@@ -19932,6 +20461,7 @@ impl Selector {
                         Val::Reg(r) => Ea::Reg(r),
                         v => Ea::Reg(Reg::D(self.in_tmp(v, value.ty().width)?)),
                     });
+                    first_reg_end = self.out.len();
                 }
             }
         }
@@ -20132,6 +20662,31 @@ impl Selector {
                     continue;
                 }
             }
+            // The same element or field as the argument just pushed, its
+            // address formed once, `pea (0,A3,D3.l); move.l (SP),-(SP)`
+            // (Reported by ../source: /lib/gprlib gdm_debug
+            // gdm_$$debug_p_mesh_f3 0x45ED0; gap 175, bead
+            // domain-pascal-mnzi).  What is selected alike twice is copied
+            // later ([`copy_repeated_pushes`]); here, what would load the
+            // object's address or scale the index again.
+            if let (Arg::Address { addr, .. }, Some(Arg::Address { addr: prev, .. })) =
+                (a, c.args.get(k))
+            {
+                let extended = match addr {
+                    Addr::Index { index, .. } => !matches!(**index, Expr::Const { .. }),
+                    Addr::Indirect { offset, .. } => *offset != 0,
+                    _ => false,
+                };
+                if extended && addr == prev && !addr_has_call(addr) && !addr_reads_volatile(addr) {
+                    self.out.push(Insn::Move {
+                        size: Size::L,
+                        src: Ea::Ind(SP),
+                        dst: Ea::PreDec(SP),
+                    });
+                    k -= 1;
+                    continue;
+                }
+            }
             // A floating point operand pushed by value right after the
             // same one: `move.l (SP),-(SP)` (/com/lst 0x91EC..0x91F0
             // `move.l (40,A5),-(SP); move.l (SP),-(SP)` for `cur[1] *
@@ -20209,6 +20764,15 @@ impl Selector {
                 )?;
             }
             k -= 1;
+        }
+        // Nothing is scheduled into that computation: its last instruction
+        // and the first push move as one.
+        let e = first_reg_end;
+        if e > start
+            && matches!(self.out.get(e), Some(Insn::Pea(_)))
+            && !self.units.iter().any(|u| u.0 <= e && e <= u.1)
+        {
+            self.units.push((e - 1, e + 1));
         }
         // The static link of a nested callee, last before the `bsr`
         // (codegen-patterns 6): the caller's frame, 0xE13928 `movea.l
@@ -22196,7 +22760,23 @@ impl Selector {
                 let key = CseKey::Scaled(x.clone(), c);
                 self.cse_value(key, leaf, |s| s.binary(BinOp::Mul, lhs, rhs, *ty))
             }
-            Expr::Binary { op, lhs, rhs, ty } => Ok(Val::Tmp(self.binary(*op, lhs, rhs, *ty)?)),
+            Expr::Binary { op, lhs, rhs, ty } => {
+                if let Some(k) = self.next_values.iter().rposition(|n| n.is(e)) {
+                    let n = &self.next_values[k];
+                    match n.def {
+                        Some((r, at)) if self.reaches(n.start, at) => {
+                            return Ok(Val::Reg(Reg::D(r)));
+                        }
+                        Some(_) => {}
+                        None => {
+                            let d = self.binary(*op, lhs, rhs, *ty)?;
+                            self.next_values[k].def = Some((d, self.out.len()));
+                            return Ok(Val::Reg(Reg::D(d)));
+                        }
+                    }
+                }
+                Ok(Val::Tmp(self.binary(*op, lhs, rhs, *ty)?))
+            }
             Expr::Unary {
                 op: UnOp::Abs,
                 operand,
@@ -22865,9 +23445,69 @@ impl Selector {
             }
             return Ok(false);
         }
+        // An unsigned word's half, divided as a longword and narrowed.
+        let halved = match value {
+            Expr::Convert { value: q, ty, .. } if ty.width == Width::Word => match &**q {
+                Expr::Binary {
+                    op: BinOp::Div,
+                    lhs,
+                    rhs,
+                    ..
+                } if matches!(**rhs, Expr::Const { value: 2, .. }) => match &**lhs {
+                    Expr::Convert { value: x, .. }
+                        if matches!(x.ty(), Scalar { width: Width::Word, sign: Sign::Unsigned, pointer: false }) =>
+                    {
+                        Some(Expr::Binary {
+                            op: BinOp::Div,
+                            lhs: x.clone(),
+                            rhs: rhs.clone(),
+                            ty: x.ty(),
+                        })
+                    }
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let value = halved.as_ref().unwrap_or(value);
         let Expr::Binary { op, lhs, rhs, ty } = value else {
             return Ok(false);
         };
+        // `x := x * 2` (`lshft(x, 1)`) and an unsigned `x div 2`
+        // (`rshft(x, 1)`) of a word in memory: shifted there (Verified:
+        // PMAP_ 0xE1401E `lsr.w (1940,A5)`; Reported by ../source:
+        // /lib/gprlib alloc 0x16AFE, 0x17166 `lsl.w (4,A1)`; gap 165,
+        // bead domain-pascal-1qhh).  No load, shift by one and store of one
+        // word is in SAU2, /lib or /com; the 68000 has no such form for a
+        // longword.
+        let by_one = match (op, &**rhs) {
+            (BinOp::Mul, Expr::Const { value: 2, .. }) | (BinOp::Shl, Expr::Const { value: 1, .. }) => {
+                Some(UnaryOp::Lsl1)
+            }
+            (BinOp::Shr, Expr::Const { value: 1, .. }) => Some(UnaryOp::Lsr1),
+            (BinOp::Div, Expr::Const { value: 2, .. }) if ty.sign == Sign::Unsigned => {
+                Some(UnaryOp::Lsr1)
+            }
+            _ => None,
+        };
+        if let Some(op) = by_one {
+            if matches!(&**lhs, Expr::Load { addr: a, ty: t } if a == addr && t == ty)
+                && ty.width == Width::Word
+                && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. })
+                && !matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
+                && !matches!(addr, Addr::Indirect { base, .. }
+                    if matches!(&**base, Expr::Load { addr: Addr::Enclosing(_), .. }))
+            {
+                let dst = self.ea_of(addr)?;
+                self.out.push(Insn::Unary {
+                    op,
+                    size: Size::W,
+                    dst,
+                });
+                return Ok(true);
+            }
+        }
         let Expr::Load { addr: a, .. } = &**lhs else {
             return Ok(false);
         };
@@ -23079,6 +23719,45 @@ impl Selector {
             },
         });
         Ok(true)
+    }
+
+    /// The step `addq.l #n,Aa` of a pointer right after a `move` or `clr`
+    /// of `n` bytes through it, only other pointers' steps between: the
+    /// access made `(Aa)+` (Reported by ../source: /lib/gprlib gao_data_move
+    /// 0x643DC `move.l (A0)+,(A1)+` for `d^ := s^` and the two steps, each a
+    /// statement; gap 118, bead domain-pascal-4f1m).  False, nothing done,
+    /// when there is none.
+    fn step_merged(&mut self, a: RegNo, n: i64) -> bool {
+        let Some(k) = self.out.iter().rposition(|i| {
+            !matches!(i, Insn::Addq { size: Size::L, dst: Ea::Reg(Reg::A(b)), .. } if *b != a)
+        }) else {
+            return false;
+        };
+        let at = Ea::Ind(a);
+        let free = |e: &Ea| {
+            !matches!(e, Ea::Reg(Reg::A(b)) | Ea::Ind(b) | Ea::PostInc(b) | Ea::PreDec(b)
+                | Ea::Disp(_, b) | Ea::Idx(_, b, ..) | Ea::Idx2(_, b, ..) if *b == a)
+        };
+        let bytes = |z: Size| match z {
+            Size::B => 1,
+            Size::W => 2,
+            Size::L => 4,
+        };
+        match &mut self.out[k] {
+            Insn::Move { size, src, dst } if bytes(*size) == n && *src == at && free(dst) => {
+                *src = Ea::PostInc(a);
+                true
+            }
+            Insn::Move { size, src, dst } if bytes(*size) == n && *dst == at && free(src) => {
+                *dst = Ea::PostInc(a);
+                true
+            }
+            Insn::Clr { size, dst } if bytes(*size) == n && *dst == at => {
+                *dst = Ea::PostInc(a);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// `x := xor(x, c)` of an object in memory, done there when `c` is one
@@ -23383,6 +24062,11 @@ impl Selector {
             (Some(c), None) if op.commutative() => (Some(rhs), Some(c)),
             _ => (None, None),
         };
+        // A mask kept as a positive word by `narrow` in a signed operation.
+        let written_unsigned = [lhs, rhs].iter().any(|e| {
+            matches!(e, Expr::Const { ty: t, .. }
+                if t.width == Width::Word && t.sign == Sign::Unsigned)
+        });
         if let (Some(x), Some(c)) = (x, c) {
             let c = imm(c, w);
             // `x & c` of an unsigned byte widened to a word, `c` in
@@ -23521,7 +24205,13 @@ impl Selector {
                     // domain-pascal-duw5).
                     let high = w == Width::Word && {
                         let h = c as u16 as i16 as i64;
-                        h < -128
+                        // Or one written as 16#FF80..16#FFFF, not as the
+                        // `~` of a small one: `op & 16#FF9F` `move.w
+                        // (A0),D0; andi.w #-97,D0` in /lib/gprlib
+                        // gdm_dn580_blt 0x32C86, 0x33138, 0x3360C, 0x33C94
+                        // (Reported by ../source; gap 98, bead
+                        // domain-pascal-l3c2).
+                        h < -128 || (h < 0 && ty.is_signed() && written_unsigned)
                     };
                     // A longword ANDed with a constant of 16 bits that
                     // `moveq` cannot load: the longword loaded, then
@@ -24239,6 +24929,19 @@ impl Selector {
         }
         if w == Width::Word {
             return self.mul_words(lhs, rhs, signed);
+        }
+        // Two `integer`s multiplied for an unsigned longword: `muls.w`, the
+        // same 32 bits (Reported by ../source: /lib/gprlib
+        // gpr_gao_read_pixels 0x647F8 `move.w (-36,A6),D0; muls.w
+        // (-34,A6),D0` for a `linteger` `for` bound; gap 114, bead
+        // domain-pascal-a7ec).
+        if !signed {
+            if let (Some(l), Some(r)) = (
+                Self::word_part(lhs, Sign::Signed),
+                Self::word_part(rhs, Sign::Signed),
+            ) {
+                return self.mul_words(&l, &r, true);
+            }
         }
         match (Self::word_part(lhs, ty.sign), Self::word_part(rhs, ty.sign)) {
             (Some(l), Some(r)) => self.mul_words(&l, &r, signed),
@@ -27026,6 +27729,9 @@ impl Selector {
     /// unit's, an element, one whose address is loaded for the compare;
     /// widened operands; a pointer function.
     fn call_compare_test(&mut self, c: &IrCond, when: bool, l: u32) -> Res<()> {
+        if let Some(x) = shared_call_operand(c) {
+            return self.branch_on_shared(x, c, when, l);
+        }
         const OTHER: &str = "a comparison with a function's result in the right operand of a \
              plain `and`/`or` other than with a constant or with a variable held in a register \
              or read through a held address (codegen-patterns 7.1) is";
@@ -33207,6 +33913,7 @@ mod tests {
             body_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            section_cells: Vec::new(),
             compiler_revision: None,
             wide_word_sums: false,
             redundant_zero_test: false,

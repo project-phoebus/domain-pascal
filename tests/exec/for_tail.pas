@@ -13,8 +13,10 @@
   - from a constant other than 0 or 1 to a run-time bound (13, 2 to `k -
     1' with `tab[i + 1]', -1, -100, -1 to `k - 1'; counts above 32767; a
     bound of -32768 below a negative `from');
-  - a bound wider than the index (`w - 1' of an `integer32', a longword
-    function's result), compared at its own width (-40000: no pass);
+  - a bound wider than the index: `w - 1' of an `integer32', formed from
+    its low word (/lib/gprlib fill_bg 0x2135E; gap 97, bead
+    domain-pascal-pl4b), and a longword function's result, compared at its
+    own width (-40000: no pass);
   - word arrays reached only by the index of a `downto' loop with a
     run-time bound and of an unsigned index up to one (the index's
     register set up though no other read needs it);
@@ -429,8 +431,9 @@ var
   n: integer32;
 begin
   n := 0;
-  for i := 0 to w - 1 do
-    n := n + 1;
+  if w > -32768 then                      { `w - 1' by its low word }
+    for i := 0 to w - 1 do
+      n := n + 1;
   exec_$logv_l(n);
   n := 0;
   for i := 1 to exec_$id_l(w) do

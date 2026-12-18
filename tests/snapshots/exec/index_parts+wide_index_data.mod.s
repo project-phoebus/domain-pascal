@@ -69,8 +69,7 @@ clr.l %d0
 bra.s 17f
 .balignw 4,0x2048
 13:
-move.b %d1,(%a0)
-addq.l #1,%a0
+move.b %d1,(%a0)+
 addq.l #1,%d0
 addq.w #1,%d1
 cmpi.w #0xfb,%d1

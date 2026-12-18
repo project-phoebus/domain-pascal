@@ -74,8 +74,8 @@ clr.l (0x10,%a5)
 pea (%a0)
 bsr.s KEEP
 addq.w #4,%sp
-move.l (0x10,%a5),%d0
-cmp.l (8,%a5),%d0
+movea.l (0x10,%a5),%a0
+cmpa.l (8,%a5),%a0
 bne.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)

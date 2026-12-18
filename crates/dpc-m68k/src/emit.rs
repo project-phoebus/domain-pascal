@@ -1698,6 +1698,7 @@ mod tests {
             body_statics: Vec::new(),
             in_program: false,
             compiler_date: None,
+            section_cells: Vec::new(),
             compiler_revision: None,
             wide_word_sums: false,
             redundant_zero_test: false,

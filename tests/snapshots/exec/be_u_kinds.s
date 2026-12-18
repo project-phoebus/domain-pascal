@@ -89,17 +89,17 @@ rts
 .globl IS_SECOND
 IS_SECOND:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 clr.w %d0
+movea.l (8,%fp),%a0
+lea (%a0),%a1
 movea.l (0x24,%a5),%a0
-move.l (8,%fp),%d2
-move.l (%a0),%d1
-cmp.l %d2,%d1
+cmpa.l (%a0),%a1
 bne.s 1f
 moveq #1,%d0
 1:
-movem.l (-0xc,%fp),%d2/%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .globl BU_$PCMP
@@ -133,10 +133,8 @@ move.w %d2,%d0
 lsl.w #3,%d0
 lea (4,%a5,%d0.w),%a0
 move.l %a0,(-0x18,%fp)
-move.l %a0,%d0
 lea (0x14,%a5),%a0
-move.l %a0,%d2
-cmp.l %d2,%d0
+cmpa.l (-0x18,%fp),%a0
 beq.s 2f
 addi.w #0x64,%d1
 2:
@@ -321,9 +319,7 @@ clr.l %d2
 bsr.w OWN_STATIC
 movea.l %a0,%a2
 lea (%a5),%a0
-move.l %a2,%d0
-move.l %a0,%d1
-cmp.l %d1,%d0
+cmpa.l %a0,%a2
 bne.s 1f
 moveq #1,%d2
 1:
