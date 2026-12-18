@@ -29,6 +29,95 @@
 
 use crate::insn::{AluOp, Cond, Ea, Insn, Reg, Size};
 
+/// An arm whose last instruction defines the data register its join tests
+/// branches past that test: after a `move`, `moveq`, `and` or `or` on its
+/// flags, after a widening (`ext`, `andi #255`) with a test of its own (`move.b (A0),D3; andi.l
+/// #255,D3; tst.l D3; bra.s` past the join's `tst.l D3`).
+///
+/// Verified in the SAU2 image and 8 SR10.2 libraries and programs (a scan
+/// of the forward `bra`s to a register's test or the branch after it;
+/// script not kept): after a move into the register 25 of 26 go past
+/// (0xE0BD42, 0xE1984C, 0xE3F934), after `moveq` 8 of 8, after `ext.l` 7
+/// of 7 and after `andi.l #255` 6 of 6 with their own test (/lib/gprlib
+/// 0x3CE82, 0x131DE), after a mask that is no widening without one
+/// (SIO_$K_SET_PARAM 0xE682EC `andi.l #-8193,D2; bra.s`); gap 101, bead
+/// domain-pascal-fqly.  After the arms' shared tails are merged: an arm
+/// that shares one keeps it.
+pub fn branch_past_tests(out: &mut Vec<Insn>) {
+    let mut i = 1;
+    while i < out.len() {
+        let Insn::Branch {
+            cond: Cond::T,
+            label,
+            back: false,
+            ..
+        } = out[i]
+        else {
+            i += 1;
+            continue;
+        };
+        let Some((q, own)) = defines_tested(out, i, label) else {
+            i += 1;
+            continue;
+        };
+        // The target, after the test.
+        let l = match &out[q + 1] {
+            Insn::Label(l) => *l,
+            _ => {
+                let l = crate::crossjump::fresh_label(out);
+                out.insert(q + 1, Insn::Label(l));
+                l
+            }
+        };
+        if let Insn::Branch { label, .. } = &mut out[i] {
+            *label = l;
+        }
+        if own {
+            let t = out[q].clone();
+            out.insert(i, t);
+            i += 1;
+        }
+        i += 1;
+    }
+}
+
+/// The test at `label`, when the instruction before the `bra` at `i`
+/// defines the data register it tests, and whether the arm then needs a
+/// test of its own ([`branch_past_tests`]).
+fn defines_tested(out: &[Insn], i: usize, label: u32) -> Option<(usize, bool)> {
+    let p = (i + 1..out.len()).find(|&k| matches!(&out[k], Insn::Label(l) if *l == label))?;
+    let q = (p..out.len()).find(|&k| !matches!(out[k], Insn::Label(_)))?;
+    let Insn::Tst {
+        size,
+        dst: dst @ Ea::Reg(Reg::D(r)),
+    } = &out[q]
+    else {
+        return None;
+    };
+    let branches = out[q + 1..].iter().find(|i| !matches!(i, Insn::Label(_)));
+    if !matches!(branches, Some(Insn::Branch { cond, .. }) if *cond != Cond::T) {
+        return None;
+    }
+    match &out[i - 1] {
+        Insn::Move { size: s, dst: d, .. } if s == size && d == dst => Some((q, false)),
+        Insn::Moveq { dst: d, .. } if d == r => Some((q, false)),
+        Insn::Ext { size: s, dst: d } if s == size && d == r => Some((q, true)),
+        Insn::AluImm {
+            op: AluOp::And,
+            size: s,
+            dst: d,
+            ..
+        } if s == size && d == dst => Some((q, widens(&out[i - 1]))),
+        Insn::Alu {
+            op: AluOp::And | AluOp::Or,
+            size: s,
+            dst: d,
+            ..
+        } if s == size && d == r => Some((q, false)),
+        _ => None,
+    }
+}
+
 /// Drop the known tests of `out`.  `memory`: of objects in memory too
 /// (the routine refers to no volatile object, ref 3.15.1).  Labels may
 /// stand between the test and its branch: an arm's `bra` after a store
@@ -108,8 +197,9 @@ fn flags_before(out: &[Insn], k: usize, ea: &Ea, size: Size, seen: &mut Vec<u32>
     }
 }
 
-/// Whether `i` leaves the flags a `tst.<size> ea` would: a test or move of
-/// it, or an `and`/`or` into it (V and C clear).
+/// Whether `i` leaves the flags a `tst.<size> ea` would and the original
+/// counts on it: a test or move of it, an `and` or `or` into it (not a
+/// widening, [`branch_past_tests`]).
 fn sets(i: &Insn, ea: &Ea, size: Size) -> bool {
     match i {
         Insn::Tst { size: s, dst } | Insn::Clr { size: s, dst } => {
@@ -129,7 +219,8 @@ fn sets(i: &Insn, ea: &Ea, size: Size) -> bool {
             size: s,
             dst,
             ..
-        } => *s == size && dst == ea,
+        } => *s == size && dst == ea && !widens(i),
+        Insn::Moveq { dst, .. } => *ea == Ea::Reg(Reg::D(*dst)),
         _ => false,
     }
 }
@@ -151,4 +242,9 @@ fn overwrites(dst: &Ea, ea: &Ea) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether `i` is the `andi` that widens an unsigned byte or word.
+fn widens(i: &Insn) -> bool {
+    matches!(i, Insn::AluImm { op: AluOp::And, imm: 0xff | 0xffff, .. })
 }

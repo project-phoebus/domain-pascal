@@ -87,13 +87,14 @@ neg.w %d2
 bra.s 4f
 1:
 move.w %d0,%d2
-bra.s 4f
+bra.s 8f
 .balignw 4,0x2048
 3:
 subq.w #1,%d2
 addq.w #1,%d1
 4:
 tst.w %d2
+8:
 bne.s 3b
 move.w %d0,%d2
 ext.l %d2

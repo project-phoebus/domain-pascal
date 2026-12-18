@@ -10,13 +10,14 @@ moveq #7,%d0
 move.b (%a0)+,(%a1)+
 dbf %d0,1b
 moveq #8,%d0
-bra.s 3f
+bra.s 6f
 .balignw 4,0x2048
 2:
 move.b #0x78,(-9,%fp,%d0.w)
 subq.w #1,%d0
 3:
 tst.w %d0
+6:
 ble.s 5f
 cmpi.b #0x20,(-9,%fp,%d0.w)
 beq.s 2b

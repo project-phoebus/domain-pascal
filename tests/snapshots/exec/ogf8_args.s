@@ -71,7 +71,7 @@ WALK:
 link.w %fp,#0
 move.l %d2,-(%sp)
 move.w (0xc,%fp),%d2
-bra.s 2f
+bra.s 7f
 .balignw 4,0x2048
 1:
 move.l (8,%fp),-(%sp)
@@ -90,6 +90,7 @@ move.l %d0,(8,%fp)
 subq.w #1,%d2
 2:
 tst.w %d2
+7:
 bgt.s 1b
 tst.l (8,%fp)
 bne.s 6f

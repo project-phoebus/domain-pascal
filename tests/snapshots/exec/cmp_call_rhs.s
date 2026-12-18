@@ -13,7 +13,7 @@ move.l (0xc,%fp),%d2
 move.l (0x10,%fp),%d0
 clr.w (%a5)
 move.l %d0,%d3
-bra.s 2f
+bra.s 6f
 .balignw 4,0x2048
 1:
 move.l %d2,-(%sp)
@@ -30,6 +30,7 @@ addq.w #1,(%a5)
 subq.l #1,%d3
 2:
 tst.l %d3
+6:
 bgt.s 1b
 movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
@@ -40,7 +41,7 @@ move.l %d2,-(%sp)
 move.l (8,%fp),%d0
 clr.w (%a5)
 move.l %d0,%d2
-bra.s 2f
+bra.s 5f
 .balignw 4,0x2048
 1:
 pea (3).w
@@ -53,6 +54,7 @@ addq.w #1,(%a5)
 subq.l #1,%d2
 2:
 tst.l %d2
+5:
 bgt.s 1b
 move.l (-0xc,%fp),%d2
 unlk %fp

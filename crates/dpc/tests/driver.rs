@@ -7841,3 +7841,20 @@ fn known_test_dropped_at_a_join() {
     assert!(!asm[..w].contains("tst.w"), "{asm}");
     assert!(asm[w..].contains("tst.w\t(%a0)"), "{asm}");
 }
+
+/// An arm that defines the register its join tests branches past the test:
+/// with one of its own after `ext.l` (/lib/gprlib 0x3CE82 `ext.l D0; tst.l
+/// D0; bra.s` past the join's), on the flags of a move (SAU2 0xE0BD42); gap
+/// 101, bead domain-pascal-fqly.
+#[test]
+fn arms_branch_past_the_joins_test() {
+    let src = "module pt;\ntype wp = ^integer;\nfunction g(in a: integer32): integer32; options(val_param); extern;\n\
+               procedure p(k: integer; f: wp; n: integer32; in out r: integer); options(val_param);\n\
+               var c: integer32;\nbegin\n  case k of\n    1: c := f^;\n    2: c := g(n) * 2;\n    \
+               otherwise c := g(n) + 5;\n  end;\n  if c = 0 then r := 1;\n  if c > 5 then r := 2;\nend;\n";
+    let asm = compile_with("pt.pas", src, &[]).unwrap();
+    let k = asm.find("\text.l\t").unwrap_or_else(|| panic!("{asm}"));
+    let mut l = asm[k + 1..].lines().skip(1);
+    assert!(l.next().unwrap().starts_with("\ttst.l\t%d"), "{asm}");
+    assert!(l.next().unwrap().starts_with("\tbra.s"), "{asm}");
+}

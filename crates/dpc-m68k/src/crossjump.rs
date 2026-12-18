@@ -630,7 +630,7 @@ fn retarget(out: &mut [Insn], from: u32, to: u32) {
 }
 
 /// A label number no instruction of `out` uses.
-fn fresh_label(out: &[Insn]) -> u32 {
+pub(crate) fn fresh_label(out: &[Insn]) -> u32 {
     out.iter()
         .filter_map(|i| match i {
             Insn::Label(l)

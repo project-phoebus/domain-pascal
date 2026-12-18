@@ -9955,7 +9955,20 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     (PROC2_$SET_SIG_MASK 0xE3F940, 0xE3F9C4; DMA_ 0xE2099A) and kept
     for memory (DISK_$SORT 0xE3C458, 0xE3C4B2; FILE_$PRIV_LOCK 0xE5F2F8;
     /lib/swtlib aclm_$copy_uid 0x16BAA).  dpc leaves memory alone in a
-    routine that refers to a volatile object (ref 3.15.1).  Driver test
+    routine that refers to a volatile object (ref 3.15.1).
+  - **An arm that defines the data register its join tests** branches
+    past that test (Verified by a scan of the SAU2 image and 8 SR10.2
+    /lib and /com files, script not kept; gap 101, bead
+    domain-pascal-fqly): after a move into it on the move's flags
+    (0xE0BD42, 0xE1984C, 0xE3F934 a loop's; 25 of 26), after `moveq` too
+    (8 of 8, /lib/streams 0x16B50), and with a test of its own after
+    `ext.l` (7 of 7, /lib/gprlib 0x3CE82 `ext.l D0; tst.l D0; bra.s`)
+    and the widening `andi.l #255` (6 of 6, 0x131DE), but not after a
+    mask (SIO_$K_SET_PARAM 0xE682EC `andi.l #-8193,D2; bra.s`).  An
+    arm ending in a store elsewhere, a call or `s<cc>` goes to the test
+    (call results and `s<cc>` both ways, not settled).  Done after the
+    shared tails are merged: an arm that shares one keeps it.  Driver test
+    `arms_branch_past_the_joins_test`.  Driver test of the two above
     `known_test_dropped_at_a_join`, exec test `join_flags`.
 
   **Implemented** (`isel.rs`, `Selector::tst`, `if_`, `branch_flags`):
