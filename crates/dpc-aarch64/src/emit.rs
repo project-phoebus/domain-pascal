@@ -86,8 +86,8 @@ fn elf() -> bool {
 /// programs with the MMU off, where every access is to Device memory and
 /// an unaligned one faults, sau31-prom docs/interface.md, section 4).  An
 /// access of 2 bytes or more is then made in pieces of the alignment its
-/// address is known to have ([`FnGen::mem_op`]); every multi-byte object
-/// is at least 2-aligned (`Target::unaligned_access` false).
+/// address is known to have ([`FnGen::mem_op`]).  An object at an odd
+/// offset (`aligned(0)`, ref 3.15.6.3) is reached in bytes.
 fn strict() -> bool {
     elf()
 }
@@ -103,9 +103,10 @@ fn eff_align(align: u32, off: i64) -> u32 {
 }
 
 /// The alignment assumed for an address nothing more is known of: a
-/// pointer's, an array element's, another unit's variable's.  Every
-/// object of more than one byte is at least 2-aligned where alignment is
-/// strict ([`strict`]).
+/// pointer's, an array element's, another unit's variable's.  A pointer
+/// to an object at an odd address (an `aligned(0)` field, or one passed by
+/// address) is the exception, not known here: its accesses work on Normal
+/// memory with alignment checks off, and fault on Device memory.
 const ANY_ALIGN: u32 = 2;
 
 /// Whether data is big-endian: Domain/OS is, macOS is not

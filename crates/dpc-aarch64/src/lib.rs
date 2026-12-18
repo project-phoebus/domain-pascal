@@ -158,13 +158,14 @@ impl Target for Aarch64 {
         })
     }
 
-    /// macOS: yes.  Domain/OS: no, as on the 68010 (`dpc-ir` refuses a
-    /// multi-byte reference at an address not known to be even): the
-    /// PROM runs programs with the MMU off, where an unaligned access
-    /// faults, and the emitter splits an access it cannot prove aligned
-    /// knowing the address is at least even (`emit`, "strict alignment").
+    /// Yes: records are laid out as for the MC68020, an `aligned(0)` field
+    /// at any byte.  On Domain/OS they are shared with the PROM and lie as
+    /// on SAU9 (../source's SAU 31 kernel, bead domain-pascal-0jxq); the
+    /// emitter makes an access at an offset known to be odd in bytes, as
+    /// the PROM runs programs with the MMU off, where an unaligned access
+    /// faults (`emit`, "strict alignment").
     fn unaligned_access(&self) -> bool {
-        self.os == Os::Darwin
+        true
     }
 
     fn big_endian(&self) -> bool {
@@ -213,7 +214,7 @@ mod tests {
         assert_eq!(t.small_arg_offset_in_slot(2), 6);
         assert_eq!(t.small_arg_offset_in_slot(8), 0);
         assert_eq!(t.runtime_library(), None);
-        assert!(!t.unaligned_access());
+        assert!(t.unaligned_access());
     }
 
     /// `_PTR__32` and `_PTR__64` follow the pointer size.

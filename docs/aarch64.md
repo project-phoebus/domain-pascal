@@ -508,10 +508,17 @@ The PROM starts a program with the MMU off: every access is to Device
 memory, and an unaligned one faults (sau31-prom `docs/interface.md`,
 section 4).  So:
 
-- `Target::unaligned_access` is false, as on the 68010: the front end
-  lays byte-aligned fields out as the m68k does, and `dpc-ir` refuses a
-  multi-byte reference at an address not known to be even.  Every
-  multi-byte object is therefore at least 2-aligned.
+- `Target::unaligned_access` is true: records are laid out as for the
+  MC68020 (the m68k's `-cpu 3000` and `-cpu mathchip`), an `aligned(0)`
+  field (ref 3.15.6.3) at any byte.  The kernel shares such records with
+  the PROM and they must lie as on SAU9 (bead domain-pascal-0jxq;
+  tests/exec-a64/odd_fields.pas).  Every other multi-byte object is at
+  least 2-aligned.
+- An object at an offset known to be odd is read and written in bytes.
+  **Limit:** one at an odd address reached through a pointer, or passed
+  by address, is not known to be odd there and is accessed as if
+  2-aligned: that works on Normal memory with alignment checks off, and
+  faults on Device memory (with the MMU off).
 - The emitter knows each memory operand's base alignment: the frame
   pointer 16, the unit's own data and constants 8, anything reached
   through a pointer, an index or another unit's symbol 2 (an array
