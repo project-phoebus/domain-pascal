@@ -22903,9 +22903,24 @@ impl Selector {
                 walk_expr(rhs, &mut |n| if matches!(n, Node::Expr(Expr::Load { addr: r, .. }) if r == addr) { reads = true; });
                 !reads
             };
-        if matches!(&**rhs, Expr::Load { .. }) || product {
+        // `w := w + l`, `l` a longword variable: its low word, `move.w
+        // (-30,A6),D6; add.w D6,(54,A0)` (Reported by ../source: /lib/gprlib
+        // draw gpr_$$wide_line 0xA99E; gap 141, bead domain-pascal-qx0e).
+        let low_word = match &**rhs {
+            Expr::Convert { value, ty: t, in_place: true }
+                if t.width == Width::Word && value.ty().width == Width::Long =>
+            {
+                match &**value {
+                    Expr::Load { addr: b, .. } => Some((b, *t)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if matches!(&**rhs, Expr::Load { .. }) || product || low_word.is_some() {
             let (b, bt) = match &**rhs {
                 Expr::Load { addr: b, ty: bt } => (b, *bt),
+                _ if low_word.is_some() => low_word.expect("tested above"),
                 _ => (&Addr::Frame(i32::MIN), *ty),
             };
             if a == addr
@@ -27371,6 +27386,26 @@ impl Selector {
                     dst: d,
                 });
                 return Ok((d, false, Cond::Cs));
+            }
+            // 8.7(127): bit 0 of the variable's last byte there (/lib/gprlib
+            // gpr_gao_multiline 0x61692 `odd(npoints)`, `btst #0,(1,A2)`,
+            // gdm_$$dn3000_4_load_lut 0x2329C, gap 144, bead
+            // domain-pascal-c0pb; /lib/kslib 0x8AAC, /lib/streams 0x1C258),
+            // an enclosing routine's loaded (gpr_gao_draw_box's 0x62CEE,
+            // gpr_bw_clear's 0x69210, 0x69086).  0x3FDAE loads one of its
+            // own, tested in place at 0x3F6D8: not explained.
+            Val::Mem(ea @ (Ea::Ind(_) | Ea::Disp(..)))
+                if self.rev_8_7_127
+                    && !value
+                    && x.ty().width != Width::Byte
+                    && matches!(x, Expr::Load { addr, .. }
+                        if !matches!(addr, Addr::Enclosing(_) | Addr::Volatile { .. }))
+                    && ea_plus(&ea, x.ty().bytes() as i32 - 1).is_some() =>
+            {
+                let dst = ea_plus(&ea, x.ty().bytes() as i32 - 1).expect("tested above");
+                self.out.push(Insn::BtstImm { bit: 0, dst });
+                // The caller branches: no register.
+                return Ok((0, false, Cond::Ne));
             }
             Val::Mem(ea) if x.ty().width != Width::Byte => {
                 if value {

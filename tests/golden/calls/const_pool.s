@@ -51,18 +51,16 @@ pea (.Lc7,%pc)
 pea (.Lc1,%pc)
 jsr (EXT_$TWO).l
 addq.w #8,%sp
-pea (.Lc8,%pc)
+pea (.Lc1,%pc)
 jsr (EXT_$COLOR).l
 unlk %fp
 rts
-.Lc8:
-.short 0x0001
 .globl CPOOL_$TEMP
 CPOOL_$TEMP:
 link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
-pea (.Lc9,%pc)
+pea (.Lc8,%pc)
 lea (%a5),%a0
 move.l %a0,(-8,%fp)
 pea (-8,%fp)
@@ -70,7 +68,7 @@ jsr (EXT_$PTR).l
 movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
-.Lc9:
+.Lc8:
 .short 0x0005
 .balignw 4,0x2048
 .section ".bss.moddata.CPOOL","aw",@nobits

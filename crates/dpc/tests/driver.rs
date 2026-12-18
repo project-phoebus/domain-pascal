@@ -8039,3 +8039,18 @@ fn real_subexpression_kept() {
     assert_eq!(asm.matches("0x0024").count(), 2, "{asm}");
     assert!(!asm.contains("0xffd0"), "{asm}");
 }
+
+/// `odd` of a word in memory under 8.7(127): `btst #0` on its second byte,
+/// but an enclosing routine's word loaded (/lib/gprlib gap 144, bead
+/// domain-pascal-c0pb).  Other revisions load it (the kernel's 0xE1B0F6).
+#[test]
+fn odd_of_a_word_in_memory() {
+    let src = "module od;\nprocedure o(in w: integer; out r: integer);\n\
+               var n: integer;\n  procedure i;\n  begin\n    if odd(n) then r := 2;\n  end;\n\
+               begin\n  n := w;\n  i;\n  if odd(w) then r := 1;\nend;\n";
+    let asm = compile_default("od1.pas", src, &["--compiler-revision=8.7.127"]).1.unwrap();
+    assert_eq!(asm.matches("btst\t#0,(1,%a").count(), 1, "{asm}");
+    assert_eq!(asm.matches("lsr.b\t#1").count(), 1, "{asm}");
+    let asm = compile_default("od2.pas", src, &[]).1.unwrap();
+    assert_eq!(asm.matches("lsr.b\t#1").count(), 2, "{asm}");
+}

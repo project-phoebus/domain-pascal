@@ -9313,7 +9313,17 @@ fn store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
                     if [lhs, rhs].iter().any(|x| matches!(&***x,
                         Expr::Convert { value: l, .. }
                             if matches!(&**l, Expr::Load { addr: a, .. } if *a == addr))));
-            let narrowed = if in_place { narrow(&v, ty) } else { None };
+            let narrowed = if in_place {
+                narrow(&v, ty)
+            } else {
+                word_step(&v, ty, &addr)
+                    // The kernel's widened sum, below.
+                    .filter(|n| {
+                        p.compiler_revision.as_deref() == Some("8.7.127")
+                            || !matches!(addr, Addr::Frame(_))
+                            || !through_pointer(n)
+                    })
+            };
             match narrowed.or_else(|| assign_convert(p, value, v.clone(), ty)) {
                 Some(c) => c,
                 None => match store_narrow(p, value, v.clone(), ty) {
@@ -9334,6 +9344,61 @@ fn store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
     Ok(Stmt {
         kind: StmtKind::Store { addr, value },
         span: s.span,
+    })
+}
+
+/// Whether a sum of [`word_step`] reads its longword through a pointer.
+fn through_pointer(e: &Expr) -> bool {
+    matches!(e, Expr::Binary { lhs, rhs, .. }
+        if [lhs, rhs].iter().any(|x| matches!(&***x, Expr::Convert { value, .. }
+            if matches!(&**value, Expr::Load { addr: Addr::Indirect { .. }, .. }))))
+}
+
+/// `w := w + l` and `w := w - l`, `w` the word at `at` and `l` a longword
+/// variable: the word itself updated by `l`'s low word (Reported by
+/// ../source: /lib/gprlib draw gpr_$$wide_line 0xA99E `move.w (-30,A6),D6;
+/// add.w D6,(54,A0)` for `vector_error := vector_error + major`; gap 141,
+/// bead domain-pascal-qx0e; /com/wbak next_entry, restore_object_data).  Not a
+/// local with a longword read through a pointer in the kernel: MAC_OS_$SEND
+/// 0xE0B650 `move.w (-62,A6),D0; ext.l D0; add.l (A1),D0; move.w
+/// D0,(-62,A6)`, the only widened sum of this kind in the SAU2, SAU3 and SAU7
+/// kernels and /lib; /lib/gprlib clear_rect has the low word there too.
+/// What divides the two is not known.
+fn word_step(v: &Expr, ty: Scalar, at: &Addr) -> Option<Expr> {
+    let Expr::Binary {
+        op: op @ (IrBinOp::Add | IrBinOp::Sub),
+        lhs,
+        rhs,
+        ..
+    } = v
+    else {
+        return None;
+    };
+    let word = |e: &Expr| {
+        matches!(e, Expr::Convert { value, .. }
+            if matches!(&**value, Expr::Load { addr, ty: t }
+                if addr == at && t.width == ty.width))
+    };
+    let long = |e: &Expr| {
+        matches!(e, Expr::Load { addr, ty: t }
+            if t.width == Width::Long && !matches!(addr, Addr::Volatile { .. }))
+    };
+    let low = |e: &Expr| Expr::Convert {
+        value: Box::new(e.clone()),
+        ty,
+        in_place: true,
+    };
+    let (lhs, rhs) = match (&**lhs, &**rhs) {
+        _ if ty.width != Width::Word => return None,
+        (w, l) if word(w) && long(l) => (narrow(w, ty)?, low(l)),
+        (l, w) if *op == IrBinOp::Add && word(w) && long(l) => (low(l), narrow(w, ty)?),
+        _ => return None,
+    };
+    Some(Expr::Binary {
+        op: *op,
+        lhs: Box::new(lhs),
+        rhs: Box::new(rhs),
+        ty,
     })
 }
 
@@ -10608,7 +10673,7 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
         };
         return Ok(PoolConst {
             bytes: int_cell(p, value, width),
-            key: ty.0,
+            key: size_key(p, ty, size),
             symbol: None,
             text: None,
         });
@@ -10662,27 +10727,39 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
         unreachable!("const_of gives a constant")
     };
     let bytes = int_cell(p, value, width);
-    // Every 4-byte integer cell is keyed as integer32, whatever the
-    // integer type it is held as, so equal values share: the module-local
-    // 0xE2FF7C's 0 for VFMT_$WRITE2's `a2`/`a1` (Apollo's
-    // `vfmt_$generic_signed_arg`, an `[aligned(0)]` integer32) is the cell
-    // 0xE2FFFC that LOG_$INIT 0xE30214 names for LOG_$ADD's `univ` data.
-    // A pointer constant (`p(n)`, a type transfer of an integer constant)
-    // is keyed so too (bead domain-pascal-dtbg): SAU2 OS_$INIT 0xE34130
-    // passes `univ_ptr(16#FC0000)` and 0xE3414E the integer32 16#FC0000
-    // with `pea` of one cell, 0xE34AA0 `00fc 0000` (Verified;
-    // codegen-patterns 1.5).  So `nil` (above) and `p(0)` are one cell.
-    let key = if size == 4 && (p.types.is_integer(ty) || p.types.is_pointer(ty)) {
-        p.types.builtins.integer32.0
-    } else {
-        ty.0
-    };
     Ok(PoolConst {
         bytes,
-        key,
+        key: size_key(p, ty, size),
         symbol: None,
         text: None,
     })
+}
+
+/// The key of the cell of a scalar or set constant of type `ty`: its size,
+/// so constants of equal bytes and size share a cell whatever their types
+/// (codegen-patterns 1.5, "Sharing"; bead domain-pascal-r9sv).
+///
+/// - An integer and a set or an enumeration: TERM_$CONTROL 0xE6698E,
+///   0xE66A0C name TERM_$READ's cells 0xE66896, 0xE66898 of `[0]`, `[]`;
+///   DIR_$DROPU 0xE516D2 its `[]` as the `0000` of an integer option word,
+///   0xE50C5A.
+/// - Two integer types: 0xE2FF7C's 0 for VFMT_$WRITE2's `a2` (an
+///   `[aligned(0)]` integer32), 0xE2FFFC, named by LOG_$INIT 0xE30214;
+///   /lib/gprlib gpr_$$rm_notify_proc 0x1A786, a subrange's 1 (Reported by
+///   ../source; gap 142, bead domain-pascal-4pgw).
+/// - A pointer constant and an integer32: SAU2 OS_$INIT 0xE34130
+///   `univ_ptr(16#FC0000)`, 0xE3414E the integer, one cell 0xE34AA0 (bead
+///   domain-pascal-dtbg).
+/// - Not a byte and a word whose cells have the same bytes: LOG_$INIT's
+///   0xE30238 and 0xE3023C (0 and `false`), TONE_$TIME's 0xE1735C (`false`)
+///   and 0xE1735E (`time_$relative`).
+fn size_key(p: &Program, ty: TypeId, size: u32) -> u32 {
+    match size {
+        1 => p.types.builtins.boolean.0,
+        2 => p.types.builtins.integer16.0,
+        4 => p.types.builtins.integer32.0,
+        _ => ty.0,
+    }
 }
 
 /// Whether `e` is `addr(x)` of a part of an `extern` variable (another

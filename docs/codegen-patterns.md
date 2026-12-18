@@ -994,11 +994,19 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     (TONE_$TIME 0xE1735C/0xE1735E), 14 across routines (MST_$REMAP
     0xE43A0A and MST_$SET_TOUCH_AHEAD_CNT 0xE4472C; SMD `0001` at
     0xE6D92A and 0xE6DFF8, each named again by later routines).  A cell's
-    identity is therefore more than its bytes; the type of the constant is
-    the natural candidate (a word `0000` can be an `integer` 0, `false`
-    as a byte in its word, an enumeration's first value) but is
-    **Uncertain**.  `dpc` shares a cell when the bytes and the type agree
-    (the parameter's type; for a `univ` parameter, below).
+    identity is its bytes and the constant's size, not its type: `false`
+    (a byte in its word) and a word 0 are two cells (LOG_$INIT,
+    TONE_$TIME), constants of one size and any types one (TERM_$CONTROL,
+    DIR_$DROPU and OS_$INIT below; /lib/gprlib gpr_$$rm_notify_proc
+    0x1A786 a subrange's 1, gap 142).  Verified over the translated /lib
+    and /com (a scan, not kept, of the `pea (d,PC)` of the routines with
+    dpc's count of them, 111 units): pairs of operands the image gives one
+    cell and dpc two fell from 3395 to 696 with this key, pairs the other
+    way round rose from 730 to 846.  Those are cells the image repeats
+    further on in the module, of the same type too (/lib/pmlib pm_$init's
+    word 16#8000 0x22320 and pm_$make_orphan's 0x22DEA; MST_$REMAP and SMD
+    above): not explained.  `dpc`: `dpc-ir` `size_key` (the parameter's
+    size; for a `univ` parameter, below).
   - **Order within a routine's new cells (Verified by survey: 110 of 110
     routines with two or more; 157 have one).**  Two groups: cells whose
     size is 2 mod 4 first, then cells of a multiple of 4.  In each group
@@ -1247,21 +1255,16 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     twelve one-member masks for SIO_$K_INQ_PARAM, 0xE671AC `0000 0001`
     ([0], first named at 0xE66FAE) to 0xE671D8 `0000 0010` ([4]), after
     the routine's `rts` at 0xE671AA (../source term/inquire.pas).
-    **Uncertain: sharing across types.**  `dpc` keys a set cell by the
-    set type, as the scalar cells by theirs, but in ../source's readings
-    set cells are shared with constants of other types: TERM_$CONTROL
+    **Sharing across types (Verified; bead domain-pascal-r9sv).**  Set
+    cells are shared with constants of other types of the same size:
+    TERM_$CONTROL
     names TERM_$READ's 0xE66898 and 0xE66896 for enumeration constants
     (tty_$func_erase and tty_$if_echo, 0; tty_$of_nl_to_crnl and
     tty_$if_ixoff, 1; ../source term/control.pas), and DIR_$DROPU 0xE516D2
     passes its [] as 0xE50C5A, dir_$do_op_add_bak's `0000` cell for
-    ACL_$RIGHTS' option word (an `integer` in ../source).  Either ../source's
-    types are not the original's or the cell key is not the type (the
-    bytes and the constant's size would fit these and LOG_$INIT's pair
-    above): bead domain-pascal-r9sv.  So the type key contradicts
-    DIR_$DROPU in ../source's reading: `dpc` emits a `0000` cell of its
-    own after DIR_$DROPU's `rts` (0xE516FA) where the image names
-    dir_$do_op_add_bak's 0xE50C5A.  Accepted for now, consistent with the
-    scalar cells.  A set of more than a longword is a cell of its byte
+    ACL_$RIGHTS' option word (an `integer` in ../source); SR10.2
+    /com/chhdir 0x822A one longword 0 for a set's `[]` and an integer32
+    (Reported).  A set of more than a longword is a cell of its byte
     image, in the multiple-of-4 group (Reported by ../source: /lib/gprlib
     smdlib init_input 0x1C734, 0x1C768: `[0..255]` 32 bytes of 16#FF at
     0x1C804, `[1, 4]` 31 zero bytes and 16#12 at 0x1C7E4, after a
@@ -12779,7 +12782,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   routine dpc changes against the image's count of register adds and
   subtracts to memory): SAU2 37 of 38 routines agree (not
   DIR_$DIR_READU_VIA_DO_OP 0xE4E1FE), every routine with an address on
-  SAU3..9.  Elements and volatile objects keep the load, add and store,
+  SAU3..9.  A word updated by a longword variable takes its low word (/lib/gprlib
+  gpr_$$wide_line 0xA99E `move.w (-30,A6),D6; add.w D6,(54,A0)`, gap 141,
+  bead domain-pascal-qx0e; /com/wbak next_entry, /lib/kslib
+  mbx_$send_put_umsg_vec), but the kernel widens a local word for a
+  longword read through a pointer (MAC_OS_$SEND 0xE0B650, 8 "Narrowing
+  and widening"; the only widened one in the SAU2, SAU3 and SAU7 kernels
+  and /lib), which /lib/gprlib clear_rect does not: the divide is
+  **Uncertain**.
+  Elements and volatile objects keep the load, add and store,
   and so does a target reached through a pointer in the enclosing
   routine's frame (an up-level `var` parameter): DIR_$DIR_READU_VIA_DO_OP
   0xE4E2CC `movea.l (36,A3),A0; move.l (A0),D0; add.l (-16,A6),D0;
@@ -13110,7 +13121,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   all 9 `lsr.b #1` of compiled code, 5.1 "Member 0 (or bit 0) as `lsr.b
   #1`", where the reading is argued: `btst #0` after a whole load is
   `(x & 1) <> 0`, 7.1 "One bit"; `0 in s` of a set in memory is
-  `btst #0` on its last byte).  **Not supported** (`isel.rs`,
+  `btst #0` on its last byte).  In 8.7(127) code a word or longword
+  variable is tested in place, `btst #0` on its last byte (Verified by a
+  scan of the translated /lib, not kept: /lib/gprlib gpr_multiline
+  0xB140, gdm_$$dn3000_4_load_lut 0x2329C, 0x23312, 0x2338C,
+  gpr_gao_multiline 0x61692, /lib/clib 0x1AD10 and /lib/streams 0x1C258;
+  gap 144, bead domain-pascal-c0pb), but loaded whole, with `lsr.b #1`,
+  from an enclosing routine's frame (gpr_gao_draw_box 0x62CEE, bw_rectangle
+  0x69086, gpr_bw_clear 0x69210).  Two further loads, of the routine's own
+  variable, are not explained: gsr_$$text_axis_aligned 0x3FDAE (the same
+  test is in place at 0x3F6D8) and /lib/kslib close_handle 0x14686.  The
+  remaining `lsr.b #1` after a load there (/lib/pmlib, /lib/swtlib) test
+  fields whose other bits are loaded whole too, as the kernel's nine do.  **Not supported** (`isel.rs`,
   `odd_test`): the register of `odd` of a variable in memory as a value
   (`dpc`: the loaded one, best effort, as at /lib/streams 0x12BE6,
   /lib/swtlib 0x26CAA and /lib/pmlib 0x242D6; `lsr.b #1;
@@ -13955,7 +13977,7 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | An assignment computes into a temporary (`sstore_a_ret`) and copies it with `move.l`; a constant is stored as its bits (`clr.l` for 0.0) | /com/lst 0x894A, 0x89AE, 0x9162, 0x8916; /com/lvolfs 0x88F4; /com/db 0x24516; /com/prf 0xCAEE |
 | A single function's result: the temporary, then the result's frame home, then D0 | /com/lvolfs `float` 0x8212..0x821A |
 | Temporaries: 4-byte frame slots right below the frame's other objects (and `with` element slots), allocated as the sequence uses them, the result's last; freed at the end of the statement in that order, the last freed reused first | /com/lst fu_$list_tree `link #-204`, the locals to -194, -200 and -204 alternating from 0x893E to 0x8B1A; /com/lvolfs's body -8, -12, -16 below a word at -2 |
-| A relation against 0.0: `stest`, the condition codes branched on with no `tst` | /com/lst 0x92CA `eslv; stest; ble` (`cur[1] > 0.0`); FORTRAN's /com/dcalc 0x8604..0x860E `dcmp_a; bne` |
+| A relation against 0.0: `stest`, the condition codes branched on with no `tst` | /com/lst 0x92CA `eslv; stest; ble` (`cur[1] > 0.0`); of a double too, SA and DA being the same registers: /lib/gprlib find_center 0x5405A `dload_a; stest; bne`, and its `abs`, `sabs`, 0x541FE (gap 122, bead domain-pascal-uz5e); FORTRAN's /com/dcalc 0x8604..0x860E `dcmp_a; bne` |
 | `round(x)`: `sanint; sfix32`, D0 used | /com/prf 0xAAC0 |
 | `sqrt`: `ssqrt` | /com/lst 0x9204 |
 | A routine that calls the interpreter saves D2-D5 at entry with its other registers (the interpreter writes D0-D5, A0, A1) and holds nothing in D2-D5 across a call; no save around the calls | /com/lvolfs `float` 0x81FC `movem.l D2-D6` (D2-D5 used by nothing else); /com/prf 0xBD9A `movem.l D2-D5/A5` and eight more; /lib/syslib cvfp_$e61 (../source evidence/lib/syslib/lib_$cvfp_io_subs.codegen.md); no value in D2-D5 across any call in lst, vol_$validate_vtoc or prf, the values live across them in D6, D7, A2-A4; the same with the call through a cell (`--pic`; /lib/gprlib, gap 151, bead domain-pascal-9xuw).  More values than that live across a call: `dpc` gives them frame slots (best effort, `spill.rs`), reloaded with `movem.l (d,A6),Dn` where the condition codes are live |

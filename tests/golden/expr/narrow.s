@@ -73,15 +73,29 @@ unlk %fp
 rts
 .globl NW_$SEND
 NW_$SEND:
-link.w %fp,#0
+link.w %fp,#-4
+clr.w (-2,%fp)
+pea (-2,%fp)
+jsr (GROW).l
+addq.w #4,%sp
+move.w (-2,%fp),%d0
 movea.l (8,%fp),%a0
-move.w (%a0),%d0
-movea.l (0xc,%fp),%a0
 ext.l %d0
 movea.l (%a0),%a0
 add.l (%a0),%d0
+move.w %d0,(-2,%fp)
+pea (-2,%fp)
+jsr (GROW).l
+unlk %fp
+rts
+.globl NW_$STEP
+NW_$STEP:
+link.w %fp,#0
+movea.l (0xc,%fp),%a0
+movea.l (%a0),%a0
+move.w (2,%a0),%d0
 movea.l (8,%fp),%a0
-move.w %d0,(%a0)
+add.w %d0,(%a0)
 unlk %fp
 rts
 .globl NW_$WIDEN

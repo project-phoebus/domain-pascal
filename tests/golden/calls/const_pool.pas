@@ -6,8 +6,9 @@
     first (TERM_$SEND_KBD_STRING 0xE1AB0C `pea (0x18,PC)', cell 0xE1AB26);
     the same cell twice in a row is `move.l (SP),-(SP)' (0xE1AB10).
   - A later routine names the earlier cell of an equal constant of the
-    same type (SMD_$INVERT_S 0xE6DDE4 -> SMD_$ASSOC's 0xE6D92C); one of
-    another type gets a cell of its own.
+    same size, whatever its type (SMD_$INVERT_S 0xE6DDE4 -> SMD_$ASSOC's
+    0xE6D92C; TERM_$CONTROL 0xE6698E -> a set's 0xE66896; bead
+    domain-pascal-r9sv).
   - A routine's new cells: those of 2 mod 4 bytes, then those of a
     multiple of 4 (after a 0x2048 filler in an aligning routine, LOG_$SHUTDN
     0xE17606); in each group the first used first, the rest in reverse

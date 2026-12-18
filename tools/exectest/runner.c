@@ -278,6 +278,18 @@ static int32_t fix32(double v)
 }
 static int32_t sign_of(double a, double b) { return a < b ? -1 : a > b ? 1 : 0; }
 
+/* Whether the word leaves a double in the accumulator.  The interpreter
+   keeps SA and DA in the same registers (D3-D5), so stest and sabs work on
+   the one computed last (/lib/gprlib circle 0x5405A `dload_a; stest',
+   0x541FE `dload_a; sabs; dcmp_i'; bead domain-pascal-uz5e). */
+static int leaves_double(uint32_t w)
+{
+    return w == 0x0074 || w == 0x0078 || (w >= 0x0084 && w <= 0x00C4)
+        || w == 0x00D8 || w == 0x00E0 || w == 0x00E8 || w == 0x00F0
+        || w == 0x00F8 || w == 0x0100 || w == 0x0110 || w == 0x0148
+        || w == 0x014C || w == 0x015C || w == 0x0180;
+}
+
 static void run_fpp(const char *entry)
 {
     uint32_t sp = reg(M68K_REG_A7);
@@ -286,6 +298,7 @@ static void run_fpp(const char *entry)
     double da = 0;
     uint32_t d0 = garbage();
     int cc = 0;     /* a compare or test: the condition codes from D0 */
+    int dbl = 0, was = 0;   /* a double in the accumulator */
 #define POP() (osp += 4, rd32(osp - 4))
 #define POPW() (osp += 2, (int16_t)(rd32(osp - 2) >> 16))
 #define INL4() (pc += 4, rd32(pc - 4))
@@ -297,10 +310,16 @@ static void run_fpp(const char *entry)
     for (;;) {
         uint32_t w = rd16(pc);
         pc += 2;
+        was = dbl;
+        if (w != 0xFFD0 && w != 0x0070)
+            dbl = leaves_double(w);
         switch (w) {
         case 0xFF8A: sa = bits_f(rd32(POP())); continue;           /* sload_a */
         case 0xFFAA: sa = bits_f(INL4()); continue;                /* sload_i */
-        case 0xFF34: d0 = sa < 0 ? 0xFFFF0000u : sa > 0 ? 1 : 0; cc = 1; break; /* stest */
+        case 0xFF34: {                                             /* stest */
+            double x = was ? da : sa;
+            d0 = x < 0 ? 0xFFFF0000u : x > 0 ? 1 : 0; cc = 1; break;
+        }
         case 0x01D4: sa = (float)POP(); continue;                  /* sfltu32_v */
         case 0x0000: sa = sa + bits_f(POP()); continue;            /* sadd_v */
         case 0x000C: sa = sa - bits_f(POP()); continue;            /* ssub_v */
@@ -320,7 +339,7 @@ static void run_fpp(const char *entry)
         case 0x005C: sa = (float)(int32_t)POP(); continue;         /* sflt32_v */
         case 0x0068: d0 = (uint32_t)fix32(sa); break;              /* sfix32 */
         case 0x006C: sa = sa == 0 ? 0 : -sa; continue;             /* sneg */
-        case 0x0070: sa = fabsf(sa); continue;                     /* sabs */
+        case 0x0070: if (was) da = fabs(da); else sa = fabsf(sa); continue; /* sabs */
         case 0x0154: sa = roundf(sa); continue;                    /* sanint */
         case 0x0004: sa = sa + bits_f(rd32(POP())); continue;      /* sadd_a */
         case 0x0008: sa = sa + bits_f(INL4()); continue;           /* sadd_i */

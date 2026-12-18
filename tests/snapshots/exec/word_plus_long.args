@@ -1,0 +1,1 @@
+tests/exec/word_plus_long.pas -I tests/exec

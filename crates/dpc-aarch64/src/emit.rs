@@ -2370,6 +2370,10 @@ impl<'a> FnGen<'a> {
             *pc += n;
             v
         };
+        // Whether the value computed last is a double: the interpreter keeps
+        // SA and DA in the same registers, so `stest` and `sabs` work on
+        // either (bead domain-pascal-uz5e).
+        let mut double = false;
         loop {
             if pc + 2 > words.len() {
                 return Err(Diagnostic::error(
@@ -2378,6 +2382,11 @@ impl<'a> FnGen<'a> {
                 ));
             }
             let w = take(&mut pc, 2) as u16;
+            let was_double = double;
+            if !matches!(w, 0xFFD0 | 0x0070) {
+                double = matches!(w, 0x0074 | 0x0078 | 0x0084..=0x00C4 | 0x00D8 | 0x00E0 | 0x00E8
+                    | 0x00F0 | 0x00F8 | 0x0100 | 0x0110 | 0x0148 | 0x014C | 0x015C | 0x0180);
+            }
             // A single operand from memory or inline, into s18; a double's
             // into d18.
             macro_rules! s_mem {
@@ -2449,7 +2458,7 @@ impl<'a> FnGen<'a> {
                 }
                 // stest: the sign of SA in w0 (-1, 0 or 1).
                 0xFF34 => {
-                    self.e("fcmp\ts16, #0.0");
+                    self.e(if was_double { "fcmp\td17, #0.0" } else { "fcmp\ts16, #0.0" });
                     sign(self);
                     return Ok(());
                 }
@@ -2514,7 +2523,7 @@ impl<'a> FnGen<'a> {
                     self.e("fneg\ts16, s16");
                     self.label(&l);
                 }
-                0x0070 => self.e("fabs\ts16, s16"),
+                0x0070 => self.e(if was_double { "fabs\td17, d17" } else { "fabs\ts16, s16" }),
                 0x0154 => self.e("frinta\ts16, s16"),
                 0x0004 | 0x0008 | 0x0010 | 0x0014 | 0x0028 | 0x002C | 0x0034 | 0x0038 => {
                     if matches!(w, 0x0008 | 0x0014 | 0x002C | 0x0038) {

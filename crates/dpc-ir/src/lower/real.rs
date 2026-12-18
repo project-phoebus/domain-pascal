@@ -946,19 +946,15 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
             Ok(())
         }
         ExprKind::Binary { op, lhs, rhs } => d_arith(p, s, *op, lhs, rhs),
-        // No double `abs` in the table: `max(-x, x)`, x through a
-        // temporary (`drsub_i 0.0`, then `dmax_a`).
+        // `sabs`: SA and DA are the same registers (Reported by ../source:
+        // /lib/gprlib circle find_center 0x541FE `dload_a; sabs; dcmp_i
+        // 32767.5`; gap 122, bead domain-pascal-uz5e).
         ExprKind::Builtin {
             builtin: Builtin::Abs,
             args,
         } => {
-            let t = d_temp(p, s, &args[0])?;
-            s.addr(t.clone(), false);
-            s.op(op::D_LOAD_A);
-            s.op(op::D_RSUB_I);
-            s.imm(Prec::D, 0.0);
-            s.addr(t, false);
-            s.op(0x0180);
+            d_load(p, s, &args[0])?;
+            s.op(op::S_ABS);
             Ok(())
         }
         ExprKind::Builtin {
@@ -1280,6 +1276,12 @@ pub(super) fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr
             load(p, &mut s, lhs, Prec::S)?;
             s.addr(t, false);
             s.op(S_CMP[1]);
+        }
+        // Against 0.0 `stest`, as a single (/lib/gprlib circle find_center
+        // 0x5405A `dload_a; stest; bne`, 0x5406C; gap 122).
+        Prec::D if number(rhs) == Some(0.0) => {
+            load(p, &mut s, lhs, Prec::D)?;
+            s.op(op::S_TEST);
         }
         Prec::D => {
             s.unseen("a compare in double (`dcmp`)");

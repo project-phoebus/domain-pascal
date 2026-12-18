@@ -22,7 +22,9 @@
     #4,D0; move.w D0,(0x91a,A5)`.
   - A word plus a longword stored into the word: MAC_OS_$SEND
     0xE0B650..0xE0B658 `move.w (-62,A6),D0; ext.l D0; add.l (A1),D0;
-    move.w D0,(-62,A6)`.
+    move.w D0,(-62,A6)`.  A word that is not a local takes the longword's
+    low word (/lib/kslib mbx_$qgrls; gprlib gap 141, bead
+    domain-pascal-qx0e).
   - Widened for value parameters: a `0..65535` field to an integer32,
     APP_$RECEIVE 0xE008E6..0xE008EC `clr.l D1; move.w (994,A3),D1; move.l
     D1,-(SP)`; a `[byte] 0..255` field to an integer, SOCK_$CLOSE
@@ -95,7 +97,20 @@ begin
   count := rshft(real_pages, 10) * 16;
 end;
 
-procedure nw_$send(var n: integer; in p: lp_t);
+procedure grow(in out n: integer); extern;
+
+procedure nw_$send(in p: lp_t);
+var
+  n: integer;
+begin
+  n := 0;
+  grow(n);
+  n := n + p^;
+  grow(n);
+end;
+
+{ The word not a local: the longword's low word }
+procedure nw_$step(var n: integer; in p: lp_t);
 begin
   n := n + p^;
 end;
