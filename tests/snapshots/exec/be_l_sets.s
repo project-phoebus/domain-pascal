@@ -64,14 +64,18 @@ rts
 .globl BE_L_SETS_$DECL
 BE_L_SETS_$DECL:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 clr.l %d0
 move.l #0x202,%d1
 move.w (8,%fp),%d0
+moveq #0x1f,%d2
+cmp.l %d0,%d2
 btst %d0,%d1
-sne %d1
-move.b %d1,(-2,%fp)
+shi %d0
+move.b %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_BOOL).l
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .balignw 4,0x2048

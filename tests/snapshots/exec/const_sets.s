@@ -2,11 +2,14 @@
 .globl INT_IN
 INT_IN:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 moveq #0x7e,%d1
+moveq #0x1f,%d2
+cmp.w %d0,%d2
 btst %d0,%d1
-sne %d1
-move.b %d1,%d0
+shi %d0
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl UNS_IN
@@ -16,10 +19,13 @@ move.l %d2,-(%sp)
 clr.b %d0
 movea.l (8,%fp),%a0
 clr.l %d1
-move.l #0x7fe,%d2
+moveq #0x1f,%d2
 move.w (%a0),%d1
+cmp.l %d1,%d2
+bcs.s 1f
+move.l #0x7fe,%d2
 btst %d1,%d2
-beq.s 1f
+bls.s 1f
 st %d0
 1:
 move.l (-8,%fp),%d2

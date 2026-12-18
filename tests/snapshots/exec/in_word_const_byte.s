@@ -7,35 +7,41 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.b %d2,(%a5)
 clr.l %d0
+moveq #0x1f,%d1
 move.b %d2,%d0
+cmp.l %d0,%d1
+bcs.s 1f
 move.l #0xc000,%d1
 btst %d0,%d1
-beq.s 1f
+bls.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
-bra.s 5f
+bra.s 7f
 1:
 subq.l #2,%sp
 clr.w -(%sp)
-5:
+7:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-2:
+3:
 move.w %d2,%d0
 ext.l %d0
 move.l %d0,(4,%a5)
+moveq #0x1f,%d1
+cmp.l %d0,%d1
+bcs.s 4f
 move.l #0xe002,%d1
 btst %d0,%d1
-beq.s 3f
+bls.s 4f
 subq.l #2,%sp
 move.w #1,-(%sp)
-bra.s 6f
-3:
+bra.s 8f
+4:
 subq.l #2,%sp
 clr.w -(%sp)
-6:
+8:
 jsr (EXEC_$LOGV_W).l
-4:
+6:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts
@@ -48,7 +54,7 @@ bsr.s ONE
 addq.w #4,%sp
 subq.l #2,%sp
 move.w (0xa,%fp),-(%sp)
-bsr.s ONE
+bsr.w ONE
 addq.w #4,%sp
 subq.l #2,%sp
 move.w (0xc,%fp),-(%sp)

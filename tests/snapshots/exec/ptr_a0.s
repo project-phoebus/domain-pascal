@@ -317,8 +317,11 @@ jsr (PARK_INT_$GETD).l
 addq.w #8,%sp
 clr.l %d0
 bset %d2,%d0
+moveq #0x1f,%d1
+cmp.w %d2,%d1
+bcs.s 1f
 btst %d2,%d0
-beq.s 1f
+bls.s 1f
 moveq #1,%d0
 move.l %d0,(%a0)
 1:

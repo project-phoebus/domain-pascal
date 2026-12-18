@@ -70,7 +70,6 @@
   warns: best effort (not byte-identical): a `for` loop counting down (`downto`) with a run-time bound
   warns: best effort (not byte-identical): assigning a record or array that is not a variable
   warns: best effort (not byte-identical): an unsigned ordering comparison with 0
-  warns: best effort (not byte-identical): `in` on a one-word set variable
   warns: best effort (not byte-identical): a comparison with a function's result in the right operand
   warns: best effort (not byte-identical): a pointer result other than one read from memory
   warns: best effort (not byte-identical): an address that needs an address register and a value

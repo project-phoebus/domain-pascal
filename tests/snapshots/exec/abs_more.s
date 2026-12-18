@@ -151,17 +151,20 @@ ABS_MORE_$INSET:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 move.w %d0,%d1
-bpl.s 2f
+bpl.s 3f
 neg.w %d1
-2:
+3:
+moveq #0x1f,%d0
+cmp.w %d1,%d0
+bcs.s 1f
 moveq #0x2a,%d0
 btst %d1,%d0
-beq.s 1f
+bls.s 1f
 moveq #1,%d0
-bra.s 3f
+bra.s 4f
 1:
 clr.w %d0
-3:
+4:
 unlk %fp
 rts
 .globl ABS_MORE_$FUNC

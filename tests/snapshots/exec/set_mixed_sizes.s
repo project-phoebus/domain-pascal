@@ -8,9 +8,12 @@ moveq #0x1f,%d2
 clr.w %d3
 .balignw 4,0x2048
 2:
+moveq #0x1f,%d0
+cmp.w %d3,%d0
+bcs.s 4f
 move.l (%a2),%d0
 btst %d3,%d0
-beq.s 4f
+bls.s 4f
 move.w %d3,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_W).l
@@ -43,7 +46,7 @@ clr.l %d0
 move.b (-1,%fp),%d0
 move.l %d0,(-0xa,%fp)
 pea (-0xa,%fp)
-bsr.s SHOW
+bsr.w SHOW
 addq.w #4,%sp
 move.w #0x180,%d0
 clr.w %d1

@@ -6,7 +6,6 @@
   clear).
 
   warns: best effort (not byte-identical): `in` testing member 7, 15 or 31 of a set in a register
-  warns: best effort (not byte-identical): `in` with a run-time element on a one-word constant set
   call: BE_SETS_$SIGN w:2 w:-32768
   call: BE_SETS_$SIGN w:2 w:32767
   call: BE_SETS_$HELD w:128

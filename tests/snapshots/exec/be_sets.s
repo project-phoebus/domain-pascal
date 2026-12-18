@@ -52,14 +52,17 @@ link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
+moveq #0x1f,%d1
+cmp.w %d0,%d1
+bcs.s 1f
 move.l #0x1202,%d1
 btst %d0,%d1
-beq.s 1f
+bls.s 1f
 move.w #1,(6,%a5)
-bra.s 2f
+bra.s 3f
 1:
 clr.w (6,%a5)
-2:
+3:
 pea (6,%a5)
 jsr (EXEC_$LOG_W).l
 movea.l (-4,%fp),%a5
