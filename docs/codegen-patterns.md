@@ -8694,8 +8694,12 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   slot: /lib/gprlib blt 0x685E8 `link #-12; ...; movea.l (A6),A0; movea.l
   (A0),A2` (Reported by ../source, soft in bw_plane_blt and four more; gap
   181, bead domain-pascal-ni2n), and the level-3 0xE4F034 above.  The
-  aarch64 backend walks the slots at each use.  0xE4DFFE keeps its frames
-  in its own frame, why is not known.  The outer routines keep the objects reached in memory (`uplevel_refs`).  A
+  aarch64 backend walks the slots at each use.  A routine
+  short of address registers keeps the nearer frame in a slot of its own
+  and the outer one in a register: DIR_$ALLOC_SPLIT_PAGE 0xE4EB48 `move.l
+  (A6),(-128,A6); movea.l (-128,A6),A0; move.l (-4,A0),(-4,A6); movea.l
+  (-4,A6),A2`; 0xE4DFFE the same, (-420,A6) and A3.
+  The outer routines keep the objects reached in memory (`uplevel_refs`).  A
   routine calling a sibling of one of its enclosing routines, k levels
   out, that takes its link (`LinkArg::Outer`) passes that routine's
   frame: SAU7 FIM_FP's sp_tiny_result 0x3C46DDCC (nested in
