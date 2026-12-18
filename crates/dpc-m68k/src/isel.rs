@@ -20668,9 +20668,13 @@ impl Selector {
                 // (2,A1),A2; pea (A2)`, below.  So is one at offset 0 of
                 // what the enclosing routine's slot points to, FILE_'s
                 // priv_lock_check_rights 0xE5EDDE `movea.l (0x24,A3),A0;
-                // movea.l (A0),A4; ...; pea (A4)` (the only site; the same
-                // through the routine's own slot is pushed, /lib/streams
-                // pipe_io 0x285EC `movea.l (8,A6),A0; move.l (A0),-(SP)`).
+                // movea.l (A0),A4; ...; pea (A4)`; through the routine's own
+                // slot it is pushed, /lib/streams pipe_io 0x285EC `movea.l
+                // (8,A6),A0; move.l (A0),-(SP)`.  The enclosing slot is
+                // where dpc draws the line, not the image's reason: a whole
+                // object `p^` is loaded early through an own slot too
+                // (/com/db disasm_$decode 0x44DC2; codegen-patterns 1.5,
+                // bead domain-pascal-czyq).
                 Addr::Indirect { base, offset: 0 }
                     if matches!(
                         &**base,

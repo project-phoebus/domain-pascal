@@ -846,12 +846,23 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   start is passed (/lib/clib unix_ipc's `unix_ipc_$db_p^.lock` is
   pushed).  At offset 2 it is loaded, `movea.l (2,A1),A2; pea (A2)`:
   /lib/streams dir_io 0x166D2, 0x1670E, 0x1685A, the only three sites,
-  all one field.  Loaded too at offset 0 through the enclosing routine's
-  by-address parameter: FILE_'s priv_lock_check_rights 0xE5EDDE
-  `movea.l (0x24,A3),A0; movea.l (A0),A4`, before the list's first push,
-  and `pea (A4)` at 0xE5EE04, the only site (found by ../source; `dpc`
-  loads it at its push); through the routine's own parameter offset 0 is
-  pushed (/lib/streams pipe_io 0x285EC, passthru throughout).  A `with`
+  all one field.  At offset 0 through a
+  by-address parameter, `p` the parameter (ad-hoc scan of the SAU2
+  kernel, /lib and /com, script not kept; own parameters only):
+  - *a field, `p^.f`:* pushed, 37 sites in routines whose source passes one
+    (matched by routine, not argument by argument; /lib/streams pipe_io
+    0x285EC, passthru throughout); loaded only where the register is used again
+    (7 sites, passthru_$close 0x9246).
+  - *the whole object, `p^`:* both.  Loaded at the start of the routine
+    or arm, before the list's first push, and `pea (An)` in its place:
+    /com/db disasm_$decode 0x44DC2, MSG_$RCV_CONTIG 0xE5975C,
+    AST_$SET_TROUBLE 0xE071F8, and through the enclosing routine's
+    parameter FILE_'s priv_lock_check_rights 0xE5EDDE.  Pushed:
+    NET_IO_$COPY_PACKET 0xE0E676, dir_$release_handle 0xE4B9DC, /lib/tfp
+    mts_$open_file 0x1A162.  The loaded ones are in short bodies; no rule
+    settled (Uncertain; beads domain-pascal-czyq, -aum).
+  `dpc` pushes both, except through the enclosing routine's parameter,
+  which it loads at its push.  A `with`
   over the record is another matter, its pointer loaded where the `with`
   begins and pushed with `pea (An)`: SAU9's ring_8025_start_unit
   0x3C485648 loads two before the `if` ahead of the call (SAU7 and SAU8
