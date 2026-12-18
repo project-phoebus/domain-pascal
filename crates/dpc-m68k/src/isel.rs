@@ -6822,6 +6822,15 @@ impl SteppedArray {
     }
 }
 
+/// Whether the routine refers to a volatile object (ref 3.15.1).
+pub(crate) fn has_volatile(f: &Function) -> bool {
+    let mut found = false;
+    walk(&f.body, &mut |n| {
+        found |= matches!(n, Node::Addr(Addr::Volatile { .. }));
+    });
+    found
+}
+
 /// Visit the expressions, addresses and calls of `body` in evaluation
 /// order: an assignment's value before its destination, a copy's source
 /// before its destination ([`walk`] visits destinations first).

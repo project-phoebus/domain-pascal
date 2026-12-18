@@ -7793,3 +7793,51 @@ fn pic_for_to_an_unsigned_bound() {
         assert!(asm.contains("move.w\t(2,%a0),%d0\n\tbmi.s\t"), "{asm}");
     }
 }
+
+/// A conditional branch to one place is part of the arms' shared tail, and
+/// the last arm keeps the copy (TIME_$Q_ENTER_ELEM `tst.b; bra.s` to the
+/// other arm's `bmi.s`; XPD_$CAPTURE_FAULT 0xE5B2A8 `bra.s 0xE5B304`;
+/// /lib/gprlib intersect 0x37A9C; gap 77, bead domain-pascal-gwwc).
+#[test]
+fn arms_share_a_conditional_branch() {
+    let src = "module sb;\nfunction g(in a: integer): integer; options(val_param); extern;\n\
+               procedure p(a, b: integer; in out u: integer); options(val_param);\n\
+               begin\n  if a < b then begin\n    if g(b) > 3 then u := u + 1\n  end else begin\n    \
+               if g(a) > 3 then u := u + 1\n  end;\nend;\n";
+    let asm = compile_with("sb.pas", src, &[]).unwrap();
+    assert_eq!(asm.matches("addq.w\t#1,").count(), 1, "{asm}");
+    assert_eq!(asm.matches("ble").count(), 1, "{asm}");
+}
+
+/// Of arms that all branch to the join the last keeps the copy, on every
+/// processor (TTY_$I_RCV 0xE1BA00, 0xE1BA1C `bra.s 0xE1BA38`).
+#[test]
+fn the_last_arm_keeps_the_shared_tail() {
+    let src = "module la;\nprocedure q(in n, m: integer); options(val_param); extern;\n\
+               procedure p(k, m: integer); options(val_param);\nbegin\n  case k of\n    \
+               1: q(m, 2);\n    2: q(m, 3);\n    3: q(m, 4);\n    otherwise q(0, m);\n  end;\n  \
+               q(k, 0);\nend;\n";
+    for opts in [&[][..], &["-cpu", "mathchip"], &["--pic"]] {
+        let asm = compile_with("la.pas", src, opts).unwrap();
+        let at = |s: &str| asm.find(s).unwrap_or_else(|| panic!("{s}: {asm}"));
+        assert!(at("#2,-(%sp)") < at("#4,-(%sp)"), "{asm}");
+        assert!(!asm[at("#2,-(%sp)")..at("#4,-(%sp)")].contains("jsr"), "{asm}");
+    }
+}
+
+/// No test at a join every way into which moved or tested the object
+/// (PARITY_$CHK 0xE0AF5A, AREA_$TOUCH 0xE0960A; /lib/gprlib 0x70444), but
+/// a loop's own test of memory stays (DISK_$SORT 0xE3C458); gap 91, bead
+/// domain-pascal-0wi3.
+#[test]
+fn known_test_dropped_at_a_join() {
+    let src = "module kt;\ntype r = record p: integer; end;\n  rp = ^r;\nprocedure p(f: rp; a, b: integer; in out n: integer);\n\
+               options(val_param);\nbegin\n  if a > b then f^.p := b else f^.p := a;\n  \
+               if f^.p <> 0 then n := 1;\nend;\n\
+               procedure w(f: rp; a: integer); options(val_param);\nbegin\n  f^.p := a;\n  \
+               while f^.p > 0 do f^.p := f^.p - a;\nend;\n";
+    let asm = compile_with("kt.pas", src, &[]).unwrap();
+    let w = asm.find("\nW:").unwrap();
+    assert!(!asm[..w].contains("tst.w"), "{asm}");
+    assert!(asm[w..].contains("tst.w\t(%a0)"), "{asm}");
+}

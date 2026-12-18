@@ -161,14 +161,14 @@ movea.l (0xa,%fp),%a0
 cmpi.w #0x1e,%d0
 ble.s 1f
 moveq #4,%d0
-6:
-move.l %d0,(%a0)
-bra.s 5f
+bra.s 6f
 1:
 cmpi.w #1,%d0
 bge.s 3f
 moveq #3,%d0
-bra.s 6b
+6:
+move.l %d0,(%a0)
+bra.s 5f
 3:
 clr.l (%a0)
 4:

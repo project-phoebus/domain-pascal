@@ -352,18 +352,18 @@ jmp (6f,%pc,%d0.w)
 .short 5f-6b
 2:
 moveq #0xa,%d0
-8:
-move.l %d0,(%a0)
-bra.s 1f
+bra.s 7f
 3:
 moveq #0x14,%d0
-bra.s 7f
+bra.s 8f
 4:
 moveq #0x1e,%d0
-bra.s 8b
+7:
+move.l %d0,(%a0)
+bra.s 1f
 5:
 moveq #0x28,%d0
-7:
+8:
 move.l %d0,(4,%a0)
 1:
 move.l (-8,%fp),%d2

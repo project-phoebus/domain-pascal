@@ -4,9 +4,8 @@
   falling through to the join keeps its copy and the other's suffix
   becomes a `bra' into it (RIP_$SEND_UPDATES 0xE688B8 `st -(SP); bra.s
   0xE688BE' into the other part's `jsr'; the shared pop, 0xE06156); with
-  no arm falling through, MC68010 code keeps the first arm's copy and
-  later arms branch back (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s
-  0xE66C10'), MC68020 code the last's (golden m68020/cross_jump).  An
+  no arm falling through, the last arm keeps the copy (TTY_$I_RCV
+  0xE1BA00, 0xE1BA1C `bra.s 0xE1BA38').  An
   arm that is nothing but the tail goes, its branches retargeted (LOG_$ADD
   0xE176C8 `beq.s 0xE176D2'); of two such arms the later keeps the copy
   (RIP_$SERVER 0xE68AE0 `bne.s 0xE68B16': p_$arms's arms 2 and 3). }

@@ -128,13 +128,13 @@ bra.s 4f
 2:
 subq.l #2,%sp
 move.w (0xa,%fp),-(%sp)
-5:
-jsr (EXEC_$LOGV_W).l
-bra.s 1f
+bra.s 5f
 3:
 subq.l #2,%sp
 move.w (0xc,%fp),-(%sp)
-bra.s 5b
+5:
+jsr (EXEC_$LOGV_W).l
+bra.s 1f
 4:
 subq.l #2,%sp
 move.w %d2,-(%sp)

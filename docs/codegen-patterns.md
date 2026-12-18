@@ -9940,8 +9940,23 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     a compare with another value, the object is tested again (SAU2
     0xE4D9F0 `cmpi.w #32,(-254,A6); ...; clr.w (-254,A6); tst.w
     (-254,A6); bne.w`; 0xE324DE, 0xE40D5A, 0xE573FA, 0xE60FB2: `cmpi.l`
-    then `clr.l` and `tst.l`).  Only these two paths into a join are seen
-    giving one object's flags.
+    then `clr.l` and `tst.l`).
+  - **Any join** (or branch target) every way into which last moved or
+    tested the object branches without a test (Verified; gap 91, bead
+    domain-pascal-0wi3; `joinflags.rs`, on the final code).  A scan of
+    the SAU2 image for such labels (script not kept) finds 43 without a
+    `tst`, 24 of memory (PARITY_$CHK 0xE0AF5A `bpl.s`, MSG_$$SEND
+    0xE0DB06, XNS_IDP_$OS_OPEN 0xE181A0, six ways in) and 19 of a
+    register (AREA_$TOUCH 0xE0960A, WIN_$INT 0xE19CC0, FLP_DO_IO
+    0xE3DFA4), and 4 with one: WIN_$INT 0xE19C7E,
+    rem_file_$send_request 0xE61356, and SMD_$DISPLAY_LOGO 0xE7074E and
+    0xE707BA, loops on a device register.  A **loop's own test** at its
+    bottom (its branch goes back) is dropped for a register
+    (PROC2_$SET_SIG_MASK 0xE3F940, 0xE3F9C4; DMA_ 0xE2099A) and kept
+    for memory (DISK_$SORT 0xE3C458, 0xE3C4B2; FILE_$PRIV_LOCK 0xE5F2F8;
+    /lib/swtlib aclm_$copy_uid 0x16BAA).  dpc leaves memory alone in a
+    routine that refers to a volatile object (ref 3.15.1).  Driver test
+    `known_test_dropped_at_a_join`, exec test `join_flags`.
 
   **Implemented** (`isel.rs`, `Selector::tst`, `if_`, `branch_flags`):
   `m < 0`/`m >= 0` right after an `addq`/`subq` of `m` in memory, at the
@@ -9954,9 +9969,8 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   the flags when it tests that object at that size; so does the first
   test of an `if` right after an `if m < 0 then` ... join whose branch
   was on the `addq`/`subq` and whose `then` part ends in `clr.<s> m`
-  (after a `tst` instead: not seen, tested).  A volatile object is
-  read again (ref 3.15.1).  Not done (not seen or not settled): a
-  register's flags across an `else` label (0xE19CB0; dpc tests again);
+  (after a `tst` instead: the pass above).  A volatile object is
+  read again (ref 3.15.1).  Not done here (not seen or not settled):
   any other statement after the label, and a test made outside a
   statement right after it (a `repeat`'s `until`, a `while` test after
   its body: dpc tests).  Golden `control/label_flags`;
@@ -10179,37 +10193,37 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   arm but one ending in a `bra` into the kept copy.  The arm falling
   through to the join keeps its copy (the sites above; NETWORK_$REPORT_
   FAILURE 0xE10428 `moveq #1,D0; bra.s` to the other arm's `move.l
-  D0,(772,A5)`); with none, in MC68010 code (Verified at the sites;
-  bead domain-pascal-4t5e):
-  - a copy that starts at a join inside its arm is kept: ACL_$COPY
-    0xE49520 `beq.s 0xE494F8`, the later arm, nothing but the call, into
-    the earlier arm's copy after its inner `if`'s join;
-  - of two arms that are nothing but the tail, one that can go without
-    a branch more (entered at a label, or after a conditional branch to
-    the code right after it, which inverts) goes, into a copy that stays
-    if there is one (FILE_$LOCAL_LOCK_VERIFY 0xE608B6, 0xE608CC `beq.s
-    0xE6086A`, two arms in a loop back to the arm before the loop, which
-    sits between `beq.s 0xE608D2` and the loop and so stays), else into
-    the last such copy (SIO_$K_SET_PARAM 0xE68258, 0xE68286, 0xE682AC
-    `bhi.s 0xE682D4`, four checks' status stores; RIP_$SERVER 0xE68AE0;
-    VTOC_$GET_NAME_DIRS 0xE39410 `beq.s 0xE39454`; FILE_$GET_ATTRIBUTES
-    0xE5D9A4/0xE5D9AC; MSG_$WAITI 0xE59C44; SAU3 PBU2_$ASSOC 0xE58C28
-    `bne.s 0xE58C50`).  Against (Uncertain): FILE_$PRIV_CREATE 0xE5D714
-    `beq.s 0xE5D6F4`, `if a then x := uid_$nil else if b then ... else
-    if c then x := uid_$nil else ...`, the later copy gone into the
-    earlier one; what separates it from FILE_$GET_ATTRIBUTES's `flags
-    := 1`, the earlier copy gone into the later, is not known;
-  - otherwise the arm branching to the innermost label of the join's
-    run keeps the copy (the end of an `else if` chain: DMA_$CHECK
-    0xE0A436 `bra.s 0xE0A43E`, the outer arm into the inner one, which
-    is nothing but the tail; DISK_INTERRUPT 0xE0AAE2 `bra.s 0xE0AAF2`,
-    PROC2_$DEBUG 0xE4168A, NET_$FIND_HANDLER 0xE5A15C), and of arms to
-    one label the first (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s
-    0xE66C10`; TTY_$I_RCV's `case` table at 0xE1B9C0, two entries to
-    0xE1BB32 inside an earlier arm, the later arm, nothing but the
-    tail, gone).
-  The labels' order in a run (innermost first) is dpc's emission order,
-  the end of the inner `if` before the outer one's.
+  D0,(772,A5)`); with none, on every processor (revised 2026-12-18,
+  beads domain-pascal-gwwc, earlier domain-pascal-4t5e):
+  - **the last arm keeps the copy (Verified):** TTY_$I_RCV 0xE1BA00 and
+    0xE1BA1C `bra.s 0xE1BA38` into the third `case` arm's `pea (A2);
+    bsr.w; bra.w`; XPD_$CAPTURE_FAULT 0xE5B2A8 `bra.s 0xE5B304`;
+    SIO_$K_SET_PARAM 0xE68258, 0xE68286, 0xE682AC `bhi.s 0xE682D4`;
+    DISK_INTERRUPT 0xE0AAE2 `bra.s 0xE0AAF2`; DMA_$CHECK 0xE0A436;
+  - but an arm that is nothing but the tail goes into a copy that starts
+    at a join inside its arm, earlier or not: ACL_$COPY 0xE49520 `beq.s
+    0xE494F8`, the later arm, nothing but the call, into the earlier
+    arm's copy after its inner `if`'s join; TTY_$K_GET;
+  - against (Uncertain, no reason found), an earlier copy kept:
+    TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s 0xE66C10`;
+    FILE_$LOCAL_LOCK_VERIFY 0xE608B6, 0xE608CC `beq.s 0xE6086A`, back to
+    the arm before the loop; DIR_$VALIDATE_PAGES 0xE53898;
+    FILE_$PRIV_CREATE 0xE5D714 `beq.s 0xE5D6F4`; TTY_$I_RCV's break arm
+    0xE1BB32; /lib/swtlib t2r, which keeps the first `moveq #7,D0; bra.w`
+    (0x14D4C `bmi.s 0x14D16`) and the last of others (0x14D32).  That a
+    copy outside a loop is preferred to one inside it is refuted (it
+    moves DIR_$OLD_FIND_NODE_SLOT from 0.72 to 0.40).
+  Measured on the likeness of each routine's sequence of instructions to
+  its image's (bead domain-pascal-gwwc): against the first arm's copy,
+  which dpc kept until then in MC68010 code and library modules, 54
+  SAU2 routines nearer and 11 further (TERM_$INQUIRE 0.51 to 0.85),
+  149 nearer and 32 further in SR10.2 /lib and /com.
+  **A conditional branch to one place is part of the tail too** (Verified;
+  gap 77): TIME_$Q_ENTER_ELEM and TIME_$Q_REENTER_ELEM `tst.b; bra.s` to
+  the other arm's `bmi.s`; RIP_$COMPARE_SOURCE; XPD_$CAPTURE_FAULT 0xE5B2A6
+  `btst D1,D0; bra.s 0xE5B304` into `beq.w; movea.l; clr.w; bra.w`
+  (Reported by ../source: /lib/gprlib intersect 0x37A9C `cmp.l D6,D7;
+  bra.s 0x37AD2`).
   Before (2026-11-26) dpc kept the first arm's copy at every such
   join.  Measured (bead domain-pascal-4t5e; ../source's tree, every
   SAU, ../source tools/pascal_progress.py similarity of each routine
@@ -10232,22 +10246,21 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   A3 (SAU7 0x3C499DFC), not a cross-jumping matter; REM_FILE_$CREATE_
   TYPE and TPAD_$INQ_PUNCH_IMPACT have no join that the change of
   05167b0 touched in today's tree (their sizes differ by registers and
-  alignment).  MC68020 code keeps the last arm's (SAU9 SCSI_$C90_INT
+  alignment).  Other sites of the last arm's copy: SAU9 SCSI_$C90_INT
   0x3C4A5B36 `bra.s 0x3C4A5BA0`, six arms into the last's `move.l
-  D4,-(SP); pea (A3); pea (A2); bsr.w; lea (16,SP),SP`; section 14) and
-  a program's routines (Reported by ../source: SR10.2 /com/ppri's two
-  `then` arms sharing `pea; jsr pgm_$set_severity; bra`, the earlier
-  branching forward into the later; sigp; edsd's write tails; /com 24
-  routines up, 4 slightly down).  The arms that end in a `bra` back to
+  D4,-(SP); pea (A3); pea (A2); bsr.w; lea (16,SP),SP` (section 14);
+  programs (Reported by ../source: SR10.2 /com/ppri's two `then` arms
+  sharing `pea; jsr pgm_$set_severity; bra`, the earlier branching
+  forward into the later; sigp; edsd's write tails).  The arms that end
+  in a `bra` back to
   one loop head are the arms of a join there, the last keeping the
   copy, in a program's routines (/com/edacl 0xADCE, 26 `case` arms) and
   in position-independent library code (Reported by ../source: SR10.2
   /lib/swtlib swt_$fcopy 0xC346 `pea (pc); bra.s 0xC358` into the
   `else` arm's `pea (A3); movea.l (-116,A5),A0; jsr (A0); lea
   (20,SP),SP; bra.s 0xC300`; bead domain-pascal-a7sv, test
-  `pic_loop_head_arms_share_their_tail`), whose forward joins keep the
-  first arm's as the kernel's (clib unix_disk_$get_info: keeping the
-  last there moved it away from the binary).  Over source's 235 `--pic`
+  `pic_loop_head_arms_share_their_tail`).
+  Over source's 235 `--pic`
   units 19 change, 27 routines nearer their binaries and 9 a little
   further, those by placement (pmlib netstat_$decode_node_type and clib
   unix_mount_$unmount now have each identical `pea; bra` or `moveq #2,D0`
@@ -19167,7 +19180,7 @@ one-byte, byte-aligned object; an assignment between it and the plain
 type copies one byte, `move.b`, for both CPUs (no MC68010 site).
 Golden `data/sized_packed_record`; sema test `byte_sized_packed_record`.
 
-### Cross-jumping without a falling-through arm (Uncertain, one site; bead domain-pascal-k1da)
+### Cross-jumping without a falling-through arm (bead domain-pascal-k1da)
 
 Where the arms sharing a tail all `bra` to the join, the SAU9 image
 keeps the last arm's copy and the earlier arms branch forward into it:
@@ -19177,9 +19190,7 @@ D0,-(SP); bra.s 0x3C4A5BA0`, the `more` arm, into the `done` arm's
 (16,SP),SP; bra.s` at 0x3C4A5BA0, with the `select`, `status`, `data`
 and `message` arms; and 0x3C4A57E6 `pea (cell,PC); bra.s 0x3C4A580C` into
 the last `crash_system` call's `jsr; addq.w #4,SP`, which falls through.
-The SAU2 image keeps the first arm's copy in the one such site
-(TERM_$CONTROL 0xE66C24, section 7.1), so `-cpu mathchip` keeps the
-last.  With the pass the SAU9 SCSI module's code is 11240 bytes (12844
+The SAU2 image keeps the last arm's too (section 7.1).  With the pass the SAU9 SCSI module's code is 11240 bytes (12844
 before the pointer-local and cross-jumping work; the image's 9792) and
 the sau9 tree's 482440.
 

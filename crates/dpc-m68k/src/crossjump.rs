@@ -18,16 +18,22 @@
 //! `pea (cell,PC); bra.s 0x3C4A580C` into the last `crash_system` call's
 //! `jsr; addq.w #4,SP` (../source `evidence/domain_os/scsi/`, 2026-10-29).
 //!
-//! The rule (Verified at the sites above; which arms are merged when no
-//! arm falls through to the join Uncertain, one site each): the arm that
-//! falls through to the join keeps the tail and every other arm's
-//! identical suffix becomes a `bra` to it (forward from the arms before
-//! it, backward from one after it: TERM_$CONTROL 0xE66C24 `moveq #2,D0;
-//! bra.s 0xE66C10` back to the first arm's `move.l D0,(-28,A6); bra.w`
-//! where neither arm falls through, the first kept; SAU9 SCSI_$C90_INT's
-//! seven arms all `bra` to the join and the last is kept).  Without a
-//! falling-through arm the MC68020 code keeps the last arm's copy, and
-//! the MC68010 code chooses by the arms' shapes ([`keeps`]).  An arm that
+//! The rule: the arm that falls through to the join keeps the tail and
+//! every other arm's identical suffix becomes a `bra` to it (forward from
+//! the arms before it).  With no arm falling through, the **last** arm
+//! keeps the copy, on every processor (Verified in the SAU2 image by
+//! comparing instruction sequences: of the 75 routines of ../source the
+//! choice touches, 54 are closer with the last copy than with the first,
+//! 11 farther; TERM_$INQUIRE 0.51 to 0.85; TTY_$I_RCV 0xE1BA00 and
+//! 0xE1BA1C `bra.s 0xE1BA38`, the third `case` arm's `pea (A2); bsr.w;
+//! bra.w`; XPD_$CAPTURE_FAULT 0xE5B2A8 `bra.s 0xE5B304`; SAU9
+//! SCSI_$C90_INT's seven arms).  One exception: an arm that is nothing
+//! but the tail goes into a copy that starts at a join inside its arm,
+//! earlier or not (ACL_$COPY 0xE49520 `beq.s 0xE494F8`; [`keeps`]).
+//! Uncertain: sites that keep an earlier copy for no reason found
+//! (TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s 0xE66C10` back to the first
+//! arm's; FILE_$LOCAL_LOCK_VERIFY 0xE608B6, 0xE608CC `beq.s 0xE6086A`;
+//! DIR_$VALIDATE_PAGES 0xE53898).  An arm that
 //! is nothing but the shared tail is dropped and the branches to it
 //! retargeted (LOG_$ADD's `beq.s 0xE176D2`).  An instruction that
 //! accesses memory at an absolute address is never shared
@@ -41,15 +47,11 @@
 use std::collections::HashMap;
 
 use crate::insn::{Cond, Ea, Insn};
-use crate::Cpu;
 
 /// Merge the identical tails of `out`'s joins (the module doc).
 ///
-/// `last`: with no arm falling through, keep the last arm's copy (the
-/// MC68020 code, and a program's routines: Reported by ../source, SR10.2
-/// /com/ppri's two `then` arms sharing `pea; jsr pgm_$set_severity; bra`,
-/// the earlier arm branching into the later; sigp; edsd's write tails),
-/// else the first's (the MC68010 kernel's TERM_$CONTROL 0xE66C24).
+/// `last` (a program's routines): also drop a `bra` left before its own
+/// target ([`drop_bra_to_next`]).
 ///
 /// `back` (a program's routines, and position-independent code) takes the
 /// arms ending in a `bra` back to one loop head as arms of a join there,
@@ -61,9 +63,9 @@ use crate::Cpu;
 /// move.w (264,A5),D2; bra.w <head>` at 0xADCE, each earlier arm a `bra`
 /// to it); the code falling into the head from before the loop is no
 /// arm of it.
-pub fn merge_tails(out: &mut Vec<Insn>, cpu: Cpu, last: bool, back: bool) {
+pub fn merge_tails(out: &mut Vec<Insn>, last: bool, back: bool) {
     let (mut emptied, mut fresh) = (Vec::new(), Vec::new());
-    while merge_one(out, cpu.is_68020() || last, last || back, &mut emptied, &mut fresh) {}
+    while merge_one(out, last || back, &mut emptied, &mut fresh) {}
     invert_over_bra(out, &emptied);
     if last {
         drop_bra_to_next(out);
@@ -333,11 +335,23 @@ fn terminator(i: &Insn) -> bool {
 ///
 /// An instruction that reads or writes memory at an absolute address is
 /// never part of a shared tail ([`absolute_access`]).
-fn common_suffix(out: &[Insn], a: usize, b: usize) -> usize {
+///
+/// A conditional branch to one place (`canon`: a label to the first of
+/// its run) is shared too (Reported by ../source: /lib/gprlib intersect
+/// 0x37A9C `cmp.l D6,D7; bra.s 0x37AD2` into the other arm's `bcc.s
+/// 0x37AE4; add.w (-26,A6),D3; bra.s`; gap 77, bead domain-pascal-gwwc).
+fn common_suffix(out: &[Insn], canon: &HashMap<u32, u32>, a: usize, b: usize) -> usize {
     let mut k = 0;
     while k < a && k < b {
         let (x, y) = (&out[a - 1 - k], &out[b - 1 - k]);
-        if x != y || !straight(x) || absolute_access(x) {
+        let branches = match (x, y) {
+            (
+                Insn::Branch { cond, label, .. },
+                Insn::Branch { cond: c, label: l, .. },
+            ) => *cond != Cond::T && cond == c && canon.get(label) == canon.get(l),
+            _ => false,
+        };
+        if !branches && (x != y || !straight(x) || absolute_access(x)) {
             break;
         }
         k += 1;
@@ -380,13 +394,10 @@ fn absolute_access(i: &Insn) -> bool {
 ///
 /// A join's predecessors are the forward `bra`s to its label and the
 /// arm falling through to it.  An arm merges into the falling-through
-/// arm when their tails agree; otherwise, in MC68010 code, into another
-/// arm as [`keeps`] decides, its order being the arms branching to the
-/// innermost label of the join's run first, then textual order; in
-/// MC68020 code into the latest arm after it (SCSI_$C90_INT 0x3C4A5B36).
+/// arm when their tails agree, else into the last other arm [`keeps`]
+/// lets it.
 fn merge_one(
     out: &mut Vec<Insn>,
-    last: bool,
     back: bool,
     emptied: &mut Vec<u32>,
     fresh: &mut Vec<u32>,
@@ -407,29 +418,16 @@ fn merge_one(
     // cvt_rec_uasc, sigp, help, fpat, lvolfs; the kernel's PARITY_$CHK_IO
     // 0xE0B1A4 `bne.s` into the outer `else` part's `clr.w D0`, above).
     // Each label maps to the first of its run.
-    // `depth`: a label's place in its run, 0 for the first (the end of
-    // the innermost `if`).
     let mut canon: HashMap<u32, u32> = HashMap::new();
-    let mut depth: HashMap<u32, usize> = HashMap::new();
-    let mut run: Option<(u32, usize)> = None;
+    let mut run: Option<u32> = None;
     for i in out.iter() {
         match i {
             Insn::Label(l) => {
-                let (first, n) = run.map_or((*l, 0), |(f, n)| (f, n + 1));
-                run = Some((first, n));
-                canon.insert(*l, first);
-                depth.insert(*l, n);
+                canon.insert(*l, *run.get_or_insert(*l));
             }
             _ => run = None,
         }
     }
-    // An arm's place among a join's arms when none falls through, in
-    // MC68010 code: the arm branching to the innermost label first, then
-    // textual order ([`merge_one`]'s doc).
-    let place = |k: usize| match &out[k] {
-        Insn::Branch { label, .. } => (depth.get(label).copied().unwrap_or(0), k),
-        _ => (0, k),
-    };
     // Each join's predecessors, in textual order: the index of a forward
     // `bra` to one of its labels, or of its first label for the arm
     // falling through (`true`).
@@ -469,12 +467,6 @@ fn merge_one(
         if ps.len() < 2 {
             continue;
         }
-        // The arms of a loop head keep the last arm's copy, the earlier
-        // ones branching into it (/com/edacl 0xADCE; swtlib's swt_$fcopy
-        // 0xC346 `bra.s 0xC358`, the `then` arm into the `else` arm's
-        // call, a library module whose forward joins keep the first:
-        // clib unix_disk_$get_info).
-        let last = last || (back && l > u32::MAX / 2);
         let fall = ps.iter().position(|&(_, ft)| ft);
         for (pi, &(pend, ft)) in ps.iter().enumerate() {
             if ft {
@@ -482,53 +474,26 @@ fn merge_one(
             }
             let mut partner = None;
             if let Some(f) = fall {
-                let k = common_suffix(out, pend, ps[f].0);
+                let k = common_suffix(out, &canon, pend, ps[f].0);
                 if k > 0 {
                     partner = Some((ps[f].0, k));
                 }
             }
-            if partner.is_none() && last {
-                for q in (pi + 1..ps.len()).rev() {
-                    if ps[q].1 {
+            if partner.is_none() {
+                for q in (0..ps.len()).rev() {
+                    let (qend, ft) = ps[q];
+                    if q == pi || ft {
                         continue;
                     }
-                    let k = common_suffix(out, pend, ps[q].0);
-                    if k > 0 {
-                        partner = Some((ps[q].0, k));
+                    let k = common_suffix(out, &canon, pend, qend);
+                    if k > 0 && keeps(out, fresh, pend, qend, k) {
+                        partner = Some((qend, k));
                         break;
                     }
                 }
-            } else if partner.is_none() {
-                // The arms this one may merge into ([`keeps`]): first a
-                // copy that stays (one that could not go without a branch
-                // more, FILE_$LOCAL_LOCK_VERIFY 0xE608B6), then the others
-                // in the order, except that of copies that could go the
-                // last is taken (SIO_$K_SET_PARAM's four checks all branch
-                // to the last one's store, 0xE682D4).
-                let mut best: Option<((bool, isize, usize), usize, usize)> = None;
-                for q in 0..ps.len() {
-                    if q == pi || ps[q].1 {
-                        continue;
-                    }
-                    let (qend, k) = (ps[q].0, common_suffix(out, pend, ps[q].0));
-                    if k == 0 || !keeps(out, fresh, pend, qend, k, place(qend) < place(pend)) {
-                        continue;
-                    }
-                    let (d, n) = place(qend);
-                    let goes = whole(out, fresh, qend, k) && droppable(out, fresh, qend, k);
-                    let key = if goes {
-                        (true, -(n as isize), 0)
-                    } else {
-                        (false, d as isize, n)
-                    };
-                    if best.as_ref().is_none_or(|b| key < b.0) {
-                        best = Some((key, qend, k));
-                    }
-                }
-                partner = best.map(|(_, qend, k)| (qend, k));
             }
             if let Some((rend, k)) = partner {
-                apply(out, pend, rend, k, emptied, fresh, !last);
+                apply(out, pend, rend, k, emptied, fresh);
                 return true;
             }
         }
@@ -559,60 +524,21 @@ fn mid(out: &[Insn], fresh: &[u32], end: usize, k: usize) -> bool {
     })
 }
 
-/// MC68010, no arm falling through: whether the arm ending at `a` merges
-/// into the one ending at `b` (`b` keeps the copy of their `k`-instruction
-/// tail).  `ahead`: `b` comes first in [`merge_one`]'s order.
-///
-/// - A copy that starts at a join inside its arm is kept (ACL_$COPY
-///   0xE49520 `beq.s 0xE494F8`, the later arm, nothing but the call, into
-///   the earlier arm's copy after its inner `if`'s join);
-/// - of two arms that are nothing but the tail, one that can go without
-///   a branch more goes ([`droppable`]; the choice of the copy it goes
-///   into is [`merge_one`]'s: SIO_$K_SET_PARAM 0xE68258 `bhi.s
-///   0xE682D4`, RIP_$SERVER 0xE68AE0 `bne.s 0xE68B16`, VTOC_$GET_NAME_
-///   DIRS 0xE39410 `beq.s 0xE39454`, PBU2_$ASSOC SAU3 0xE58C28 `bne.s
-///   0xE58C50`, the earlier going into the later);
-/// - else the order: the arm branching to the innermost label of the
-///   join's run keeps the copy (DMA_$CHECK 0xE0A436 `bra.s 0xE0A43E`,
-///   the outer arm into the inner one that is nothing but the tail;
-///   DISK_INTERRUPT 0xE0AAE2, PROC2_$DEBUG 0xE4168A, NET_$FIND_HANDLER
-///   0xE5A15C), and of arms to one label the first (TERM_$CONTROL
-///   0xE66C24 `moveq #2,D0; bra.s 0xE66C10`; TTY_$I_RCV's `case` table
-///   0xE1B9C0, two entries to 0xE1BB32 inside an earlier arm, the arm
-///   that was nothing but its tail gone).
-fn keeps(out: &[Insn], fresh: &[u32], a: usize, b: usize, k: usize, ahead: bool) -> bool {
-    let (ma, mb) = (mid(out, fresh, a, k), mid(out, fresh, b, k));
-    if ma != mb {
-        mb
-    } else if whole(out, fresh, a, k) && whole(out, fresh, b, k) {
-        droppable(out, fresh, a, k)
-    } else {
-        ahead
-    }
-}
-
-/// Whether the arm ending at `end`, nothing but its `k`-instruction tail,
-/// can go without a branch more: entered at a label, or after a
-/// conditional branch to the code right after it, which then inverts
-/// ([`invert_over_bra`]).  Not so FILE_$LOCAL_LOCK_VERIFY 0xE6086A
-/// `clr.l (A3); bra.s`, after `beq.s 0xE608D2` to the test of the loop
-/// that follows: it keeps the copy and the two arms in the loop branch
-/// back to it (0xE608B6, 0xE608CC `beq.s 0xE6086A`).
-fn droppable(out: &[Insn], fresh: &[u32], end: usize, k: usize) -> bool {
-    match before(out, fresh, end - k).map(|i| &out[i]) {
-        Some(Insn::Label(_)) => true,
-        Some(Insn::Branch { cond, label, .. }) => {
-            *cond != Cond::T && matches!(out.get(end + 1), Some(Insn::Label(l)) if l == label)
-        }
-        _ => false,
-    }
+/// No arm falling through: whether the arm ending at `a` merges into the
+/// one ending at `b` (`b` keeps the copy of their `k`-instruction tail):
+/// the later keeps it, except that an arm that is nothing but the tail
+/// goes into a copy that starts at a join inside its arm (ACL_$COPY
+/// 0xE49520 `beq.s 0xE494F8`, the later arm, nothing but the call, into
+/// the earlier arm's copy after its inner `if`'s join; TTY_$K_GET).
+fn keeps(out: &[Insn], fresh: &[u32], a: usize, b: usize, k: usize) -> bool {
+    let into = |x: usize, y: usize| whole(out, fresh, x, k) && mid(out, fresh, y, k);
+    into(a, b) || b > a && !into(b, a)
 }
 
 /// Replace the `k` instructions before `pend` and the `bra` at `pend`
 /// by a `bra` to the `k` instructions before `rend`.  `emptied`: the
 /// labels of arms left as a lone `bra` ([`invert_over_bra`]); `fresh`:
-/// the labels this pass made, which go with their copy when
-/// `drop_fresh`.
+/// the labels this pass made, which go with their copy.
 fn apply(
     out: &mut Vec<Insn>,
     pend: usize,
@@ -620,7 +546,6 @@ fn apply(
     k: usize,
     emptied: &mut Vec<u32>,
     fresh: &mut Vec<u32>,
-    drop_fresh: bool,
 ) {
     let mut target = rend - k;
     let mut inserted = false;
@@ -645,12 +570,12 @@ fn apply(
         back: end > target,
     };
     out.splice(start..=end, [bra]);
-    // A copy this pass made that goes (MC68010, [`keeps`]): the arms
+    // A copy this pass made that goes ([`keeps`]): the arms
     // branching to it go to the kept one, and its label goes (the arm is
-    // entered as before, [`droppable`]).
+    // entered as before).
     let mut start = start;
     while let Some(Insn::Label(l)) = start.checked_sub(1).map(|t| out[t].clone()) {
-        if !drop_fresh || l == label || !fresh.contains(&l) {
+        if l == label || !fresh.contains(&l) {
             break;
         }
         retarget(out, l, label);
