@@ -4923,7 +4923,10 @@ model run against the bit model of Figure 3-6).
   `large_set_unit`): `s := t` widens into `s` itself, the leading bytes
   as a constant store, then the block copy (best effort, not
   byte-identical); as an operand of `+`, `*`, `-` its leading units are
-  0.  A narrowing (a larger set into a smaller) is refused (no site).
+  0.  A narrowing (a larger set into a smaller) is refused (no site).  A
+  word or longword set is widened by one move, and sets whose ends share
+  no longword boundary are combined by words (no site; bead
+  domain-pascal-xbb1, exec test `set_widen`).
 - **A set expression passed by address (Reported by domain-c; best
   effort, no kernel site; bead domain-pascal-mxi6).**  DOMAIN C 6.9's
   func_call_stat, cc.m68k 0x05096E..0x050998, `check(102, follow +

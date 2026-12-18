@@ -71,6 +71,9 @@ offsets), except that a pointer takes 8 bytes.  Byte order:
   is the bytes `01 00`.
 - **Larger sets** keep the language's byte string (ref 3.9.3, Figure
   3-6): member k is bit k mod 8 of byte `(bits-1-k) div 8`.
+  A register-sized set in an operation with a larger one, or assigned to
+  one, is taken a byte at a time, its bytes reversed (`dpc-ir`
+  `native_set_operand`; exec test `set_widen`).
 - **Packed records' bit fields** keep the reference's byte image (ref
   3.10.7, "left to right within bytes and then by increasing byte
   address"): the backend reads a field's unit, reverses its bytes (`rev16`,

@@ -7825,7 +7825,17 @@ fn set_inclusion(p: &Program, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Cond> {
 /// The units a set of `bytes` bytes (more than a longword, a whole number
 /// of words, ref 3.9.3) is handled in: its offset and width, longwords
 /// first, a last word for a size that is not a multiple of 4.
-fn large_set_units(bytes: u32) -> Vec<(i32, Width)> {
+///
+/// Bytes where an operand among `of` is a register-sized set on a
+/// little-endian target ([`native_set_operand`]), words where a smaller
+/// set's first byte is not on a longword of the larger's (no site).
+fn large_set_units(p: &Program, bytes: u32, of: &[&SExpr]) -> Vec<(i32, Width)> {
+    if of.iter().any(|e| native_set_operand(p, e)) {
+        return (0..bytes as i32).map(|o| (o, Width::Byte)).collect();
+    }
+    if of.iter().any(|e| set_operand_off_longword(p, bytes, e)) {
+        return (0..bytes as i32 / 2).map(|i| (2 * i, Width::Word)).collect();
+    }
     let mut units: Vec<(i32, Width)> = (0..bytes / 4)
         .map(|i| (4 * i as i32, Width::Long))
         .collect();
@@ -7833,6 +7843,45 @@ fn large_set_units(bytes: u32) -> Vec<(i32, Width)> {
         units.push((4 * (bytes / 4) as i32, Width::Word));
     }
     units
+}
+
+/// Whether `e` is or combines a set variable smaller than `bytes` whose
+/// first byte falls inside a longword of a set of `bytes` bytes.
+fn set_operand_off_longword(p: &Program, bytes: u32, e: &SExpr) -> bool {
+    if e.value.is_some() {
+        return false;
+    }
+    if e.is_designator() {
+        let n = p.types.size(e.ty);
+        return is_set(p, e.ty) && n < bytes && (bytes - n) % 4 == 2;
+    }
+    match &e.kind {
+        ExprKind::Binary { lhs, rhs, .. } => {
+            set_operand_off_longword(p, bytes, lhs) || set_operand_off_longword(p, bytes, rhs)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `e` is or combines a set variable of register size on a
+/// little-endian target, where it is a native integer (bit k member k:
+/// its byte i holds members 8i..8i+7) and not the byte string of a larger
+/// set (byte `bytes - 1 - i` holds them; docs/aarch64.md, "Byte order").
+/// Its bytes are then taken one at a time, in reverse (bead
+/// domain-pascal-xbb1).
+fn native_set_operand(p: &Program, e: &SExpr) -> bool {
+    if big_endian() || e.value.is_some() {
+        return false;
+    }
+    if e.is_designator() {
+        return is_set(p, e.ty) && p.types.size(e.ty) <= 4;
+    }
+    match &e.kind {
+        ExprKind::Binary { lhs, rhs, .. } => {
+            native_set_operand(p, lhs) || native_set_operand(p, rhs)
+        }
+        _ => false,
+    }
 }
 
 /// The bytes of the set constant `members` in a set of `bytes` bytes (ref
@@ -8080,8 +8129,27 @@ fn large_set_into(
                 set: dst.clone(),
                 bits: vec![0; (bytes - n) as usize],
             }));
+            let pad = (bytes - n) as i32;
+            if native_set_operand(p, value) {
+                for o in pad..bytes as i32 {
+                    out.push(stmt(StmtKind::Store {
+                        addr: dst.clone().offset_by(o),
+                        value: large_set_unit(p, value, bytes, o, Width::Byte)?,
+                    }));
+                }
+                return Ok(());
+            }
+            if n == 2 || n == 4 {
+                // A word or longword set: one move.
+                let w = if n == 2 { Width::Word } else { Width::Long };
+                out.push(stmt(StmtKind::Store {
+                    addr: dst.clone().offset_by(pad),
+                    value: large_set_unit(p, value, bytes, pad, w)?,
+                }));
+                return Ok(());
+            }
             out.push(stmt(StmtKind::Copy {
-                dst: dst.clone().offset_by((bytes - n) as i32),
+                dst: dst.clone().offset_by(pad),
                 src,
                 bytes: n,
                 chars: false,
@@ -8183,7 +8251,7 @@ fn large_set_into(
                  temporary and copies it, MSG_$OPENI 0xE59248, MSG_$CLOSEI 0xE59454; codegen-patterns \
                  5.1) is",
             )?;
-            for (o, w) in large_set_units(bytes) {
+            for (o, w) in large_set_units(p, bytes, &[value]) {
                 let v = large_set_unit(p, value, bytes, o, w)?;
                 out.push(stmt(StmtKind::Store {
                     addr: dst.clone().offset_by(o),
@@ -8233,9 +8301,16 @@ fn large_set_unit(p: &Program, e: &SExpr, bytes: u32, o: i32, w: Width) -> Res<E
                 "a volatile set of more than a longword as an operand is",
             ));
         }
-        check_even(p, e)?;
+        // The larger set's byte o is the native integer's byte
+        // `bytes - 1 - o` ([`native_set_operand`]).
+        let at = if native_set_operand(p, e) {
+            bytes as i32 - 1 - o
+        } else {
+            check_even(p, e)?;
+            o - pad
+        };
         return Ok(Expr::Load {
-            addr: addr_of(p, e)?.offset_by(o - pad),
+            addr: addr_of(p, e)?.offset_by(at),
             ty,
         });
     }
@@ -8293,7 +8368,7 @@ fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr)
         };
         let bytes = p.types.size(lhs.ty).max(p.types.size(rhs.ty));
         let mut c: Option<Cond> = None;
-        for (o, w) in large_set_units(bytes) {
+        for (o, w) in large_set_units(p, bytes, &[sub, sup]) {
             let ty = Scalar::unsigned(w);
             let unit = Cond::Compare {
                 op: Rel::Eq,
@@ -8328,7 +8403,7 @@ fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr)
         )?;
         let bytes = p.types.size(lhs.ty);
         let mut c: Option<Cond> = None;
-        for (o, w) in large_set_units(bytes) {
+        for (o, w) in large_set_units(p, bytes, &[lhs]) {
             let ty = Scalar::unsigned(w);
             let unit = Cond::Compare {
                 op: rel,
@@ -8397,7 +8472,7 @@ fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr)
         "comparing a set of more than a longword unit by unit (no site; codegen-patterns 5.1) is",
     )?;
     let mut c: Option<Cond> = None;
-    for (o, w) in large_set_units(bytes) {
+    for (o, w) in large_set_units(p, bytes, &[lhs, rhs]) {
         let unit = Cond::Compare {
             op: Rel::Eq,
             lhs: Expr::Load {
