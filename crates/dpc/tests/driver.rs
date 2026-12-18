@@ -5239,6 +5239,27 @@ fn min_max_of_a_word_sum_in_longwords() {
     }
 }
 
+/// A set expression of more than a longword passed by address is formed in
+/// a frame temporary (domain-c gap 20, bead domain-pascal-mxi6; cc.m68k
+/// 0x050970); in a call inside an expression it is refused, the operands
+/// not to be read before an `and then` that guards them.
+#[test]
+fn set_expression_passed_by_address() {
+    let head = "module se;\ntype s_t = set of 0..111; p_t = ^s_t;\nprocedure q(in s: s_t); extern;\n\
+                function t(in s: s_t): boolean; extern;\n";
+    let src = format!("{head}procedure p(in f: s_t);\nbegin\n  q(f + [61]);\nend;\n");
+    let (code, asm, err) = compile_default("se.pas", &src, &[]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.expect("an output");
+    assert!(asm.contains("pea\t(-0x10,%fp)\n\tjsr\t(Q).l"), "{asm}");
+    let src = format!(
+        "{head}function p(in f: p_t): boolean;\nbegin\n  p := (f <> nil) and then t(f^ + [61]);\nend;\n"
+    );
+    let (code, _, err) = compile_default("sn.pas", &src, &[]);
+    assert_ne!(code, Some(0));
+    assert!(err.contains("a 14-byte expression passed by address"), "{err}");
+}
+
 /// Two varying strings of one maximum assigned: the copy of DOMAIN C 6.9's
 /// about_to_write_to_line, cc.m68k 0x06843E..0x06844E (domain-c gap 1,
 /// bead domain-pascal-4zaa).

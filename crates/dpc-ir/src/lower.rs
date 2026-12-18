@@ -5620,10 +5620,17 @@ impl Cx<'_> {
                     out.extend(large_set_store(p, s, target, value)?)
                 }
                 SStmtKind::Assign { target, value } => out.push(store(p, s, target, value)?),
-                SStmtKind::Call(c) => out.push(Stmt {
-                    kind: StmtKind::Call(call(p, c, s.span)?),
-                    span: s.span,
-                }),
+                SStmtKind::Call(c) => {
+                    CALL_STATEMENT.set(true);
+                    let call = call(p, c, s.span);
+                    CALL_STATEMENT.set(false);
+                    // The set temporaries among its arguments first.
+                    out.extend(FORMED_SETS.take());
+                    out.push(Stmt {
+                        kind: StmtKind::Call(call?),
+                        span: s.span,
+                    })
+                }
                 SStmtKind::For {
                     var,
                     from,
@@ -8597,6 +8604,17 @@ thread_local! {
     /// hidden address, by number: their sizes.  Until [`assign_temps`]
     /// places them, each is `Addr::Frame(result_temp(n))` ([`call`]).
     static RESULT_TEMPS: std::cell::RefCell<Vec<u32>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+thread_local! {
+    /// The next [`call`] lowered is a call statement itself, not one in
+    /// its arguments: a set expression of more than a longword passed by
+    /// address may be formed before it ([`FORMED_SETS`]).
+    static CALL_STATEMENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The statements forming the set temporaries of the call statement
+    /// being lowered, which go right before it.
+    static FORMED_SETS: std::cell::RefCell<Vec<Stmt>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -14886,6 +14904,7 @@ fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
 ///   `variable` routine called with fewer arguments (ref 5.5.5) that of
 ///   the slots pushed (below).
 fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
+    let statement = CALL_STATEMENT.replace(false);
     refuse_unknown_result(p, c, span)?;
     // The parameters as (mode, univ, type), and the pad.
     let (callee, params, pad): (Callee, Vec<(ParamMode, bool, TypeId)>, u32) = match &c.callee {
@@ -15276,6 +15295,36 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                             });
                             continue;
                         }
+                    }
+                    // A set expression of more than a longword: formed in
+                    // a frame temporary, whose address is passed (Reported
+                    // by domain-c: DOMAIN C 6.9's func_call_stat,
+                    // `check(102, follow + [61])`, cc.m68k 0x050970 `lea
+                    // (const,PC),A1; lea (-160,A6),A2; ...; move.l
+                    // (A1)+,D0; or.l (A0)+,D0; move.l D0,(A2)+; dbf; ...;
+                    // pea (-160,A6)`; bead domain-pascal-mxi6).  The image
+                    // forms it at the argument's place among the pushes;
+                    // dpc before the first push, so only for a call
+                    // statement: in an expression the operands could be
+                    // read though an `and then` guards them.
+                    if !univ && is_set(p, prm_ty) && statement {
+                        let bytes = p.types.size(prm_ty);
+                        best_effort(
+                            a.expr.span,
+                            "a set expression of more than a longword passed by address (formed \
+                             in a frame temporary before the call; the DOMAIN C compiler's \
+                             func_call_stat, no kernel site) is",
+                        )?;
+                        let temp = new_result_temp(bytes);
+                        let mut formed = Vec::new();
+                        large_set_into(p, a.expr.span, &temp, bytes, &a.expr, &mut formed)?;
+                        FORMED_SETS.with(|f| f.borrow_mut().append(&mut formed));
+                        args.push(Arg::Address {
+                            addr: temp,
+                            slot,
+                            writable: false,
+                        });
+                        continue;
                     }
                     // An integer expression to a larger `univ` parameter
                     // of no scalar size: a temporary of the expression's

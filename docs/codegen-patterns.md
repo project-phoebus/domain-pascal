@@ -4924,6 +4924,19 @@ model run against the bit model of Figure 3-6).
   as a constant store, then the block copy (best effort, not
   byte-identical); as an operand of `+`, `*`, `-` its leading units are
   0.  A narrowing (a larger set into a smaller) is refused (no site).
+- **A set expression passed by address (Reported by domain-c; best
+  effort, no kernel site; bead domain-pascal-mxi6).**  DOMAIN C 6.9's
+  func_call_stat, cc.m68k 0x05096E..0x050998, `check(102, follow +
+  [61])` of a 14-byte set: after the call's pad, `lea (const,PC),A1; lea
+  (-160,A6),A2; moveq #2,D1`, `move.l (A1)+,D0; or.l (A0)+,D0; move.l
+  D0,(A2)+; dbf D1`, the same for the last word, then `pea (-160,A6);
+  move.w #102,-(SP); bsr`; primary_expr 0x050FAC the same way.  So the
+  set is formed in a frame temporary at its argument's place among the
+  pushes.  dpc forms it before the first push, the variable copied and
+  the constant members set by `bset`, and only for a call statement: a
+  call in an expression is refused, its operands not to be read ahead of
+  an `and then`.  Exec test `set_expr_args`; driver test
+  `set_expression_passed_by_address`.
 - **`in` on sets in memory, constant member (survey Verified; reading
   of the exceptions Uncertain; implemented, bead domain-pascal-578).**
   Survey: `tools/setsurvey.py summary`, kind `ctest` (every `btst #k`
