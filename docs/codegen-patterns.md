@@ -851,12 +851,14 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   `movea.l (0x24,A3),A0; movea.l (A0),A4`, before the list's first push,
   and `pea (A4)` at 0xE5EE04, the only site (found by ../source; `dpc`
   loads it at its push); through the routine's own parameter offset 0 is
-  pushed (/lib/streams pipe_io 0x285EC, passthru throughout).  Not
-  modelled: SAU9's ring_8025_start_unit 0x3C485648 loads both pointers of
-  `u^.dcte^.disk_dinit` before the `if` ahead of the call, and pushes
-  `pea (A1)`, `pea (A2)` (SAU7 and SAU8 the same), where
-  ethernet_start_unit 0x3C480CEA pushes the field for the same
-  expression.  Nor: a pointer an earlier statement left in a
+  pushed (/lib/streams pipe_io 0x285EC, passthru throughout).  A `with`
+  over the record is another matter, its pointer loaded where the `with`
+  begins and pushed with `pea (An)`: SAU9's ring_8025_start_unit
+  0x3C485648 loads two before the `if` ahead of the call (SAU7 and SAU8
+  the same), and `dpc` gives that for `with u^, dcte^: d, ...^: desc do`
+  (Reported by ../source); ethernet_start_unit 0x3C480CEA, without the
+  `with`, pushes the field.  Not modelled: a pointer an earlier statement
+  left in a
   register is `pea (An)` (/lib/streams fork 0xC534 after `tst.l (A1)`).
   Exec test `pointer_targets_chain`.
 - **An object through a pointer the push loads** (Verified at the sites;
