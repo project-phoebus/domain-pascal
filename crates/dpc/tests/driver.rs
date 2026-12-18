@@ -7858,3 +7858,40 @@ fn arms_branch_past_the_joins_test() {
     assert!(l.next().unwrap().starts_with("\ttst.l\t%d"), "{asm}");
     assert!(l.next().unwrap().starts_with("\tbra.s"), "{asm}");
 }
+
+/// `x := ~x` and `b := not b` of a variable in memory: `not` in place
+/// (SAU2 0xE3D0E8 `not.l (40,A0)`; gprlib gap 147, bead
+/// domain-pascal-p5li); a set in memory times a constant `moveq` cannot
+/// load, `andi.l` (/lib/gprlib 0x68DE0; gap 149, bead domain-pascal-y50y);
+/// a longword `!` a word constant, `ori.w` (/lib/gprlib 0x11BFC; gap 150,
+/// bead domain-pascal-psoo).
+#[test]
+fn masks_in_memory() {
+    let src = "module mk;\ntype r_t = record x: integer32; y: integer; b: boolean; s: set of 0..31; end;\n\
+               procedure p(in out r: r_t);\nbegin\n  r.x := ~r.x;\n  r.y := ~r.y;\n  r.b := not r.b;\n  \
+               r.s := r.s * [2, 16, 20];\n  r.x := r.x ! 16#4000;\nend;\n";
+    let asm = compile_with("mk.pas", src, &[]).unwrap();
+    for want in ["\tnot.l\t(%a", "\tnot.w\t(4,%a", "\tnot.b\t(6,%a", "\tandi.l\t#0x110004,(8,%a"] {
+        assert!(asm.contains(want), "{want}: {asm}");
+    }
+    let src = "module mo;\nprocedure p(in a: integer32; out r: integer32);\nbegin\n  r := (a + 300) ! 16#4000;\nend;\n";
+    let asm = compile_with("mo.pas", src, &[]).unwrap();
+    assert!(asm.contains("\tori.w\t#0x4000,%d"), "{asm}");
+}
+
+/// A type transfer of a variable in memory passed by address: the variable
+/// itself (/lib/gprlib 0x10DF2 `pea (-8,A6)`; gap 145, bead
+/// domain-pascal-tnft); of a local that may be in a register, a copy
+/// (SMD_$UNMAP_DISPLAY_U 0xE6F9CE).
+#[test]
+fn transferred_variable_by_address() {
+    let src = "module tv;\ntype rp = ^integer;\nprocedure use(in d: integer32); extern;\n\
+               procedure get(out r: rp); extern;\n\
+               procedure t;\nvar p: rp;\nbegin\n  get(p);\n  use(integer32(p));\nend;\n\
+               procedure u(q: rp); options(val_param);\nvar p: rp;\nbegin\n  p := q;\n  use(integer32(p));\n  p^ := 1;\nend;\n";
+    let asm = compile_with("tv.pas", src, &[]).unwrap();
+    let u = asm.find("\nU:").unwrap();
+    assert_eq!(asm[..u].matches("\tpea\t(-4,%fp)").count(), 2, "{asm}");
+    assert!(asm[..u].contains("link.w\t%fp,#-4"), "{asm}");
+    assert!(asm[u..].contains(",(-"), "{asm}");
+}

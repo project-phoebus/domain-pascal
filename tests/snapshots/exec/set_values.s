@@ -8,7 +8,7 @@ unlk %fp
 rts
 .globl UNIONS
 UNIONS:
-link.w %fp,#-4
+link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w (0xa,%a5),(2,%a5)
@@ -16,8 +16,7 @@ moveq #-5,%d0
 and.w (2,%a5),%d0
 ori.w #2,%d0
 move.w %d0,(2,%a5)
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+pea (2,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w (0xe,%a5),%d0
@@ -25,22 +24,19 @@ not.w %d0
 and.w (2,%a5),%d0
 or.w (0xa,%a5),%d0
 move.w %d0,(2,%a5)
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+pea (2,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w (0xa,%a5),%d0
 or.w (0xe,%a5),%d0
 move.w %d0,(0xc,%a5)
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+pea (0xc,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.l (0x10,%a5),%d0
 ori.l #8,%d0
 move.l %d0,(0x14,%a5)
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+pea (0x14,%a5)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
 move.l (0x18,%a5),%d0
@@ -50,30 +46,27 @@ and.l (0x18,%a5),%d1
 and.l (0x10,%a5),%d0
 or.l %d1,%d0
 move.l %d0,(0x14,%a5)
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+pea (0x14,%a5)
 jsr (EXEC_$LOG_X).l
-movea.l (-8,%fp),%a5
+movea.l (-4,%fp),%a5
 unlk %fp
 rts
 .globl DIFFS
 DIFFS:
-link.w %fp,#-4
+link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 moveq #-4,%d0
 and.w (0xa,%a5),%d0
 move.w %d0,(0xc,%a5)
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+pea (0xc,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w (0xa,%a5),%d0
 not.w %d0
 andi.w #0x21,%d0
 move.w %d0,(0xc,%a5)
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+pea (0xc,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w (0xe,%a5),%d0
@@ -83,16 +76,14 @@ or.w (0xe,%a5),%d1
 and.w (0xa,%a5),%d0
 and.w %d1,%d0
 move.w %d0,(0xc,%a5)
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+pea (0xc,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.l (0x10,%a5),(4,%a5)
 move.l (0x18,%a5),%d0
 and.l (4,%a5),%d0
 move.l %d0,(4,%a5)
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+pea (4,%a5)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
 subq.l #2,%sp
@@ -107,12 +98,12 @@ not.w %d0
 and.w (0xa,%a5),%d0
 move.w %d0,-(%sp)
 bsr.w LOGS
-movea.l (-8,%fp),%a5
+movea.l (-4,%fp),%a5
 unlk %fp
 rts
 .globl ELEMS
 ELEMS:
-link.w %fp,#-8
+link.w %fp,#-4
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #3,%d0
@@ -136,14 +127,12 @@ move.w (0xe,%a5),%d0
 move.w %d1,%d2
 add.w %d2,%d2
 or.w %d0,(0x1a,%a5,%d2.w)
-move.w (0x1e,%a5),(-6,%fp)
-pea (-6,%fp)
+pea (0x1e,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-move.w (0x20,%a5),(-6,%fp)
-pea (-6,%fp)
+pea (0x20,%a5)
 jsr (EXEC_$LOG_W).l
-movem.l (-0x10,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .Lc0:

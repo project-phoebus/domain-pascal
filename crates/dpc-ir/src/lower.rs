@@ -1987,6 +1987,63 @@ pub fn stmt_calls_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Call)) {
 /// ([`assign_temps`]), Uncertain.
 /// Whether a call in `body` passes an expression by address
 /// ([`Arg::Temp`]).
+/// [`Arg::Temp`]'s `low` of a type transfer of a variable of the routine's
+/// frame, until [`settle_transfers`].
+const TRANSFERRED: i32 = i32::MIN;
+
+/// A type transfer of a frame variable passed by address
+/// ([`TRANSFERRED`]): the variable itself when its address is passed or
+/// taken somewhere in the routine, which keeps it in memory, else a copy
+/// of its value (of a variable that may be held in a register).
+///
+/// Verified: SMD_$UNMAP_DISPLAY_U 0xE6F9CE `move.l D2,(-8,A6); pea
+/// (-8,A6)`, the local in D2.  Reported by ../source: /lib/gprlib
+/// gpr_$select_display_buffer row 924 0x10DF2 `pea (-8,A6)`, the pointer's
+/// own place (gap 145, bead domain-pascal-tnft).
+fn settle_transfers(body: &mut [Stmt]) {
+    let mut taken = std::collections::HashSet::new();
+    let mut calls = Vec::new();
+    for st in body.iter() {
+        stmt_calls(st, &mut calls);
+        crate::visit_stmts(std::slice::from_ref(st), &mut |st| {
+            crate::stmt_exprs(st, &mut |e| {
+                if let Expr::AddrOf(Addr::Frame(o)) = e {
+                    taken.insert(*o);
+                }
+            });
+        });
+    }
+    for c in calls {
+        for a in &c.args {
+            if let Arg::Address { addr: Addr::Frame(o), .. } = a {
+                taken.insert(*o);
+            }
+        }
+    }
+    for st in body {
+        stmt_calls_mut(st, &mut |c| {
+            for a in c.args.iter_mut() {
+                let Arg::Temp { value, slot, low, .. } = a else {
+                    continue;
+                };
+                if *low != TRANSFERRED {
+                    continue;
+                }
+                *low = 0;
+                if let Expr::Load { addr: Addr::Frame(o), .. } = value {
+                    if taken.contains(o) {
+                        *a = Arg::Address {
+                            addr: Addr::Frame(*o),
+                            slot: *slot,
+                            writable: false,
+                        };
+                    }
+                }
+            }
+        });
+    }
+}
+
 fn body_has_temps(body: &[Stmt]) -> bool {
     let mut calls = Vec::new();
     for st in body {
@@ -2345,6 +2402,7 @@ fn lower_routine_in_context(
         };
     // The floating point temporaries right below the frame's objects,
     // the calls' temporaries below them ([`real::place_temps`]).
+    settle_transfers(&mut body);
     let frame = real::place_temps(&mut body, with_slots(r.frame_size, elem_temps));
     // Before August 1988 (`--compiler-date`) no call reuses another's
     // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16
@@ -15606,6 +15664,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                 // SMD_$UNMAP_DISPLAY_U 0xE6F9CE `move.l D2,(-8,A6); pea
                 // (-8,A6)` for `integer32(va)`, the local `va` held in D2.
                 // Other modes and sizes: the copy too (no site).
+                let mut transferred = false;
                 if let ExprKind::Transfer(x) = &a.expr.kind {
                     if mode == ParamMode::In
                         && in_place(x)
@@ -15614,13 +15673,25 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         && bit_field(p, x)?.is_none()
                     {
                         let addr = addr_of(p, x)?;
-                        if matches!(addr, Addr::Indirect { .. }) {
+                        // In the unit's own or a section's data too
+                        // (/lib/gprlib process_event row 2248 0x1B55C `pea
+                        // (36,A0)`, a pointer in common_static; gap 145).
+                        if matches!(
+                            addr,
+                            Addr::Indirect { .. }
+                                | Addr::Static(_)
+                                | Addr::OtherStatic { .. }
+                                | Addr::Symbol { .. }
+                        ) {
                             args.push(Arg::Address {
                                 addr,
                                 slot,
                                 writable: false,
                             });
                             continue;
+                        }
+                        if matches!(addr, Addr::Frame(_)) {
+                            transferred = true;
                         }
                     }
                 }
@@ -15901,11 +15972,16 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                             continue;
                         }
                     }
+                    let low = if transferred && matches!(value, Expr::Load { addr: Addr::Frame(_), .. }) {
+                        TRANSFERRED
+                    } else {
+                        0
+                    };
                     args.push(Arg::Temp {
                         value,
                         offset: 0,
                         slot,
-                        low: 0,
+                        low,
                     });
                     continue;
                 }

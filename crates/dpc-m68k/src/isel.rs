@@ -22606,6 +22606,11 @@ impl Selector {
     /// [`Self::element_update_form`]'s.  Returns whether the statement was
     /// this form.
     fn update_in_place(&mut self, addr: &Addr, value: &Expr) -> Res<bool> {
+        // `x := ~x` of a word or longword and `b := not b` of a boolean in
+        // memory: `not` in place (Verified: 0xE3D0E8 `not.l (40,A0)`,
+        // 0xE3D6CE, DISK_, no load, `not` and store of one object in the
+        // SAU2 image; /lib/gprlib 0x68DB8 ten longwords, 0x110C4 `not.w`,
+        // 0x110A4 `not.b (A1)`; gap 147, bead domain-pascal-p5li).
         // `x := -x` on a word or longword in memory: `neg` in place
         // (Reported by ../source: /lib/gprlib circle_support arcpts rows
         // 576..583, negate 859, init_arc 421..424; gprlib gap 70, bead
@@ -22613,14 +22618,24 @@ impl Selector {
         // nor a load, `neg` and store of one object).  Not for an
         // element, a volatile object, a local held in a register or a
         // target through an up-level pointer (as below).
-        if let Expr::Unary {
-            op: UnOp::Neg,
-            operand,
-            ty,
-        } = value
-        {
-            if matches!(&**operand, Expr::Load { addr: a, ty: t } if a == addr && t == ty)
-                && matches!(ty.width, Width::Word | Width::Long)
+        let boolean_not = match value {
+            Expr::Test(c) => match &**c {
+                IrCond::Not(x) => match &**x {
+                    IrCond::Test(b) => Some(b),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let whole = match (value, boolean_not) {
+            (Expr::Unary { op: op @ (UnOp::Neg | UnOp::Not), operand, ty }, _) => Some((*op, &**operand, *ty)),
+            (_, Some(b @ Expr::Load { ty, .. })) => Some((UnOp::Not, b, *ty)),
+            _ => None,
+        };
+        if let Some((op, operand, ty)) = whole {
+            if matches!(operand, Expr::Load { addr: a, ty: t } if a == addr && *t == ty)
+                && (op == UnOp::Not || matches!(ty.width, Width::Word | Width::Long))
                 && !ty.pointer
                 && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. })
                 && !matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
@@ -22629,7 +22644,7 @@ impl Selector {
             {
                 let dst = self.ea_of(addr)?;
                 self.out.push(Insn::Unary {
-                    op: UnaryOp::Neg,
+                    op: if op == UnOp::Neg { UnaryOp::Neg } else { UnaryOp::Not },
                     size: size_of(ty.width),
                     dst,
                 });
@@ -23343,6 +23358,21 @@ impl Selector {
                             )?;
                             self.in_tmp(v, w)?
                         }
+                    };
+                    // `ori` of a longword with a constant of 16 bits that
+                    // `moveq` cannot load leaves the high word as it is:
+                    // `ori.w` (Verified: 0xE17B80, 0xE302FC `andi.l
+                    // #15,D3; ori.w #7680,D3`, 0xE431AA `subq.l #1,D2;
+                    // ori.w #32767,D2`; /lib/gprlib 0x11BFC `move.l
+                    // (A4),D0; ori.w #16384,D0`, gap 150, bead
+                    // domain-pascal-psoo; /lib/streams 0x12AD4 with 128).
+                    // A smaller one is `ori.l` (0xE45084 with 4, 0xE450C4
+                    // with 78, 0xE66D1E with 2).  Its flags are the low
+                    // word's, as `andi.w`'s above.
+                    let size = if alu == AluOp::Or && w == Width::Long && (128..0x10000).contains(&c) {
+                        Size::W
+                    } else {
+                        size
                     };
                     self.out.push(Insn::AluImm {
                         op: alu,
@@ -30866,6 +30896,32 @@ impl Selector {
             return Ok(false);
         }
         if *op == SetOp::Inter {
+            // A constant mask that `moveq` cannot load: `andi` on the set
+            // in place (Reported by ../source: /lib/gprlib invert_bw_vdcs
+            // 0x68DE0 `andi.l #-971480704,(12,A1)`, gap 149, bead
+            // domain-pascal-y50y).  No `move #k,Dn; and Dn,<memory>` with
+            // such a mask in the SAU2 image or 8 libraries and programs,
+            // against 229 `andi.l` and 171 `andi.w` (set differences and
+            // integers among them).
+            if let Expr::Const { value: c, .. } = &**rhs {
+                let w = ty.width;
+                let m = match w {
+                    Width::Long => *c as i32 as i64,
+                    Width::Word => *c as i16 as i64,
+                    _ => 0,
+                };
+                let held = matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some());
+                if !(-128..128).contains(&m) && !held {
+                    let dst = self.ea_of(addr)?;
+                    self.out.push(Insn::AluImm {
+                        op: AluOp::And,
+                        size: size_of(w),
+                        imm: imm(m, w),
+                        dst,
+                    });
+                    return Ok(true);
+                }
+            }
             // Best effort (not byte-identical; bead domain-pascal-61fd):
             // `s := s * x` is not done in place (`andi` to memory, or the
             // mask in a register and `and` to memory as at 0xE1C006: not

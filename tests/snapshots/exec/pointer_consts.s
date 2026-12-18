@@ -63,7 +63,7 @@ unlk %fp
 rts
 .globl PCK_$SHOW
 PCK_$SHOW:
-link.w %fp,#-8
+link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
 movea.l (0xa4,%a5),%a0
@@ -82,22 +82,19 @@ dbf %d0,2b
 pea (-4,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-move.l (0x2c,%a5),(-8,%fp)
-pea (-8,%fp)
+pea (0x2c,%a5)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
 movea.l (0xa4,%a5),%a0
 pea (0x22,%a0)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
-move.l (0x5e,%a5),(-8,%fp)
-pea (-8,%fp)
+pea (0x5e,%a5)
 jsr (EXEC_$LOG_X).l
 addq.w #4,%sp
-move.l (0x10,%a5),(-8,%fp)
-pea (-8,%fp)
+pea (0x10,%a5)
 jsr (EXEC_$LOG_X).l
-movea.l (-0xc,%fp),%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .globl PCK_$WALK

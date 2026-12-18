@@ -69,9 +69,7 @@ pea (2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 movea.l (0xc,%a5),%a0
-move.b (2,%a0),%d0
-not.b %d0
-move.b %d0,(2,%a0)
+not.b (2,%a0)
 pea (8,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp

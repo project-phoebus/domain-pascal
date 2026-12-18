@@ -4622,7 +4622,13 @@ model run against the bit model of Figure 3-6).
   `&= 0x3F`, ../source `rip/table.c`; 0xE3225E, `peb/load_wcs.c`), but
   `andi`/`ori` to memory with a `moveq` constant is common too (e.g.
   `andi.l #15` ×8, 0xE09CE4).  So `dpc`'s `andi.w #-8,(8,A2)` for `s := s
-  - [0, 1, 2]` does not match 0xE1C006.  `s := s * x` is not done in
+  - [0, 1, 2]` does not match 0xE1C006.  `s := s * k` with a constant
+  mask `moveq` cannot load is `andi` in place (Reported by ../source:
+  /lib/gprlib invert_bw_vdcs 0x68DE0 `andi.l #-971480704,(12,A1)`;
+  Verified by a scan of the SAU2 image, six libraries, /com/db and
+  /com/ld, script not kept: 229 `andi.l` and 171 `andi.w` of memory with
+  such a constant, no such constant `and`ed from a register; gprlib gap
+  149, bead domain-pascal-y50y).  Any other `s := s * x` is not done in
   place by `dpc`: **best effort (not byte-identical; bead
   domain-pascal-61fd)**, the value `s * x` (below) stored.
 - **An array element updated in place (Verified once):** the element's
@@ -6997,10 +7003,16 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   through a pointer (a by-address parameter, a field of `q^`), is `v`'s
   address: /lib/streams stream_$get_ec 0x116F8 `pea (A3)` for
   `ios_$ec_key_t(key)`, `key` its by-address `in` parameter; /lib/awslib
-  do_damage 0x165D8 `pea (12,A3)`.  A variable of the routine's own frame
-  or data keeps the copy of an expression: SMD_$UNMAP_DISPLAY_U 0xE6F9CE
+  do_damage 0x165D8 `pea (12,A3)`.  So is a variable in a section's or
+  the unit's data (Reported by ../source: /lib/gprlib process_event row
+  2248 0x1B55C `pea (36,A0)`), and a local whose address is passed or
+  taken elsewhere in the routine, which keeps it in memory
+  (gpr_$select_display_buffer row 924 0x10DF2 `pea (-8,A6)`; gprlib gap
+  145, bead domain-pascal-tnft).  Another local keeps the copy of an
+  expression: SMD_$UNMAP_DISPLAY_U 0xE6F9CE
   `move.l D2,(-8,A6); pea (-8,A6)` for `integer32(va)`, the local `va`
-  held in D2.  Other parameter modes and sizes keep the copy (no site).
+  held in D2; /lib/awslib idm_$assoc_focal_pt_with_rect 0x9066 `move.l
+  D4,(-8,A6); pea (-8,A6)`.  Other parameter modes and sizes keep the copy (no site).
   `dpc-ir` `lower.rs` `call`.
 - **Fields of a type-transferred variable (Verified at three sites;
   implemented, bead domain-pascal-w0rj).**  `T(v).f`, `T(v)[i]`: a
@@ -12788,7 +12800,13 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   `andi.w #-1024`, constants -1024 ×19, -4096, -512, -256, -513, ...;
   after `addi.l` 12), but -32768 `andi.l` (25 such sites, none
   `andi.w` of a longword: 0xE445EA, 0xE07804).  The flags are then the
-  low word's, and a test is `tst.l` (0xE3EE6E).
+  low word's, and a test is `tst.l` (0xE3EE6E).  `x ! c` of a longword
+  with `c` in 128..16#FFFF is `ori.w` in the same way (Verified: 0xE17B80
+  and 0xE302FC `andi.l #15,D3; ori.w #7680,D3`, 0xE431AA `subq.l #1,D2;
+  ori.w #32767,D2`, and 10 library sites, /lib/gprlib 0x11BFC `move.l
+  (A4),D0; ori.w #16384,D0`, /lib/streams 0x12AD4 with 128), and
+  `ori.l` with a smaller one (0xE45084 with 4, 0xE450C4 with 78, 0xE66D1E
+  with 2); gprlib gap 150, bead domain-pascal-psoo.
   A word's constant of 16#8000..16#FFFF, beyond
   `integer16`, makes the AND a longword's (ref 4.3.1); tested for `=` or
   `<>` against a constant of 0..16#FFFF it is made at the word's width,
@@ -12808,7 +12826,12 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   place (Reported by ../source: /lib/gprlib circle_support arcpts,
   negate, init_arc; gprlib gap 70, bead domain-pascal-fta8; the kernel's
   compiled code has neither form: its one `neg.l (2,A0)`, 0xE817A0, is
-  OS_CAL_ASM).
+  OS_CAL_ASM).  `x := ~x` there, and `b := not b` of a boolean, is
+  `not.<s>` in place (Verified: 0xE3D0E8 `not.l (40,A0)`; no load, `not`
+  and store of one object in the image; Reported: /lib/gprlib
+  invert_bw_vdcs 0x68DB8, ten longwords, gpr_$$invert 0x110C4 `not.w
+  (54,A0)`, 0x110A4 `not.b (A1)`; gprlib gap 147, bead
+  domain-pascal-p5li).
 - **`abs(x)` (ref "Abs", p. 4-12; survey Verified, 17 sites in 6
   routines; implemented, bead domain-pascal-g6xa; `dpc-sema`
   `abs_result`, `dpc-ir` `abs_value`, `dpc-m68k` `Selector::abs`).**
