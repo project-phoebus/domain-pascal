@@ -3841,7 +3841,11 @@ variables.  Each module's static data is a data segment, addressed off
     tri_decomp's pgon_pure_data$ 0x8C5E8, fpp_$ at -600, first used at row
     277, between pas_$new -596 and gpr_$$clip_triangle_list -604; gap 90,
     bead domain-pascal-z36t); a run-time call of a statement's own
-    expression comes before the calls of the statements inside it.  A routine nothing
+    expression comes before the calls of the statements inside it, and
+    one in a call's argument before that call (Reported by ../source:
+    gdm_dn570_blt 0x2EE9E, `lib_$data_move(.., .., stride *
+    size.y_size)`, m$mis$llw A5-252, lib_$data_move A5-256; gap 103, bead
+    domain-pascal-wcj3).  A routine nothing
     references keeps its stub in pass A, a bare `jmp` to the unit's
     .text start minus 1, its code dropped (Reported by ../source: /com/ftp
     glob.c's Gmatch between amatch's and Gcat's stubs, 4.3BSD's unused

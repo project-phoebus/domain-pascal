@@ -5283,6 +5283,22 @@ fn set_expression_passed_by_address() {
     assert!(err.contains("a 14-byte expression passed by address"), "{err}");
 }
 
+/// --pic: an M$ARITH call among a call's arguments runs first, so its cell
+/// comes first from the top (/lib/gprlib gdm_dn570_blt 0x2EE9E,
+/// m$mis$llw's A5-252, lib_$data_move's A5-256; gprlib gap 103, bead
+/// domain-pascal-wcj3).
+#[test]
+fn pic_helper_cell_before_its_call() {
+    let src = "module hc;\nprocedure move(in src, len: integer32); extern;\n\
+               procedure f(in src, stride: integer32; in n: integer);\nbegin\n  \
+               move(src, stride * n);\nend;\n";
+    let (code, asm, err) = compile_default("hc.pas", src, &["--pic"]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.expect("an output");
+    let cells: Vec<&str> = asm.lines().map(|l| l.trim()).filter(|l| l.ends_with("| cell")).collect();
+    assert_eq!(cells, [".long\tMOVE\t| cell", ".long\tM$MIS$LLW\t| cell"], "{asm}");
+}
+
 /// Varying strings compared through the run time (domain-c gap 26, bead
 /// domain-pascal-u51r): DOMAIN C 6.9's assert_is_an_fpx_command_instr,
 /// cc.m68k 0x0BBE96..0x0BBED0, `substr(chars, 1, len) = 'CommandCIR'`.

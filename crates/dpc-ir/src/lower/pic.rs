@@ -450,16 +450,23 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
 
 fn call(w: &mut Walk, c: &dpc_sema::Call) {
     let p = w.p;
-    // A call among the arguments first: it runs first (Reported by
+    // A call among the arguments first, one of the run time's for a product
+    // or real arithmetic too ([`helper_calls`]): it runs first (Reported by
     // ../source: /lib/streams sio tty_control row 272,
     // term_$set_discipline's cell at +0xC below sio_$k_inq_line's at
     // +0x10; awslib idm$$destroy_object 0x9360/0x9370, uet_$create_id's
     // cell at A5-292 above idm_$deactivate_focus's at -296; bead
-    // domain-pascal-lall).
-    for a in &c.args {
-        if expr_calls(&a.expr) {
-            expr(w, &a.expr);
-        }
+    // domain-pascal-lall; /lib/gprlib gdm_dn570_blt 0x2EE9E,
+    // `lib_$data_move(.., .., stride * size.y_size)`, m$mis$llw's at
+    // A5-252 above lib_$data_move's at -256, gprlib gap 103, bead
+    // domain-pascal-wcj3).
+    let first: Vec<bool> = c
+        .args
+        .iter()
+        .map(|a| expr_calls(&a.expr) || helper_calls(w, &a.expr))
+        .collect();
+    for (a, _) in c.args.iter().zip(&first).filter(|(_, f)| **f) {
+        expr(w, &a.expr);
     }
     match &c.callee {
         SCallee::Routine(id) => {
@@ -476,15 +483,52 @@ fn call(w: &mut Walk, c: &dpc_sema::Call) {
         }
         SCallee::Pointer(x) => expr(w, x),
     }
-    for a in &c.args {
-        if !expr_calls(&a.expr) {
-            expr(w, &a.expr);
-        }
+    for (a, _) in c.args.iter().zip(&first).filter(|(_, f)| !**f) {
+        expr(w, &a.expr);
     }
 }
 
 fn is_real(p: &Program, x: &SExpr) -> bool {
     matches!(p.types.kind(p.types.canon(x.ty)), super::TypeKind::Real { .. })
+}
+
+/// The place in `w.pending` of the run-time call the operation `op` of
+/// type `ty` makes itself, if one is left: an M$ARITH routine for a
+/// 4-byte product, quotient or remainder, the floating point interpreter
+/// for an operation on reals.
+fn pending_helper(
+    w: &Walk,
+    op: &dpc_syntax::ast::BinOp,
+    x: &SExpr,
+    lhs: &SExpr,
+    rhs: &SExpr,
+) -> Option<usize> {
+    use dpc_syntax::ast::BinOp;
+    let real = is_real(w.p, lhs) || is_real(w.p, rhs);
+    if !real && !(matches!(op, BinOp::Mul | BinOp::Div | BinOp::Mod) && w.p.types.size(x.ty) == 4) {
+        return None;
+    }
+    w.pending.iter().position(|n| n.starts_with("FPP_$") == real)
+}
+
+/// Whether evaluating `x` makes a run-time call still to be placed
+/// ([`pending_helper`]).
+fn helper_calls(w: &Walk, x: &SExpr) -> bool {
+    if x.value.is_some() {
+        return false;
+    }
+    match &x.kind {
+        ExprKind::Field { base, .. } | ExprKind::Deref(base) | ExprKind::Transfer(base) => {
+            helper_calls(w, base)
+        }
+        ExprKind::Index { base, index, .. } => helper_calls(w, base) || helper_calls(w, index),
+        ExprKind::Unary { operand, .. } => helper_calls(w, operand),
+        ExprKind::Binary { op, lhs, rhs } => {
+            pending_helper(w, op, x, lhs, rhs).is_some() || helper_calls(w, lhs) || helper_calls(w, rhs)
+        }
+        ExprKind::Builtin { args, .. } => args.iter().any(|a| helper_calls(w, a)),
+        _ => false,
+    }
 }
 
 /// Whether `x` calls a routine of the unit's cells (a function).
@@ -555,24 +599,11 @@ fn expr(w: &mut Walk, x: &SExpr) {
         ExprKind::Binary { op, lhs, rhs } => {
             expr(w, lhs);
             expr(w, rhs);
-            // An M$ARITH call of the selector's, after its operands.
-            if matches!(op, dpc_syntax::ast::BinOp::Mul | dpc_syntax::ast::BinOp::Div | dpc_syntax::ast::BinOp::Mod)
-                && w.p.types.size(x.ty) == 4
-                && !is_real(p, lhs)
-                && !is_real(p, rhs)
-            {
-                if let Some(k) = w.pending.iter().position(|n| !n.starts_with("FPP_$")) {
-                    let n = w.pending.remove(k);
-                    w.call_of(n);
-                }
-            }
-            // Real arithmetic and compares: the floating point
-            // interpreter, after the operands.
-            if is_real(p, lhs) || is_real(p, rhs) {
-                if let Some(k) = w.pending.iter().position(|n| n.starts_with("FPP_$")) {
-                    let n = w.pending.remove(k);
-                    w.call_of(n);
-                }
+            // An M$ARITH call of the selector's, or the floating point
+            // interpreter's, after its operands.
+            if let Some(k) = pending_helper(w, op, x, lhs, rhs) {
+                let n = w.pending.remove(k);
+                w.call_of(n);
             }
         }
         ExprKind::SetCons(items) => {
