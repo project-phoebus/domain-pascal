@@ -7,7 +7,10 @@
     byte;
   - a variable held in a register between them;
   - a branch, a loop and a call between two updates with the constant,
-    the first inside an `if' not taken.
+    the first inside an `if' not taken;
+  - a word and a constant whose low byte is 0, added to its high byte
+    (/lib/gprlib 0x53796, 0x5FD98; bead domain-pascal-0m6i), with a carry
+    out of the word.
 
   call: ADD_CONSTANT_IN_MEMORY_$RUN
   expect:
@@ -16,6 +19,7 @@
     300 -1 97 4
     90 5120 5120
     0 30 7 1027
+    -1023 -32767 32513 5
 }
 module add_constant_in_memory;
 
@@ -74,4 +78,10 @@ begin
   if n = 1 then begin g.c := g.c + 1024; g.c := g.c + 1024; end;
   g.d := g.d + 1024;
   writeln(g.a:1, ' ', g.b:1, ' ', g.c:1, ' ', g.d:1);
+
+  g.a := 5; g.c := 1; g.d := 1; b.c := -32767; b.d := 5;
+  g.c := g.c - 1024;
+  if n <> 0 then g.d := g.d + 16#8000;
+  if n <> 0 then b.c := b.c - 256;
+  writeln(g.c:1, ' ', g.d:1, ' ', b.c:1, ' ', b.d:1);
 end;

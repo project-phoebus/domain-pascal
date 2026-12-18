@@ -12518,6 +12518,20 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     `addi.w #224,(A3); addi.w #224,(2,A3)`, not explained, and
     PKT_$COPY_TO_PA 0xE125D6 `move.l #1024,D1; add.l D1,(-28,A6); subi.w
     #1024,D2`, a register for one use at that width.
+  - A word and a `k` whose low byte is 0, alone: the word's high byte,
+    `subi.b`/`addi.b`, not `subq.b` (Verified by an ad-hoc scan, script
+    not kept: /lib/gprlib gpr_$circle 0x53796 `subi.b #4,(-58,A6)` for
+    `- 1024`, 0x539A2, 0x5B6A8, 0x5B6B6, 0x5BB1E, 0x5BFFC,
+    load_color3_mcode 0x5FD98 `addi.b #-128,(-2124,A6)` for `+ 16#8000`;
+    the kernel's WIN8_$DINIT, SAU7 0x3C41D5A4 `addi.b #1,(A3)` and
+    0x3C41D5CA `addi.b #2,(A3)`, for `+ 16#100` and `+ 16#200`; no
+    `addi.w`/`subi.w` of such a constant to memory in /lib, /com or the
+    SAU2 image; gprlib gap 80, bead domain-pascal-0m6i).  A longword
+    keeps `addi.l` (0xE03C2E; 47 sites), and `dpc` a volatile word its
+    word access (no site).  /lib/streams 0x269A8, 0x26D72 and 0x27114
+    have the constant in a register already, from the compare before:
+    `move.w #5120,D0; cmp.w (52,A2),D0; bge.s; sub.w D0,(52,A2)` (not
+    implemented).
   - The register serves the run's later updates with the same constant at
     the same width, a register-held variable's too (0xE4E166 `moveq
     #48,D1` and three `add.l`; 0xE31480 `add.l D0,(-8,A6); add.l D0,D6`;

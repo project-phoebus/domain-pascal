@@ -1435,6 +1435,15 @@ end;
         body("a := a - 1024; b := b + 1024;"),
         ["move.l\t#0x400,%d0", "sub.l\t%d0,(A).l", "add.l\t%d0,(B).l"]
     );
+    // A word's high byte (/lib/gprlib 0x53796, 0x5FD98); in a register for
+    // two (0x3B084); a longword whole.  Gprlib gap 80, domain-pascal-0m6i.
+    assert_eq!(body("v := v - 1024;"), ["subi.b\t#4,(V).l"]);
+    assert_eq!(body("v := v + 16#8000;"), ["addi.b\t#-0x80,(V).l"]);
+    assert_eq!(body("v := v + 1025;"), ["addi.w\t#0x401,(V).l"]);
+    assert_eq!(
+        body("v := v - 1024; w := w - 1024;"),
+        ["move.w\t#0x400,%d0", "sub.w\t%d0,(V).l", "sub.w\t%d0,(W).l"]
+    );
     // Another width: loaded again (0xE59610).
     let two = body("v := v - 16; a := a + 16;");
     assert_eq!(two.iter().filter(|l| l.starts_with("moveq")).count(), 2, "{two:?}");

@@ -22665,6 +22665,28 @@ impl Selector {
                 });
                 return Ok(true);
             }
+            // A word and a constant whose low byte is 0: the word's high
+            // byte, `subi.b`, not `subq.b` (/lib/gprlib gpr_$circle 0x53796
+            // `subi.b #4,(-58,A6)` for `d.y_coord := d.y_coord - 1024`,
+            // load_color3_mcode 0x5FD98 `addi.b #-128,(-2124,A6)` for `+
+            // 16#8000`, 7 sites of /lib; WIN8_$DINIT, SAU7 0x3C41D5A4
+            // `addi.b #1,(A3)`; no word form in /lib, /com or the SAU2
+            // image; gprlib gap 80, bead domain-pascal-0m6i).  Not a
+            // volatile word, whose access keeps its size.
+            if ty.width == Width::Word
+                && c != 0
+                && c % 256 == 0
+                && !matches!(addr, Addr::Volatile { .. })
+            {
+                let dst = self.ea_of(addr)?;
+                self.out.push(Insn::AluImm {
+                    op: alu,
+                    size: Size::B,
+                    imm: c >> 8,
+                    dst,
+                });
+                return Ok(true);
+            }
         }
         let dst = self.ea_of(addr)?;
         self.out.push(match alu {
