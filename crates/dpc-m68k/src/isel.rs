@@ -210,21 +210,16 @@ fn relations_only(c: &IrCond) -> bool {
 /// a comparison or set test, nor an `and` of them) and whose right operand
 /// is simple tests the right one first (SR10.2 /com/siotf rcv_rec's `a or
 /// e or n or h or g or z` tested z, g, h, n, a, e); `or else` keeps its
-/// order.  `left_to_right`: db's compiler, 8.7(127), tests a plain `or`
-/// chain in written order (Reported by ../source: db run 5a, `(op =
-/// 16#61FF) or (op = 16#4EB9) or (op = 16#6100)` left to right; siotf is
-/// v2050's).
-fn or_chain_ops<'a>(c: &'a IrCond, left_to_right: bool, out: &mut Vec<&'a IrCond>) {
+/// order.  8.7(127) too ([`Selector::branch`]'s jumping `and`/`or`).
+fn or_chain_ops<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
     match c {
-        IrCond::Or(a, b)
-            if !left_to_right && !simple_relation(a) && !and_of_simple(a) && simple_relation(b) =>
-        {
+        IrCond::Or(a, b) if !simple_relation(a) && !and_of_simple(a) && simple_relation(b) => {
             out.push(b);
-            or_chain_ops(a, left_to_right, out);
+            or_chain_ops(a, out);
         }
         IrCond::Or(a, b) | IrCond::OrElse(a, b) => {
-            or_chain_ops(a, left_to_right, out);
-            or_chain_ops(b, left_to_right, out);
+            or_chain_ops(a, out);
+            or_chain_ops(b, out);
         }
         _ => out.push(c),
     }
@@ -13500,12 +13495,12 @@ impl Selector {
                     && (matches!(c, IrCond::OrElse(..)) || relations_only(c))
                     && {
                         let mut ops = Vec::new();
-                        or_chain_ops(c, self.rev_8_7_127, &mut ops);
+                        or_chain_ops(c, &mut ops);
                         ops[..ops.len() - 1].iter().any(|o| and_of_simple(o))
                     } =>
             {
                 let mut ops = Vec::new();
-                or_chain_ops(c, self.rev_8_7_127, &mut ops);
+                or_chain_ops(c, &mut ops);
                 let n = ops.len();
                 let t = if when { l } else { self.new_label() };
                 for op in &ops[..n - 1] {
@@ -13545,17 +13540,22 @@ impl Selector {
             {
                 // A compound of booleans only (computed as a value) keeps
                 // its written place (acl 0x90AA, the `or` first).
-                // db's compiler, 8.7(127), keeps a plain `or` in written
-                // order (Reported by ../source: db run 5a, `(op = 16#61FF)
-                // or (op = 16#4EB9) or (op = 16#6100)` left to right;
-                // siotf's right-first chain is v2050's).
-                // An `and` too (Reported by ../source: /lib/streams
-                // tty_interlude set_input_flag row 1031 0x14912,
-                // set_output_flag row 1130 0x14BD0, `not (a in s) and (b
-                // in t)` tested in written order; bead domain-pascal-rpa4).
-                let in_order = self.rev_8_7_127;
-                let (x, y) = if !in_order
-                    && !simple_relation(a)
+                // 8.7(127), /lib's and db's compiler, has this order too
+                // (Reported by ../source: /lib/gprlib
+                // gsr_$$pix_move_asrc 0x3B808 `(k = 5) and (t >= 8) and
+                // (t <= 11)` tests 11, 5, 8 and 20 more conditions, gap
+                // 119, bead domain-pascal-z46u; /lib/streams
+                // pad_$isa_dm_pad, three UIDs whose cells give the
+                // written order; db's `rx` tested 3, 5, 7, 6).  But the
+                // `not` of a test counts as simple there: two terms in
+                // written order (/lib/streams tty_interlude
+                // set_input_flag row 1031 0x14912, set_output_flag row
+                // 1130 0x14BD0, `not (a in s) and (b in t)`; bead
+                // domain-pascal-rpa4).
+                let negated =
+                    self.rev_8_7_127 && matches!(&**a, IrCond::Not(x) if simple_relation(x));
+                let (x, y) = if !simple_relation(a)
+                    && !negated
                     && has_comparison(a)
                     && simple_relation(b)
                 {

@@ -10440,7 +10440,21 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `(numin[i] >= '0') AND (numin[i] <= '9')`, open_file 0x8410 `cmpi.w
   #1,D0; bne.s; cmpi.w #6,(2,A3); bne.s`.  An operand that is itself an
   `and`/`or` is tested after a comparison beside it (rcv_rec's `a or e or
-  n or h or g or z` tests z, g, h, n, a, e).  Only operands that are
+  n or h or g or z` tests z, g, h, n, a, e), so `a and b and c` tests c,
+  a, b: in 8.7(127)'s code too (Reported by ../source: /lib/gprlib
+  gsr_$$pix_move_asrc 0x3B808 `(kind = 5) and (disp >= 8) and (disp <=
+  11)` tests 11, 5, 8 and some 20 more conditions, gap 119; /lib/streams
+  pad_$isa_dm_pad, whose three UID cells give the written order; db
+  disasm_d_mc68881 row 257 tests 3, 5, 7, 6, written `7, 6, 5, 3`).
+  Conditions of three and more tested in an order that reads as written
+  (stream_$seek's status, subsystem, code) are `and then`/`or else` in
+  ../source's reading: the code of `x and then y and then z` and of `y
+  and z and x` is the same.  Under 8.7(127) the `not` of a test counts as
+  a comparison here (tty_interlude set_input_flag 0x14912, `not (a in s)
+  and (b in t)` in written order; not known for the other revisions).  A
+  set test is one whatever the set's size (/lib/gprlib process_event
+  0x1B23A `btst #0,(523,A1); beq; ...; btst D2,(0,A3,D1.W); beq`, gap
+  132).  Only operands that are
   comparisons or set tests (`x in s`) without calls take this form, at
   the top level of the condition; a plain `and` of comparisons and set
   tests only that is a non-last operand of an `or` chain (plain `or` or

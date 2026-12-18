@@ -5454,25 +5454,23 @@ fn pic_fpp_cell_at_first_use() {
     );
 }
 
-/// A program's plain `or` chain: 8.7(127), db's compiler, tests it in
-/// written order (db run 5a); v2050 tests a simple right operand first
-/// (siotf rcv_rec).
+/// A program's plain `or` chain tests a simple right operand first, in
+/// every revision (v2050's siotf rcv_rec; 8.7(127)'s db os_cmds1 row 705
+/// tests 61FF, 4EB9, 6100; gap 119, bead domain-pascal-z46u).
 #[test]
-fn or_chain_order_by_revision() {
+fn or_chain_order_in_every_revision() {
     let src = "module or3;\nvar w: integer;\nprocedure p(op: integer);\nbegin\n  \
-               if (op = 16#61FF) or (op = 16#4EB9) or (op = 16#6100) then w := 1;\nend;\n";
+               if (op = 16#4EB9) or (op = 16#6100) or (op = 16#61FF) then w := 1;\nend;\n";
     let order = |opts: &[&str]| -> Vec<String> {
         let asm = compile_with("or3.pas", src, opts).unwrap();
         asm.lines().map(|l| l.trim()).filter(|l| l.starts_with("cmpi.w")).map(String::from).collect()
     };
-    assert_eq!(
-        order(&["--program-forms", "--compiler-revision=8.7.127"]),
-        ["cmpi.w\t#0x61ff,%d0", "cmpi.w\t#0x4eb9,%d0", "cmpi.w\t#0x6100,%d0"]
-    );
-    assert_eq!(
-        order(&["--program-forms"]),
-        ["cmpi.w\t#0x6100,%d0", "cmpi.w\t#0x61ff,%d0", "cmpi.w\t#0x4eb9,%d0"]
-    );
+    for opts in [&["--program-forms", "--compiler-revision=8.7.127"][..], &["--program-forms"]] {
+        assert_eq!(
+            order(opts),
+            ["cmpi.w\t#0x61ff,%d0", "cmpi.w\t#0x4eb9,%d0", "cmpi.w\t#0x6100,%d0"]
+        );
+    }
 }
 
 /// --pic: a `with` over a record reached through a cell holds its address
@@ -7107,6 +7105,36 @@ end;
     let a = asm.find("btst\t#3").expect("the first test");
     let b = asm.find("btst\t%d").expect("the second test");
     assert!(a < b, "{asm}");
+}
+
+// Three tests joined by `and`: the last first, then the other two
+// (../source /lib/gprlib gsr_$$pix_move_asrc 0x3B808; gap 119, bead
+// domain-pascal-z46u); `and then` in written order.
+#[test]
+fn program_and_of_three_tests_the_last_first() {
+    let order = |op: &str| {
+        let src = format!(
+            "module g119;
+define p;
+procedure q; extern;
+procedure p(in k: integer; in t: integer);
+begin
+  if (k = 5) {op} (t >= 8) {op} (t <= 11) then q;
+end;
+"
+        );
+        let (_, asm, err) =
+            compile_default("g119", &src, &["--program-forms", "--compiler-revision=8.7.127"]);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        [5, 8, 11].map(|n| {
+            let hex = asm.find(&format!("#{n:#x},"));
+            hex.or_else(|| asm.find(&format!("#{n},"))).unwrap_or_else(|| panic!("{asm}"))
+        })
+    };
+    let [a, b, c] = order("and");
+    assert!(c < a && a < b);
+    let [a, b, c] = order("and then");
+    assert!(a < b && b < c);
 }
 
 // A type defined with a size attribute larger than its storage is
