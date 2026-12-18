@@ -1067,8 +1067,19 @@ fn deeply_nested_loops_compile_quickly() {
             head.repeat(n),
             tail.repeat(n)
         );
+        // On a thread of the compiler's stack, as the driver runs the
+        // passes (`dpc_syntax::parser::STACK_SIZE`): 40 levels overflow
+        // the 2 MB of a `cargo test` thread in a debug build (bead
+        // domain-pascal-hful).
         let t = std::time::Instant::now();
-        let _ = compile(&src);
+        std::thread::Builder::new()
+            .stack_size(dpc_syntax::parser::STACK_SIZE)
+            .spawn(move || {
+                let _ = compile(&src);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
         assert!(t.elapsed().as_secs() < 10, "{head}: {:?}", t.elapsed());
     }
 }
