@@ -498,6 +498,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                         crate::crossjump::fold_result_copies(&mut i, f);
                     }
                     crate::crossjump::merge_tails(&mut i, opts.cpu, f.in_program, f.in_program || f.pic);
+                    isel::copy_repeated_pushes(&mut i);
                     for insn in i.iter_mut() {
                         if let Insn::Jsr(crate::insn::Ea::AbsL(sym, 0)) = insn {
                             // The IR's symbol (upper-cased), not the

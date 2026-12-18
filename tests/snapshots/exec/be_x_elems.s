@@ -173,8 +173,9 @@ movea.l (0x14,%a5),%a0
 move.w #7,(2,%a0,%d3.w)
 movea.l (0x14,%a5),%a0
 addi.w #0x3e8,(-2,%a0,%d3.w)
+moveq #0x64,%d0
 movea.l (0x14,%a5),%a0
-subi.w #0x64,(0,%a0,%d3.w)
+sub.w %d0,(0,%a0,%d3.w)
 movea.l (0x14,%a5),%a0
 andi.w #3,(2,%a0,%d3.w)
 movea.l (0x14,%a5),%a0

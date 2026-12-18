@@ -1,0 +1,1 @@
+tests/exec/for_to_field_from_zero.pas -I tests/exec

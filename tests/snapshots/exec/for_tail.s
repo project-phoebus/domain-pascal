@@ -236,7 +236,6 @@ move.w (8,%fp),%d2
 move.w %d2,(0x32,%a5)
 lea (0x30,%a5),%a2
 move.w (2,%a2),%d0
-tst.w %d0
 bmi.s 1f
 move.w %d0,%d3
 clr.w %d4
@@ -261,7 +260,6 @@ clr.w (%a0)+
 dbf %d0,4b
 lea (0x34,%a5),%a0
 move.w (2,%a2),%d0
-tst.w %d0
 bmi.s 5f
 move.w %d0,%d0
 clr.w %d1
@@ -295,7 +293,6 @@ lea (0x30,%a5),%a0
 clr.l %d2
 clr.l %d3
 move.w (2,%a0),%d0
-tst.w %d0
 bmi.s 1f
 move.w %d0,%d0
 clr.w %d1
@@ -529,8 +526,9 @@ unlk %fp
 rts
 FORTL_BUMP:
 link.w %fp,#-4
+moveq #0x64,%d0
 movea.l (8,%fp),%a0
-addi.w #0x64,(%a0)
+add.w %d0,(%a0)
 unlk %fp
 rts
 .globl FORTL_$ADDR

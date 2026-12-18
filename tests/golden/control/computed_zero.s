@@ -20,8 +20,8 @@ tst.w %d0
 ble.s 3f
 move.w #2,(2,%a5)
 3:
-move.l #0x180,%d0
-and.l (4,%a5),%d0
+move.l (4,%a5),%d0
+andi.l #0x180,%d0
 beq.s 4f
 move.w #3,(2,%a5)
 4:

@@ -190,7 +190,8 @@ lsl.w #3,%d2
 add.w %d2,%d1
 add.w %d1,%d0
 move.w %d0,(4,%a5)
-subi.w #0xf,(4,%a5)
+moveq #0xf,%d0
+sub.w %d0,(4,%a5)
 subq.l #2,%sp
 move.w (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_W).l

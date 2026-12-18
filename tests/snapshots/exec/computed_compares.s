@@ -51,7 +51,8 @@ subq.l #1,%d2
 add.l %d5,%d4
 cmp.l %d4,%d2
 blt.s 5f
-addi.w #0x10,(%a5)
+moveq #0x10,%d2
+add.w %d2,(%a5)
 5:
 move.w %d0,%d2
 move.w %d1,%d0
@@ -59,7 +60,8 @@ andi.w #0xff0,%d2
 andi.w #0xff0,%d0
 cmp.w %d0,%d2
 beq.s 6f
-addi.w #0x20,(%a5)
+moveq #0x20,%d0
+add.w %d0,(%a5)
 6:
 pea (%a5)
 jsr (EXEC_$LOG_W).l

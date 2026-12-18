@@ -137,7 +137,8 @@ addi.l #0x7fff,%d0
 andi.l #-0x8000,%d0
 move.l %d0,(8,%fp)
 bsr.s SHOW
-addi.l #0x64,(8,%fp)
+moveq #0x64,%d0
+add.l %d0,(8,%fp)
 bsr.s SHOW
 unlk %fp
 rts

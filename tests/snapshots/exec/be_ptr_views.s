@@ -216,7 +216,8 @@ bne.s 3f
 move.w #-1,(%a2)
 bra.s 4f
 3:
-addi.w #0x11,(%a1)
+moveq #0x11,%d0
+add.w %d0,(%a1)
 move.w (%a1),(%a2)
 4:
 movem.l (-0xc,%fp),%a2/%a5

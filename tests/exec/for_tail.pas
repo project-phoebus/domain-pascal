@@ -87,7 +87,6 @@
   warns: best effort (not byte-identical): a `for` loop over a row of another array
   warns: best effort (not byte-identical): a `for` loop over an array of the enclosing routine's frame
   warns: best effort (not byte-identical): a `for` loop counting down (`downto`) with a run-time bound
-  warns: best effort (not byte-identical): a `for` loop from 0 to a bound reached through a pointer
   warns: best effort (not byte-identical): a `for` loop from a constant other than 0 or 1 to a run-time bound
   warns: best effort (not byte-identical): a `for` bound of another width than the index
   warns: best effort (not byte-identical): the index variable of a `for` loop assigned, addressed or read in part outside its loops

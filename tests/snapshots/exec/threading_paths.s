@@ -19,7 +19,8 @@ bra.s 7f
 4:
 addq.w #3,(6,%a5)
 7:
-addi.w #0xa,(6,%a5)
+moveq #0xa,%d0
+add.w %d0,(6,%a5)
 2:
 tst.w (2,%a5)
 bgt.s 1b
@@ -49,7 +50,8 @@ bra.s 7f
 4:
 addq.w #3,(6,%a5)
 7:
-addi.w #0xa,(6,%a5)
+moveq #0xa,%d0
+add.w %d0,(6,%a5)
 2:
 tst.w (2,%a5)
 bgt.s 1b
@@ -84,7 +86,8 @@ bra.s 8f
 4:
 addq.w #3,(6,%a5)
 8:
-addi.w #0xa,(6,%a5)
+moveq #0xa,%d0
+add.w %d0,(6,%a5)
 subq.l #2,%sp
 move.w (6,%a5),-(%sp)
 jsr (EXEC_$MARK).l
@@ -270,7 +273,8 @@ cmpi.w #1,(4,%a5)
 beq.s 1b
 bra.s 3f
 2:
-addi.w #0x5a,(6,%a5)
+moveq #0x5a,%d0
+add.w %d0,(6,%a5)
 3:
 subq.l #2,%sp
 move.w (6,%a5),-(%sp)

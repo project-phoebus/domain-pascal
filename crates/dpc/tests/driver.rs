@@ -5249,7 +5249,9 @@ fn amap_forms_of_8_7_127() {
     // (dialoglib 0x1DC82; `min_max_of_a_word_sum_in_longwords`).
     assert!(asm.contains("subq.l\t#5,") && asm.contains("addq.l\t#5,"), "{asm}");
     assert!(!asm.contains("cmpi.w\t#1,") && !asm.contains("cmpi.l\t#1,"), "{asm}");
-    assert!(asm.contains("subi.b\t#0x20,"), "{asm}");
+    // In memory through a register, as /com/db 0x11CAC `moveq #32,D2;
+    // sub.b D2,(A0)`.
+    assert!(asm.contains("moveq\t#0x20,%d0\n\tsub.b\t%d0,("), "{asm}");
     assert!(asm.contains("clr.l"), "{asm}");
     let (_, k, e) = compile_default("am.pas", src, &[]);
     let k = k.unwrap_or_else(|| panic!("{e}"));
@@ -7675,4 +7677,18 @@ fn aarch64_be_domainos_elf_module() {
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
+}
+
+/// --pic: a `for` loop over an `integer` index to a `pinteger` bound is
+/// guarded by the index's sign, the bound's load tested by its own flags
+/// (/lib/gprlib gpr_mem_clear 0x1924C `move.w (36,A2),D0; bmi.s; move.w
+/// D0,D3`; gprlib's gap 39, bead domain-pascal-v14u); the kernel's has no
+/// guard from 0 (ASKNODE_ 0xE6533E).
+#[test]
+fn pic_for_to_an_unsigned_bound() {
+    let src = "module fub;\ntype pinteger = 0..65535; r_t = record x: integer; n: pinteger; end;\n\
+               procedure h(in i: integer); extern;\n\
+               procedure p(in r: r_t);\nvar i: integer;\nbegin\n  for i := 0 to r.n do h(i);\nend;\n";
+    let asm = compile_with("fub.pas", src, &["--pic"]).unwrap();
+    assert!(asm.contains("move.w\t(2,%a0),%d0\n\tbmi.s\t"), "{asm}");
 }

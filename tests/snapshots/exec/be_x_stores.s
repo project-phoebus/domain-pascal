@@ -30,7 +30,8 @@ rts
 BUMP:
 link.w %fp,#-4
 movea.l (%fp),%a0
-addi.w #0xa,(8,%a0)
+moveq #0xa,%d0
+add.w %d0,(8,%a0)
 unlk %fp
 rts
 .globl BX_STORES_$OUTER

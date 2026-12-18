@@ -26,7 +26,7 @@ moveq #1,%d3
 move.w %d3,(-2,%fp)
 move.w %d3,(-2,%fp)
 pea (-2,%fp)
-pea (-2,%fp)
+move.l (%sp),-(%sp)
 bsr.s TWO
 addq.w #8,%sp
 addq.w #1,%d3

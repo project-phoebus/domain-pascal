@@ -62,8 +62,8 @@ move.l #UID_$NIL,-(%sp)
 jsr (EXT_$UID).l
 addq.w #4,%sp
 move.l (8,%fp),-(%sp)
-move.l (8,%fp),-(%sp)
-move.l (8,%fp),-(%sp)
+move.l (%sp),-(%sp)
+move.l (%sp),-(%sp)
 jsr (EXT_$THREE).l
 lea (0xc,%sp),%sp
 move.l (8,%fp),-(%sp)

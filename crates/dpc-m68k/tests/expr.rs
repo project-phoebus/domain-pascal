@@ -1333,3 +1333,170 @@ end;
     let base = lines.iter().position(|l| l == "movea.l\t#TAB,%a0").unwrap();
     assert!(call < base, "{lines:?}");
 }
+
+/// Gprlib's gap 117 (codegen-patterns 8, "`&`"; bead
+/// domain-pascal-0k7h): a longword in memory ANDed with a constant of 16
+/// bits `moveq` cannot load is loaded first (/lib/gprlib 0x5F33A); a
+/// negative one masks the low word (0xE06B56), but -32768 the longword
+/// (0xE445EA); a wider constant and one for `moveq` still go first.
+#[test]
+fn long_and_constant_of_16_bits() {
+    let and = |c: &str| {
+        let lines = compile(&format!(
+            "module m;
+var l, r: extern integer32;
+procedure p;
+begin
+  r := l & {c};
+end;
+"
+        ))
+        .unwrap();
+        let k = lines.iter().position(|l| l.contains("and")).unwrap();
+        lines[k - 1..=k].to_vec()
+    };
+    let load = "move.l\t(L).l,%d0";
+    for (c, op) in [
+        ("255", "andi.l\t#0xff,%d0"),
+        ("16#FFFF", "andi.l\t#0xffff,%d0"),
+        ("16#FFFFFC00", "andi.w\t#-0x400,%d0"),
+        ("16#FFFF8001", "andi.w\t#-0x7fff,%d0"),
+        ("16#FFFF8000", "andi.l\t#-0x8000,%d0"),
+    ] {
+        assert_eq!(and(c), [load, op], "{c}");
+    }
+    for (c, first) in [
+        ("127", "moveq\t#0x7f,%d0"),
+        ("16#FFFFFF80", "moveq\t#-0x80,%d0"),
+        ("16#1FFFF", "move.l\t#0x1ffff,%d0"),
+    ] {
+        assert_eq!(and(c), [first, "and.l\t(L).l,%d0"], "{c}");
+    }
+}
+
+/// A longword set held in a register loses a constant member in place
+/// (SIO_$K_SET_PARAM 0xE68112 `andi.l #-33,D2`, 0xE68164 `andi.l
+/// #-2049,D2`; codegen-patterns 5, "A held word set updated in place").
+#[test]
+fn held_set_loses_a_member_in_place() {
+    let lines = compile(
+        "module m;
+type s32 = set of 0..31;
+var n: extern integer;
+procedure p(in mask: s32); options(val_param);
+var c: s32;
+begin
+  c := mask;
+  if 1 in c then
+    if n = 1 then n := 2 else c := c - [5];
+  if 2 in c then
+    if n = 3 then n := 4 else c := c - [11];
+  if 3 in c then n := 5;
+end;
+",
+    )
+    .unwrap();
+    for op in ["andi.l\t#-0x21,%d", "andi.l\t#-0x801,%d"] {
+        let k = lines.iter().position(|l| l.starts_with(op));
+        let k = k.unwrap_or_else(|| panic!("{op}: {lines:?}"));
+        let reg = &lines[k][lines[k].len() - 3..];
+        assert!(!lines[k - 1].ends_with(&format!(",{reg}")), "{lines:?}");
+        assert!(!lines[k + 1].starts_with("move.l\t%d"), "{lines:?}");
+    }
+}
+
+/// A constant added to an object in memory (codegen-patterns 8, "Adding a
+/// constant in memory"; beads domain-pascal-jpbl, domain-pascal-ws0h).
+#[test]
+fn constant_added_in_memory() {
+    let body = |stmts: &str| {
+        let lines = compile(&format!(
+            "module m;
+var a, b: extern integer32; v, w: extern integer; c: extern char;
+procedure p;
+begin
+  {stmts}
+end;
+"
+        ))
+        .unwrap();
+        let i = lines.iter().position(|l| l.starts_with("link")).unwrap();
+        let j = lines.iter().position(|l| l.starts_with("unlk")).unwrap();
+        lines[i + 1..j].to_vec()
+    };
+    // 0xE00A66; 0xE11576.
+    assert_eq!(body("v := v + 16;"), ["moveq\t#0x10,%d0", "add.w\t%d0,(V).l"]);
+    assert_eq!(body("a := a - 72;"), ["moveq\t#0x48,%d0", "sub.l\t%d0,(A).l"]);
+    // `addq` and, alone, a wider constant (0xE03C2E).
+    assert_eq!(body("v := v + 8;"), ["addq.w\t#8,(V).l"]);
+    assert_eq!(body("a := a + 1024;"), ["addi.l\t#0x400,(A).l"]);
+    // PACCT_$LOG 0xE5ACFE; gsr_blt 0x3B084.
+    assert_eq!(
+        body("a := a - 1024; b := b + 1024;"),
+        ["move.l\t#0x400,%d0", "sub.l\t%d0,(A).l", "add.l\t%d0,(B).l"]
+    );
+    // Another width: loaded again (0xE59610).
+    let two = body("v := v - 16; a := a + 16;");
+    assert_eq!(two.iter().filter(|l| l.starts_with("moveq")).count(), 2, "{two:?}");
+    // Not kept over a call or another statement.
+    let call = body("a := a + 1024; v := w; b := b + 1024;");
+    assert_eq!(call.iter().filter(|l| l.starts_with("addi.l")).count(), 2, "{call:?}");
+}
+
+/// The same push twice (codegen-patterns 1.5; gprlib gaps 116 and 121,
+/// beads domain-pascal-m3vl, domain-pascal-g1g5): copied from the stack
+/// when the operand has an extension word, else made again; a volatile
+/// object is read each time.
+#[test]
+fn the_same_push_twice() {
+    let pushes = |call: &str| {
+        let lines = compile(&format!(
+            "module m;
+type r_t = record x: integer; l: integer32; w: integer; end; p_t = ^r_t;
+var g, g2: integer32; v: [volatile] integer32;
+procedure f(in a: integer32; in b: integer32); extern;
+procedure h(in a: integer32; in b: integer32); options(val_param); extern;
+procedure k(in a: integer; in b: integer); options(val_param); extern;
+procedure p(q: p_t); options(val_param);
+begin
+  q^.l := 7; q^.x := 3;
+  {call};
+end;
+"
+        ))
+        .unwrap();
+        let j = lines.iter().position(|l| l.starts_with("jsr")).unwrap();
+        lines[j - 2..j].to_vec()
+    };
+    let copy = "move.l\t(%sp),-(%sp)";
+    assert_eq!(pushes("f(q^.l, q^.l)"), ["pea\t(2,%a2)", copy]);
+    assert_eq!(pushes("f(g2, g2)"), ["pea\t(4,%a5)", copy]);
+    assert_eq!(pushes("f(g, g)"), ["pea\t(%a5)", "pea\t(%a5)"]);
+    assert_eq!(pushes("h(g2, g2)"), ["move.l\t(4,%a5),-(%sp)", copy]);
+    assert_eq!(
+        pushes("k(q^.w, q^.w)"),
+        ["move.w\t(6,%a2),-(%sp)", "move.w\t(%sp),-(%sp)"]
+    );
+    assert_eq!(pushes("h(4194303, 4194303)"), ["move.l\t#0x3fffff,-(%sp)", copy]);
+    assert_eq!(pushes("h(v, v)"), ["move.l\t(8,%a5),-(%sp)"; 2]);
+}
+
+/// `for i := 0 to p^.n`: the bound's load tested by its own flags
+/// (ROUTE_$READ_USER_STATS 0xE6A6C4; bead domain-pascal-v14u).
+#[test]
+fn for_to_a_bound_through_a_pointer() {
+    let lines = compile(
+        "module m;
+type r_t = record x: integer; n: integer; end; p_t = ^r_t;
+procedure h(i: integer); options(val_param); extern;
+procedure p(q: p_t); options(val_param);
+var i: integer;
+begin
+  for i := 0 to q^.n do h(i);
+end;
+",
+    )
+    .unwrap();
+    let k = lines.iter().position(|l| l == "move.w\t(2,%a0),%d0").unwrap();
+    assert_eq!(lines[k + 1..k + 3], ["bmi.s\t1f", "move.w\t%d0,%d2"]);
+}

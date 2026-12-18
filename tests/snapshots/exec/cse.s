@@ -2,8 +2,9 @@
 .globl BUMP
 BUMP:
 link.w %fp,#0
+moveq #0x64,%d0
 movea.l (8,%fp),%a0
-addi.w #0x64,(%a0)
+add.w %d0,(%a0)
 unlk %fp
 rts
 .globl CSE_$MAIN

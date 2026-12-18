@@ -1,0 +1,1 @@
+tests/exec/add_constant_in_memory.pas -I tests/exec

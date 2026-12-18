@@ -17,7 +17,8 @@ movem.l %a2-%a3,-(%sp)
 movea.l (8,%fp),%a2
 movea.l (0xc,%fp),%a3
 addq.l #1,(2,%a2)
-addi.l #0xa,(2,%a3)
+moveq #0xa,%d0
+add.l %d0,(2,%a3)
 pea (2,%a2)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp

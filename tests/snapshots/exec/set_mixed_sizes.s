@@ -63,10 +63,8 @@ clr.w %d0
 move.w %d0,%d1
 or.w %d2,%d1
 move.w %d1,%d0
-move.w %d0,%d1
-andi.w #-0x201,%d1
-move.w %d1,%d0
 clr.l %d1
+andi.w #-0x201,%d0
 move.w %d0,%d1
 move.l %d1,(-0xa,%fp)
 pea (-0xa,%fp)

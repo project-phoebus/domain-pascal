@@ -27,17 +27,20 @@ addq.w #8,(4,%a5)
 4:
 cmp.w %d1,%d0
 ble.s 5f
-addi.w #0x10,(4,%a5)
+moveq #0x10,%d2
+add.w %d2,(4,%a5)
 5:
 cmp.w %d0,%d1
 bgt.s 6f
-addi.w #0x20,(4,%a5)
+moveq #0x20,%d2
+add.w %d2,(4,%a5)
 6:
 cmp.w %d1,%d0
 bne.s 7f
-addi.w #0x40,(4,%a5)
+moveq #0x40,%d2
+add.w %d2,(4,%a5)
 7:
-cmp.w %d2,%d0
+cmp.w (%a5),%d0
 bge.s 8f
 addi.w #0x80,(4,%a5)
 8:
@@ -78,17 +81,20 @@ addq.w #8,(4,%a5)
 4:
 cmp.w %d1,%d0
 bls.s 5f
-addi.w #0x10,(4,%a5)
+moveq #0x10,%d2
+add.w %d2,(4,%a5)
 5:
 cmp.w %d0,%d1
 bhi.s 6f
-addi.w #0x20,(4,%a5)
+moveq #0x20,%d2
+add.w %d2,(4,%a5)
 6:
 cmp.w %d1,%d0
 bne.s 7f
-addi.w #0x40,(4,%a5)
+moveq #0x40,%d2
+add.w %d2,(4,%a5)
 7:
-cmp.w %d2,%d0
+cmp.w (2,%a5),%d0
 bcc.s 8f
 addi.w #0x80,(4,%a5)
 8:

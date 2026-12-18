@@ -52,7 +52,8 @@ rts
 ATOMIC:
 link.w %fp,#0
 addq.w #2,(A).l
-subi.l #0x64,(B).l
+moveq #0x64,%d0
+sub.l %d0,(B).l
 unlk %fp
 rts
 .balignw 4,0x2048

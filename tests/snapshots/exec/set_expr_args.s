@@ -196,8 +196,8 @@ addq.w #8,%sp
 moveq #-1,%d0
 and.l (%a5),%d0
 move.l %d0,(-0x18,%fp)
-move.l #-0x2000,%d0
-and.l (4,%a5),%d0
+move.l (4,%a5),%d0
+andi.w #-0x2000,%d0
 move.l %d0,(-0x14,%fp)
 clr.l %d0
 and.l (8,%a5),%d0

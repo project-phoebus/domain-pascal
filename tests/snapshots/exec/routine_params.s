@@ -106,7 +106,8 @@ BUMP:
 link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
-addi.w #0x64,(%a5)
+moveq #0x64,%d0
+add.w %d0,(%a5)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

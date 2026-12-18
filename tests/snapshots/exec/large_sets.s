@@ -2551,7 +2551,7 @@ move.l #2,(0x16,%a5)
 subq.l #2,%sp
 move.w %d2,-(%sp)
 pea (0x12,%a5)
-pea (0x12,%a5)
+move.l (%sp),-(%sp)
 bsr.w LS_ADDK
 lea (0xc,%sp),%sp
 pea (.Lc1,%pc)
@@ -2568,7 +2568,7 @@ bset %d2,(0,%a0,%d0.w)
 subq.l #2,%sp
 move.w %d2,-(%sp)
 pea (0x12,%a5)
-pea (0x12,%a5)
+move.l (%sp),-(%sp)
 bsr.w LS_SUBK
 lea (0xc,%sp),%sp
 pea (.Lc1,%pc)
@@ -2580,7 +2580,7 @@ move.l #8,(0x1e,%a5)
 subq.l #2,%sp
 move.w %d2,-(%sp)
 pea (0x1a,%a5)
-pea (0x1a,%a5)
+move.l (%sp),-(%sp)
 bsr.w LS_KPLUS
 lea (0xc,%sp),%sp
 pea (.Lc1,%pc)

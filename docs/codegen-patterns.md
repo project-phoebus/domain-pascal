@@ -1048,9 +1048,33 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     `move.l (SP),-(SP)` (`2f17`): TERM_$SEND_KBD_STRING 0xE1AB0C `pea
     (0x18,PC)`, 0xE1AB10 `move.l (SP),-(SP)`; all 33 `pea (d,PC)`
     followed by an argument naming the same cell, none pushed with a
-    second `pea` (`tools/pcsurvey.py dups`).  Other addresses repeated
-    are pushed both ways (`pea (An)` twice ×10, `pea (d,A6)` then `move.l
-    (SP),-(SP)` ×7), not implemented.  **Equal constants of different
+    second `pea` (`tools/pcsurvey.py dups`).
+  - **The same push twice (Verified by an ad-hoc scan of the SAU2 image,
+    /lib and /com, script not kept; gprlib gaps 116 and 121, beads
+    domain-pascal-m3vl, domain-pascal-g1g5):** a push right after the
+    same one is copied from the stack when its operand has an extension
+    word, and made again when it has none:
+
+    | Push | Copied | Again |
+    |---|---|---|
+    | `pea (d,A6)` (0xE036D2) | 148 | 0 |
+    | `pea (d,An)`, `(d,A5)` (0xE11138) | 28 | 0 |
+    | `pea (d,An,X)` (/lib/gprlib 0x44048) | 67 | 0 |
+    | `pea (An)` (0xE06A32) | 0 | 35 |
+    | a value at `(d,An)`, `(d,A5)`, `(d,A6)` or absolute (0xE07156 `move.w (8,A6),-(SP); move.w (SP),-(SP)`, 0xE151B6, 0xE0B962, 0xE69D8C; /lib/gprlib gsr_blt 0x3A598) | 68 | 4 |
+    | a value at `(An)` (0xE5921E) | 0 | 8 |
+    | a value in a data register (0xE036A2) | 0 | 27 |
+    | `move.l #k`, `k` not 0 (0xE13E8E) | 5 | 0 |
+
+    The four values pushed again are not explained: /com/wbak 0x103BA,
+    /lib/gprlib gsr_blt 0x3A0C6, 0x3A0CE and 0x3A8D0.  It is done after
+    the common ends of arms are merged (7.1, "Identical ends of the two
+    parts"): a second push that another arm branches to is made again,
+    REM_FILE_$SERVER 0xE64114 `move.l (-1068,A6),-(SP)` twice, the second
+    the target of 0xE64134 `bra.s`.  `dpc` (`isel.rs`,
+    `copy_repeated_pushes`) copies, but for a volatile object, which it
+    reads each time.
+  - **Equal constants of different
     types in adjacent arguments** whose formals have the same size share
     the right one's cell, so the second is the repeated push (`dpc-ir`
     `share_adjacent_cells`; bead domain-pascal-f6tp): TERM_$SEND_KBD_STRING
@@ -5225,6 +5249,12 @@ forms are the set forms of the word sets above):
   set (a word operand in memory might be `or`ed straight in, as an
   integer's `!` is: no site).  Before this, `dpc` formed `s - y` apart
   and moved it into `s`'s register (no test or golden had one).
+  Constant members are masked off in place, at the set's own size:
+  SIO_$K_SET_PARAM `changes := changes - [5]` 0xE68112 `andi.l #-33,D2`,
+  0xE68164 `andi.l #-2049,D2`, twelve longword sites in the routine
+  (Verified; not the `andi.w` of section 8, which a longword *value* ANDed
+  with such a constant takes; bead domain-pascal-0k7h).  A word set held
+  in a register: no site, `dpc` does the same (`andi.w`).
 - **Narrowed from a word:** a word set assigned to a byte set is its low
   byte, a function result `move.b D0,<ea>` (acl_$convert_image 0xE44F56,
   acl_$expand_default_acl 0xE45A50, ../source `acl_$rights_t(
@@ -11642,7 +11672,20 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     are where R2 would decide.  The only bounds tested from memory are
     the unit's data (`(0x538,A5)` at both sites); a bound through a
     pointer is guarded on its load's flags with no `tst.w`
-    (ROUTE_$READ_USER_STATS 0xE6A6C4, one site; refused).  A `tst.w`
+    (ROUTE_$READ_USER_STATS 0xE6A6C4; Verified in /lib and /com by an
+    ad-hoc scan, script not kept: about 60 sites, /lib/gprlib
+    gpr_mem_clear 0x1924C `move.w (36,A2),D0; bmi.s; move.w D0,D3`, none
+    with a `tst.w`, which the unit's data and the enclosing routine's
+    variables have, /lib/gprlib 0x5C976; bead domain-pascal-v14u).
+    To an unsigned bound from 0 with an `integer` index the two
+    compilers differ: the kernel's loops have no guard (ASKNODE_ 0xE6533E
+    `move.w (8,A1),D0`, a `pinteger` field; DIR_$DO_OP_FIX_DIR 0xE53AE2
+    and 0xE53D50), as the bound's sign says (from 1, flp_format_track
+    0xE3DC9E `tst.w; beq`), and /lib's and /com's go by the index's sign
+    (gpr_mem_clear's bound is a `pinteger` field, Reported by ../source,
+    gprlib gap 39; emt parse_hex 0x8E82): `dpc` does so for a program's
+    routines and under `--pic`.  (That the kernel's indices are `integer`
+    is ../source's reconstruction: Uncertain.)  A `tst.w`
     guard does not mean `lo = 0`: 2 such loops count from 1 and 4
     (0xE6A9B4, XPD_$PUT_REGISTERS 0xE5C430), their count computed
     before.  Between the `bmi` and the copy, 2 loops have an in-place
@@ -11945,9 +11988,9 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
       D4,D1; subq.w #1,D1; bmi.w` with the count and the index copied
       after and a pointer stepped: one site looked at;
     - from 0 to a bound that is not a held variable or one of the unit's
-      (through a pointer, ROUTE_$READ_USER_STATS 0xE6A6C4 `move.w
-      (0x36,A1),D4; bmi.b` with no `tst.w`; a frame slot, another unit's
-      variable, an expression): evaluated into a register, `tst.w; bmi`;
+      (a frame slot, another unit's variable, an expression; through a
+      pointer it is done, above): evaluated into a register, `tst.w;
+      bmi`;
     - from a constant other than 0 or 1 to a run-time bound: the
       constant (and `c` of `e - c`) subtracted as from 1 (HDR_CHKSUM
       0xE762E0 `subi.w #13`, NAME_$INIT 0xE31828 `subi.w #16`; the count's
@@ -12014,8 +12057,7 @@ from 1, or from 0 to `e - c`, without a call in the body, where `e` is
 not a variable held in a data register or the counter would take the
 count's register (the colouring order, "The count's register", bead
 domain-pascal-fbah); from 0 to an expression other than a variable
-or `e - c` (the guard of its value not surveyed), through a pointer (no
-`tst.w`, ROUTE_$READ_USER_STATS 0xE6A6C4), or another unit's, absolute,
+or `e - c` (the guard of its value not surveyed), or another unit's, absolute,
 indexed or unheld frame variable (not surveyed); from another constant
 (the `subq.w #k`/`subi.w #k` seen only without a call); an unsigned
 index other than from a constant up to a run-time bound (that one as the
@@ -12450,12 +12492,44 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   1076 is an overcount; the order of magnitude stands)
   (0xE00B3E `addq.w #1,abs.l`; ACL_$ENTER_SUPER 0xE46FA8 `addq.w
   #1,(0xb76,A0)`), `addi`/`subi` to memory ×20 (0xE010C4 `addi.l
-  #0xc0,(0x3f4,A5)`), `andi`/`ori` to memory ×560 (0xE0086E `andi.l
+  #0xc0,(0x3f4,A5)`; only a constant `moveq` cannot load, see "Adding a
+  constant in memory" below), `andi`/`ori` to memory ×560 (0xE0086E `andi.l
   #-0x7f8001,(0x26,A2)`), against 6 operands loaded, changed and
   stored back, all of them elements or objects through a register set
   by an earlier statement (NETWORK_ 0xE11880, the element's `lea` made
   before an `if`; MMAP_ 0xE0C596, 0xE0C742; AST_ 0xE025B0, 0xE02800;
   PCHIST_$COUNT 0xE1A1DC; below).
+- **Adding a constant in memory: `moveq` and a register (Verified by an
+  ad-hoc scan of the SAU2 image, /lib and /com, script not kept; beads
+  domain-pascal-jpbl, domain-pascal-ws0h).**  For `x := x + k` and `x :=
+  x - k` beyond `addq`'s constants:
+  - `k` within `moveq`'s range is loaded first, `moveq #k,Dn; add.<s>
+    Dn,<x>`: about 110 sites, bytes too (0xE00A66 `moveq #16,D1; add.w
+    D1,(2,A0)`, 0xE11576 `moveq #34,D1; add.l D1,abs.l`, 0xE1225C `moveq
+    #16,D0; add.b D0,(24,A2)`), against 1 `addi.w` (/com/db 0x1239E).  A
+    byte's 128 is not `moveq`'s: `addi.b #-128` (/lib, 7 sites).
+  - A wider `k` is `addi`/`subi` alone (0xE03C2E `addi.l
+    #1024,(-332,A6)`), but goes into a register when the next updates
+    take it too: AS_$INIT 0xE3154A `move.l #44040192,D0` and seven `add.l
+    D0,(d,A0)`; PACCT_$LOG 0xE5ACFE `move.l #128,D1; sub.l D1,(12,A5);
+    add.l D1,(16,A5); add.l D1,(28,A5)`; 0xE3BE10; /lib/gprlib gsr_blt
+    0x3B084 `move.w #1024,D2; sub.w D2,(-68,A6); sub.w D2,(-66,A6)`
+    (gprlib gap 120).  Against it: /lib/gprlib 0x6621E and 0x6834E
+    `addi.w #224,(A3); addi.w #224,(2,A3)`, not explained, and
+    PKT_$COPY_TO_PA 0xE125D6 `move.l #1024,D1; add.l D1,(-28,A6); subi.w
+    #1024,D2`, a register for one use at that width.
+  - The register serves the run's later updates with the same constant at
+    the same width, a register-held variable's too (0xE4E166 `moveq
+    #48,D1` and three `add.l`; 0xE31480 `add.l D0,(-8,A6); add.l D0,D6`;
+    0xE5B7E8).  At another width the constant is loaded again (0xE59610
+    `moveq #16,D1; sub.w D1,(2,A2); moveq #16,D1; add.l D1,(-44,A6)`,
+    0xE00A60, 0xE598A8).
+  - The constant before the address register of `<x>` (/lib/streams
+    0x2217A `moveq #44,D5; movea.l D3,A3; add.w D5,(A3)`, /lib/swtlib
+    0xC126; no clean site the other way).
+  - `dpc` (`isel.rs`, `update_const`) keeps the register over a run of
+    such updates, one after the other in the source.  `&` and `!` in
+    memory are `andi`/`ori` and registers both (5.1): not this rule.
 - **`x := x + a * b`: the product added into memory (Reported by
   ../source, /lib/gprlib decomp1 rows 512, 521 `add.l D1,(A0)`, gprlib
   gap 74, bead domain-pascal-kdwg; Verified in the kernel):** the product
@@ -12567,7 +12641,22 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   0xE0C196 `andi.w #-256,D0`, OS 0xE339F2 `andi.w #-32764,D0`; the 30
   constant-first word `and`s with a constant `moveq` cannot load all
   have one of 16#0080..16#7FFF; Reported by ../source: /lib/swtlib
-  swtu_$print 0xE230; bead domain-pascal-duw5).  Such a constant, beyond
+  swtu_$print 0xE230; bead domain-pascal-duw5).
+  And: a longword in memory with a constant of 16 bits `moveq` cannot
+  load is loaded, then `andi.l` (Verified by an ad-hoc scan of the SAU2
+  image, /lib and /com, script not kept: 41 such sites, 0xE10B9E with
+  16#3FF, 0xE06D0A with 16#7FFF, 0xE445E8 with -32768, /lib/gprlib
+  gpr_dn600_clear 0x5F33A with 255; no constant-first `and.l` with such a
+  constant, where `moveq` has 38 against 2 and wider constants 159
+  against 94, so `dpc` keeps the constant first for those; gprlib gap
+  117, bead domain-pascal-0k7h).  A negative one leaves the high word as
+  it is and takes `andi.w` of the low word, of a computed value too
+  (Verified by the same scan: after a load from memory 38 sites, 0xE06B56
+  `andi.w #-1024`, constants -1024 ×19, -4096, -512, -256, -513, ...;
+  after `addi.l` 12), but -32768 `andi.l` (25 such sites, none
+  `andi.w` of a longword: 0xE445EA, 0xE07804).  The flags are then the
+  low word's, and a test is `tst.l` (0xE3EE6E).
+  A word's constant of 16#8000..16#FFFF, beyond
   `integer16`, makes the AND a longword's (ref 4.3.1); tested for `=` or
   `<>` against a constant of 0..16#FFFF it is made at the word's width,
   which gives the same result (MAC_OS_$ARP `andi.w #-256,D0; cmpi.w

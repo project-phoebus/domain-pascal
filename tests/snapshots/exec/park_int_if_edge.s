@@ -148,7 +148,8 @@ bne.s 1f
 movea.l %d0,%a0
 addi.l #0,(%a0)
 1:
-addi.l #0x64,(%a2)
+moveq #0x64,%d0
+add.l %d0,(%a2)
 movea.l (-8,%fp),%a2
 unlk %fp
 rts

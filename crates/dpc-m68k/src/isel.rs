@@ -782,6 +782,7 @@ pub fn select_in_unit(
 ) -> Result<Vec<Insn>, Diagnostic> {
     // For the driver's internal-error backstop (`diag::set_context`).
     let outer = dpc_syntax::diag::set_context(Some(f.span));
+    VOLATILE_INSNS.with(|v| v.borrow_mut().clear());
     // The unit's large statics through the block's label ([`large`]).
     let f = large::absolute_large_statics(f);
     let insns = select_in_context(&f, sched, overlays, merge, cpu);
@@ -2995,6 +2996,7 @@ fn select_body_once(
     }
     thread_past_tests(&mut out, &mut next_label, &volatile_set);
     copy_repeated_constants(&mut out);
+    VOLATILE_INSNS.with(|v| *v.borrow_mut() = volatile_set);
     Ok(Selected::Body(
         Body {
             insns: out,
@@ -6093,6 +6095,75 @@ fn copy_repeated_constants(out: &mut [Insn]) {
     }
 }
 
+thread_local! {
+    /// The instructions of the body selected last that reference volatile
+    /// objects (by value), for [`copy_repeated_pushes`].
+    static VOLATILE_INSNS: std::cell::RefCell<Vec<Insn>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A push right after the same one is copied from the stack, `move.<s>
+/// (SP),-(SP)`, when its operand has an extension word (codegen-patterns
+/// 1.5, "The same push twice"; gprlib gaps 116 and 121, beads
+/// domain-pascal-m3vl, domain-pascal-g1g5; the SAU2 image, /lib and
+/// /com):
+/// - an address, `pea (d,A6)`, `(d,A5)`, `(d,An)`, `(d,An,X)`: 243 of 243
+///   (0xE036D2, 0xE11138; /lib/gprlib gpr_mem_clear 0x1927A);
+/// - a value in memory: 68, against 4 pushed twice, not explained
+///   (0xE07156 `move.w (8,A6),-(SP); move.w (SP),-(SP)`, 0xE151B6,
+///   0xE0B962, 0xE188AA; /lib/gprlib gsr_blt 0x3A598; pushed twice at
+///   /lib/gprlib 0x3A0C6, 0x3A0CE, 0x3A8D0 and /com/wbak 0x103BA);
+/// - a longword constant pushed with `move.l #k`: 5 of 5 (0xE13E8E
+///   `move.l #4194303,-(SP)`); a pointer's `move.l #0` and a symbol's
+///   address are selected so already (codegen-patterns 1.5).
+///
+/// `pea (An)`, a value at `(An)` and one in a register are pushed again
+/// (35, 8 and 27 sites, none copied: 0xE06A32, 0xE5921E, 0xE036A2).  A
+/// volatile object is read for each.
+///
+/// Run by the emitter after cross-jumping (`crate::crossjump`), on the
+/// routine [`select_in_unit`] selected last: the second push of a pair
+/// that another arm branches to is made again (REM_FILE_$SERVER 0xE64114
+/// `move.l (-1068,A6),-(SP)` twice, the second the target of 0xE64134).
+pub fn copy_repeated_pushes(out: &mut [Insn]) {
+    let volatile = VOLATILE_INSNS.with(|v| v.take());
+    let extended = |ea: &Ea| {
+        !matches!(
+            ea,
+            Ea::Reg(_)
+                | Ea::Ind(_)
+                | Ea::Disp(_, SP)
+                | Ea::PostInc(_)
+                | Ea::PreDec(_)
+                | Ea::Imm(_)
+                | Ea::ImmSym(_)
+        )
+    };
+    for i in (1..out.len()).rev() {
+        if out[i] != out[i - 1] || volatile.contains(&out[i]) {
+            continue;
+        }
+        let size = match &out[i] {
+            Insn::Pea(ea) if extended(ea) => Size::L,
+            Insn::Move {
+                size,
+                src,
+                dst: Ea::PreDec(SP),
+            } if extended(src) && *size != Size::B
+                || *size == Size::L && matches!(src, Ea::Imm(k) if *k != 0) =>
+            {
+                *size
+            }
+            _ => continue,
+        };
+        out[i] = Insn::Move {
+            size,
+            src: Ea::Ind(SP),
+            dst: Ea::PreDec(SP),
+        };
+    }
+}
+
 /// The call of `e` when `e` is the value of a function whose result is in
 /// A0 (codegen-patterns 3, "Callers of pointer functions").
 fn a0_call(e: &Expr) -> Option<&Call> {
@@ -6590,6 +6661,32 @@ fn expr_reads_frame(e: &Expr, off: i32) -> bool {
     hit
 }
 
+/// The constant and width of an update `x := x + k` or `x := x - k`
+/// ([`Selector::update_const`]).
+fn step_update(st: &Stmt) -> Option<(i64, Width)> {
+    let StmtKind::Store {
+        addr,
+        value:
+            Expr::Binary {
+                op: BinOp::Add | BinOp::Sub,
+                lhs,
+                rhs,
+                ty,
+            },
+    } = &st.kind
+    else {
+        return None;
+    };
+    match (&**lhs, &**rhs) {
+        (Expr::Load { addr: a, .. }, Expr::Const { value, .. })
+            if a == addr && !addr_has_call(addr) =>
+        {
+            Some((imm(*value, ty.width), ty.width))
+        }
+        _ => None,
+    }
+}
+
 /// Whether `body` calls a routine (a statement or a function call, or an
 /// M$ARITH entry: a `jsr` either way).
 fn stmts_call(body: &[Stmt]) -> bool {
@@ -6850,7 +6947,8 @@ fn sub_const(e: &Expr) -> Option<i64> {
 ///   bounds all are, else signed, a longword when an unsigned type of
 ///   that width would not fit (best effort: no site looked at).
 ///
-/// `program` (a program's routine): the signed word index's own type even
+/// `program` (a program's routine, or a library's under --pic: /lib/gprlib
+/// 0x1924C, bead domain-pascal-v14u): the signed word index's own type even
 /// with an unsigned word bound (Reported by ../source,
 /// evidence/com/subrange-survey.txt: Apollo-typed `for` loops whose
 /// `integer` index runs to a `pinteger` bound guard with `bmi`, emt
@@ -9186,6 +9284,12 @@ pub struct Selector {
     /// holds in data registers, `(value, register)` ([`Self::seq`],
     /// [`Self::const_reg`]).
     const_chain: Vec<(i64, Reg)>,
+    /// The constant the current run of updates `x := x + k` holds in a
+    /// data register, with its width ([`Self::update_const`]).
+    update_held: Option<(i64, Width, RegNo)>,
+    /// Whether a later update of the run takes the constant of the one
+    /// being selected, at its width ([`Self::seq`]).
+    update_shared: bool,
     /// Virtual registers handed out so far (`regs.rs`).
     vregs: VRegs,
     /// Callee-saved registers the body writes outside the allocator (A5,
@@ -9771,6 +9875,8 @@ impl Selector {
         Selector {
             const_form: ConstForm::Moveq,
             const_chain: Vec::new(),
+            update_held: None,
+            update_shared: false,
             data_label: DATA_BASE_LABEL.into(),
             large_statics: None,
             overlays: Vec::new(),
@@ -10208,6 +10314,7 @@ impl Selector {
     fn seq(&mut self, f: &Function, body: &[Stmt], tail: Tail) -> Res<()> {
         let mut after_call = false;
         let held = self.held_after.len();
+        self.update_held = None;
         for (i, st) in body.iter().enumerate() {
             self.span = st.span;
             self.stmt_start = self.out.len();
@@ -10228,6 +10335,15 @@ impl Selector {
             }
             self.const_form = self.const_store_form(body, i)?;
             let rest = &body[i + 1..];
+            let update = step_update(st);
+            if update.is_none() {
+                self.update_held = None;
+            }
+            self.update_shared = update.is_some()
+                && rest
+                    .iter()
+                    .map_while(step_update)
+                    .any(|u| Some(u) == update);
             // A slot used once is loaded where it is needed, into a
             // register no earlier statement left a value in (codegen-patterns
             // 12.4 R4(b), [`fresh_slot_loads`]) in a body of several
@@ -10487,6 +10603,9 @@ impl Selector {
         self.label_flags = None;
         // The `for` indices read after their loops are read only in this
         // sequence (`dpc-ir`, `check_for_indices`).
+        // A constant loaded in a branch's or loop's statements does not
+        // reach what follows it on every path.
+        self.update_held = None;
         for o in self.held_after.split_off(held) {
             self.pinned.retain(|&(p, _)| p != o);
             self.for_regs.retain(|&(p, _)| p != o);
@@ -11220,7 +11339,7 @@ impl Selector {
         // A run-time bound wider than the loop's domain ([`for_domain`]: a
         // word index's unsigned longword bound): its low word, narrowed as
         // an assignment narrows (/com/lst `for nest := 0 to max_lev`).
-        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program);
+        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program || self.pic);
         let narrow = |e: &Expr| -> Option<Expr> {
             (!matches!(e, Expr::Const { .. }) && e.ty().width.bytes() > dom.width.bytes()).then(|| {
                 Expr::Convert {
@@ -11420,12 +11539,17 @@ impl Selector {
                 // A program's guard takes the index's signedness, not the
                 // bound's ([`for_domain`]'s `program`; ../source's
                 // subrange survey: emt parse_hex 0x8E82, `integer` index,
-                // `pinteger` bound, `bmi`).
+                // `pinteger` bound, `bmi`).  A library's too (--pic):
+                // /lib/gprlib gpr_mem_clear 0x1924C `move.w (36,A2),D0;
+                // bmi.s` for `for p := 0 to` a `pinteger` field (gprlib gap
+                // 39, bead domain-pascal-v14u), where the kernel's three
+                // from 0 to an unsigned bound have no guard (0xE53AE2,
+                // 0xE53D50, ASKNODE_ 0xE6533E).
                 let unsigned_to = from >= 0 && {
                     let t = e.ty();
                     t.width == Width::Word
                         && !t.pointer
-                        && if self.in_program {
+                        && if self.in_program || self.pic {
                             !l.index.ty.is_signed()
                         } else {
                             !t.is_signed() || !l.index.ty.is_signed()
@@ -11689,7 +11813,7 @@ impl Selector {
                 });
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
-                let signed = for_domain(l.index.ty, &l.from, &l.to, self.in_program).is_signed();
+                let signed = for_domain(l.index.ty, &l.from, &l.to, self.in_program || self.pic).is_signed();
                 if signed && self.in_program {
                     // A program's: `bmi`, after a `tst.w` of the count in
                     // the early-1988 build (Reported by ../source: SR10.2
@@ -12041,7 +12165,7 @@ impl Selector {
         // A run-time `from` is kept in a register for the index or its home.
         let keep = uses_index || home.is_some();
         // The type the guard and the count are computed in ([`for_domain`]).
-        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program);
+        let dom = for_domain(l.index.ty, &l.from, &l.to, self.in_program || self.pic);
         let (dw, dz, dsigned) = (dom.width, size_of(dom.width), dom.is_signed());
         let exit = self.new_label();
         // `to - from` (or `from - to`) in `c`, less the constant `k` when
@@ -12404,11 +12528,14 @@ impl Selector {
     /// or one of the unit's data (both `tst.w` sites from memory load
     /// `(0x538,A5)`).
     ///
+    /// A bound loaded through a pointer is tested by its load's own flags,
+    /// no `tst.w` (ROUTE_$READ_USER_STATS 0xE6A6C4 `move.w (0x36,A1),D4;
+    /// bmi.b; move.w D4,D0`; about 60 sites in /lib/gprlib, 0x1924C, and
+    /// the other libraries, none with a `tst.w`; bead domain-pascal-v14u).
+    ///
     /// Best effort (not byte-identical; bead domain-pascal-trdz): any other
     /// bound is evaluated into a register of its own and tested there, as
-    /// a unit variable is: a bound through a pointer (the image tests the
-    /// load's own flags, ROUTE_$READ_USER_STATS 0xE6A6C4 `move.w
-    /// (0x36,A1),D4; bmi.b; move.w D4,D0`: one site, no `tst.w`); a frame
+    /// a unit variable is: a frame
     /// slot not held, another unit's variable, an absolute or indexed one
     /// (not surveyed); a bound other than a variable (the guard of an
     /// expression's value not surveyed).  `tst.w; bmi` skips the loop
@@ -12416,8 +12543,9 @@ impl Selector {
     ///
     /// `signed` false: an unsigned bound (from 0, `0 <= to` always holds,
     /// ref 4.3.3, pp. 4-6..4-7; bead domain-pascal-3iws): no guard, the
-    /// count copied as above.  Best effort (not byte-identical): no site
-    /// looked at.
+    /// count copied as above (ASKNODE_ 0xE6533E `move.w (8,A1),D0; lea
+    /// (A0),A1`, DIR_$DO_OP_FIX_DIR 0xE53AE2, 0xE53D50).  Best effort (not
+    /// byte-identical): the rest of the form is not surveyed.
     fn for_count_tested(
         &mut self,
         to: &Expr,
@@ -12429,7 +12557,8 @@ impl Selector {
             best_effort(
                 self.span,
                 "a `for` loop from 0 over a word index to an unsigned word bound, or over an \
-                 unsigned word index (no guard; no site looked at, codegen-patterns 7.4) is",
+                 unsigned word index (no guard, as 0xE6533E and 0xE53D50; codegen-patterns \
+                 7.4) is",
             )?;
         }
         let static_ = match to {
@@ -12444,15 +12573,7 @@ impl Selector {
             Expr::Load {
                 addr: Addr::Indirect { .. },
                 ..
-            } => {
-                best_effort(
-                    self.span,
-                    "a `for` loop from 0 to a bound reached through a pointer (no `tst.w`, the \
-                     `bmi` on the load's flags at ROUTE_$READ_USER_STATS 0xE6A6C4 `move.w \
-                     (0x36,A1),D4; bmi.b; move.w D4,D0`: one site, codegen-patterns 7.4) is",
-                )?;
-                true
-            }
+            } => true,
             Expr::Load { .. } => {
                 best_effort(
                     self.span,
@@ -12489,10 +12610,22 @@ impl Selector {
             }
         };
         if signed {
-            self.out.push(Insn::Tst {
-                size: Size::W,
-                dst: Ea::Reg(Reg::D(t)),
-            });
+            let loaded = matches!(
+                to,
+                Expr::Load {
+                    addr: Addr::Indirect { .. },
+                    ..
+                }
+            ) && matches!(self.out.last(), Some(Insn::Move { size: Size::W, src, dst })
+                if *dst == Ea::Reg(Reg::D(t)) && !matches!(src, Ea::Reg(_)));
+            if loaded {
+                self.note_kept_flags();
+            } else {
+                self.out.push(Insn::Tst {
+                    size: Size::W,
+                    dst: Ea::Reg(Reg::D(t)),
+                });
+            }
             self.jump(Cond::Mi, exit);
         }
         let c = self.alloc_d()?;
@@ -17627,6 +17760,30 @@ impl Selector {
                 });
                 return Ok(());
             }
+            // `s := s - [k]`: the members masked off in place, the whole
+            // set (SIO_$K_SET_PARAM 0xE68112 `andi.l #-33,D2`, 0xE68164
+            // `andi.l #-2049,D2`, twelve in a chain, `changes := changes -
+            // [5]`; bead domain-pascal-0k7h).
+            Expr::SetOp {
+                op: SetOp::Diff,
+                lhs,
+                rhs,
+                ty: sty,
+            } if sty.width != Width::Byte
+                && matches!(&**lhs, Expr::Load { addr, ty } if *addr == me && ty == sty)
+                && matches!(**rhs, Expr::Const { .. }) =>
+            {
+                let Expr::Const { value: c, .. } = **rhs else {
+                    unreachable!()
+                };
+                self.out.push(Insn::AluImm {
+                    op: AluOp::And,
+                    size,
+                    imm: imm(!c, w),
+                    dst,
+                });
+                return Ok(());
+            }
             Expr::Const { value: -1, ty } if *ty == Scalar::BOOLEAN => {
                 self.out.push(Insn::Scc { cond: Cond::T, dst });
                 return Ok(());
@@ -17680,6 +17837,23 @@ impl Selector {
                 if !expr_reads_addr(y, &me) {
                     if let Expr::Const { value: c, .. } = y {
                         let c = imm(*c, w);
+                        // The register an update in memory just before
+                        // loaded the constant into (0xE31480 `moveq
+                        // #60,D0; ...; add.l D0,(-8,A6); add.l D0,D6`;
+                        // 0xE5B7E8; [`Self::update_const`]).
+                        if let (AluOp::Add | AluOp::Sub, Some((k, kw, r))) =
+                            (alu, self.update_held)
+                        {
+                            if (k, kw) == (c, w) {
+                                self.out.push(Insn::Alu {
+                                    op: alu,
+                                    size,
+                                    src: Ea::Reg(Reg::D(r)),
+                                    dst: web,
+                                });
+                                return Ok(());
+                            }
+                        }
                         self.out.push(match alu {
                             // Best effort (bead domain-pascal-5kgg):
                             // `addi`/`subi` of the signed constant.
@@ -18593,6 +18767,8 @@ impl Selector {
             held_elem_regs: _,
             const_form: _,
             const_chain: _,
+            update_held: _,
+            update_shared: _,
             vregs: _,
             clobbered: _,
             colour_after: _,
@@ -22477,8 +22653,20 @@ impl Selector {
             }
         }
         let size = size_of(ty.width);
-        let dst = self.ea_of(addr)?;
         let c = imm(*c, ty.width);
+        if matches!(alu, AluOp::Add | AluOp::Sub) {
+            if let Some(k) = self.update_const(c, ty.width)? {
+                let dst = self.ea_of(addr)?;
+                self.out.push(Insn::AluToMem {
+                    op: alu,
+                    size,
+                    src: k,
+                    dst,
+                });
+                return Ok(true);
+            }
+        }
+        let dst = self.ea_of(addr)?;
         self.out.push(match alu {
             AluOp::Add if (1..=8).contains(&c) => Insn::Addq {
                 size,
@@ -22498,6 +22686,45 @@ impl Selector {
             },
         });
         Ok(true)
+    }
+
+    /// The data register holding the constant `c` that an update `x := x +
+    /// c` or `x := x - c` of an object in memory takes through a register,
+    /// `None` for `addq`/`subq` and `addi`/`subi` (codegen-patterns 8,
+    /// "Adding a constant in memory"; beads domain-pascal-jpbl, -ws0h):
+    ///
+    /// - a constant `moveq` loads, beyond `addq`'s: `moveq #16,D1; add.w
+    ///   D1,(2,A0)` (0xE00A66; 100 sites of the SAU2 image, /lib and /com
+    ///   against 1 `addi.w`, bytes too, 0xE1225C);
+    /// - another one only when a later update of the run takes it as well,
+    ///   `move.l #44040192,D0; add.l D0,(24,A0); add.l D0,(28,A0)`
+    ///   (AS_$INIT 0xE3154A; PACCT_$LOG 0xE5ACFE `sub.l` and two `add.l`;
+    ///   /lib/gprlib gsr_blt 0x3B084 `move.w #1024,D2; sub.w D2,(-68,A6);
+    ///   sub.w D2,(-66,A6)`), alone `addi.l #1024,(-332,A6)` (0xE03C2E).
+    ///
+    /// The run keeps the register for the same constant at the same width
+    /// (0xE4E166 `moveq #48,D1` and three `add.l`); at another width it is
+    /// loaded again (0xE59610 `moveq #16,D1; sub.w D1,(2,A2); moveq
+    /// #16,D1; add.l D1,(-44,A6)`, also 0xE00A60, 0xE598A8).
+    fn update_const(&mut self, c: i64, w: Width) -> Res<Option<RegNo>> {
+        if let Some((k, kw, r)) = self.update_held {
+            if (k, kw) == (c, w) {
+                return Ok(Some(r));
+            }
+        }
+        let quick = match w {
+            // 128 and above, written so, is not `moveq`'s: `addi.b #-128`.
+            Width::Byte => (9..128).contains(&c),
+            _ => (-128..128).contains(&c) && !(0..=8).contains(&c),
+        };
+        let wide = !(-128..128).contains(&c) && w != Width::Byte && self.update_shared;
+        if !quick && !wide {
+            return Ok(None);
+        }
+        let r = self.alloc_d()?;
+        self.const_into(c, w, r);
+        self.update_held = Some((c, w, r));
+        Ok(Some(r))
     }
 
     /// The form of `x[i] := x[i] op c` (codegen-patterns 8, "Array
@@ -22844,6 +23071,28 @@ impl Selector {
                         let h = c as u16 as i16 as i64;
                         h < -128
                     };
+                    // A longword ANDed with a constant of 16 bits that
+                    // `moveq` cannot load: the longword loaded, then
+                    // `andi.l` (41 of 41 such sites of the SAU2 image,
+                    // /lib and /com: 0xE10B9E with 16#3FF, /lib/gprlib
+                    // gpr_dn600_clear 0x5F33A `move.l (-16,A2),D0; andi.l
+                    // #255,D0`; a wider constant goes first at most sites;
+                    // bead domain-pascal-0k7h).  A negative one leaves the
+                    // high word as it is: `andi.w` of the low one, a
+                    // computed value's too (0xE06B56 `andi.w #-1024`, 38
+                    // sites on a loaded value; -32768 alone takes
+                    // `andi.l`, 0xE445EA).  Its flags are the low word's:
+                    // a test is a `tst.l` ([`Self::flags_test`]).
+                    let long = c as u32 as i32 as i64;
+                    let long16 = w == Width::Long
+                        && (-0x8000..0x10000).contains(&long)
+                        && !(-128..128).contains(&long);
+                    let high = high || long16;
+                    let and_size = if long16 && (-0x7fff..0).contains(&long) {
+                        Size::W
+                    } else {
+                        size
+                    };
                     let xv = match xv {
                         Val::Reg(Reg::D(_)) if !(-128..128).contains(&c) => {
                             Val::Tmp(self.in_tmp(xv, w)?)
@@ -22856,8 +23105,8 @@ impl Selector {
                     if let Val::Tmp(d) = xv {
                         self.out.push(Insn::AluImm {
                             op: alu,
-                            size,
-                            imm: c,
+                            size: and_size,
+                            imm: if and_size == size { c } else { long },
                             dst: Ea::Reg(Reg::D(d)),
                         });
                         return Ok(d);
@@ -35957,14 +36206,7 @@ mod tests {
         };
         assert!(one(konst(0, word()), plus, false, vec![w()])
             .contains("other than a variable or `e - c`"));
-        // From 0 to a bound through a pointer (ROUTE_$READ_USER_STATS
-        // 0xE6A6C4: no `tst.w`), another unit's variable, a frame slot.
-        let field = Addr::Indirect {
-            base: Box::new(load(sym("P"), Scalar::POINTER)),
-            offset: 0x36,
-        };
-        assert!(one(konst(0, word()), load(field, word()), false, vec![w()])
-            .contains("through a pointer"));
+        // From 0 to another unit's variable, a frame slot.
         assert!(
             one(konst(0, word()), load(sym("N"), word()), false, vec![w()])
                 .contains("a bound of this kind")

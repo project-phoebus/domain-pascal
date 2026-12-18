@@ -69,7 +69,8 @@ bsr.w WAIT_ACK
 addq.w #4,%sp
 tst.b %d0
 bpl.s 1f
-addi.w #0x64,(4,%a5)
+moveq #0x64,%d0
+add.w %d0,(4,%a5)
 1:
 movea.l (-8,%fp),%a2
 unlk %fp

@@ -130,7 +130,7 @@ rts
 ADDRIN_$VAL:
 link.w %fp,#0
 pea (0x29).w
-pea (0x29).w
+move.l (%sp),-(%sp)
 bsr.s VAL
 unlk %fp
 rts

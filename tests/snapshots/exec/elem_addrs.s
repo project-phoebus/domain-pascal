@@ -2,8 +2,9 @@
 .globl BUMP
 BUMP:
 link.w %fp,#0
+moveq #0xa,%d0
 movea.l (8,%fp),%a0
-addi.l #0xa,(%a0)
+add.l %d0,(%a0)
 unlk %fp
 rts
 .globl EA_$SUM
