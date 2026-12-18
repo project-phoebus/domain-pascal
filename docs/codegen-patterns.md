@@ -13409,12 +13409,19 @@ not all explained.
 Under `--compiler-revision=8.7.127` (SR10.2 /com/db, all its units),
 from evidence/com/db/amap.codegen.md:
 
-- `max`/`min` of a word sum or difference compare at the word's width
-  (the kernel widens it to 32 bits, 10.1), the other operand held in a
-  register, a constant or a variable alike (amap_find_addr 0xB47E..0xB49A
-  `subq.w #5,D4; move.w D4,D0; moveq #1,D4; cmp.w D4,D0; bge.s; move.w
-  D4,D0`; `addq.w #5,D3; move.w D3,D4; move.w (100,A5),D5; cmp.w D5,D4;
-  ble.s; move.w D5,D4`).  `dpc-ir` `min_max`, `isel.rs` `min_max`.
+- **Unexplained:** amap_find_addr's two `max`/`min` of a word and a
+  constant part compare at the word's width, the other operand in a
+  register (0xB47E..0xB49A `subq.w #5,D4; move.w D4,D0; moveq #1,D4;
+  cmp.w D4,D0; bge.s; move.w D4,D0`; `addq.w #5,D3; move.w D3,D4; move.w
+  (100,A5),D5; cmp.w D5,D4; ble.s; move.w D5,D4`).  dpc took this for a
+  rule of the revision (35e6ef9); it is not (bead domain-pascal-k5a0).
+  SR10.2 /lib/dialoglib names 8.7(127) as its only Pascal maker and
+  widens, as the kernel does (10.1): `min(count + 4, K)` of an integer16,
+  `ext.l; addq.l #4; cmpi.l #K; ble.s` at 0x9854, 0x9BCE, 0xAD04, 0x13CEA,
+  0x1DC82 and 0x1EFDC; 0xDEA0 the same for a difference.  /lib/gprlib too
+  (Reported by ../source: autorefresh 0x20ED2, 0x21800; gsr_attr 0x39640).
+  An `if x < 1 then x := 1` is not amap's form either: dpc compares that
+  with an immediate.  dpc now widens under every revision.
 - A sum or difference of two signed word values as the index of an array
   of 1-byte (power-of-two) elements: each widened, `add.l`, a `.l` index
   (get_name 0xA224..0xA230 `move.w (102,A5),D3; move.w D2,D4; ext.l D3;

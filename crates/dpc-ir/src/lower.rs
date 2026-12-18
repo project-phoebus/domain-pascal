@@ -12837,15 +12837,14 @@ fn min_max(p: &Program, e: &SExpr, b: Builtin, x: &SExpr, y: &SExpr) -> Res<Expr
         matches!(v, Expr::Binary { op: IrBinOp::Add | IrBinOp::Sub | IrBinOp::Mul, ty, .. }
             if ty.width == Width::Word)
     };
-    // Rev 8.7(127) compares a word difference or sum at the word's width:
-    // SR10.2 /com/db amap_find_addr 0xB47E..0xB49A `move.w D3,D4; subq.w
-    // #5,D4; move.w D4,D0; moveq #1,D4; cmp.w D4,D0; bge` for `max(mid -
-    // 5, 1)`, `addq.w #5,D3; ...; cmp.w D5,D4; ble` for `min(mid + 5,
-    // nlines)` (Reported by ../source).
-    let word_sums_wide = p.compiler_revision.as_deref() != Some("8.7.127");
+    // Rev 8.7(127) widens too: SR10.2 /lib/dialoglib, whose only Pascal
+    // maker it is, `min(count + 4, 5460)` of an integer16, 0x1DC82 `ext.l
+    // D0; ...; addq.l #4,D4; cmpi.l #5460,D4; ble`, and five more.  /com/db
+    // amap_find_addr's two word forms (0xB47E..0xB49A) are unexplained
+    // (codegen-patterns 8.8b).
     let long = vals.iter().any(|v| {
         v.ty().width == Width::Long
-            || (word_sums_wide && word_arith(v))
+            || word_arith(v)
             || (!unsigned && v.ty().sign == Sign::Unsigned)
     });
     let cty = Scalar::integer(

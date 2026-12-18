@@ -5153,7 +5153,9 @@ fn amap_forms_of_8_7_127() {
         "{asm}"
     );
     assert!(asm.contains("ext.l") && asm.contains("add.l") && asm.contains("%d0.l),(%a2)"), "{asm}");
-    assert!(asm.contains("subq.w\t#5,") && asm.contains("addq.w\t#5,"), "{asm}");
+    // amap's word form of these two is unexplained; 8.7(127) widens
+    // (dialoglib 0x1DC82; `min_max_of_a_word_sum_in_longwords`).
+    assert!(asm.contains("subq.l\t#5,") && asm.contains("addq.l\t#5,"), "{asm}");
     assert!(!asm.contains("cmpi.w\t#1,") && !asm.contains("cmpi.l\t#1,"), "{asm}");
     assert!(asm.contains("subi.b\t#0x20,"), "{asm}");
     assert!(asm.contains("clr.l"), "{asm}");
@@ -5218,6 +5220,23 @@ fn pic_marith_cells() {
         "{asm}"
     );
     assert!(!asm.contains("jsr\t(M$"), "{asm}");
+}
+
+/// `min`/`max` of a word sum or difference is computed and compared in
+/// longwords under 8.7(127) as under the others: /lib/dialoglib 0x1DC82
+/// `min(count + 4, 5460)`, /lib/gprlib autorefresh 0x21800 (gprlib gap 95,
+/// bead domain-pascal-k5a0).  In words the result differs past 32767.
+#[test]
+fn min_max_of_a_word_sum_in_longwords() {
+    let src = "module mm;\nprocedure p(in out count, x, w: integer);\nbegin\n  \
+               count := min(count + 4, 5460);\n  w := min(w - x, w);\nend;\n";
+    for rev in [&["--compiler-revision=8.7.127"][..], &["--compiler-revision=8.7.226"], &[]] {
+        let (code, asm, err) = compile_default("mm.pas", src, rev);
+        assert_eq!(code, Some(0), "{err}");
+        let asm = asm.expect("an output");
+        assert!(asm.contains("addq.l\t#4,") && asm.contains("sub.l\t"), "{rev:?}: {asm}");
+        assert!(!asm.contains("addq.w\t#4,%d") && !asm.contains("cmp.w\t"), "{rev:?}: {asm}");
+    }
 }
 
 /// --pic: fpp_$'s pass-B cell in the order of first use among the other
