@@ -10461,7 +10461,16 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   and (b in t)` in written order; not known for the other revisions).  A
   set test is one whatever the set's size (/lib/gprlib process_event
   0x1B23A `btst #0,(523,A1); beq; ...; btst D2,(0,A3,D1.W); beq`, gap
-  132).  Only operands that are
+  132).  Two compounds joined by a plain `and`/`or` under 8.7(127): the
+  left one a value and a branch on it, the right one jumping code
+  (Reported by ../source, gap 123: /lib/gprlib gpr_$circle 0x535B2 `not (a
+  and b or c) or d and e`, `seq D0; seq D1; and.b D1,D0; or.b (30,A4),D0;
+  bpl.s`; convert_to_c2p 0x54570 `(a and b) and (c or d)`; direct 0x1A1B8,
+  gpr_$set_display_mode 0x1DA98); `and then`/`or else` jump at each test.
+  Not reproduced: an `and` that is a value as a whole under `not`
+  (attrib 0xE998), `a and not bool and c` with the first two a value
+  (real_initialize 0x6E2A0), an `or` of two real comparisons with calls
+  (find_center 0x541F4).  Only operands that are
   comparisons or set tests (`x in s`) without calls take this form, at
   the top level of the condition; a plain `and` of comparisons and set
   tests only that is a non-last operand of an `or` chain (plain `or` or

@@ -7130,6 +7130,34 @@ end;
     assert!(a < b, "{asm}");
 }
 
+// Two compounds joined by `and`/`or` under 8.7(127)'s program forms: the
+// left a value, the right jumping (../source /lib/gprlib
+// gpr_$set_display_mode 0x1DA98, convert_to_c2p 0x54570; gap 123, bead
+// domain-pascal-0udo); `and then` jumps at each test.
+#[test]
+fn program_two_compounds_the_left_a_value() {
+    let count = |cond: &str| {
+        let src = format!(
+            "module g123;
+define p;
+procedure q; extern;
+procedure p(in a: integer; in b: integer; in c: integer; in d: integer);
+begin
+  if {cond} then q;
+end;
+"
+        );
+        let (_, asm, err) =
+            compile_default("g123", &src, &["--program-forms", "--compiler-revision=8.7.127"]);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        asm.lines().filter(|l| l.contains("\tseq\t") || l.contains("\tsne\t")).count()
+    };
+    assert_eq!(count("(a = 1) and (b = 2) or (c = 3) and (d = 4)"), 2);
+    assert_eq!(count("((a = 1) and (b = 2)) and ((c = 3) or (d = 4))"), 2);
+    assert_eq!(count("not ((a = 1) and (b = 2) or (c = 5)) or (c = 3) and (d = 4)"), 3);
+    assert_eq!(count("((a = 1) and then (b = 2)) and then ((c = 3) or (d = 4))"), 0);
+}
+
 // A value put into one bit clears it with `andi.b` under the program
 // forms too, not `bclr` (../source /lib/gprlib real_initialize 0x6F244;
 // 194 such sites in /lib and /com, none `bclr`; gap 133, bead

@@ -225,6 +225,33 @@ fn or_chain_ops<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
     }
 }
 
+/// Whether the plain `and`/`or` `c` joins two compounds of which the left
+/// is computed as a value ([`Selector::branch`], 8.7(127)): neither is a
+/// test or the `not` of one, and the left one is not a chain of `c`'s own
+/// kind with a compound in it.  `a or b or (c and d)` is such a value in
+/// /lib/streams dmpad_$create_pane, but jumps at each test in
+/// tty_echo_w_hat 0x2BD26, as `a and b and (c or d)` does in com/db's
+/// get_expr: `or else` and `and then` there, in dpc's reading.
+fn left_compound_value(c: &IrCond) -> bool {
+    fn simple(c: &IrCond) -> bool {
+        simple_relation(c) || matches!(c, IrCond::Not(x) if simple_relation(x))
+    }
+    let (IrCond::And(a, b) | IrCond::Or(a, b)) = c else {
+        return false;
+    };
+    if simple(a) || simple(b) {
+        return false;
+    }
+    match (&**a, c) {
+        (IrCond::Not(x), _) => matches!(&**x, IrCond::And(..) | IrCond::Or(..)),
+        (IrCond::And(x, y), IrCond::And(..)) | (IrCond::Or(x, y), IrCond::Or(..)) => {
+            simple(x) && simple(y)
+        }
+        (IrCond::And(..) | IrCond::Or(..), _) => true,
+        _ => false,
+    }
+}
+
 /// A plain `and` of comparisons and set tests only (no `or` inside):
 /// computed as a value when it is a non-last operand of a program's `or`
 /// chain ([`Selector::branch`]).
@@ -13497,6 +13524,42 @@ impl Selector {
             // next_pn_component 0xF88A).  A plain `or`'s operands are
             // tested in the order below ([`or_chain_ops`]); `or else` keeps
             // its order.
+            // 8.7(127), a plain `and`/`or` of two compounds: the left one a
+            // value, then a branch on it, and the right one jumping code
+            // (Reported by ../source, /lib/gprlib: gpr_$circle row 982
+            // 0x535B2 `not (a and b or c) or d and e`, `seq D0; seq D1;
+            // and.b D1,D0; or.b (30,A4),D0; bpl`; convert_to_c2p row 1826
+            // 0x54570 `(a and b) and (c or d)`; direct row 804 0x1A1B8 `(not
+            // a or b) and (not c or d)`; gpr_$set_display_mode row 2988
+            // 0x1DA98 `a and not b or c and not d`; gap 123, bead
+            // domain-pascal-0udo).
+            IrCond::And(a, b) | IrCond::Or(a, b)
+                if self.in_program
+                    && self.rev_8_7_127
+                    && !cond_has_call(c)
+                    && has_comparison(c)
+                    && relations_only(c)
+                    && left_compound_value(c) =>
+            {
+                let and = matches!(c, IrCond::And(..));
+                let (x, negated) = match &**a {
+                    IrCond::Not(x) => (&**x, true),
+                    x => (x, false),
+                };
+                self.logic_value(x)?;
+                // The branch taken when the left operand decides.
+                let decides = if and != negated { Cond::Pl } else { Cond::Mi };
+                if and == when {
+                    let t = self.new_label();
+                    self.jump(decides, t);
+                    self.branch(b, when, l)?;
+                    self.place(t);
+                    Ok(())
+                } else {
+                    self.jump(decides, l);
+                    self.branch(b, when, l)
+                }
+            }
             IrCond::Or(..) | IrCond::OrElse(..)
                 if self.in_program
                     && !cond_has_call(c)
