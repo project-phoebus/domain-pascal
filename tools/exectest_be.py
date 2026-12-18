@@ -14,7 +14,7 @@ tools/sau31/rt.c (start code, printf over the PROM's puts).
 
 All the programs go on one Apollo volume, which goes on an SD card image
 with the PROM, and one QEMU raspi4b run EXes them in turn: a program's
-output is what it prints between the PROM's `LOADED ...' line and
+output is what it prints between sysboot's `low: ... start: ...' line and
 `PROGRAM RETURNED'.  An exception (the PROM's register dump) or a time-out
 fails the test; QEMU is then started again for the rest.
 
@@ -71,7 +71,8 @@ CFLAGS = ['--target=aarch64_be-none-elf', '-std=c11', '-ffreestanding', '-fno-bu
           '-Wno-dollar-in-identifier-extension']
 LDFLAGS = ['-EB', '--no-pie', '--image-base=0', '-z', 'max-page-size=4096',
            '--no-dynamic-linker', '--build-id=none']
-PROMPT = '\n> '
+# The monitor's prompt (sau31-prom MD9: `>' alone, as the DN2500's).
+PROMPT = r'\n>$'
 
 
 def read_list():
@@ -213,7 +214,7 @@ class Qemu:
         self.q = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL)
         self.seen = ''
-        return self.expect(re.escape(PROMPT) + '$', 20) is not None
+        return self.expect(PROMPT, 20) is not None
 
     def stop(self):
         if self.q:
@@ -256,13 +257,15 @@ class Qemu:
 def run_one(qemu, fname):
     """EX /t/fname: (output lines, None) or (output so far, why it failed)."""
     qemu.line('EX /t/' + fname)
-    head = qemu.expect(r'LOADED .*START [0-9A-F]{8}\n', 15)
+    head = qemu.expect(r'\nlow: .*start: [0-9A-F]{8} *\n', 15)
     if head is None:
         return [], 'not loaded: ' + qemu.seen[-300:]
-    body = qemu.expect(re.escape(PROMPT) + '$', 60)
+    # The newline just read starts the next line too, when nothing is printed.
+    qemu.seen = '\n' + qemu.seen
+    body = qemu.expect(PROMPT, 60)
     if body is None:
         return [], 'timed out'
-    m = re.search(r'\nPROGRAM RETURNED ([0-9A-F]+)\n> $', body)
+    m = re.search(r'\nPROGRAM RETURNED ([0-9A-F]+)\n+>$', body)
     if not m:
         return [l.strip() for l in body.splitlines()], 'no return (an exception?)'
     out = body[:m.start()]
