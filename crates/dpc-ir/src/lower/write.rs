@@ -107,6 +107,7 @@ fn item(p: &Program, v: &SExpr) -> Res<Arg> {
         value: value_of(p, v)?,
         offset: 0,
         slot: 4,
+        low: 0,
     })
 }
 

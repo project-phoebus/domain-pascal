@@ -910,6 +910,7 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
                 value: value_of(p, e)?,
                 offset: 0,
                 slot: p.pointer_size,
+                low: 0,
             });
             s.op(op::D_LOAD_A);
             Ok(())

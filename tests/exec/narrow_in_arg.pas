@@ -18,18 +18,30 @@
     4464
     4464
     4465
+    4464
+    4464
+    4464
+    4464
     -2
     -2
     -2
     -2
     -2
     -1
+    -2
+    -2
+    -2
+    -2
     32766
     32766
     32766
     32766
     32766
     32767
+    32766
+    32766
+    32766
+    32766
 }
 module nia;
 %include 'exec.ins.pas';
@@ -40,6 +52,14 @@ var g: integer32; a: array[1..3] of integer32; r: r_t;
 procedure via_var(var x: integer32);
 begin
   exec_$log_w(x);
+end;
+
+{ The routine's own `in' parameter by address, and transfers (/lib/gprlib
+  gaps 135 and 126; beads domain-pascal-vy9n, domain-pascal-flc4). }
+procedure via_in(in x: integer32);
+begin
+  exec_$log_w(x);
+  exec_$log_w(integer(x));
 end;
 
 procedure nia_$run(y: integer32); options(val_param);
@@ -57,4 +77,9 @@ begin
   for i := 1 to 3 do l := l + 1;
   l := l - 2;
   exec_$log_w(l);
+  via_in(y);
+  l := y;
+  if l = 5 then l := g;
+  exec_$log_w(integer(l));
+  exec_$log_w(integer(a[2]));
 end;

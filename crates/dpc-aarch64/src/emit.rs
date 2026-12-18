@@ -2649,7 +2649,7 @@ impl<'a> FnGen<'a> {
                 let av = self.addr(addr)?;
                 self.materialize(av)
             }
-            Arg::Temp { value, offset, .. } => {
+            Arg::Temp { value, offset, low, .. } => {
                 let r = self.expr(value)?;
                 let av = Av {
                     base: Base::Fp,
@@ -2657,7 +2657,7 @@ impl<'a> FnGen<'a> {
                     align: 16,
                 };
                 self.store(&r.x(), av, nbytes(value.ty()));
-                self.add_imm(&r.x(), "x29", *offset as i64);
+                self.add_imm(&r.x(), "x29", (*offset + *low) as i64);
                 Ok(r)
             }
             Arg::Call { call, .. } => {

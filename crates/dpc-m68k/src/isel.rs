@@ -20984,6 +20984,7 @@ impl Selector {
                 value,
                 offset,
                 slot: 4,
+                low,
             } => {
                 // An expression passed by address: stored into its frame
                 // temporary right before the push, then the temporary's
@@ -21043,7 +21044,7 @@ impl Selector {
                         r?
                     }
                 }
-                self.out.push(Insn::Pea(tmp));
+                self.out.push(Insn::Pea(Ea::Disp(*offset + *low, FP)));
             }
             Arg::Temp { .. } => {
                 return Err(unsupported(self.span, "an address slot of this size is"))

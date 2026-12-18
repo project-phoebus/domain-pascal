@@ -1405,7 +1405,11 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   source-7e, not the kernel: dblib's coff_ldm and coff_dst_info).
   `dpc-sema` marks such an argument `needs_temp`; `dpc-ir` passes a
   larger integer variable's low-order bytes (`+2` for an integer32 on
-  the m68k, best effort, bead domain-pascal-15kt; exec test
+  the m68k, also under a transfer, `integer(v)`: SR10.2 /lib/gprlib
+  gpr_$set_text_value 0xEE02 `move.l D3,(-4,A6); pea (-2,A6)`, gap 126; of
+  the routine's own by-address parameter the low-order bytes of a copy,
+  gpr_$$rgb_support 0x1CDB8 `move.l D2,(-80,A6); pea (-78,A6)`, gap 135;
+  best effort, bead domain-pascal-15kt; exec test
   `narrow_in_arg`) and a smaller one's value widened in a frame
   temporary (best effort, bead domain-pascal-5kgg: no site).
 

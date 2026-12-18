@@ -1376,8 +1376,11 @@ pub enum Arg {
     /// pushed, then that address is pushed (codegen-patterns 1.5:
     /// TONE_$ENABLE 0xE1ACFC `lea (0x1268,A5),A0; move.l A0,(-8,A6);
     /// pea (-8,A6)`).  The temporary lies below the routine's other frame
-    /// objects (`lower.rs`, `assign_temps`).
-    Temp { value: Expr, offset: i32, slot: u32 },
+    /// objects (`lower.rs`, `assign_temps`).  `low`: the address passed is
+    /// this many bytes into the temporary, the low-order part of a longword
+    /// for a smaller parameter (/lib/gprlib gpr_$$rgb_support 0x1CDB8
+    /// `move.l D2,(-80,A6); pea (-78,A6)`); 0 otherwise.
+    Temp { value: Expr, offset: i32, slot: u32, low: i32 },
     /// The result of `call`, a call of a function whose record result goes
     /// through a hidden address (`dpc_sema::conv::ResultReg::Hidden`),
     /// passed by address to a value or `in` parameter: `call` is made

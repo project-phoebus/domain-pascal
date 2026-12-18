@@ -15442,7 +15442,33 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                 // temporary (below).  Best effort (not byte-identical; bead
                 // domain-pascal-eoc6): no site.
                 let bits = bit_field(p, &a.expr)?.is_some();
-                if a.needs_temp && a.expr.is_designator() && !bits {
+                // `T(v)`, `T` an integer type narrower than the integer
+                // variable `v`: as `v` itself (Reported by ../source:
+                // SR10.2 /lib/gprlib gpr_$set_text_value row 918 0xEE02,
+                // `smd_$text_color(integer(value))`, `move.l D3,(-4,A6);
+                // pea (-2,A6)`, the local's home; gap 126, bead
+                // domain-pascal-flc4).  A transfer to a shorter type keeps
+                // the low-order part for integers (as an assignment).
+                let whole = match &a.expr.kind {
+                    ExprKind::Transfer(x)
+                        if !univ
+                            && a.expr.value.is_none()
+                            && x.is_designator()
+                            && matches!(mode, ParamMode::Value | ParamMode::In)
+                            && p.types.is_integer(x.ty)
+                            && p.types.is_integer(a.expr.ty)
+                            && p.types.is_integer(prm_ty)
+                            && p.types.size(a.expr.ty) == p.types.size(prm_ty)
+                            && p.types.size(x.ty) > p.types.size(prm_ty)
+                            && volatile_access(p, x).is_none()
+                            && bit_field(p, x)?.is_none() =>
+                    {
+                        Some(&**x)
+                    }
+                    _ => None,
+                };
+                if (a.needs_temp && a.expr.is_designator() && !bits) || whole.is_some() {
+                    let arg = whole.unwrap_or(&a.expr);
                     let what = "passing a variable of another size to a value or `in` parameter \
                                 (a converted copy, codegen-patterns 1.5) is";
                     // Best effort for integers (bead domain-pascal-5kgg):
@@ -15452,7 +15478,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     let width = width_of_type(&p.types, prm_ty);
                     let (Some(width), true, true) = (
                         width,
-                        p.types.is_integer(a.expr.ty),
+                        p.types.is_integer(arg.ty),
                         p.types.is_integer(prm_ty),
                     ) else {
                         return Err(unsupported(a.expr.span, what));
@@ -15464,16 +15490,34 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     // kernel: SR10.2 /lib/dblib's coff_ldm and
                     // coff_dst_info pass an integer32's low word to an `in
                     // integer` (bead domain-pascal-15kt).  Best effort.
-                    let (vs, ps) = (p.types.size(a.expr.ty), width.bytes());
-                    if vs > ps && volatile_access(p, &a.expr).is_none() {
+                    let (vs, ps) = (p.types.size(arg.ty), width.bytes());
+                    if vs > ps && volatile_access(p, arg).is_none() {
                         best_effort(
                             a.expr.span,
                             "passing a larger integer variable by address to a smaller value or \
                              `in` parameter (the address of its low-order bytes; no kernel site) is",
                         )?;
                         let low = if p.big_endian { (vs - ps) as i32 } else { 0 };
+                        // An `in` parameter of the routine's own, passed
+                        // by address: its value is copied, and the copy's
+                        // low-order part passed (Reported by ../source:
+                        // /lib/gprlib gpr_$$rgb_support row 404 0x1CDB8
+                        // `move.l D2,(-80,A6); pea (-78,A6)`; gap 135, bead
+                        // domain-pascal-vy9n).
+                        if matches!(&arg.kind, ExprKind::Var { var, .. }
+                            if matches!(p.var(*var).storage, Storage::Param { .. }))
+                            && matches!(addr_of(p, arg)?, Addr::Indirect { .. })
+                        {
+                            args.push(Arg::Temp {
+                                value: value_of(p, arg)?,
+                                offset: 0,
+                                slot,
+                                low,
+                            });
+                            continue;
+                        }
                         args.push(Arg::Address {
-                            addr: addr_of(p, &a.expr)?.offset_by(low),
+                            addr: addr_of(p, arg)?.offset_by(low),
                             slot,
                             writable: false,
                         });
@@ -15494,6 +15538,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         value,
                         offset: 0,
                         slot,
+                        low: 0,
                     });
                     continue;
                 }
@@ -15674,6 +15719,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                                 value: set_value(p, &a.expr, ty)?,
                                 offset: 0,
                                 slot,
+                                low: 0,
                             });
                             continue;
                         }
@@ -15859,6 +15905,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         value,
                         offset: 0,
                         slot,
+                        low: 0,
                     });
                     continue;
                 }
