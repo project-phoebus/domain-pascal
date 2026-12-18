@@ -1831,9 +1831,33 @@ impl Addr {
 /// included, mutably: [`stmt_exprs`]'s walk, for rewriting pseudo offsets
 /// once temporaries are placed (`lower.rs` `assign_temps`).
 pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
-    fn addr(a: &mut Addr, f: &mut dyn FnMut(&mut i32)) {
+    parts_mut(body, &mut |p| {
+        if let Part::Offset(o) = p {
+            f(o)
+        }
+    });
+}
+
+/// Visit every expression of `body` mutably, nested statements included,
+/// an expression before its operands.
+pub fn exprs_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
+    parts_mut(body, &mut |p| {
+        if let Part::Expr(e) = p {
+            f(e)
+        }
+    });
+}
+
+/// What [`parts_mut`] visits.
+enum Part<'a> {
+    Offset(&'a mut i32),
+    Expr(&'a mut Expr),
+}
+
+fn parts_mut(body: &mut [Stmt], f: &mut dyn FnMut(Part)) {
+    fn addr(a: &mut Addr, f: &mut dyn FnMut(Part)) {
         match a {
-            Addr::Frame(o) => f(o),
+            Addr::Frame(o) => f(Part::Offset(o)),
             Addr::Indirect { base, .. } => expr(base, f),
             Addr::Index { base, index, .. } => {
                 addr(base, f);
@@ -1847,7 +1871,7 @@ pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
             | Addr::OtherStatic { .. } => {}
         }
     }
-    fn call(c: &mut Call, f: &mut dyn FnMut(&mut i32)) {
+    fn call(c: &mut Call, f: &mut dyn FnMut(Part)) {
         for a in &mut c.args {
             match a {
                 Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, f),
@@ -1859,7 +1883,7 @@ pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
             expr(e, f);
         }
     }
-    fn cond(c: &mut Cond, f: &mut dyn FnMut(&mut i32)) {
+    fn cond(c: &mut Cond, f: &mut dyn FnMut(Part)) {
         match c {
             Cond::Compare { lhs, rhs, .. } => {
                 expr(lhs, f);
@@ -1878,7 +1902,8 @@ pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
             Cond::SetEmpty { set, .. } => addr(set, f),
         }
     }
-    fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut i32)) {
+    fn expr(e: &mut Expr, f: &mut dyn FnMut(Part)) {
+        f(Part::Expr(e));
         match e {
             Expr::Const { .. } => {}
             Expr::Load { addr: a, .. } | Expr::Bits { addr: a, .. } | Expr::AddrOf(a) => addr(a, f),
@@ -1938,18 +1963,18 @@ pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
             }
             StmtKind::If { cond: c, then_, else_ } => {
                 cond(c, f);
-                frame_offsets_mut(then_, f);
-                frame_offsets_mut(else_, f);
+                parts_mut(then_, f);
+                parts_mut(else_, f);
             }
             StmtKind::While { cond: c, body, .. } => {
                 cond(c, f);
-                frame_offsets_mut(body, f);
+                parts_mut(body, f);
             }
             StmtKind::Repeat { until, body, .. } => {
                 if let Some(c) = until {
                     cond(c, f);
                 }
-                frame_offsets_mut(body, f);
+                parts_mut(body, f);
             }
             StmtKind::For(l) => {
                 if let Some(h) = &mut l.home {
@@ -1957,15 +1982,15 @@ pub fn frame_offsets_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
                 }
                 expr(&mut l.from, f);
                 expr(&mut l.to, f);
-                frame_offsets_mut(&mut l.body, f);
+                parts_mut(&mut l.body, f);
             }
             StmtKind::Case { selector, arms, otherwise, .. } => {
                 expr(selector, f);
                 for a in arms {
-                    frame_offsets_mut(&mut a.body, f);
+                    parts_mut(&mut a.body, f);
                 }
                 if let Some(o) = otherwise {
-                    frame_offsets_mut(o, f);
+                    parts_mut(o, f);
                 }
             }
             StmtKind::Exit

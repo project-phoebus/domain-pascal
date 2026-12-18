@@ -7919,6 +7919,40 @@ fn pic_calls_that_write_callee_saved_registers() {
     assert!(after.contains("(-8,%fp),%d0\n\tmove.w\t%d0,(%a0)"), "{asm}");
 }
 
+/// A longword parameter passed on for an integer by reference: an `in`
+/// one in place (/com/edsd put_sd_info 0x909C `movea.l (12,A6),A0; pea
+/// (2,A0)`), a value one, held in a register from the entry, through a
+/// temporary (/lib/clib unix_fio_$close 0xD050 `move.l (A0),D3; move.l
+/// D3,(-12,A6); ...; pea (-10,A6)`); bead domain-pascal-msxw.
+#[test]
+fn long_parameter_passed_on_for_an_integer() {
+    let src = "module lp;\nprocedure callee(in n: integer); extern;\n\
+               procedure a(in x: integer32; in n: integer32);\nbegin\n  callee(n);\nend;\n\
+               procedure b(n: integer32);\nbegin\n  callee(n);\nend;\n";
+    let asm = compile_default("lp.pas", src, &[]).1.unwrap();
+    assert!(
+        asm.contains("\tmovea.l\t(0xc,%fp),%a0\n\tpea\t(2,%a0)\n"),
+        "{asm}"
+    );
+    let b = &asm[asm.find("\nB:").unwrap()..];
+    assert!(b.contains("\tmove.l\t(%a0),%d"), "{asm}");
+    assert!(b.contains(",(-8,%fp)\n\tpea\t(-6,%fp)\n"), "{asm}");
+}
+
+/// `--substitute-constants`: an element of a known number is addressed
+/// directly, and known numbers add up (/lib/gprlib gsr_$$text_axis_aligned
+/// 0x3F66C; gap 157, bead domain-pascal-ly7l).
+#[test]
+fn substituted_constant_indexes_an_array() {
+    let src = "module kc;\nprocedure t(in p: integer; out m: integer);\nvar\n  \
+               b: array[1..40] of integer; n: integer32;\nbegin\n  n := 4;\n  \
+               if p > 0 then begin b[n + 1] := p; n := n + 5 + p; end;\n  \
+               b[n + 1] := 0;\n  m := b[5];\nend;\n";
+    let asm = compile_default("kc.pas", src, &["--substitute-constants"]).1.unwrap();
+    assert!(asm.contains("\tmove.w\t(%a0),(-0x48,%fp)\n"), "{asm}");
+    assert!(asm.contains("\taddi.l\t#9,%d0\n"), "{asm}");
+}
+
 /// `x[n]` of 1..16384 words, n an `integer` in memory: zero-extended
 /// (/lib/gprlib gpr_polyline 0xAE76; gap 138, bead domain-pascal-g61g).  A
 /// 0..31 variable against a 0..65535 one: unsigned words (0x53D5E; gap

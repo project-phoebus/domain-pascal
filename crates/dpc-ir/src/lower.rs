@@ -1991,6 +1991,25 @@ pub fn stmt_calls_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut Call)) {
 /// frame, until [`settle_transfers`].
 const TRANSFERRED: i32 = i32::MIN;
 
+/// Remove the marks [`transfer`] puts around a narrowed value (a
+/// same-type [`Expr::Convert`], no code).  Those around a widened `abs`
+/// ([`convert`]) stay.
+fn drop_transfer_marks(body: &mut [Stmt]) {
+    crate::exprs_mut(body, &mut |e| {
+        while let Expr::Convert {
+            value,
+            ty,
+            in_place: false,
+        } = e
+        {
+            if value.ty() != *ty || matches!(**value, Expr::Unary { op: IrUnOp::Abs, .. }) {
+                break;
+            }
+            *e = (**value).clone();
+        }
+    });
+}
+
 /// A type transfer of a frame variable passed by address
 /// ([`TRANSFERRED`]): the variable itself when its address is passed or
 /// taken somewhere in the routine, which keeps it in memory, else a copy
@@ -2403,6 +2422,7 @@ fn lower_routine_in_context(
     // The floating point temporaries right below the frame's objects,
     // the calls' temporaries below them ([`real::place_temps`]).
     settle_transfers(&mut body);
+    drop_transfer_marks(&mut body);
     let frame = real::place_temps(&mut body, with_slots(r.frame_size, elem_temps));
     // Before August 1988 (`--compiler-date`) no call reuses another's
     // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16
@@ -12164,7 +12184,18 @@ fn transfer(p: &Program, e: &SExpr, x: &SExpr) -> Res<Expr> {
             return Ok(convert(v, ty));
         }
         if let Some(n) = narrow(&v, ty) {
-            return Ok(n);
+            // The low-order part is the value: widened again it is
+            // extended, not computed at the wider width.  The same-type
+            // [`Expr::Convert`] tells [`convert`] so, until
+            // [`drop_transfer_marks`].
+            return Ok(match n {
+                Expr::Binary { .. } | Expr::Unary { .. } | Expr::Convert { .. } => Expr::Convert {
+                    value: Box::new(n),
+                    ty,
+                    in_place: false,
+                },
+                n => n,
+            });
         }
         best_effort(
             e.span,
@@ -12303,6 +12334,31 @@ fn convert(v: Expr, ty: Scalar) -> Expr {
                 ty,
                 in_place: false,
             }
+        }
+        // The quotient or remainder of a word sum, difference or product,
+        // divided in 32 bits and narrowed ([`binary`]): the longword one
+        // (ref 4.3.1, p. 4-5; Reported by ../source: /lib/gprlib fill
+        // gpr_$$clip_trap_list 0x57B22..0x57B30, M$DIS$LLW for an integer32
+        // `x := (a * b + ... + height div 2) div height`, where `divs.w`
+        // would leave the dividend if the quotient did not fit a word; gap
+        // 162, bead domain-pascal-6b7p; by a power of two gsr_$$wide_arc
+        // 0x382E8, gap 76, bead domain-pascal-2z2a).
+        Expr::Convert {
+            value,
+            ty: t,
+            in_place: false,
+        } if ty.width == Width::Long
+            && t.width == Width::Word
+            && value.ty().width == Width::Long
+            && matches!(
+                *value,
+                Expr::Binary {
+                    op: IrBinOp::Div | IrBinOp::Mod,
+                    ..
+                }
+            ) =>
+        {
+            reinterpret(*value, ty)
         }
         v => Expr::Convert {
             value: Box::new(v),
@@ -15663,15 +15719,20 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                              `in` parameter (the address of its low-order bytes; no kernel site) is",
                         )?;
                         let low = if p.big_endian { (vs - ps) as i32 } else { 0 };
-                        // An `in` parameter of the routine's own, passed
-                        // by address: its value is copied, and the copy's
-                        // low-order part passed (Reported by ../source:
-                        // /lib/gprlib gpr_$$rgb_support row 404 0x1CDB8
-                        // `move.l D2,(-80,A6); pea (-78,A6)`; gap 135, bead
-                        // domain-pascal-vy9n).
+                        // A value parameter the routine copied at its entry
+                        // is held in a register: the value is stored in a
+                        // temporary, whose low-order part is passed
+                        // (Reported by ../source: /lib/gprlib
+                        // gpr_$$rgb_support row 404 0x1CDB2 `move.l
+                        // (A0),D2; ...; move.l D2,(-80,A6); pea
+                        // (-78,A6)`; gap 135, bead domain-pascal-msxw).
+                        // An `in` parameter is passed in place, as the
+                        // variable it names: /com/edsd put_sd_info 0x909C
+                        // `movea.l (12,A6),A0; pea (2,A0)` and ten more
+                        // routines of /lib.
                         if matches!(&arg.kind, ExprKind::Var { var, .. }
                             if matches!(p.var(*var).storage, Storage::Param { .. }))
-                            && matches!(addr_of(p, arg)?, Addr::Indirect { .. })
+                            && matches!(addr_of(p, arg)?, Addr::Frame(o) if o < 0)
                         {
                             args.push(Arg::Temp {
                                 value: value_of(p, arg)?,

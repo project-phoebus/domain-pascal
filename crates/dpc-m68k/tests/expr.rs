@@ -150,11 +150,6 @@ fn unsupported_expressions() {
             "t := (l + 9) div 12;",
             "a word argument and a computed operand",
         ),
-        // A word sum divided in 32 bits and narrowed, used as a longword.
-        (
-            "t := (w + 9) mod 12;",
-            "a word `div`/`mod` of a sum, difference or product used as a longword",
-        ),
         // An unsigned `mod` by a power of two: mask or division?
         ("t := u mod 4;", "unsigned `mod` by a power of two"),
         // A signed `M$OIS$WLW' remainder used as a longword: no site.

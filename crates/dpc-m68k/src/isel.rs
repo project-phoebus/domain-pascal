@@ -9578,6 +9578,9 @@ pub struct Selector {
     /// M$ARITH call compiled before bead domain-pascal-ej8m and is no best
     /// effort ([`Self::marith`]).
     in_temp: bool,
+    /// The frame temporaries of the calls being pushed that are stored
+    /// already ([`Self::call`], [`Self::push`]'s `Arg::Temp`).
+    early_temps: Vec<i32>,
     /// The statement already called a function whose result (in D0) may
     /// still be needed.
     called: bool,
@@ -10022,6 +10025,7 @@ impl Selector {
             in_args: false,
             call_modes: Vec::new(),
             in_temp: false,
+            early_temps: Vec::new(),
             called: false,
             marith_depth: 0,
             marith_reg: 0,
@@ -19108,6 +19112,7 @@ impl Selector {
             in_args: _,
             call_modes: _,
             in_temp: _,
+            early_temps: _,
             called: _,
             marith_depth: _,
             marith_reg: _,
@@ -19930,6 +19935,32 @@ impl Selector {
                 }
             }
         }
+        // A variable held in a register whose low-order part is passed by
+        // address: stored in its temporary before the pad and the first
+        // push, in the order of the pushes (Reported by ../source: all 43
+        // sites of /lib/gprlib, /lib/clib and /lib/streams, e.g. clib
+        // unix_fio_$write 0xD392 `move.l D3,(-16,A6); pea (-4,A6); ...;
+        // pea (-14,A6)`, two at 0xF16E; bead domain-pascal-msxw).
+        let mut early = Vec::new();
+        for a in c.args.iter().rev() {
+            if let Arg::Temp {
+                value: Expr::Load { addr: Addr::Frame(o), .. },
+                offset,
+                low,
+                ..
+            } = a
+            {
+                if let (true, Some(r @ Reg::D(_))) = (*low != 0, self.pinned(*o)) {
+                    self.out.push(Insn::Move {
+                        size: Size::L,
+                        src: Ea::Reg(r),
+                        dst: Ea::Disp(*offset, FP),
+                    });
+                    early.push(*offset);
+                }
+            }
+        }
+        self.early_temps.extend(early);
         match c.pad {
             0 => {}
             2 => self.out.push(Insn::Subq {
@@ -21277,6 +21308,11 @@ impl Selector {
                 // (d,A6)` (GET_BUILD_TIME 0xE380F4, TERM_$CONTROL
                 // 0xE66A08; `tools/pcsurvey.py temps`).
                 let tmp = Ea::Disp(*offset, FP);
+                if let Some(k) = self.early_temps.iter().position(|o| o == offset) {
+                    self.early_temps.swap_remove(k);
+                    self.out.push(Insn::Pea(Ea::Disp(*offset + *low, FP)));
+                    return Ok(());
+                }
                 // `integer32(addr(x))` as `addr(x)` ([`addr_value`]).
                 let peeled = self.addr_peeled(value);
                 let value: &Expr = &peeled;
@@ -26017,35 +26053,6 @@ impl Selector {
                 v => Val::Tmp(self.in_tmp(v, from.width)?),
             });
         }
-        if let Expr::Convert { value: inner, .. } = value {
-            // A signed word `div` by a power of two of a sum or
-            // difference, used as a longword: the longword quotient, the
-            // branch and shift at longword width, not narrowed and widened
-            // again
-            // (../source /lib/gprlib gsr_wide_arc gsr_$$wide_arc row
-            // 1266, 0x382E8..0x382F4 `ext.l D3; subq.l #1,D3; bpl.s;
-            // addq.l #1,D3; asr.l #1,D3; add.l D3,D1` for `r + (width -
-            // 1) div 2` squared; gprlib gap 76, bead domain-pascal-2z2a).
-            if ty.width == Width::Long
-                && matches!(&**inner, Expr::Binary { op: BinOp::Div, rhs, ty: t, .. }
-                    if t.width == Width::Long
-                        && t.is_signed()
-                        && matches!(**rhs, Expr::Const { value: c, .. } if c > 1 && c & (c - 1) == 0))
-            {
-                return self.eval(inner);
-            }
-        }
-        if matches!(value, Expr::Convert { value: inner, .. }
-            if matches!(**inner, Expr::Binary { op: BinOp::Div | BinOp::Mod, .. }))
-        {
-            // `dpc-ir` divides a word sum in 32 bits and narrows the result
-            // (codegen-patterns 8); widened again, would the original have
-            // used the longword quotient (M$ARITH) or the word one?
-            best_effort(
-                self.span,
-                "a word `div`/`mod` of a sum, difference or product used as a longword is",
-            )?;
-        }
         // (`dpc-ir` reads a shift of an unsigned operand back as the
         // `integer` result, a same-width [`Expr::Convert`].)
         let shifted = match value {
@@ -27459,6 +27466,10 @@ impl Selector {
                 // 0xE1BFFE `moveq #7,D1; and.w (8,A2),D1; beq.s`, TTY_$K_PUT
                 // 0xE67D04; PROC2_$SIGPAUSE 0xE3FACC `and.l (-100,A4),D1;
                 // beq.s`; codegen-patterns 5.1).
+                if self.masked_byte(lhs)?.is_some() {
+                    self.note_kept_flags();
+                    return Ok(if op == Rel::Eq { Cond::Eq } else { Cond::Ne });
+                }
                 let d = match self.eval(lhs)? {
                     Val::Tmp(d) => d,
                     _ => unreachable!("a set operation's value is a new register"),
@@ -27751,12 +27762,78 @@ impl Selector {
                 }
             }
         }
+        if let Some(d) = self.masked_byte(lhs)? {
+            self.tst(size, Ea::Reg(Reg::D(d)), cc)?;
+            return Ok(cc);
+        }
         let d = match self.eval(lhs)? {
             Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
             v => self.in_tmp(v, ty.width)?,
         };
         self.tst(size, Ea::Reg(Reg::D(d)), cc)?;
         Ok(cc)
+    }
+
+    /// `x & c`, x an unsigned byte in memory widened to a word, tested
+    /// against 0: the byte widened, then `andi.w`, whose flags are tested
+    /// (FLP_FORMAT_TRACK 0xE3DCE8 `clr.w D0; move.b (16,A0),D0; andi.w
+    /// #31,D0; beq`, 0xE3DE6E, 0xE3E0B6, WIN_$SENSE_GENERAL_STATUS
+    /// 0xE19198 #48, 0xE191FE #54; /lib/syslib acl_$set_umask 0x11A4E, four
+    /// `s * [4, 5] <> []` of one-byte sets), not the `moveq #c,Dn; and.b`
+    /// of another use or of a packed field (0xE0A544, then `tst.w`).
+    fn masked_byte(&mut self, e: &Expr) -> Res<Option<RegNo>> {
+        let (Expr::Binary {
+            op: BinOp::And,
+            lhs,
+            rhs,
+            ty,
+        }
+        | Expr::SetOp {
+            op: dpc_ir::SetOp::Inter,
+            lhs,
+            rhs,
+            ty,
+        }) = e
+        else {
+            return Ok(None);
+        };
+        let (Expr::Convert { value, .. }, Expr::Const { value: c, .. }) = (&**lhs, &**rhs) else {
+            return Ok(None);
+        };
+        let it = value.ty();
+        if ty.width != Width::Word
+            || it.width != Width::Byte
+            || it.sign != Sign::Unsigned
+            || !matches!(**value, Expr::Load { .. })
+            || !(1..=0xff).contains(c)
+        {
+            return Ok(None);
+        }
+        let d = self.in_tmp_widened(value)?;
+        self.out.push(Insn::AluImm {
+            op: AluOp::And,
+            size: Size::W,
+            imm: *c,
+            dst: Ea::Reg(Reg::D(d)),
+        });
+        Ok(Some(d))
+    }
+
+    /// A byte zero-extended to a word in a register of its own: `clr.w Dn;
+    /// move.b x,Dn`.
+    fn in_tmp_widened(&mut self, byte: &Expr) -> Res<RegNo> {
+        let v = self.eval(byte)?;
+        let d = self.alloc_d()?;
+        self.out.push(Insn::Clr {
+            size: Size::W,
+            dst: Ea::Reg(Reg::D(d)),
+        });
+        self.out.push(Insn::Move {
+            size: Size::B,
+            src: Self::ea_val(&v),
+            dst: Ea::Reg(Reg::D(d)),
+        });
+        Ok(d)
     }
 
     /// Bit 7, 15 or 31 alone (`k`), the top one of a byte, a word or a

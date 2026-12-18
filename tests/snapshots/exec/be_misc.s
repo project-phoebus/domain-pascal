@@ -12,9 +12,12 @@ move.w %d2,(8,%a5)
 move.w %d1,(4,%a5)
 ext.l %d0
 ext.l %d1
+subq.l #2,%sp
 add.l %d1,%d0
-divs.w (8,%a5),%d0
-ext.l %d0
+move.w %d2,-(%sp)
+move.l %d0,-(%sp)
+jsr (M$DIS$LLW).l
+addq.w #8,%sp
 move.l %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_L).l
@@ -29,8 +32,9 @@ move.w (8,%a5),-(%sp)
 move.l %d0,-(%sp)
 jsr (M$OIS$WLW).l
 addq.w #8,%sp
-ext.l %d0
-move.l %d0,(0xc,%a5)
+move.w %d0,%d1
+ext.l %d1
+move.l %d1,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_L).l
 movem.l (-8,%fp),%d2/%a5

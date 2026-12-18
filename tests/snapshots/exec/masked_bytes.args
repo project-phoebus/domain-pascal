@@ -1,0 +1,1 @@
+tests/exec/masked_bytes.pas -I tests/exec

@@ -1407,8 +1407,12 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   larger integer variable's low-order bytes (`+2` for an integer32 on
   the m68k, also under a transfer, `integer(v)`: SR10.2 /lib/gprlib
   gpr_$set_text_value 0xEE02 `move.l D3,(-4,A6); pea (-2,A6)`, gap 126; of
-  the routine's own by-address parameter the low-order bytes of a copy,
-  gpr_$$rgb_support 0x1CDB8 `move.l D2,(-80,A6); pea (-78,A6)`, gap 135;
+  the routine's own `in` parameter too, in place: /com/edsd put_sd_info
+  0x909C `movea.l (12,A6),A0; pea (2,A0)` and ten more routines of /lib;
+  of a value parameter, whose copy is held in a register from the entry,
+  those of a temporary: /lib/clib unix_fio_$close 0xD050 `move.l (A0),D3;
+  move.l D3,(-12,A6); ...; pea (-10,A6)`, unix_fio_$fsync 0x106FA,
+  gpr_$$rgb_support 0x1CDB2, gap 135, bead domain-pascal-msxw;
   best effort, bead domain-pascal-15kt; exec test
   `narrow_in_arg`) and a smaller one's value widened in a frame
   temporary (best effort, bead domain-pascal-5kgg: no site).
@@ -9681,6 +9685,17 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   every path ends with a move, bead domain-pascal-7oy8).
   Golden `tests/golden/control/assign_flags`; driver test
   `assigned_local_tests`; exec test `assign_flags`.
+- **A masked byte against 0 (Verified; implemented, bead
+  domain-pascal-h104):** `(b & c) <> 0`, b a byte integer or one-byte set
+  in memory, widens b first, `clr.w D0; move.b b,D0; andi.w #c,D0`, the
+  branch on those flags (FLP_FORMAT_TRACK 0xE3DCE8, FLP_DO_IO 0xE3DE6E,
+  FLP_$CINIT 0xE3E0B6, WIN_$SENSE_GENERAL_STATUS 0xE19198, 0xE191FE;
+  Reported by ../source: /lib/syslib acl_$set_umask 0x11A4E, `s * [4, 5]
+  <> []`).  A packed field is `moveq #m,Dn; and.b b,Dn; tst.w Dn`
+  (TPAD_$DATA 0xE6921A, 0xE0A544).  Used twice, the widened byte is kept
+  and each mask is `moveq #c,D1; and.w D0,D1` (WIN_$CHECK_DISK_STATUS
+  0xE193CC..0xE193E6): not reproduced.  Outside a test of 0 the two forms
+  both occur (/lib/gprlib gap 160 `ord(c) & 127`): not settled.
 - **The top bit alone, and the sign as a value (Verified; implemented,
   beads domain-pascal-fhd4, domain-pascal-pt11):** `(x & 16#8000) <> 0`
   is `tst.w x` and `smi`, or `bmi`/`bpl` in a branch, `= 0` `spl`: no
@@ -10286,8 +10301,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     arm's copy after its inner `if`'s join; TTY_$K_GET;
   - against (Uncertain, no reason found), an earlier copy kept:
     TERM_$CONTROL 0xE66C24 `moveq #2,D0; bra.s 0xE66C10`;
-    FILE_$LOCAL_LOCK_VERIFY 0xE608B6, 0xE608CC `beq.s 0xE6086A`, back to
-    the arm before the loop; DIR_$VALIDATE_PAGES 0xE53898;
+    FILE_$LOCAL_LOCK_VERIFY 0xE608B6, 0xE608CC `beq.s 0xE6086A`, two
+    `exit`s of a loop back to the `if` arm beside it (not a rule for such
+    arms: with it one kernel routine is nearer, and 12 of /lib and /com
+    farther, e.g. /lib/swtlib swtu_$match, /lib/streams create; bead
+    domain-pascal-7jl1);
+    DIR_$VALIDATE_PAGES 0xE53898;
     FILE_$PRIV_CREATE 0xE5D714 `beq.s 0xE5D6F4`; TTY_$I_RCV's break arm
     0xE1BB32; /lib/swtlib t2r, which keeps the first `moveq #7,D0; bra.w`
     (0x14D4C `bmi.s 0x14D16`) and the last of others (0x14D32).  That a
@@ -10411,7 +10430,10 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   replaced by it, operators of constants folded (`div` and `mod` not), an
   `if` whose condition becomes constant keeps the part it runs (unless a
   label is in either part), a `while` false at entry goes, `case` keeps
-  its arms; then a local no read is left of loses its stores (those
+  its arms, an array element whose index becomes constant is addressed
+  directly (Reported by ../source: /lib/gprlib gsr_$$text_axis_aligned
+  0x3F66C `moveq #4,D2`, then `buf[n + 1]` at (-1040,A6) and `n + 5 + p`
+  as p + 9; gap 157, bead domain-pascal-ly7l); then a local no read is left of loses its stores (those
   whose value calls nothing).  A packed field store's value is not
   substituted (PBU_$SETUP above; Uncertain, one site).  Not modelled (no
   site): a store dead on some paths only; parameters and static
@@ -13425,8 +13447,13 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     longword: the longword quotient, divided at longword width and not
     narrowed (Reported by ../source, /lib/gprlib gsr_wide_arc row 1266,
     0x382E8..0x382F4 `ext.l D3; subq.l #1,D3; bpl.s; addq.l #1,D3; asr.l
-    #1,D3; add.l D3,D1`; bead domain-pascal-2z2a); other word `div`s and
-    `mod`s used as longwords stay best effort.
+    #1,D3; add.l D3,D1`; bead domain-pascal-2z2a).  By a word variable, `x := (a *
+    b + ... + height div 2) div height` with x an integer32: the longword
+    sum and the word pushed for M$DIS$LLW (Reported by ../source:
+    /lib/gprlib fill gpr_$$clip_trap_list 0x57B22..0x57B30, gpr_$triangle
+    0x59F10, gpr_$multitriangle 0x5A502; gap 162, bead
+    domain-pascal-6b7p), where an integer x takes `divs.w` (0x482BA).
+    `mod` likewise, M$OIS$WLW (no site).
     Refused: unsigned `mod` by 2^k (no site: mask or division?); MC68020:
     the mask (section 14, "Unsigned arithmetic and byte constants").
   - **A longword `div` whose quotient is used as a word, by a word (or a

@@ -279,7 +279,13 @@ impl Walk<'_> {
                         widened |= x.ty().width.bytes() < ty.width.bytes();
                         v = x;
                     }
+                    // Nor stored in a temporary for its low part's address
+                    // (/lib/gprlib gpr_$$rgb_support 0x1CDB2 `move.l
+                    // (A0),D2`, 0x1CDB8 `move.l D2,(-80,A6); pea
+                    // (-78,A6)`, a value parameter's copy).
+                    let stored = matches!(a, Arg::Temp { low, .. } if *low != 0);
                     self.whole = !widened
+                        && !stored
                         && matches!(
                             v,
                             Expr::Load {

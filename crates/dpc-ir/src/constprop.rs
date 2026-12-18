@@ -707,9 +707,26 @@ fn subst_call(c: &mut Call, st: &State, l: &HashMap<i32, u32>) {
 fn subst_addr(a: &mut Addr, st: &State, l: &HashMap<i32, u32>) {
     match a {
         Addr::Indirect { base, .. } => subst_expr(base, st, l),
-        Addr::Index { base, index, .. } => {
+        Addr::Index {
+            base,
+            index,
+            scale,
+            offset,
+        } => {
             subst_addr(base, st, l);
             subst_expr(index, st, l);
+            // An element of a known number, addressed directly (Reported
+            // by ../source: /lib/gprlib gsr_$$text_axis_aligned rows
+            // 3239..3255, `n := 4; buf[n + 1]` is (-1040,A6); gap 157,
+            // bead domain-pascal-ly7l).
+            if let (Expr::Const { value, .. }, false) =
+                (&**index, matches!(**base, Addr::Const(_)))
+            {
+                let at = i64::from(*offset) + value * i64::from(*scale);
+                if let Ok(at) = i32::try_from(at) {
+                    *a = (**base).clone().offset_by(at);
+                }
+            }
         }
         Addr::Volatile { addr, .. } => subst_addr(addr, st, l),
         _ => {}

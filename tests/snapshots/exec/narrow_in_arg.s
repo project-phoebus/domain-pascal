@@ -1,26 +1,23 @@
 .text
 .globl VIA_VAR
 VIA_VAR:
-link.w %fp,#-4
+link.w %fp,#0
 movea.l (8,%fp),%a0
-move.l (%a0),(-4,%fp)
-pea (-2,%fp)
+pea (2,%a0)
 jsr (EXEC_$LOG_W).l
 unlk %fp
 rts
 .globl VIA_IN
 VIA_IN:
-link.w %fp,#-4
+link.w %fp,#0
 pea (%a2)
 movea.l (8,%fp),%a2
-move.l (%a2),(-4,%fp)
-pea (-2,%fp)
+pea (2,%a2)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-move.l (%a2),(-4,%fp)
-pea (-2,%fp)
+pea (2,%a2)
 jsr (EXEC_$LOG_W).l
-movea.l (-8,%fp),%a2
+movea.l (-4,%fp),%a2
 unlk %fp
 rts
 .globl NIA_$RUN
