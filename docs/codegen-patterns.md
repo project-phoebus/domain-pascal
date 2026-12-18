@@ -852,7 +852,11 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   and `pea (A4)` at 0xE5EE04, the only site (found by ../source; `dpc`
   loads it at its push); through the routine's own parameter offset 0 is
   pushed (/lib/streams pipe_io 0x285EC, passthru throughout).  Not
-  modelled: a pointer an earlier statement left in a
+  modelled: SAU9's ring_8025_start_unit 0x3C485648 loads both pointers of
+  `u^.dcte^.disk_dinit` before the `if` ahead of the call, and pushes
+  `pea (A1)`, `pea (A2)` (SAU7 and SAU8 the same), where
+  ethernet_start_unit 0x3C480CEA pushes the field for the same
+  expression.  Nor: a pointer an earlier statement left in a
   register is `pea (An)` (/lib/streams fork 0xC534 after `tst.l (A1)`).
   Exec test `pointer_targets_chain`.
 - **An object through a pointer the push loads** (Verified at the sites;
