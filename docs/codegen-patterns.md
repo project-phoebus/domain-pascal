@@ -4341,7 +4341,11 @@ A one-byte such subrange too (bead domain-pascal-ofa7): ../source's
 `bhi`; in SAU2 every branch after the 23 such compares (REM_FILE_$SERVER
 `cmpi.w #42; bcs`, `#119; bhi`; RIP_$TABLE `#7; bhi`; ROUTE_$PROCESS `#16;
 bcs`; XNS_IDP_$OS_DEMUX `#15; bcs`; FILE_$PRIV_LOCK `#1; bls`) is
-unsigned or an equality.  An `integer` against the same constant stays signed (/lib/streams
+unsigned or an equality.  Such a word against a `0..65535` one: an
+unsigned word compare, neither widened (Reported by ../source:
+/lib/gprlib gpr_circle_filled 0x53D5E, 0x53DF8, 0x53EAA `cmp.w
+(36,A0),D3; bcs`, a `0..31` plane against a `pinteger`; gap 143, bead
+domain-pascal-y7dk; exec test `word_views`).  An `integer` against the same constant stays signed (/lib/streams
 stream_$get_conditional 0x1154E `bmi`, then `cmpi.w #127; ble`).  One
 binary disagrees through ../source's own typing: /lib/pmlib
 find_cache_ent 0xE740 `blt` on `n_cache`, which ../source declares
@@ -4641,6 +4645,15 @@ model run against the bit model of Figure 3-6).
   (`a[f] := a[f] + [0]`, `f^.s := f^.s + [0]`), which Pascal evaluates
   twice; the value-then-store path refuses it (a call on either side of
   a store whose destination and value need registers).
+- **`s + [x]`, `s - [x]` of a word set, x of a type 16..31 values wide
+  (Reported by ../source: /lib/gprlib gpr_dn600_line 0x5B400..0x5B42C and
+  two more routines, plane a `0..31`; implemented, gap 139, bead
+  domain-pascal-fqr7; exec test `word_views`):** `[x]` is a longword set
+  and the operation is of longwords, the word set zero-extended: a set
+  held in a register in its own register, `clr.l D3; andi.l #65535,D5;
+  bset D0,D3; not.l D3; and.l D3,D5`; in memory loaded and stored back,
+  `clr.l D3; clr.l D2; move.w (-112,A6),D3; bset D0,D2; or.l D2,D3;
+  move.w D3,(-112,A6)`.
 - **`[k]`, one run-time member (Verified, 46 sites):** the register
   cleared at the set's size, then `bset Dk,Dn` (mod 32: no range check).
   The element is evaluated first when computed (DBUF_$GET_BLOCK 0xE3A726
@@ -6143,6 +6156,22 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     `move.w D1,D2; mulu.w #150,D2`; TPAD_$DATA 0xE691CA..0xE691D4 `moveq #44,D0; ...;
     muls.w (380,A5),D0; lea (0,A5,D0.l),A2` (the constant first, 20 of 20
     such `.l` products `muls.w`, above).
+    - *An `integer` read through a pointer, into an array whose offsets
+      fit in an unsigned word* (no bound negative, the upper one times the
+      size at most 65535) is zero-extended, though its type is signed.  In
+      SAU2 an index loaded into a `.l` register through A0-A4 is
+      zero-extended at 58 of 58 sites (0xE0160A, 0xE019BC), one of the
+      module's own data sign-extended at 22 of 22 (AREA_$ALLOC_SEG_TABLE
+      0xE09D6A `move.w (1496,A5),D0; ext.l D0`), one in the frame at 32 of
+      46 (Verified; which of the 58 are unsigned types is not known; also reported
+      by ../source: /lib/gprlib gpr_polyline 0xAE76 `clr.l D0; move.w
+      (A1),D0; add.l D0,D0; move.w (-2,A2,D0.l),D2`, `x[npoints]` of
+      1..16384 words, 22 sites in eleven routines; /lib/kslib
+      mbx_$chk_svr_hlpr_put_frg, 255 records of 204 bytes), next to
+      `ext.l` for an index held in a register (`x[i]` there; AREA_'s
+      `areas[id]`, 1344 of 48 bytes).  Above 65535: `ext.l` (/com/ld,
+      32767 longwords; amap, 20000 of 46 bytes).  Implemented, gap 138,
+      bead domain-pascal-g61g; exec test `word_views`.
     - *The form is chosen per index expression, not per array.*  The
       PROC2 table at 0xEA551C (228-byte entries, about 70, the pid map
       following at +16054) is indexed `mulu.w #228` / `.w` by some values
@@ -9652,6 +9681,35 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   every path ends with a move, bead domain-pascal-7oy8).
   Golden `tests/golden/control/assign_flags`; driver test
   `assigned_local_tests`; exec test `assign_flags`.
+- **The top bit alone, and the sign as a value (Verified; implemented,
+  beads domain-pascal-fhd4, domain-pascal-pt11):** `(x & 16#8000) <> 0`
+  is `tst.w x` and `smi`, or `bmi`/`bpl` in a branch, `= 0` `spl`: no
+  `btst #7`, `#15` or `#31` is in compiled code, and of the 19
+  `smi`/`spl` after `tst.w` the 8 whose word is identified test bit 15 of a
+  flag word (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 and MMAP_$WS_SCAN 0xE0D51A a
+  location's high word, SIO2681_$SET_LINE 0xE1D2F4, BAT_$MOUNT 0xE3B77E,
+  DISK_$GET_MNT_INFO 0xE6BFDE `spl`).  Bit 7 of
+  a word or longword in memory: `tst.b` of its byte (Reported by
+  ../source: /lib/gprlib 0x394C0, gap 3), of a device register the word
+  loaded, then `tst.b Dn` (0xE19106).  A signed integer's `x < 0`, `x >=
+  0` as a value is `slt`, `sge` (0xE20E52, 0xE20E64 `tst.w (16,A0); sge
+  D0`, 0xE3358E; /lib/gprlib gsr_text 0x3EBD4, 0x3F5D8, gap 159), though
+  in a branch `bmi`, `bpl`; after an `add` or `sub`, whose V may be set,
+  `smi`, `spl` stay.  /lib/gprlib decomp1 0x72D98 has `smi` for the
+  longwords of a 64-bit product: not explained.
+- **A constant compared with, then stored (Verified; implemented for an
+  operand in memory, bead domain-pascal-v78r):** `if x <op> c then y := c`,
+  x in memory, c not 0: c loaded once, compared with the operand and
+  stored from its register.  Module-local 0xE1AEAE `move.w
+  #2560,D1; cmp.w (42,A5),D1; bcc.s; move.w D1,(42,A5)`; 0xE5C95A,
+  0xE649B0 (`moveq #25,D3`), 0xE6AE94; longwords 0xE635BE, 0xE4C15E; y
+  another variable 0xE64168, 0xE65A28, 0xE58230; a byte 0xE5412A.  Of the
+  words, 9 so and 1 with the immediate twice (0xE3A11C).  A value in a
+  register: the immediate in both, 27 words and longwords against 11 held
+  (0xE08634 `cmpi.w #2`; held 0xE15230): not implemented, what decides
+  is not known.  A value just stored from a register counts as in it
+  (next entry; /lib/streams get_dir_index).  Exec test
+  `const_compared_stored`.
 - **A test right after a store (Verified by survey for the frame;
   implemented there; bead domain-pascal-dgb):** `tools/resultsurvey.py
   storetest` takes every store of a register into memory (`move.<s>
@@ -9901,9 +9959,6 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   compiled code) (bead domain-pascal-bkoz); unsigned orderings against
   0, as for variables.  Of the one-bit tests (`isel.rs`
   `Selector::one_bit_test`, `odd_test`; bead domain-pascal-3xwx), refused:
-  bit 7, 15 or 31 alone (no `btst #7`/`#15`/`#31`; a lead for bit 7 of
-  a loaded word, 0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3; bpl`;
-  bead domain-pascal-fhd4; dpc used to emit `btst #31` on a register);
   a byte variable widened for the `&` by dpc-ir (`btst` on a byte in
   memory, or `clr.w; move.b` first?  bead domain-pascal-kqa2); a variable
   in memory as a boolean value, `&` or `odd` (the `s<cc>` register:
@@ -12815,10 +12870,23 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   descriptor-controller win, reported by ../source: win_$check_disk_status
   0xE19708 `move.w (118,A5),D1; andi.w #0xDCFF,D1; cmpi.w #0x0800,D1`,
   WIN_$INT 0xE1A104 `andi.w #0xDCFF,D3; cmpi.w #0xC800,D3`).
-  On a computed value: `andi` in place (0xE11024 after `lsr.w`).
-- **`!`, `xor` (Uncertain):** on a computed value, `ori`/`eori` in place
-  (0xE03498 `andi.w #-0x4001,D1; ori.w #0x2000,D1`); with a variable both
-  orders occur (4 constant-first `or`s, 5 loads and `ori`): rejected.
+  On a computed value: `andi` in place (0xE11024 after `lsr.w`).  A
+  variable held in a register and masked by itself is masked there, with a
+  constant `moveq` holds too (0xE1B5C6 #7, 0xE31E12 #127, 0xE39226 #3,
+  0xE6823E #-4; no masked copy is moved back into its variable), in a
+  chain of `&`s and `!`s as well: `s := (s & 12) ! 1` is `andi.w #12,D4;
+  ori.w #1,D4` (Reported by ../source: /lib/gprlib gsr_text 0x3D686, gap
+  156, bead domain-pascal-jdsu).
+- **`!`, `xor` with a constant:** on a computed value, `ori`/`eori` in
+  place (0xE03498 `andi.w #-0x4001,D1; ori.w #0x2000,D1`).  On a word
+  variable, in memory or held (Verified; gprlib gap 155, bead
+  domain-pascal-rvhe): a constant `moveq` holds goes first, as `and`'s
+  (0xE044D2 `moveq #66,D2; or.w D4,D2`, 0xE05AE2, 0xE58E2A; 0xE38CB4
+  `moveq #1,D1; or.w (-46,A6),D1`, 0xE63B14, 0xE63E26, 0xE64028), but
+  0xE43E36 `move.w (26,A6),D0; ori.w #2,D0` (unexplained); another is
+  `ori`ed into the loaded word (0xE035CE #8192, 0xE76C2C #129, 0xE7688E
+  #191).  A longword is loaded, then `ori.l` (0xE015FC, 0xE45A44).  Small
+  longword constants, bytes and `xor` of a variable: best effort.
   `eor` is rare (7 `eor`, 1 `eori` in compiled code).
 - **`-x`, `~x`:** `neg.<s>`, `not.<s>` on the value in a register (`neg.w`
   ×97, many from the multiplications below; `not.w` ×13, `not.l` ×46,
@@ -13870,14 +13938,26 @@ does not do.
 `--strict`): a constant loaded first (`sload_i`, fpp_$eslc) or as the
 reversed operand of a computed one (`srsub_i`); `**` (`spow_*`);
 negation (`sneg`), `abs` (`sabs`), `sqr` and the functions other than
-`sqrt`; a 16- or 8-bit integer converted (pushed as a longword for
-`sflt32_v`; FORTRAN's /com/fserr 0x8628 pushes a word for `sflt16_v`); a
+`sqrt`; a `0..65535` word converted (pushed as a longword for
+`sflt32_v`); a
 compare with anything but 0.0 (`scmp_v`/`_a`/`_i`, the operand-form
-rule, the relation reversed when the operands are); a single variable
+rule, the relation reversed when the operands are; with a constant on
+the right the variable is loaded and `scmp_i` takes the constant,
+Reported by ../source: /lib/gprlib gsr_text 0x3E4CA, gap 153); a single variable
 assigned to another (copied with `move.l`); a single function's result
 in a condition or an argument (no statement to store it before: its D0
 pushed for `sload_v`); a real computed for a by-address parameter (into
 a temporary, `Arg::Call`).
+
+**An integer variable that fits a signed word** (not a computed value,
+which is a longword, `sflt32_v`) is pushed as a word, with no pad,
+for `sflt16_v` or `dflt16_v` (Reported by ../source: /lib/gprlib gsr_text
+0x3F10E `pea (-36,A6); move.w (A2),-(SP)`, tri_decomp 0x70CC6, gaps 152
+and 88; FORTRAN's /com/fserr 0x8628); `lshft(1, n)` is converted unsigned,
+`sfltu32_v` (gsr_text 0x3E6B2).  In double, `x - c` is `dadd_i` of -c, and
+a double variable on the left of a computed operand is taken by the
+reversed operation, `drdiv_a`, `drsub_a` (tri_decomp rows 1212 and 1202),
+as a single is.  Exec test `real_words`.
 
 **Double precision.**  Seen in /com/prf: `d := s` is `eslv s; stod;
 dstore_a_ret` into an 8-byte temporary, copied with `lea (t,A6),A0;

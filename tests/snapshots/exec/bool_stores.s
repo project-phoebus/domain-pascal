@@ -39,7 +39,7 @@ pea (0x14,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 tst.w %d2
-smi %d0
+slt %d0
 movea.l (0x18,%a5),%a0
 move.b %d0,(0x11,%a0)
 pea (0x15,%a5)

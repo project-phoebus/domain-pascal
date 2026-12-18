@@ -22,4 +22,4 @@ rts
 .section ".bss.moddata.KBDLIKE","aw",@nobits
 .balign 4
 .Ldata:
-.space 65628
+.space 80092

@@ -182,7 +182,7 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.l (0x6c,%a5)
 tst.w %d0
-spl %d1
+sge %d1
 cmpi.w #7,%d0
 sle %d2
 and.b %d2,%d1

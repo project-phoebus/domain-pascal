@@ -557,7 +557,7 @@ end;",
         // to the loop's test, the opening `bra` is dropped (TTY_$K_GET
         // 0xE1C44A `bpl.w 0xE1C4FC`, the head 0xE1C4D6).
         "begin
-  if w = 1 then r := 1
+  if w = 1 then r := 2
   else while u <> 0 do u := u - 1;
   ext_$p(1);
 end;",
@@ -622,7 +622,7 @@ end;",
         &[
             "cmpi.w\t#1,(W).l",
             "bne.s\t4f",
-            "move.w\t#1,(R).l",
+            "move.w\t#2,(R).l",
             "bra.s\t2f",
             ".balignw\t4,0x2048",
             "3:",
@@ -1407,25 +1407,46 @@ fn one_bit_test_of_a_widened_word() {
     );
 }
 
+/// The top bit of a byte, a word or a longword alone: `tst` of that part
+/// and the sign (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 `tst.w; smi`;
+/// /lib/gprlib 0x394C0 `tst.b (1,A3); bpl.s`; beads domain-pascal-fhd4,
+/// domain-pascal-pt11); `x < 0` as a value is `slt` (0x3EBD4).
+#[test]
+fn top_bit_tests() {
+    for (cond, want) in [
+        ("(l & 16#80) <> 0", ["tst.b\t(L+3).l", "bpl.s\t1f"]),
+        ("(w & 16#80) <> 0", ["tst.b\t(W+1).l", "bpl.s\t1f"]),
+        ("(l & 16#8000) = 0", ["tst.w\t(L+2).l", "bmi.s\t1f"]),
+        ("(l & 16#80000000) = 0", ["tst.l\t(L).l", "bmi.s\t1f"]),
+        ("(w & 16#8000) <> 0", ["tst.w\t(W).l", "bpl.s\t1f"]),
+        ("(w & (-32768)) <> 0", ["tst.w\t(W).l", "bpl.s\t1f"]),
+        ("w < 0", ["tst.w\t(W).l", "bpl.s\t1f"]),
+    ] {
+        assert_eq!(
+            body(&format!(
+                "{ZERO_DECLS}procedure t; internal;\nbegin if {cond} then r := 0; end;\n"
+            ))[..2],
+            want,
+            "{cond}"
+        );
+    }
+    for (value, want) in [
+        ("(w & 16#8000) <> 0", "smi"),
+        ("(w & 16#8000) = 0", "spl"),
+        ("w < 0", "slt"),
+        ("w >= 0", "sge"),
+    ] {
+        let b = body(&format!(
+            "{ZERO_DECLS}procedure t; internal;\nbegin b := {value}; end;\n"
+        ));
+        assert_eq!(b[0], "tst.w\t(W).l", "{value}");
+        assert!(b[1].starts_with(want), "{value}: {b:?}");
+    }
+}
+
 #[test]
 fn one_bit_test_refusals() {
     for (routine, why) in [
-        (
-            "if (l & 16#80) <> 0 then r := 0;",
-            "testing bit 7, 15 or 31 alone",
-        ),
-        (
-            "if (w & 16#80) <> 0 then r := 0;",
-            "testing bit 7, 15 or 31 alone",
-        ),
-        (
-            "if (l & 16#8000) = 0 then r := 0;",
-            "testing bit 7, 15 or 31 alone",
-        ),
-        (
-            "if (l & 16#80000000) = 0 then r := 0;",
-            "testing bit 7, 15 or 31 alone",
-        ),
         (
             "if (c & 4) <> 0 then r := 0;",
             "one bit of a byte widened for the `&`",
@@ -1442,10 +1463,6 @@ fn one_bit_test_refusals() {
         (
             "if (ext_$f(1) & 4) <> 0 then r := 0;",
             "testing one bit of a function's result",
-        ),
-        (
-            "if (w & (-32768)) <> 0 then r := 0;",
-            "testing bit 7, 15 or 31 alone",
         ),
     ] {
         let e = error(&format!(

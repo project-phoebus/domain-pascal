@@ -89,7 +89,7 @@ addq.w #4,%sp
 move.w #0x1e,(0xa,%a5)
 move.b (%a5),%d0
 tst.w (6,%a5)
-smi %d1
+slt %d1
 or.b %d1,%d0
 bmi.s 5f
 move.w #0x1f,(0xa,%a5)

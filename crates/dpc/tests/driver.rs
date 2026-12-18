@@ -7918,3 +7918,70 @@ fn pic_calls_that_write_callee_saved_registers() {
     let after = &body[body.find("\tjsr\t(%a0)").unwrap()..];
     assert!(after.contains("(-8,%fp),%d0\n\tmove.w\t%d0,(%a0)"), "{asm}");
 }
+
+/// `x[n]` of 1..16384 words, n an `integer` in memory: zero-extended
+/// (/lib/gprlib gpr_polyline 0xAE76; gap 138, bead domain-pascal-g61g).  A
+/// 0..31 variable against a 0..65535 one: unsigned words (0x53D5E; gap
+/// 143, bead domain-pascal-y7dk).  `s - [x]` of a word set, x a 0..31:
+/// longwords (0x5B400; gap 139, bead domain-pascal-fqr7).
+#[test]
+fn word_index_compare_and_member() {
+    let src = "module wi;\ntype c_t = array[1..16384] of integer; s_t = set of 0..15; w_t = 0..65535; p_t = 0..31;\n\
+               function p(var x: c_t; in n: integer): integer;\nbegin\n  p := x[n];\nend;\n\
+               function q(in h: w_t; in p: p_t): boolean;\nbegin\n  q := p >= h;\nend;\n\
+               procedure r(in out s: s_t; in x: p_t);\nbegin\n  s := s - [x];\nend;\n";
+    let asm = compile_default("wi.pas", src, &[]).1.unwrap();
+    let at = |n: &str| asm.find(n).unwrap_or_else(|| panic!("{n}: {asm}"));
+    let (p, q, r) = (&asm[at("\nP:")..at("\nQ:")], &asm[at("\nQ:")..at("\nR:")], &asm[at("\nR:")..]);
+    assert!(p.contains("\tclr.l\t%d") && !p.contains("ext.l"), "{asm}");
+    assert!(q.contains("\tcmp.w\t") && q.contains("\tscc\t"), "{asm}");
+    assert!(r.contains("\tnot.l\t") && r.contains("\tand.l\t"), "{asm}");
+}
+
+/// A constant compared with a memory operand and stored by the first
+/// statement of the `then` part: loaded once for both (module-local
+/// 0xE1AEAE, 0xE635BE; codegen-patterns 7.1; gprlib gap 100, bead
+/// domain-pascal-v78r); with a value in a register, twice.
+#[test]
+fn constant_compared_and_stored() {
+    let src = "module cs;\ntype r_t = record a, b: integer; c, d: integer32; end;\n\
+               procedure p(in out r: r_t);\nbegin\n  if r.b > 25 then r.b := 25;\n  \
+               if r.c = 16#110000 then r.d := 16#110000;\nend;\n\
+               procedure q(in n: integer; out r: integer);\nvar i: integer;\nbegin\n  i := n;\n  \
+               if i > 256 then i := 256;\n  r := i + i * 3;\nend;\n";
+    let asm = compile_default("ccs.pas", src, &[]).1.unwrap();
+    assert!(
+        asm.contains("\tmoveq\t#0x19,%d0\n\tcmp.w\t(2,%a0),%d0\n\tbge.s\t1f\n\tmove.w\t%d0,(2,%a0)\n"),
+        "{asm}"
+    );
+    assert!(
+        asm.contains("\tmove.l\t#0x110000,%d0\n\tcmp.l\t(4,%a0),%d0\n\tbne.s\t2f\n\tmove.l\t%d0,(8,%a0)\n"),
+        "{asm}"
+    );
+    assert!(asm.contains("\tcmpi.w\t#0x100,%d0\n"), "{asm}");
+}
+
+/// A word variable `!` a constant: `moveq` first in its range (0xE044D2,
+/// 0xE38CB4), else `ori.w` into the loaded word (0xE76C2C); gprlib gap 155,
+/// bead domain-pascal-rvhe.  A single against a constant: the variable
+/// loaded, `scmp_i` (0x0050; gap 153, bead domain-pascal-dbg3).
+#[test]
+fn word_or_constant_and_single_compare() {
+    let src = "module oc;\nprocedure p(in a: integer; out r, s: integer);\nbegin\n  r := a ! 5;\n  \
+               s := a ! 16#100;\nend;\n\
+               procedure q(in x: real; out b: boolean);\nbegin\n  b := x > 32767.0;\nend;\n";
+    let asm = compile_default("oc.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tmoveq\t#5,%d") && asm.contains("\tor.w\t"), "{asm}");
+    assert!(asm.contains("\tori.w\t#0x100,%d"), "{asm}");
+    assert!(asm.contains("\t.short\t0x0050,0x46ff,0xfe00\n\tsgt\t"), "{asm}");
+}
+
+/// `s := (s & 12) ! 1` of a local held in a register: in place (/lib/gprlib
+/// 0x3D686; gap 156, bead domain-pascal-jdsu).
+#[test]
+fn masks_of_a_held_local_in_place() {
+    let src = "module mp;\nprocedure p(in a: integer; in b: boolean; out r: integer);\nvar s: integer;\n\
+               begin\n  s := rshft(a, 3);\n  if b then s := (s & 12) ! 1;\n  r := s;\nend;\n";
+    let asm = compile_default("mip.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tandi.w\t#0xc,%d0\n\tori.w\t#1,%d0\n"), "{asm}");
+}

@@ -87,7 +87,7 @@ link.w %fp,#-4
 moveq #0x2c,%d0
 movea.l (8,%fp),%a0
 movea.l #WI_$R44,%a1
-muls.w (%a0),%d0
+mulu.w (%a0),%d0
 move.l (-0x2c,%a1,%d0.l),%d0
 unlk %fp
 rts

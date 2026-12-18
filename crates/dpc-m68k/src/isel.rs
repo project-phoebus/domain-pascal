@@ -596,6 +596,27 @@ fn unsigned_zero_rel(op: Rel, signed: bool) -> Option<Rel> {
     }
 }
 
+/// Whether `e` is two or more `&`s and `!`s with constants applied to
+/// the variable at `me`.
+fn masks_of(e: &Expr, me: &Addr) -> bool {
+    let mut e = e;
+    let mut n = 0;
+    while let Expr::Binary {
+        op: BinOp::And | BinOp::Or,
+        lhs,
+        rhs,
+        ..
+    } = e
+    {
+        if !matches!(**rhs, Expr::Const { .. }) {
+            return false;
+        }
+        e = lhs;
+        n += 1;
+    }
+    n > 1 && matches!(e, Expr::Load { addr, .. } if addr == me)
+}
+
 /// The relation `r` with its operands exchanged: `a r b` = `b (swap_rel
 /// r) a`.
 fn swap_rel(r: Rel) -> Rel {
@@ -9376,6 +9397,10 @@ pub struct Selector {
     /// The element an `if`'s test forms with `lea` while it is selected,
     /// for the call that begins its `then` part ([`Selector::elem_hold`]).
     elem_hold_req: Option<ElemHold>,
+    /// The constant an `if` compared with memory, its width and register,
+    /// for the store that begins the `then` part
+    /// ([`Selector::compare_held_const`]).
+    held_const: Option<(i64, Width, RegNo)>,
     /// That element's address, once the test formed it, until the `then`
     /// part's first statement is selected ([`Selector::call_target`]).
     held_elem: Option<HeldElem>,
@@ -9944,6 +9969,7 @@ impl Selector {
             held_firsts: Vec::new(),
             elem_second_lea: None,
             elem_hold_req: None,
+            held_const: None,
             held_elem: None,
             held_elem_regs: Vec::new(),
             elem_counts: Vec::new(),
@@ -10993,6 +11019,93 @@ impl Selector {
         self.elem_ptrs.contains(o) && self.ptr_locals.iter().any(|&(p, r)| p == *o && r.is_some())
     }
 
+    /// `if x <op> c then y := c ...`, x in memory and c not 0: the parts of
+    /// the comparison when the constant is loaded once for both
+    /// ([`Self::compare_held_const`]).
+    fn compared_and_stored<'a>(
+        &self,
+        cond: &'a IrCond,
+        then_: &[Stmt],
+    ) -> Option<(Rel, &'a Addr, i64, Scalar)> {
+        let IrCond::Compare {
+            op,
+            lhs: Expr::Load { addr, ty },
+            rhs: Expr::Const { value, .. },
+        } = cond
+        else {
+            return None;
+        };
+        let StmtKind::Store {
+            value: Expr::Const { value: v, ty: t },
+            addr: to,
+        } = &then_.first()?.kind
+        else {
+            return None;
+        };
+        let in_register = |a: &Addr| {
+            matches!(a, Addr::Frame(o) if *o > 0 || self.pinned(*o).is_some())
+        };
+        (*value != 0
+            && v == value
+            && t.width == ty.width
+            && !ty.pointer
+            && !t.pointer
+            && *t != Scalar::BOOLEAN
+            && !in_register(addr)
+            && !in_register(to.unwrap_volatile().0)
+            && !matches!(addr, Addr::Volatile { .. })
+            && !matches!(to, Addr::Volatile { .. }))
+        .then_some((*op, addr, *value, *ty))
+    }
+
+    /// `if x > 2560 then x := 2560`, x in memory: the constant loaded,
+    /// compared with the memory operand and stored from its register
+    /// (codegen-patterns 7.1, "A constant compared with, then stored";
+    /// module-local 0xE1AEAE `move.w #2560,D1; cmp.w (42,A5),D1; bcc.s;
+    /// move.w D1,(42,A5)`, 0xE635BE the same of a longword).
+    fn compare_held_const(
+        &mut self,
+        op: Rel,
+        addr: &Addr,
+        value: i64,
+        ty: Scalar,
+        l: u32,
+    ) -> Res<()> {
+        // Just stored from a data register: that one is compared, with an
+        // immediate, as by [`Self::compare`] (/lib/streams get_dir_index).
+        let stored = match self.out.last() {
+            Some(Insn::Move {
+                size,
+                src: Ea::Reg(Reg::D(r)),
+                dst,
+            }) if *size == size_of(ty.width) => Some((*r, dst.clone())),
+            _ => None,
+        };
+        let at = self.out.len();
+        let d = self.load_const(value, ty.width)?;
+        let src = self.ea_of(addr)?;
+        if let Some((r, _)) = stored.filter(|(_, dst)| self.out.len() == at + 1 && *dst == src) {
+            self.out.pop();
+            self.out.push(Insn::Cmpi {
+                size: size_of(ty.width),
+                imm: imm(value, ty.width),
+                dst: Ea::Reg(Reg::D(r)),
+            });
+            let cc = rel_cond(op, ty.sign == Sign::Signed);
+            self.jump(cc.negate(), l);
+            return Ok(());
+        }
+        self.out.push(Insn::Cmp {
+            size: size_of(ty.width),
+            src,
+            dst: d,
+        });
+        let cc = rel_cond(swap_rel(op), ty.sign == Sign::Signed);
+        self.jump(cc.negate(), l);
+        self.held_const = Some((value, ty.width, d));
+        Ok(())
+    }
+
     fn if_(
         &mut self,
         f: &Function,
@@ -11093,7 +11206,10 @@ impl Selector {
         let l_else = self.new_label();
         let at = self.out.len();
         self.elem_hold_req = self.elem_hold(cond, then_, else_);
-        let tested = self.branch(cond, false, l_else);
+        let tested = match self.compared_and_stored(cond, then_) {
+            Some((op, addr, value, ty)) => self.compare_held_const(op, addr, value, ty, l_else),
+            None => self.branch(cond, false, l_else),
+        };
         self.elem_hold_req = None;
         tested?;
         let flags = self.branch_flags(at, l_else);
@@ -17883,6 +17999,46 @@ impl Selector {
                 });
                 return Ok(());
             }
+            // `s := s - [x]` / `s := s + [x]`, a word set and x of a type
+            // wider than it: the operation is of longwords (`dpc-ir`
+            // `set_value`), the set's register widened in place and the
+            // member `and`ed or `or`ed into it (Reported by ../source:
+            // /lib/gprlib gpr_dn600_line 0x5B400 `clr.l D3; andi.l
+            // #65535,D5; bset D0,D3; not.l D3; and.l D3,D5`; gap 139, bead
+            // domain-pascal-fqr7).
+            Expr::Convert { value: v, ty: vt, .. }
+                if vt.width == Width::Word
+                    && matches!(&**v, Expr::SetOp {
+                        op: SetOp::Diff | SetOp::Union, lhs, rhs, ty: Scalar { width: Width::Long, .. },
+                    } if matches!(&**lhs, Expr::Convert { value, .. }
+                            if matches!(&**value, Expr::Load { addr, ty } if *addr == me && ty.width == Width::Word))
+                        && matches!(&**rhs, Expr::SetOf { .. })
+                        && !expr_reads_addr(rhs, &me)) =>
+            {
+                let Expr::SetOp { op, rhs, .. } = &**v else { unreachable!() };
+                let Expr::SetOf { elem, .. } = &**rhs else { unreachable!() };
+                self.out.push(Insn::AluImm {
+                    op: AluOp::And,
+                    size: Size::L,
+                    imm: 0xffff,
+                    dst,
+                });
+                let d = self.set_of(elem, Width::Long)?;
+                if *op == SetOp::Diff {
+                    self.out.push(Insn::Unary {
+                        op: UnaryOp::Not,
+                        size: Size::L,
+                        dst: Ea::Reg(Reg::D(d)),
+                    });
+                }
+                self.out.push(Insn::Alu {
+                    op: if *op == SetOp::Diff { AluOp::And } else { AluOp::Or },
+                    size: Size::L,
+                    src: Ea::Reg(Reg::D(d)),
+                    dst: web,
+                });
+                return Ok(());
+            }
             // `s := s - [k]`: the members masked off in place, the whole
             // set (SIO_$K_SET_PARAM 0xE68112 `andi.l #-33,D2`, 0xE68164
             // `andi.l #-2049,D2`, twelve in a chain, `changes := changes -
@@ -18031,7 +18187,11 @@ impl Selector {
         let start = self.out.len();
         // A parameter's value computed from itself is computed in its
         // register ([`Self::take_consumed`]) when the value reads it once.
-        let param = self.param_webs.contains(&(o, web));
+        // So a local's that is masked and more: `s := (s & 12) ! 1`
+        // (/lib/gprlib gsr_text 0x3D686 `andi.w #12,D4; ori.w #1,D4`, gap
+        // 156, bead domain-pascal-jdsu; no masked register is moved back
+        // into the variable in the kernel).
+        let param = self.param_webs.contains(&(o, web)) || masks_of(value, &me);
         if param && reads_addr_count(value, &me) == 1 {
             self.consume = Some((web, start));
         }
@@ -18140,6 +18300,17 @@ impl Selector {
     }
 
     fn store(&mut self, addr: &Addr, value: &Expr) -> Res<()> {
+        if let (Some((c, w, d)), Expr::Const { value: v, ty }) = (self.held_const.take(), value) {
+            if c == *v && w == ty.width {
+                let dst = self.ea_of(addr)?;
+                self.out.push(Insn::Move {
+                    size: size_of(w),
+                    src: Ea::Reg(Reg::D(d)),
+                    dst,
+                });
+                return Ok(());
+            }
+        }
         // 8.7(10)'s 32-bit `x +- k` of a word variable held in a register
         // stays a word operation (Reported by ../source: /com/aqdev's
         // `addq.w #1,D2`, dmtvol's D5, beside the memory variables it
@@ -18887,6 +19058,7 @@ impl Selector {
             out: _,
             nonlocal: _,
             elem_hold_req: _,
+            held_const: _,
             held_elem_regs: _,
             const_form: _,
             const_chain: _,
@@ -23273,6 +23445,10 @@ impl Selector {
                 // loads followed by `andi`, some of them conversions such as
                 // 0xE00868 `andi.l #0xff`).
                 AluOp::And => {
+                    let xv = match self.take_consumed(&xv) {
+                        Some(d) => Val::Tmp(d),
+                        None => xv,
+                    };
                     // A value held in a data register and a constant
                     // `moveq` cannot load: the value copied, then `andi`
                     // (TTY_$I_RCV 0xE1BACE `move.w D4,D1; andi.w #0x80,D1`;
@@ -23347,14 +23523,43 @@ impl Selector {
                 }
                 // `x ! c`, `xor(x, c)` on a computed value: `ori`/`eori` in
                 // place (0xE03498 `andi.w #-0x4001,D1; ori.w #0x2000,D1`).
-                // On a variable the image has both orders (4 constant-first
-                // `or`s, 5 loads and `ori`): not settled.
+                // A word variable, in memory or held, and a constant `moveq`
+                // holds: the constant first, as `and`'s (0xE044D2 `moveq
+                // #66,D2; or.w D4,D2`, 0xE05AE2, 0xE58E2A, 0xE38CB4 `moveq
+                // #1,D1; or.w (-46,A6),D1`, 0xE63B14, 0xE63E26, 0xE64028;
+                // not so 0xE43E36 `move.w (26,A6),D0; ori.w #2,D0`;
+                // /lib/gprlib 0x3D644, gap 155, bead domain-pascal-rvhe).
+                // Another constant or size: loaded, then `ori`/`eori`
+                // (0xE035CE #8192, 0xE76C2C #129, 0xE7688E #191; longwords
+                // 0xE015FC, 0xE45A44; `eori.b` 0xE1D1BC).
                 AluOp::Or | AluOp::Eor => {
+                    let xv = match self.take_consumed(&xv) {
+                        Some(d) => Val::Tmp(d),
+                        None => xv,
+                    };
+                    if alu == AluOp::Or
+                        && w == Width::Word
+                        && (-128..128).contains(&c)
+                        && matches!(xv, Val::Mem(_) | Val::Reg(Reg::D(_)))
+                    {
+                        let d = self.load_const(c, w)?;
+                        self.out.push(Insn::Alu {
+                            op: alu,
+                            size,
+                            src: Self::ea_val(&xv),
+                            dst: d,
+                        });
+                        return Ok(d);
+                    }
                     let d = match xv {
                         Val::Tmp(d) => d,
-                        // Best effort (not byte-identical): a variable
-                        // loaded, then `ori`/`eori` (5 of the 9 sites;
-                        // `eor` takes no memory source anyway).
+                        // A small longword or a byte: best effort (not
+                        // seen on a variable).
+                        v if alu == AluOp::Or
+                            && (w == Width::Word || (w == Width::Long && !(-128..128).contains(&c))) =>
+                        {
+                            self.in_tmp(v, w)?
+                        }
                         v => {
                             best_effort(
                                 self.span,
@@ -26302,7 +26507,27 @@ impl Selector {
         let outer = std::mem::replace(&mut self.test_as_value, true);
         let cc = self.compare(*op, lhs, rhs);
         self.test_as_value = outer;
-        let cc = cc?;
+        let mut cc = cc?;
+        // A signed integer's `x < 0` and `x >= 0` as values: `slt`, `sge`
+        // (where V is clear, after a `tst` or a load), though a branch is
+        // `bmi`/`bpl` (0xE20E52, 0xE20E64 `tst.w (16,A0); sge D0`;
+        // 0xE3358E `slt`; Reported by ../source: /lib/gprlib gsr_text
+        // 0x3EBD4 `tst.w (712,A4); slt D1`, gap 159, bead
+        // domain-pascal-pt11).  `smi`/`spl` after `tst.w` is bit 15 of a
+        // flag word ([`Self::top_bit_test`]).
+        if matches!(op, Rel::Lt | Rel::Ge)
+            && matches!(rhs, Expr::Const { value: 0, .. })
+            && matches!(
+                self.out[start..].last(),
+                Some(Insn::Tst { .. } | Insn::Move { .. })
+            )
+        {
+            cc = match cc {
+                Cond::Mi => Cond::Lt,
+                Cond::Pl => Cond::Ge,
+                c => c,
+            };
+        }
         // The data registers the compare's operands used, last allocated
         // first.
         // Only a register the compare itself defined holds a value
@@ -27515,7 +27740,13 @@ impl Selector {
                     Width::Long => value & 0xffff_ffff,
                 } as u64;
                 if mask.is_power_of_two() {
-                    self.one_bit_test(x, mask.trailing_zeros() as u8)?;
+                    let k = mask.trailing_zeros() as u8;
+                    if matches!(k, 7 | 15 | 31) {
+                        let cc = if op == Rel::Ne { Cond::Mi } else { Cond::Pl };
+                        self.top_bit_test(x, k, cc)?;
+                        return Ok(cc);
+                    }
+                    self.one_bit_test(x, k)?;
                     return Ok(cc);
                 }
             }
@@ -27526,6 +27757,68 @@ impl Selector {
         };
         self.tst(size, Ea::Reg(Reg::D(d)), cc)?;
         Ok(cc)
+    }
+
+    /// Bit 7, 15 or 31 alone (`k`), the top one of a byte, a word or a
+    /// longword: `tst` of that part and the sign, `cc` (`smi`/`bmi` for
+    /// `<> 0`, `spl`/`bpl` for `= 0`); no `btst #7`, `#15` or `#31` is
+    /// among the 926 one-bit tests of compiled code (codegen-patterns 7.1,
+    /// "One bit"; beads domain-pascal-fhd4, domain-pascal-pt11).
+    ///
+    /// - `x`'s own top bit: `tst.<s> x` in memory or in its register
+    ///   (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 `tst.w (12,A6); smi D0`,
+    ///   SIO2681_$SET_LINE 0xE1D2F4, BAT_$MOUNT 0xE3B77E; DISK_$GET_MNT_INFO
+    ///   0xE6BFDE `tst.w (8,A4); spl D0`).
+    /// - Bit 7 of a word or longword in memory: `tst.b` of its byte
+    ///   (Reported by ../source: /lib/gprlib gsr_pgon_cnvx 0x394C0 `tst.b
+    ///   (1,A3); bpl.s`, gap 3); of a volatile one, loaded whole, then
+    ///   `tst.b Dn` (WIN_ 0xE19106 `move.w (6,A0),D3; tst.b D3; bpl`).
+    /// - Bit 15 of a longword: likewise, `tst.w` of the low word (not seen).
+    fn top_bit_test(&mut self, x: &Expr, k: u8, cc: Cond) -> Res<()> {
+        let w = x.ty().width;
+        if let Expr::Convert { value, .. } = x {
+            if usize::from(k) < value.ty().width.bytes() as usize * 8 {
+                return self.top_bit_test(value, k, cc);
+            }
+        }
+        let part = match k {
+            7 => Width::Byte,
+            15 => Width::Word,
+            _ => Width::Long,
+        };
+        if let Expr::Load { addr, ty } = x {
+            if w == part {
+                let signed = Expr::Load {
+                    addr: addr.clone(),
+                    ty: Scalar {
+                        sign: Sign::Signed,
+                        ..*ty
+                    },
+                };
+                let zero = Expr::Const {
+                    value: 0,
+                    ty: signed.ty(),
+                };
+                let op = if cc == Cond::Mi { Rel::Lt } else { Rel::Ge };
+                self.compare(op, &signed, &zero)?;
+                return Ok(());
+            }
+        }
+        let volatile = matches!(x, Expr::Load { addr, .. } if addr.unwrap_volatile().1.is_some());
+        let low = w.bytes() as i32 - part.bytes() as i32;
+        let dst = match self.eval(x)? {
+            Val::Reg(Reg::D(d)) | Val::Tmp(d) => Ea::Reg(Reg::D(d)),
+            Val::Mem(ea) => match displace(&ea, low).filter(|_| !volatile) {
+                Some(ea) => ea,
+                None => Ea::Reg(Reg::D(self.in_tmp(Val::Mem(ea), w)?)),
+            },
+            v => Ea::Reg(Reg::D(self.in_tmp(v, w)?)),
+        };
+        self.out.push(Insn::Tst {
+            size: size_of(part),
+            dst,
+        });
+        Ok(())
     }
 
     /// `(x & 2^k) <> 0` or `= 0` (the mask on either side): `btst #k` on
@@ -27558,11 +27851,7 @@ impl Selector {
     /// loaded; AREA_ 0xE07C80): each test loads again (bead
     /// domain-pascal-gwpz).
     ///
-    /// Refused: bit 7, 15 or 31 (no `btst #7`, `#15` or `#31` on any
-    /// operand among the 926 one-bit tests of compiled code; a lead for
-    /// bit 7 of a word: 0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3;
-    /// bpl`; bead domain-pascal-fhd4);
-    /// a byte variable in memory (`move.b` then `btst` at 4 sites, each
+    /// Bit 7, 15 or 31: [`Self::top_bit_test`].  Refused: a byte variable in memory (`move.b` then `btst` at 4 sites, each
     /// explained otherwise, against `btst #k` on 66 even-addressed bytes:
     /// not settled; bead domain-pascal-kqa2); a variable in memory as a
     /// boolean value (the `s<cc>` register after a whole load: the loaded
@@ -27573,13 +27862,6 @@ impl Selector {
     /// `btst`, `clr.w; move.b` only into register-held locals, 0xE0A3BC;
     /// beads domain-pascal-kqa2, domain-pascal-9js).
     fn one_bit_test(&mut self, x: &Expr, k: u8) -> Res<()> {
-        if matches!(k, 7 | 15 | 31) {
-            best_effort(
-                self.span,
-                "testing bit 7, 15 or 31 alone (no `btst #7`/`#15`/`#31` exists in compiled \
-                 code; lead: 0xE1910A `tst.b` of a loaded word; bead domain-pascal-fhd4) is",
-            )?;
-        }
         match x {
             Expr::Call { .. } => {
                 best_effort(

@@ -248,8 +248,8 @@ move.l %d3,(-4,%fp)
 move.l %d3,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-move.w %d2,%d3
-ori.w #0x42,%d3
+moveq #0x42,%d3
+or.w %d2,%d3
 move.w %d3,(-6,%fp)
 subq.l #2,%sp
 move.w %d3,-(%sp)

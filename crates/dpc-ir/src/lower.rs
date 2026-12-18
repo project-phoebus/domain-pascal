@@ -7421,6 +7421,29 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     } else {
         (l, r)
     };
+    // A word of a non-negative subrange of `integer` (below).
+    let nonneg16 = |x: &SExpr| match p.types.kind(x.ty) {
+        TypeKind::Subrange { base, lo, .. } => {
+            matches!(p.types.kind(*base), TypeKind::Integer16)
+                && *lo >= 0
+                && matches!(p.types.size(x.ty), 1 | 2)
+        }
+        _ => matches!(&x.kind, ExprKind::Builtin { builtin: Builtin::Ord, args }
+            if args.len() == 1 && matches!(p.types.kind(p.types.canon(args[0].ty)), TypeKind::Enum { .. })),
+    };
+    // Such a word against an unsigned one, `0..31` and `0..65535`: both
+    // unsigned words, no widening (Reported by ../source: /lib/gprlib
+    // gpr_circle_filled 0x53D5E `plane >= highest_plane`, `cmp.w
+    // (36,A0),D3; bcs`; gap 143, bead domain-pascal-y7dk).
+    let signed_word = |x: &Expr| x.ty() == Scalar::signed(Width::Word);
+    let unsigned_word = Scalar::integer(Width::Word, Sign::Unsigned);
+    let (l, r) = if nonneg16(lhs) && signed_word(&l) && r.ty() == unsigned_word {
+        (reinterpret(l, unsigned_word), r)
+    } else if nonneg16(rhs) && signed_word(&r) && l.ty() == unsigned_word {
+        (l, reinterpret(r, unsigned_word))
+    } else {
+        (l, r)
+    };
     let (l, r) = widen_operands(e, l, r)?;
     // A 1- or 2-byte non-negative subrange of `integer` (`0..127`,
     // `0..8191`, a byte's `0..255`) ordered against a constant in its range or another such subrange:
@@ -7443,15 +7466,6 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     // (Reported by ../source: /lib/streams sio_mgr sio_set_modem_control
     // 0x2E9BC `cmpi.w #31; bhi`, sio_set_flag row 1862; bead
     // domain-pascal-osr5).
-    let nonneg16 = |x: &SExpr| match p.types.kind(x.ty) {
-        TypeKind::Subrange { base, lo, .. } => {
-            matches!(p.types.kind(*base), TypeKind::Integer16)
-                && *lo >= 0
-                && matches!(p.types.size(x.ty), 1 | 2)
-        }
-        _ => matches!(&x.kind, ExprKind::Builtin { builtin: Builtin::Ord, args }
-            if args.len() == 1 && matches!(p.types.kind(p.types.canon(args[0].ty)), TypeKind::Enum { .. })),
-    };
     let nonneg_const = |x: &SExpr| matches!(&x.value, Some(ConstValue::Int(v)) if *v >= 0);
     let (l, r) = if !matches!(rel, Rel::Eq | Rel::Ne)
         && l.ty() == Scalar::signed(Width::Word)
@@ -11042,6 +11056,45 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
                 BinOp::Mul => SetOp::Inter,
                 _ => SetOp::Diff,
             };
+            // `[x]` of a type 16..31 values wide is a longword set
+            // whatever the set it is used with: a word set with it is
+            // widened and the operation is of longwords (Reported by
+            // ../source: /lib/gprlib gpr_dn600_line 0x5B400 `clr.l D3;
+            // andi.l #65535,D5; bset D0,D3; not.l D3; and.l D3,D5`,
+            // `planes - [plane]`, and 0x5B410 `clr.l D3; clr.l D2; move.w
+            // (-112,A6),D3; bset D0,D2; or.l D2,D3; move.w D3,(-112,A6)`,
+            // plane a 0..31 and the sets of 0..15; gap 139, bead
+            // domain-pascal-fqr7).
+            let long_member = |e: &SExpr| match &e.kind {
+                ExprKind::SetCons(items) if e.value.is_none() => match items.as_slice() {
+                    [(x, None)] => p
+                        .types
+                        .ordinal_range(x.ty)
+                        .is_some_and(|(lo, hi)| lo >= 0 && (16..32).contains(&hi)),
+                    _ => false,
+                },
+                _ => false,
+            };
+            if ty.width == Width::Word && (long_member(rhs) || long_member(lhs)) {
+                let long = Scalar::unsigned(Width::Long);
+                let side = |e: &SExpr| -> Res<Expr> {
+                    if long_member(e) {
+                        set_value(p, e, long)
+                    } else {
+                        Ok(convert(set_value(p, e, ty)?, long))
+                    }
+                };
+                return Ok(Expr::Convert {
+                    value: Box::new(Expr::SetOp {
+                        op,
+                        lhs: Box::new(side(lhs)?),
+                        rhs: Box::new(side(rhs)?),
+                        ty: long,
+                    }),
+                    ty,
+                    in_place: false,
+                });
+            }
             Ok(Expr::SetOp {
                 op,
                 lhs: Box::new(set_value(p, lhs, ty)?),
@@ -12768,6 +12821,19 @@ fn widened_8710(p: &Program, v: &Expr) -> bool {
     };
     let k = |x: &Expr| matches!(x, Expr::Const { .. });
     ty.width == Width::Long && !ty.is_signed() && ((word(lhs) && k(rhs)) || (k(lhs) && word(rhs)))
+}
+
+/// Whether `e` is read through a pointer or from an enclosing routine's
+/// frame: through an address register other than A5 and A6.
+fn loaded_through_pointer(e: &Expr) -> bool {
+    let Expr::Load { addr, .. } = e else {
+        return false;
+    };
+    let mut a = addr.unwrap_volatile().0;
+    while let Addr::Index { base, .. } = a {
+        a = base;
+    }
+    matches!(a, Addr::Indirect { .. } | Addr::Enclosing(_))
 }
 
 /// Whether `e` is an `lshft` or `rshft` of an unsigned word run-time value
@@ -14615,7 +14681,40 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                         };
                         ix = convert(ix, Scalar::integer(Width::Long, sign));
                     } else {
-                        ix = wide_index(p, index, ix, fits(p.types.ordinal_range(index.ty)))?;
+                        // An `integer` read through a pointer (or from the
+                        // enclosing frame) into an array whose offsets
+                        // fit in an unsigned word (no bound negative, the
+                        // upper one times the size at most 65535):
+                        // zero-extended.  Reported by ../source: /lib/
+                        // gprlib gpr_polyline 0xAE76 `clr.l D0; move.w
+                        // (A1),D0; add.l D0,D0; move.w (-2,A2,D0.l),D2`,
+                        // `x[npoints]` of 1..16384 words, 22 sites, next to
+                        // `ext.l` for `x[i]`, i in a register, as AREA_'s
+                        // `areas[id]` above; /lib/kslib
+                        // mbx_$chk_svr_hlpr_put_frg, 255 records of 204
+                        // bytes.  Above 65535 it is `ext.l` (/com/ld's
+                        // 32767 longwords, amap's 20000 of 46 bytes); gap
+                        // 138, bead domain-pascal-g61g.  In the kernel an
+                        // index loaded through an address register other
+                        // than A5 and A6 is zero-extended at 58 of 58
+                        // sites (0xE0160A), one of the module's own data
+                        // sign-extended at 22 of 22 (0xE09D6A `move.w
+                        // (1496,A5),D0; ext.l D0`).
+                        let unsigned_offsets = core_range.is_some_and(|(l, h)| l >= 0 && h * s <= 0xffff);
+                        if let (true, Expr::Load { addr, ty }) =
+                            (unsigned_offsets && loaded_through_pointer(&ix), &ix)
+                        {
+                            ix = Expr::Load {
+                                addr: addr.clone(),
+                                ty: Scalar {
+                                    sign: Sign::Unsigned,
+                                    ..*ty
+                                },
+                            };
+                            ix = convert(ix, Scalar::integer(Width::Long, Sign::Unsigned));
+                        } else {
+                            ix = wide_index(p, index, ix, fits(p.types.ordinal_range(index.ty)))?;
+                        }
                     }
                 }
             } else if !matches!(ix, Expr::Load { .. })

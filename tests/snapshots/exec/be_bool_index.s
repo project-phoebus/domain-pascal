@@ -20,7 +20,7 @@ move.w (0,%a5,%d0.w),-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 tst.w %d2
-smi %d0
+slt %d0
 lsr.b #7,%d0
 andi.w #0xff,%d0
 lsl.w #2,%d0

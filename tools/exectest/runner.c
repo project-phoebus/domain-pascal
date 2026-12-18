@@ -287,6 +287,7 @@ static void run_fpp(const char *entry)
     uint32_t d0 = garbage();
     int cc = 0;     /* a compare or test: the condition codes from D0 */
 #define POP() (osp += 4, rd32(osp - 4))
+#define POPW() (osp += 2, (int16_t)(rd32(osp - 2) >> 16))
 #define INL4() (pc += 4, rd32(pc - 4))
 #define INL8() (pc += 8, rd_d(pc - 8))
     /* fpp_$esla, fpp_$eslv, fpp_$eslc: sload_a, sload_v, sload_i first */
@@ -347,6 +348,10 @@ static void run_fpp(const char *entry)
         case 0x00B4: d0 = (uint32_t)sign_of(da, rd_d(POP())); cc = 1; break; /* dcmp_a */
         case 0x00B8: d0 = (uint32_t)sign_of(da, INL8()); cc = 1; break;      /* dcmp_i */
         case 0x00C4: da = (double)(int32_t)POP(); continue;        /* dflt32_v */
+        case 0x00BC: da = (double)POPW(); continue;                /* dflt16_v */
+        case 0x0054: sa = (float)POPW(); continue;                 /* sflt16_v */
+        case 0x0094: da = rd_d(POP()) - da; continue;              /* drsub_a */
+        case 0x00AC: da = rd_d(POP()) / da; continue;              /* drdiv_a */
         case 0x00D0: d0 = (uint32_t)fix32(da); break;              /* dfix32 */
         case 0x00D4: sa = (float)da; continue;                     /* dtos */
         case 0x00D8: da = (double)sa; continue;                    /* stod */

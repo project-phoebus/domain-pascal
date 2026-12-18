@@ -171,15 +171,13 @@ pea (-0x18,%fp)
 pea (-0x10,%fp)
 move.l (4,%a5),-(%sp)
 pea (-0x10,%fp)
-move.w %d6,%d0
 move.l (0x18,%a5),-(%sp)
-ext.l %d0
 move.l (%sp),-(%sp)
-move.l %d0,-(%sp)
+move.w %d6,-(%sp)
 pea (-0x18,%fp)
-move.l %d0,-(%sp)
+move.w %d6,-(%sp)
 jsr (FPP_$).l
-.short 0x005c,0xffd0,0x005c,0x0024,0x0024,0xffd0,0xff6a,0x002c,0x41f0,0x0000,0x0010,0x0034,0x00dc,0xff3e
+.short 0x0054,0xffd0,0x0054,0x0024,0x0024,0xffd0,0xff6a,0x002c,0x41f0,0x0000,0x0010,0x0034,0x00dc,0xff3e
 move.l (-0x14,%fp),(0x1c,%a5)
 move.l (0x1c,%a5),-(%sp)
 jsr (FPP_$ESLV).l
@@ -318,8 +316,8 @@ jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 18:
 move.l (4,%a5),-(%sp)
-jsr (FPP_$ESLC).l
-.short 0x4040,0x0000,0x0048
+jsr (FPP_$ESLV).l
+.short 0x0050,0x4040,0x0000
 bne.s 19f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -365,11 +363,9 @@ pea (-0x14,%fp)
 move.w %d0,%d7
 move.l (-0xc,%fp),-(%sp)
 add.w %d7,%d7
-move.w %d0,%d1
-ext.l %d1
-move.l %d1,-(%sp)
+move.w %d0,-(%sp)
 jsr (FPP_$).l
-.short 0x005c,0x0000,0xff3e
+.short 0x0054,0x0000,0xff3e
 move.l (-0x14,%fp),(-0xc,%fp)
 move.w %d7,%d0
 move.l (-0x28,%fp),%d1

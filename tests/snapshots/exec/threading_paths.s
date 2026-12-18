@@ -457,9 +457,10 @@ cmpi.w #1,(%a5)
 bne.s 1f
 cmpi.w #1,(4,%a5)
 bne.s 2f
-cmpi.w #1,(8,%a5)
+moveq #1,%d0
+cmp.w (8,%a5),%d0
 bne.s 3f
-move.w #1,(6,%a5)
+move.w %d0,(6,%a5)
 bra.s 6f
 3:
 move.w #2,(6,%a5)

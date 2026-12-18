@@ -88,6 +88,8 @@ mod op {
     pub const S_STORE_A: u16 = 0xFFD0;
     pub const S_STORE_RET: u16 = 0xFF3E;
     pub const S_TEST: u16 = 0xFF34;
+    pub const S_FLT16_V: u16 = 0x0054;
+    pub const D_FLT16_V: u16 = 0x00BC;
     pub const S_FLT32_V: u16 = 0x005C;
     pub const S_FLTU32_V: u16 = 0x01D4;
     pub const S_FIX32: u16 = 0x0068;
@@ -473,6 +475,11 @@ impl Seq {
         self.args.push(Arg::Value { value, slot: 4 });
     }
 
+    /// A word pushed for a `_v` operation word, with no pad.
+    fn word(&mut self, value: Expr) {
+        self.args.push(Arg::Value { value, slot: 2 });
+    }
+
     /// A form the images do not show: the warning given when the sequence
     /// is finished.
     fn unseen(&mut self, what: &'static str) {
@@ -633,10 +640,16 @@ fn s_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
         // (`sfltu32_v`) when it is unsigned (/com/lst 0x8944, 0x93D6;
         // /com/db 0x24512), else signed (/com/lvolfs 0x8210, /com/prf
         // 0xCAEA).
-        let unsigned = unsigned_operand(p, e);
+        // `lshft(1, n)` too (/lib/gprlib gsr_text 0x3E6B2).
+        let unsigned = unsigned_operand(p, e) || shifted_constant(e);
         let long = p.types.size(e.ty) >= 4;
+        if let Some(v) = signed_word(p, e)? {
+            s.word(v);
+            s.op(op::S_FLT16_V);
+            return Ok(());
+        }
         if !long {
-            s.unseen("a 16- or 8-bit integer converted to a real");
+            s.unseen("an unsigned or computed 16-bit integer converted to a real");
         }
         let ty = if unsigned {
             Scalar::unsigned(Width::Long)
@@ -801,6 +814,32 @@ fn s_arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr) -> Res<()>
 
 // ---- double precision ----
 
+/// The value of an integer whose type fits a signed word, as a word: pushed
+/// as 2 bytes, with no pad, for `sflt16_v` and `dflt16_v` (Reported by
+/// ../source: /lib/gprlib gsr_text 0x3F10E `pea (-36,A6); move.w
+/// (A2),-(SP)`, tri_decomp 0x70CC6 `move.w (12,A2),-(SP)`; gaps 88 and 152,
+/// beads domain-pascal-77nh and domain-pascal-untr; FORTRAN's /com/fserr
+/// 0x8628).  A `0..65535` is not one, nor a computed value: it is formed
+/// in longwords (ref 4.3.1, p. 4-5) and converted as one, `dflt32_v`
+/// (tri_decomp 0x70C6A `sub.l (-60,A6),D0; pea (-68,A6); move.l
+/// D0,-(SP)`).
+fn signed_word(p: &Program, e: &SExpr) -> Res<Option<Expr>> {
+    let size = p.types.size(e.ty);
+    if !(e.is_designator() || matches!(e.kind, ExprKind::Call(_))) {
+        return Ok(None);
+    }
+    if size >= 4 || (size == 2 && sign_of(&p.types, e.ty) == Sign::Unsigned) {
+        return Ok(None);
+    }
+    Ok(Some(convert(value_of(p, e)?, Scalar::signed(Width::Word))))
+}
+
+/// Whether `e` is an `lshft` of a constant that is not negative.
+fn shifted_constant(e: &SExpr) -> bool {
+    matches!(&e.kind, ExprKind::Builtin { builtin: Builtin::Lshft, args }
+        if args[0].value.as_ref().and_then(|v| v.ordinal()).is_some_and(|n| n >= 0))
+}
+
 /// Load `e` into DA (best effort but for a double variable or a single:
 /// the DOMAIN C compiler's forms).
 fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
@@ -815,6 +854,11 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
             return Err(unsupported(e.span, "this operand of real arithmetic is"));
         }
         s.unseen("an integer converted to a double");
+        if let Some(v) = signed_word(p, e)? {
+            s.word(v);
+            s.op(op::D_FLT16_V);
+            return Ok(());
+        }
         s.value(convert(value_of(p, e)?, Scalar::signed(Width::Long)));
         s.op(op::D_FLT32_V);
         return Ok(());
@@ -944,14 +988,32 @@ fn d_arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr) -> Res<()>
     let Some((w_a, w_i)) = d_words(op) else {
         return Err(unsupported(l.span, "this real operator is"));
     };
+    // `x - c` adds the negated constant, and a double variable on the left
+    // of a computed operand is the reversed operation's, as a single's
+    // (Reported by ../source: /lib/gprlib tri_decomp rows 1212 and 1202,
+    // `dadd_i -100000.0`, `drdiv_a num`; gap 88, bead domain-pascal-77nh).
+    let reversed = match op {
+        BinOp::Add | BinOp::Mul => Some(w_a),
+        BinOp::Sub => Some(0x0094),
+        BinOp::RealDiv => Some(0x00AC),
+        _ => None,
+    };
     if let Some(v) = number(r) {
         d_load(p, s, l)?;
-        s.op(w_i);
+        let (w, v) = match (op, d_words(BinOp::Add)) {
+            (BinOp::Sub, Some((_, add))) if v != 0.0 => (add, -v),
+            _ => (w_i, v),
+        };
+        s.op(w);
         s.imm(Prec::D, v);
     } else if real_var(p, r, Prec::D) {
         d_load(p, s, l)?;
         s.addr(addr_of(p, r)?, false);
         s.op(w_a);
+    } else if let Some(w) = reversed.filter(|_| real_var(p, l, Prec::D)) {
+        d_load(p, s, r)?;
+        s.addr(addr_of(p, l)?, false);
+        s.op(w);
     } else {
         let t = d_temp(p, s, r)?;
         d_load(p, s, l)?;
@@ -1133,14 +1195,19 @@ pub(super) fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr
         }
         Prec::S => {
             s.unseen("a compare of a single with anything but 0.0 (`scmp`)");
-            if prec_of(p, rhs.ty) != Some(Prec::D) {
+            // A real constant is typed a double but takes the single's
+            // precision ([`common`]): the variable loaded, `scmp_i`
+            // (/lib/gprlib gsr_text 0x3E4CA `m[1] > 32767.0`; gap 153,
+            // bead domain-pascal-dbg3).
+            let single = |e: &SExpr| number(e).is_some() || prec_of(p, e.ty) != Some(Prec::D);
+            if single(rhs) {
                 if let Some(f) = s_simple(p, rhs)? {
                     load(p, &mut s, lhs, Prec::S)?;
                     s_operand(&mut s, f, S_CMP);
                     return Ok(compared(s, rel)?);
                 }
             }
-            if prec_of(p, lhs.ty) != Some(Prec::D) {
+            if single(lhs) {
                 if let Some(f) = s_simple(p, lhs)? {
                     load(p, &mut s, rhs, Prec::S)?;
                     s_operand(&mut s, f, S_CMP);

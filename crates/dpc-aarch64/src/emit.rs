@@ -2573,6 +2573,11 @@ impl<'a> FnGen<'a> {
                     d_inl!();
                     self.e("fsub\td17, d18, d17");
                 }
+                // drsub_a, drdiv_a.
+                0x0094 | 0x00AC => {
+                    d_mem!();
+                    self.e(if w == 0x0094 { "fsub\td17, d18, d17" } else { "fdiv\td17, d18, d17" });
+                }
                 0x00B4 | 0x00B8 => {
                     if w == 0x00B4 {
                         d_mem!();
@@ -2586,6 +2591,12 @@ impl<'a> FnGen<'a> {
                 0x00C4 => {
                     let r = operand(self)?;
                     self.e(format!("scvtf\td17, {}", r.w()));
+                }
+                // sflt16_v, dflt16_v: a signed word.
+                0x0054 | 0x00BC => {
+                    let r = operand(self)?;
+                    self.e(format!("sxth\tw9, {}", r.w()));
+                    self.e(if w == 0x0054 { "scvtf\ts16, w9" } else { "scvtf\td17, w9" });
                 }
                 0x00D0 => {
                     self.e("fcvtzs\tw0, d17");

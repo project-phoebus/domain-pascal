@@ -30,9 +30,9 @@ lsl.l #2,%d1
 add.l %d1,%d0
 lea (0,%a0,%d0.l),%a0
 move.b #0x7a,(0x400f,%a0)
-move.w (%a2),%d0
+clr.l %d0
 movea.l #.Ldata+120036,%a0
-ext.l %d0
+move.w (%a2),%d0
 lsl.l #8,%d0
 lsl.l #1,%d0
 lea (0,%a0,%d0.l),%a1
@@ -48,9 +48,9 @@ pea (0x7350,%a1)
 bsr.w PUT
 addq.w #8,%sp
 move.l #0x11d7,(.Ldata+0x4030).l
-move.w (%a2),%d0
+clr.l %d0
 movea.l #.Ldata+120036,%a0
-ext.l %d0
+move.w (%a2),%d0
 lsl.l #8,%d0
 lsl.l #1,%d0
 lea (0,%a0,%d0.l),%a1

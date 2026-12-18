@@ -1,0 +1,1 @@
+tests/exec/const_compared_stored.pas -I tests/exec

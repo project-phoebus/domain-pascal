@@ -47,7 +47,7 @@ clr.w (2,%a5)
 move.b (%a5),%d0
 not.b %d0
 tst.w (6,%a5)
-smi %d1
+slt %d1
 or.b %d1,%d0
 bpl.s 2f
 clr.w (6,%a5)

@@ -4,7 +4,6 @@
   code), a function's result (`btst' on D0 after the call), a byte
   widened for the `&', a word variable in memory as a boolean value.
 
-  warns: best effort (not byte-identical): testing bit 7, 15 or 31 alone
   warns: best effort (not byte-identical): testing one bit of a function's result
   warns: best effort (not byte-identical): testing one bit of a byte widened
   warns: best effort (not byte-identical): one bit of a variable in memory as a boolean value

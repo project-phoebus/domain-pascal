@@ -66,9 +66,9 @@ move.w #1,(4,%a1)
 moveq #2,%d1
 move.l %d1,(%a1)
 clr.l (%a0)
-cmpi.l #1,(%a1)
-bne.s 2f
 moveq #1,%d1
+cmp.l (%a1),%d1
+bne.s 2f
 move.l %d1,(%a0)
 bra.s 3f
 2:

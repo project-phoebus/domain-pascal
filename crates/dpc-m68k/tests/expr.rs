@@ -167,8 +167,8 @@ fn unsupported_expressions() {
         // Two elements of other units' arrays in one statement
         // (FIM_$ACKNOWLEDGE 0xE0A994: not modelled).
         ("t := xs[w] + xs[w];", "two elements of other units' arrays"),
-        // `!' of a variable and a constant: both orders in the image.
-        ("t := w ! 4;", "`!`/`xor` of a variable and a constant"),
+        // `xor' of a variable and a constant: not seen on a word.
+        ("t := xor(w, 4);", "`!`/`xor` of a variable and a constant"),
     ];
     for (stmt, want) in cases {
         let e = error(&format!(
