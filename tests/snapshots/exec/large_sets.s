@@ -844,19 +844,16 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 lea (0x2a,%a5),%a0
 moveq #3,%d0
+.balignw 4,0x2048
+2:
 tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
+dbne %d0,2b
 bne.s 1f
 st (0x7d2,%a5)
-bra.s 2f
+bra.s 3f
 1:
 clr.b (0x7d2,%a5)
-2:
+3:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -888,21 +885,21 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 move.l (0x3a,%a5),%d0
 cmp.l (0x2a,%a5),%d0
-bne.s 3f
+bne.s 4f
 move.l (0x3e,%a5),%d0
 cmp.l (0x2e,%a5),%d0
-bne.s 3f
+bne.s 4f
 move.l (0x42,%a5),%d0
 cmp.l (0x32,%a5),%d0
-bne.s 3f
+bne.s 4f
 move.l (0x46,%a5),%d0
 cmp.l (0x36,%a5),%d0
-bne.s 3f
+bne.s 4f
 st (0x7d2,%a5)
-bra.s 4f
-3:
-clr.b (0x7d2,%a5)
+bra.s 5f
 4:
+clr.b (0x7d2,%a5)
+5:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -917,21 +914,21 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 move.l (0x3a,%a5),%d0
 cmp.l (0x2a,%a5),%d0
-bne.s 5f
+bne.s 6f
 move.l (0x3e,%a5),%d0
 cmp.l (0x2e,%a5),%d0
-bne.s 5f
+bne.s 6f
 move.l (0x42,%a5),%d0
 cmp.l (0x32,%a5),%d0
-bne.s 5f
+bne.s 6f
 move.l (0x46,%a5),%d0
 cmp.l (0x36,%a5),%d0
-bne.s 5f
+bne.s 6f
 st (0x7d2,%a5)
-bra.s 6f
-5:
-clr.b (0x7d2,%a5)
+bra.s 7f
 6:
+clr.b (0x7d2,%a5)
+7:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -946,32 +943,25 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 lea (0x2a,%a5),%a0
 moveq #3,%d0
+.balignw 4,0x2048
+9:
 tst.l (%a0)+
-bne.s 7f
-tst.l (%a0)+
-bne.s 7f
-tst.l (%a0)+
-bne.s 7f
-tst.l (%a0)+
-bne.s 7f
+dbne %d0,9b
+bne.s 8f
 st (0x7d2,%a5)
-bra.s 8f
-7:
-clr.b (0x7d2,%a5)
+bra.s 10f
 8:
+clr.b (0x7d2,%a5)
+10:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 lea (0x2a,%a5),%a0
 moveq #3,%d0
+.balignw 4,0x2048
+12:
 tst.l (%a0)+
-bne.s 9f
-tst.l (%a0)+
-bne.s 9f
-tst.l (%a0)+
-bne.s 9f
-tst.l (%a0)+
-9:
+dbne %d0,12b
 sne %d0
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
@@ -979,20 +969,16 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 lea (0x3a,%a5),%a0
 moveq #3,%d0
+.balignw 4,0x2048
+15:
 tst.l (%a0)+
-bne.s 11f
-tst.l (%a0)+
-bne.s 11f
-tst.l (%a0)+
-bne.s 11f
-tst.l (%a0)+
-beq.s 10f
-11:
+dbne %d0,15b
+beq.s 13f
 st (0x7d2,%a5)
-bra.s 12f
-10:
+bra.s 16f
+13:
 clr.b (0x7d2,%a5)
-12:
+16:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -1137,68 +1123,18 @@ addq.w #8,%sp
 move.l (0x2a,%a5),%d0
 not.l %d0
 and.l (0x3a,%a5),%d0
-bne.s 13f
+bne.s 17f
 move.l (0x2e,%a5),%d0
 not.l %d0
 and.l (0x3e,%a5),%d0
-bne.s 13f
+bne.s 17f
 move.l (0x32,%a5),%d0
 not.l %d0
 and.l (0x42,%a5),%d0
-bne.s 13f
+bne.s 17f
 move.l (0x36,%a5),%d0
 not.l %d0
 and.l (0x46,%a5),%d0
-bne.s 13f
-st %d0
-bra.s 14f
-13:
-clr.b %d0
-14:
-move.b %d0,(0x7d2,%a5)
-pea (0x7d2,%a5)
-jsr (EXEC_$LOG_BOOL).l
-addq.w #4,%sp
-move.l (0x2a,%a5),%d0
-not.l %d0
-and.l (0x3a,%a5),%d0
-bne.s 15f
-move.l (0x2e,%a5),%d0
-not.l %d0
-and.l (0x3e,%a5),%d0
-bne.s 15f
-move.l (0x32,%a5),%d0
-not.l %d0
-and.l (0x42,%a5),%d0
-bne.s 15f
-move.l (0x36,%a5),%d0
-not.l %d0
-and.l (0x46,%a5),%d0
-bne.s 15f
-st %d0
-bra.s 16f
-15:
-clr.b %d0
-16:
-move.b %d0,(0x7d2,%a5)
-pea (0x7d2,%a5)
-jsr (EXEC_$LOG_BOOL).l
-addq.w #4,%sp
-move.l (0x2a,%a5),%d0
-not.l %d0
-and.l (0x4a,%a5),%d0
-bne.s 17f
-move.l (0x2e,%a5),%d0
-not.l %d0
-and.l (0x4e,%a5),%d0
-bne.s 17f
-move.l (0x32,%a5),%d0
-not.l %d0
-and.l (0x52,%a5),%d0
-bne.s 17f
-move.l (0x36,%a5),%d0
-not.l %d0
-and.l (0x56,%a5),%d0
 bne.s 17f
 st %d0
 bra.s 18f
@@ -1211,25 +1147,75 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.l (0x2a,%a5),%d0
 not.l %d0
-andi.l #-0x80000000,%d0
+and.l (0x3a,%a5),%d0
 bne.s 19f
 move.l (0x2e,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x3e,%a5),%d0
 bne.s 19f
 move.l (0x32,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x42,%a5),%d0
 bne.s 19f
 move.l (0x36,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x46,%a5),%d0
 bne.s 19f
 st %d0
 bra.s 20f
 19:
 clr.b %d0
 20:
+move.b %d0,(0x7d2,%a5)
+pea (0x7d2,%a5)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+move.l (0x2a,%a5),%d0
+not.l %d0
+and.l (0x4a,%a5),%d0
+bne.s 21f
+move.l (0x2e,%a5),%d0
+not.l %d0
+and.l (0x4e,%a5),%d0
+bne.s 21f
+move.l (0x32,%a5),%d0
+not.l %d0
+and.l (0x52,%a5),%d0
+bne.s 21f
+move.l (0x36,%a5),%d0
+not.l %d0
+and.l (0x56,%a5),%d0
+bne.s 21f
+st %d0
+bra.s 22f
+21:
+clr.b %d0
+22:
+move.b %d0,(0x7d2,%a5)
+pea (0x7d2,%a5)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+move.l (0x2a,%a5),%d0
+not.l %d0
+andi.l #-0x80000000,%d0
+bne.s 23f
+move.l (0x2e,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 23f
+move.l (0x32,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 23f
+move.l (0x36,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 23f
+st %d0
+bra.s 24f
+23:
+clr.b %d0
+24:
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -1251,35 +1237,35 @@ pea (0x2a,%a5)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 cmpi.l #-0x80000000,(0x2a,%a5)
-bne.s 21f
+bne.s 25f
 tst.l (0x2e,%a5)
-bne.s 21f
+bne.s 25f
 tst.l (0x32,%a5)
-bne.s 21f
+bne.s 25f
 cmpi.l #1,(0x36,%a5)
-bne.s 21f
+bne.s 25f
 st %d0
-bra.s 22f
-21:
+bra.s 26f
+25:
 clr.b %d0
-22:
+26:
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 cmpi.l #-0x80000000,(0x2a,%a5)
-bne.s 23f
+bne.s 27f
 tst.l (0x2e,%a5)
-bne.s 23f
+bne.s 27f
 tst.l (0x32,%a5)
-bne.s 23f
+bne.s 27f
 tst.l (0x36,%a5)
-bne.s 23f
+bne.s 27f
 st %d0
-bra.s 24f
-23:
+bra.s 28f
+27:
 clr.b %d0
-24:
+28:
 not.b %d0
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
@@ -1296,21 +1282,21 @@ lsr.w #3,%d0
 bset %d3,(0,%a0,%d0.w)
 move.l (0x2a,%a5),%d0
 cmp.l (0x4a,%a5),%d0
-bne.s 25f
+bne.s 29f
 move.l (0x2e,%a5),%d0
 cmp.l (0x4e,%a5),%d0
-bne.s 25f
+bne.s 29f
 move.l (0x32,%a5),%d0
 cmp.l (0x52,%a5),%d0
-bne.s 25f
+bne.s 29f
 move.l (0x36,%a5),%d0
 cmp.l (0x56,%a5),%d0
-bne.s 25f
+bne.s 29f
 st %d0
-bra.s 26f
-25:
+bra.s 30f
+29:
 clr.b %d0
-26:
+30:
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -1379,27 +1365,16 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 lea (0x5a,%a5),%a0
 moveq #7,%d0
+.balignw 4,0x2048
+2:
 tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
+dbne %d0,2b
 bne.s 1f
 st (0x7d2,%a5)
-bra.s 2f
+bra.s 3f
 1:
 clr.b (0x7d2,%a5)
-2:
+3:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -1423,9 +1398,9 @@ lea (0x5a,%a5),%a0
 lea (0x7a,%a5),%a1
 moveq #7,%d0
 .balignw 4,0x2048
-3:
+4:
 move.l (%a0)+,(%a1)+
-dbf %d0,3b
+dbf %d0,4b
 pea (.Lc3,%pc)
 pea (0x7a,%a5)
 jsr (EXEC_$LOG_MEM).l
@@ -1434,15 +1409,15 @@ lea (0x7a,%a5),%a0
 lea (0x5a,%a5),%a1
 moveq #7,%d0
 .balignw 4,0x2048
-6:
-cmpm.l (%a1)+,(%a0)+
-dbne %d0,6b
-bne.s 4f
-st (0x7d2,%a5)
-bra.s 7f
-4:
-clr.b (0x7d2,%a5)
 7:
+cmpm.l (%a1)+,(%a0)+
+dbne %d0,7b
+bne.s 5f
+st (0x7d2,%a5)
+bra.s 8f
+5:
+clr.b (0x7d2,%a5)
+8:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -1459,15 +1434,15 @@ lea (0x7a,%a5),%a0
 lea (0x5a,%a5),%a1
 moveq #7,%d0
 .balignw 4,0x2048
-10:
-cmpm.l (%a1)+,(%a0)+
-dbne %d0,10b
-bne.s 8f
-st (0x7d2,%a5)
-bra.s 11f
-8:
-clr.b (0x7d2,%a5)
 11:
+cmpm.l (%a1)+,(%a0)+
+dbne %d0,11b
+bne.s 9f
+st (0x7d2,%a5)
+bra.s 12f
+9:
+clr.b (0x7d2,%a5)
+12:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -1482,48 +1457,25 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 lea (0x5a,%a5),%a0
 moveq #7,%d0
+.balignw 4,0x2048
+14:
 tst.l (%a0)+
-bne.s 12f
-tst.l (%a0)+
-bne.s 12f
-tst.l (%a0)+
-bne.s 12f
-tst.l (%a0)+
-bne.s 12f
-tst.l (%a0)+
-bne.s 12f
-tst.l (%a0)+
-bne.s 12f
-tst.l (%a0)+
-bne.s 12f
-tst.l (%a0)+
-bne.s 12f
+dbne %d0,14b
+bne.s 13f
 st (0x7d2,%a5)
-bra.s 13f
-12:
-clr.b (0x7d2,%a5)
+bra.s 15f
 13:
+clr.b (0x7d2,%a5)
+15:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 lea (0x5a,%a5),%a0
 moveq #7,%d0
+.balignw 4,0x2048
+17:
 tst.l (%a0)+
-bne.s 14f
-tst.l (%a0)+
-bne.s 14f
-tst.l (%a0)+
-bne.s 14f
-tst.l (%a0)+
-bne.s 14f
-tst.l (%a0)+
-bne.s 14f
-tst.l (%a0)+
-bne.s 14f
-tst.l (%a0)+
-bne.s 14f
-tst.l (%a0)+
-14:
+dbne %d0,17b
 sne %d0
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
@@ -1531,28 +1483,16 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 lea (0x7a,%a5),%a0
 moveq #7,%d0
+.balignw 4,0x2048
+20:
 tst.l (%a0)+
-bne.s 16f
-tst.l (%a0)+
-bne.s 16f
-tst.l (%a0)+
-bne.s 16f
-tst.l (%a0)+
-bne.s 16f
-tst.l (%a0)+
-bne.s 16f
-tst.l (%a0)+
-bne.s 16f
-tst.l (%a0)+
-bne.s 16f
-tst.l (%a0)+
-beq.s 15f
-16:
+dbne %d0,20b
+beq.s 18f
 st (0x7d2,%a5)
-bra.s 17f
-15:
+bra.s 21f
+18:
 clr.b (0x7d2,%a5)
-17:
+21:
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -1560,9 +1500,9 @@ lea (0x7a,%a5),%a0
 lea (0x5a,%a5),%a1
 moveq #7,%d0
 .balignw 4,0x2048
-18:
+22:
 move.l (%a0)+,(%a1)+
-dbf %d0,18b
+dbf %d0,22b
 move.w #0xff,%d0
 lea (0x5a,%a5),%a0
 sub.w %d3,%d0
@@ -1576,9 +1516,9 @@ lea (0x7a,%a5),%a0
 lea (0x5a,%a5),%a1
 moveq #7,%d0
 .balignw 4,0x2048
-19:
+23:
 move.l (%a0)+,(%a1)+
-dbf %d0,19b
+dbf %d0,23b
 move.w #0xff,%d0
 lea (0x5a,%a5),%a0
 sub.w %d2,%d0
@@ -1751,116 +1691,34 @@ addq.w #8,%sp
 move.l (0x5a,%a5),%d0
 not.l %d0
 and.l (0x7a,%a5),%d0
-bne.s 20f
+bne.s 24f
 move.l (0x5e,%a5),%d0
 not.l %d0
 and.l (0x7e,%a5),%d0
-bne.s 20f
+bne.s 24f
 move.l (0x62,%a5),%d0
 not.l %d0
 and.l (0x82,%a5),%d0
-bne.s 20f
+bne.s 24f
 move.l (0x66,%a5),%d0
 not.l %d0
 and.l (0x86,%a5),%d0
-bne.s 20f
+bne.s 24f
 move.l (0x6a,%a5),%d0
 not.l %d0
 and.l (0x8a,%a5),%d0
-bne.s 20f
+bne.s 24f
 move.l (0x6e,%a5),%d0
 not.l %d0
 and.l (0x8e,%a5),%d0
-bne.s 20f
+bne.s 24f
 move.l (0x72,%a5),%d0
 not.l %d0
 and.l (0x92,%a5),%d0
-bne.s 20f
+bne.s 24f
 move.l (0x76,%a5),%d0
 not.l %d0
 and.l (0x96,%a5),%d0
-bne.s 20f
-st %d0
-bra.s 21f
-20:
-clr.b %d0
-21:
-move.b %d0,(0x7d2,%a5)
-pea (0x7d2,%a5)
-jsr (EXEC_$LOG_BOOL).l
-addq.w #4,%sp
-move.l (0x5a,%a5),%d0
-not.l %d0
-and.l (0x7a,%a5),%d0
-bne.s 22f
-move.l (0x5e,%a5),%d0
-not.l %d0
-and.l (0x7e,%a5),%d0
-bne.s 22f
-move.l (0x62,%a5),%d0
-not.l %d0
-and.l (0x82,%a5),%d0
-bne.s 22f
-move.l (0x66,%a5),%d0
-not.l %d0
-and.l (0x86,%a5),%d0
-bne.s 22f
-move.l (0x6a,%a5),%d0
-not.l %d0
-and.l (0x8a,%a5),%d0
-bne.s 22f
-move.l (0x6e,%a5),%d0
-not.l %d0
-and.l (0x8e,%a5),%d0
-bne.s 22f
-move.l (0x72,%a5),%d0
-not.l %d0
-and.l (0x92,%a5),%d0
-bne.s 22f
-move.l (0x76,%a5),%d0
-not.l %d0
-and.l (0x96,%a5),%d0
-bne.s 22f
-st %d0
-bra.s 23f
-22:
-clr.b %d0
-23:
-move.b %d0,(0x7d2,%a5)
-pea (0x7d2,%a5)
-jsr (EXEC_$LOG_BOOL).l
-addq.w #4,%sp
-move.l (0x5a,%a5),%d0
-not.l %d0
-and.l (0x9a,%a5),%d0
-bne.s 24f
-move.l (0x5e,%a5),%d0
-not.l %d0
-and.l (0x9e,%a5),%d0
-bne.s 24f
-move.l (0x62,%a5),%d0
-not.l %d0
-and.l (0xa2,%a5),%d0
-bne.s 24f
-move.l (0x66,%a5),%d0
-not.l %d0
-and.l (0xa6,%a5),%d0
-bne.s 24f
-move.l (0x6a,%a5),%d0
-not.l %d0
-and.l (0xaa,%a5),%d0
-bne.s 24f
-move.l (0x6e,%a5),%d0
-not.l %d0
-and.l (0xae,%a5),%d0
-bne.s 24f
-move.l (0x72,%a5),%d0
-not.l %d0
-and.l (0xb2,%a5),%d0
-bne.s 24f
-move.l (0x76,%a5),%d0
-not.l %d0
-and.l (0xb6,%a5),%d0
 bne.s 24f
 st %d0
 bra.s 25f
@@ -1873,41 +1731,123 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.l (0x5a,%a5),%d0
 not.l %d0
-andi.l #-0x80000000,%d0
+and.l (0x7a,%a5),%d0
 bne.s 26f
 move.l (0x5e,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x7e,%a5),%d0
 bne.s 26f
 move.l (0x62,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x82,%a5),%d0
 bne.s 26f
 move.l (0x66,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x86,%a5),%d0
 bne.s 26f
 move.l (0x6a,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x8a,%a5),%d0
 bne.s 26f
 move.l (0x6e,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x8e,%a5),%d0
 bne.s 26f
 move.l (0x72,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x92,%a5),%d0
 bne.s 26f
 move.l (0x76,%a5),%d0
 not.l %d0
-andi.l #0,%d0
+and.l (0x96,%a5),%d0
 bne.s 26f
 st %d0
 bra.s 27f
 26:
 clr.b %d0
 27:
+move.b %d0,(0x7d2,%a5)
+pea (0x7d2,%a5)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+move.l (0x5a,%a5),%d0
+not.l %d0
+and.l (0x9a,%a5),%d0
+bne.s 28f
+move.l (0x5e,%a5),%d0
+not.l %d0
+and.l (0x9e,%a5),%d0
+bne.s 28f
+move.l (0x62,%a5),%d0
+not.l %d0
+and.l (0xa2,%a5),%d0
+bne.s 28f
+move.l (0x66,%a5),%d0
+not.l %d0
+and.l (0xa6,%a5),%d0
+bne.s 28f
+move.l (0x6a,%a5),%d0
+not.l %d0
+and.l (0xaa,%a5),%d0
+bne.s 28f
+move.l (0x6e,%a5),%d0
+not.l %d0
+and.l (0xae,%a5),%d0
+bne.s 28f
+move.l (0x72,%a5),%d0
+not.l %d0
+and.l (0xb2,%a5),%d0
+bne.s 28f
+move.l (0x76,%a5),%d0
+not.l %d0
+and.l (0xb6,%a5),%d0
+bne.s 28f
+st %d0
+bra.s 29f
+28:
+clr.b %d0
+29:
+move.b %d0,(0x7d2,%a5)
+pea (0x7d2,%a5)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+move.l (0x5a,%a5),%d0
+not.l %d0
+andi.l #-0x80000000,%d0
+bne.s 30f
+move.l (0x5e,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 30f
+move.l (0x62,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 30f
+move.l (0x66,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 30f
+move.l (0x6a,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 30f
+move.l (0x6e,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 30f
+move.l (0x72,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 30f
+move.l (0x76,%a5),%d0
+not.l %d0
+andi.l #0,%d0
+bne.s 30f
+st %d0
+bra.s 31f
+30:
+clr.b %d0
+31:
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -1941,51 +1881,51 @@ pea (0x5a,%a5)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 cmpi.l #-0x80000000,(0x5a,%a5)
-bne.s 28f
+bne.s 32f
 tst.l (0x5e,%a5)
-bne.s 28f
+bne.s 32f
 tst.l (0x62,%a5)
-bne.s 28f
+bne.s 32f
 tst.l (0x66,%a5)
-bne.s 28f
+bne.s 32f
 tst.l (0x6a,%a5)
-bne.s 28f
+bne.s 32f
 tst.l (0x6e,%a5)
-bne.s 28f
+bne.s 32f
 tst.l (0x72,%a5)
-bne.s 28f
+bne.s 32f
 cmpi.l #1,(0x76,%a5)
-bne.s 28f
+bne.s 32f
 st %d0
-bra.s 29f
-28:
+bra.s 33f
+32:
 clr.b %d0
-29:
+33:
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 cmpi.l #-0x80000000,(0x5a,%a5)
-bne.s 30f
+bne.s 34f
 tst.l (0x5e,%a5)
-bne.s 30f
+bne.s 34f
 tst.l (0x62,%a5)
-bne.s 30f
+bne.s 34f
 tst.l (0x66,%a5)
-bne.s 30f
+bne.s 34f
 tst.l (0x6a,%a5)
-bne.s 30f
+bne.s 34f
 tst.l (0x6e,%a5)
-bne.s 30f
+bne.s 34f
 tst.l (0x72,%a5)
-bne.s 30f
+bne.s 34f
 tst.l (0x76,%a5)
-bne.s 30f
+bne.s 34f
 st %d0
-bra.s 31f
-30:
+bra.s 35f
+34:
 clr.b %d0
-31:
+35:
 not.b %d0
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
@@ -2008,9 +1948,9 @@ lea (0x5a,%a5),%a0
 lea (0x9a,%a5),%a1
 moveq #7,%d0
 .balignw 4,0x2048
-33:
+37:
 cmpm.l (%a1)+,(%a0)+
-dbne %d0,33b
+dbne %d0,37b
 seq %d0
 move.b %d0,(0x7d2,%a5)
 pea (0x7d2,%a5)
@@ -2221,14 +2161,10 @@ pea (-0x10,%fp)
 jsr (EXEC_$LOG_MEM).l
 lea (%a2),%a0
 moveq #3,%d0
+.balignw 4,0x2048
+2:
 tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-bne.s 1f
-tst.l (%a0)+
-1:
+dbne %d0,2b
 seq %d0
 move.b %d0,(0x7d2,%a5)
 movem.l (-0x28,%fp),%d2-%d3/%a2/%a5

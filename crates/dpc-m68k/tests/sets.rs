@@ -1520,11 +1520,6 @@ fn constant_set_refusals() {
         "procedure t(e: n16); options(val_param); begin if e in [f01, f08] then gw := 1 end;",
         "`moveq` cannot load",
     );
-    // A subrange element with a constant `moveq` loads (no site).
-    refused(
-        "function t(k: vol_t): boolean; options(val_param); begin t := k in [1..3] end;",
-        "`moveq` loads with a `0..65535` element",
-    );
     // A `0..65535` element on a declared one-word set type's constant.
     refused(
         "type w16c = set of 0..15;

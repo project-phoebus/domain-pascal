@@ -4814,7 +4814,9 @@ model run against the bit model of Figure 3-6).
     0xFF, which `btst` takes as bit 31).
   - the element (since bead domain-pascal-h7ex dpc takes the ten
     zero-extended ones to be of an unsigned subrange within the set,
-    `0..10`, not `0..65535`, which is checked): as it is, ×41 (`move.w` ×38, held, computed: MAC_$OPEN
+    `0..10`, not `0..65535`, which is checked; only with a constant that
+    `moveq` does not load, since MAC_$OPEN's port state, read as `0..5`, is
+    not extended for its `moveq #3`): as it is, ×41 (`move.w` ×38, held, computed: MAC_$OPEN
     0xE0B8FE `move.w (0x2c,A3,D1.w),D2` for `route_$port[port].active
     in [0, 1]`, an `integer` in ../source's reading), or zero-extended to
     a longword, `clr.l Dk` first and the word moved in after the
@@ -4840,8 +4842,8 @@ model run against the bit model of Figure 3-6).
     (0x2c,A3,D1.w),D2`; ROUTE_$INCOMING 0xE878F8, ROUTE_$OUTGOING
     0xE87A9C, XNS' module-local 0xE17C2E, after the scaling of an array
     index; RIP_$FIND_NEXTHOP 0xE156E2, ROUTE_$SERVICE 0xE6A0BC, after
-    the base's load).  `dpc`'s scheduler (12.4 R11) does not produce this
-    order from the element-first one, and ROUTE_$SERVICE 0xE6A1F4..
+    the base's load).  `dpc` has this order for an array element (the
+    registers best effort), not for a base's; ROUTE_$SERVICE 0xE6A1F4..
     0xE6A1FC `movea.l (12,A6),A0; move.w (4,A0),D1; moveq #62,D3` keeps
     the element first after a base's load: not settled.
   - the flags: a branch ×50, `seq` ×1 (0xE6C25E).

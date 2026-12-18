@@ -11096,7 +11096,10 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
     // and not guarded ([`leaves_set`]): the DISK_ sites, if the volume
     // index is a `0..10`, where `[1..10]` has no guard and /com/db's
     // 0x233DC, /lib/swtlib's 0x292F8 have one (`moveq #31; cmp.l; bcs`).
+    // Not for a constant `moveq` loads (MAC_$OPEN 0xE0B8FC `moveq #3,D3;
+    // move.w (44,A3,D1.w),D2; btst D2,D3`, a port's state).
     let subrange = runtime
+        && !(-128..128).contains(&i64::from(value as i32))
         && matches!(elem, Expr::Load { .. })
         && unsigned_subrange(&p.types, lhs.ty);
     if subrange {

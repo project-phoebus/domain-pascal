@@ -18,6 +18,7 @@
     10000
     00111
     2 3 1 10 2 2 1
+    4 2 4
 }
 module set_member_range;
 
@@ -128,6 +129,27 @@ begin
   writeln(' ', n1:1, ' ', n2:1);
 end;
 
+{ Array elements of a subrange within a constant set: the constant loaded
+  before the element (MAC_$OPEN 0xE0B8FC). }
+procedure elements;
+type
+  vol_t = 0..10;
+var
+  v: array[0..5] of vol_t;
+  i, n1, n2, n3: integer;
+  b: boolean;
+begin
+  v[0] := 0; v[1] := 1; v[2] := 10; v[3] := 7; v[4] := 0; v[5] := 3;
+  n1 := 0; n2 := 0; n3 := 0;
+  for i := 0 to 5 do begin
+    if v[i] in [1..10] then n1 := n1 + 1;
+    if not (v[i] in [1, 3, 7, 0]) then n2 := n2 + 1;
+    b := v[i] in [1..10];
+    if b then n3 := n3 + 1;
+  end;
+  writeln(n1:1, ' ', (n2 + 1):1, ' ', n3:1);
+end;
+
 procedure set_member_range_$run;
 begin
   l := [0, 5];
@@ -135,4 +157,5 @@ begin
   variables(l, l, w);
   others;
   bytes;
+  elements;
 end;

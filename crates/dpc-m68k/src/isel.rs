@@ -245,11 +245,14 @@ fn and_of_simple(c: &IrCond) -> bool {
 /// A comparison, or a set membership test `x in s` (Reported by
 /// ../source: SR10.2 /com/wbak, option-flag tests `flag in opts and ...`
 /// as jumping code, as comparisons are), with no call: an operand of a
-/// program's jumping code for a plain `and`/`or` ([`relations_only`]).
+/// program's jumping code for a plain `and`/`or` ([`relations_only`]).  A
+/// set of more than a longword too (/lib/gprlib process_event 0x1B23A,
+/// gpr_$light_pfk_buttons 0x1BDB2, gprlib gap 132, bead
+/// domain-pascal-lw3w; the source could have `and then` there).
 fn simple_relation(c: &IrCond) -> bool {
     match c {
         IrCond::Compare { .. } => !cond_has_call(c),
-        IrCond::Test(Expr::SetMember { .. }) => !cond_has_call(c),
+        IrCond::Test(Expr::SetMember { .. } | Expr::SetMemberAt { .. }) => !cond_has_call(c),
         _ => boolean_leaf(c),
     }
 }
@@ -370,7 +373,8 @@ fn has_comparison(c: &IrCond) -> bool {
             has_comparison(a) || has_comparison(b)
         }
         IrCond::Not(x) => has_comparison(x),
-        IrCond::Compare { .. } | IrCond::Test(Expr::SetMember { .. }) => true,
+        IrCond::Compare { .. }
+        | IrCond::Test(Expr::SetMember { .. } | Expr::SetMemberAt { .. }) => true,
         _ => false,
     }
 }
@@ -28594,8 +28598,8 @@ impl Selector {
     ///   0xE0B8FA..0xE0B8FE `mulu.w D0,D1; moveq #3,D3; move.w
     ///   (0x2c,A3,D1.w),D2`; ROUTE_$INCOMING 0xE878F8, ROUTE_$OUTGOING
     ///   0xE87A9C, XNS' module-local 0xE17C2E; RIP_$FIND_NEXTHOP 0xE156E2,
-    ///   ROUTE_$SERVICE 0xE6A0BC after the base's load), which `dpc`'s
-    ///   scheduler does not produce;
+    ///   ROUTE_$SERVICE 0xE6A0BC after the base's load), as
+    ///   [`Self::set_member_reg`] has it, the registers not checked;
     /// - a set variable: taken (`move.w; btst` at 0xE5EABE `move.w
     ///   (A4),D0; move.w (712,A5),D1; btst D0,D1`); an element whose type
     ///   reaches beyond the word is guarded ([`Self::guarded_member`]).
@@ -28603,8 +28607,7 @@ impl Selector {
         match set {
             Expr::Const { value, .. } => {
                 if elem_indexed(elem) {
-                    // Best effort (bead domain-pascal-5kgg): the element
-                    // first, then the constant.
+                    // Best effort (bead domain-pascal-5kgg).
                     dpc_syntax::diag::best_effort(Self::indexed_member(self.span))?;
                 }
                 const MOVEQ: &str = "`in` with a run-time element on a one-word constant set \
@@ -28779,14 +28782,14 @@ impl Selector {
     }
 
     /// `in` on a constant set with an array element: the constant first
-    /// in the image, not reproduced ([`Self::word_set_const`]).
+    /// ([`Self::set_member_reg`]), best effort.
     fn indexed_member(span: Span) -> Diagnostic {
         unsupported(
             span,
             "`in` on a constant set with an array element (the constant loaded before the \
              element at all 6 such sites, MAC_$OPEN 0xE0B8FC, ROUTE_$INCOMING 0xE878F8, \
              ROUTE_$OUTGOING 0xE87A9C, 0xE17C2E, RIP_$FIND_NEXTHOP 0xE156E2, ROUTE_$SERVICE \
-             0xE6A0BC: not reproduced, codegen-patterns 5.1) is",
+             0xE6A0BC: the registers not checked, codegen-patterns 5.1) is",
         )
     }
 
@@ -28862,7 +28865,7 @@ impl Selector {
                     )?;
                 }
                 if elem_indexed(word) {
-                    return Err(Self::indexed_member(self.span));
+                    dpc_syntax::diag::best_effort(Self::indexed_member(self.span))?;
                 }
                 let src =
                     match &**word {
@@ -28888,6 +28891,34 @@ impl Selector {
                     size: Size::L,
                     dst: Ea::Reg(Reg::D(k)),
                 });
+                let r = self.load_const(*value, Width::Long)?;
+                self.out.push(Insn::Move {
+                    size: Size::W,
+                    src,
+                    dst: Ea::Reg(Reg::D(k)),
+                });
+                self.out.push(Insn::Btst {
+                    bit: k,
+                    dst: Ea::Reg(Reg::D(r)),
+                });
+                return Ok(r);
+            }
+            // An array element: its address, the constant, the element
+            // (MAC_$OPEN 0xE0B8F2..0xE0B902 `mulu.w D0,D1; moveq #3,D3;
+            // move.w (44,A3,D1.w),D2; btst D2,D3`; ROUTE_$INCOMING
+            // 0xE878F8, ROUTE_$OUTGOING 0xE87A9C, 0xE17C2E,
+            // RIP_$FIND_NEXTHOP 0xE156E2, ROUTE_$SERVICE 0xE6A0BC).
+            Expr::Const { value, .. }
+                if elem_indexed(elem)
+                    && elem.ty().width == Width::Word
+                    && matches!(elem, Expr::Load { .. }) =>
+            {
+                let src = match self.eval(elem)? {
+                    Val::Mem(ea) => ea,
+                    Val::Reg(r @ Reg::D(_)) => Ea::Reg(r),
+                    _ => return Err(unsupported(self.span, "this `in` element is")),
+                };
+                let k = self.alloc_d()?;
                 let r = self.load_const(*value, Width::Long)?;
                 self.out.push(Insn::Move {
                     size: Size::W,
