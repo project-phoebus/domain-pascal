@@ -5542,20 +5542,25 @@ impl Cx<'_> {
                 {
                     out.extend(substr_assignment(p, s, target, value)?)
                 }
-                // `varying := varying` of another maximum (ref p. 4-205):
-                // the length word, characters and null ([`StmtKind::
-                // VaryingCopy`]).  Two of one size stay a block copy
-                // ([`copy`]).
+                // `varying := varying` (ref p. 4-205), of one maximum or
+                // two: the length word, characters and null
+                // ([`StmtKind::VaryingCopy`]).  Of one maximum: reported by
+                // domain-c, DOMAIN C 6.9's about_to_write_to_line, cc.m68k
+                // 0x06843E `lea (416,A5),A0; lea (208,A5),A1; move.w
+                // (A0),D0; addq.w #2,D0; lsr.w #2,D0; move.l (A0)+,(A1)+;
+                // dbf D0` (its gap 1, bead domain-pascal-4zaa).  A
+                // function's result is a hidden call's, below.
                 SStmtKind::Assign { target, value }
                     if matches!(p.types.kind(p.types.canon(target.ty)), TypeKind::Varying { .. })
                         && matches!(p.types.kind(p.types.canon(value.ty)), TypeKind::Varying { .. })
                         && value.value.is_none()
-                        && p.types.size(target.ty) != p.types.size(value.ty) =>
+                        && hidden_call(p, value).is_none() =>
                 {
                     best_effort(
                         s.span,
-                        "a variable-length string assigned to one of another maximum length (the \
-                         copy login_$full_login makes of a `substr` result; no site of its own) is",
+                        "a variable-length string assigned to another (the length word, characters \
+                         and null copied by longwords, as the DOMAIN C compiler's \
+                         about_to_write_to_line; no kernel site) is",
                     )?;
                     if volatile_access(p, target).is_some() || volatile_access(p, value).is_some() {
                         return Err(unsupported(

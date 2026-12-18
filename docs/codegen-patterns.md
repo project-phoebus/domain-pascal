@@ -7323,6 +7323,14 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       a conformance unit yet: PCHIST's routines also need overlay sections
       (bead domain-pascal-raxl) and other forms; ACL's bitmaps have the
       refused base.
+- **`varying := varying` (p. 4-205; Reported by domain-c; best effort,
+  no kernel site; bead domain-pascal-4zaa).**  Two strings of one
+  maximum as of two (the `substr` entry in section 3): the longwords the
+  length word, the characters and the null take.  DOMAIN C 6.9's
+  about_to_write_to_line, cc.m68k 0x06843E..0x06844E, two `varying [200]
+  of char`: `lea (416,A5),A0; lea (208,A5),A1; move.w (A0),D0; addq.w
+  #2,D0; lsr.w #2,D0; move.l (A0)+,(A1)+; dbf D0`.  Exec test
+  `varying_strings`; driver test `varying_copy_same_maximum`.
 - **Varying strings: string constants (best effort; no kernel site;
   bead domain-pascal-338r):** a string or character constant assigned to
   a varying string, or passed by address to a varying parameter, is its

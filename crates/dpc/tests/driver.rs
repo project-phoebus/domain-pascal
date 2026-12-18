@@ -5239,6 +5239,19 @@ fn min_max_of_a_word_sum_in_longwords() {
     }
 }
 
+/// Two varying strings of one maximum assigned: the copy of DOMAIN C 6.9's
+/// about_to_write_to_line, cc.m68k 0x06843E..0x06844E (domain-c gap 1,
+/// bead domain-pascal-4zaa).
+#[test]
+fn varying_copy_same_maximum() {
+    let src = "module vc;\nvar a, b: varying [200] of char;\nprocedure p;\nbegin\n  a := b;\nend;\n";
+    let (code, asm, err) = compile_default("vc.pas", src, &["--loop-align=off"]);
+    assert_eq!(code, Some(0), "{err}");
+    let asm = asm.expect("an output");
+    let want = "\tmove.w\t(%a0),%d0\n\taddq.w\t#2,%d0\n\tlsr.w\t#2,%d0\n1:\n\tmove.l\t(%a0)+,(%a1)+\n\tdbf\t%d0,1b\n";
+    assert!(asm.contains(want), "{asm}");
+}
+
 /// --pic: fpp_$'s pass-B cell in the order of first use among the other
 /// routines' (/lib/gprlib tri_decomp's pgon_pure_data$ 0x8C5E8, gap 90;
 /// bead domain-pascal-z36t): after the call before it, before the one in

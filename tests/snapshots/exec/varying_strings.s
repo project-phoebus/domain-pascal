@@ -1,4 +1,18 @@
 .text
+.globl COPY_TO
+COPY_TO:
+link.w %fp,#0
+movea.l (0xc,%fp),%a0
+movea.l (8,%fp),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+1:
+move.l (%a0)+,(%a1)+
+dbf %d0,1b
+unlk %fp
+rts
 .globl SHOW
 SHOW:
 link.w %fp,#-4
@@ -167,6 +181,102 @@ ext.l %d1
 move.l %d1,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+lea (%a5),%a0
+lea (0xa8,%a5),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+6:
+move.l (%a0)+,(%a1)+
+dbf %d0,6b
+pea (0xa8,%a5)
+bsr.w SHOW
+addq.w #4,%sp
+clr.w (%a5)
+lea (%a5),%a0
+lea (0xa8,%a5),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+7:
+move.l (%a0)+,(%a1)+
+dbf %d0,7b
+pea (0xa8,%a5)
+bsr.w SHOW
+addq.w #4,%sp
+move.w #-7,(0xfe,%a5)
+move.w #-9,(0x156,%a5)
+move.l #0xa6162,(%a5)
+move.l #0x63646566,(4,%a5)
+move.l #0x6768696a,(8,%a5)
+clr.w (0xc,%a5)
+lea (%a5),%a0
+lea (0x100,%a5),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+8:
+move.l (%a0)+,(%a1)+
+dbf %d0,8b
+pea (0x100,%a5)
+bsr.w SHOW
+addq.w #4,%sp
+pea (0x100,%a5)
+pea (0xa8,%a5)
+bsr.w COPY_TO
+addq.w #8,%sp
+pea (0xa8,%a5)
+bsr.w SHOW
+addq.w #4,%sp
+move.l #0x16100,(0x158,%a5)
+lea (0x84,%a5),%a0
+lea (0x168,%a5),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+9:
+move.l (%a0)+,(%a1)+
+dbf %d0,9b
+lea (0x168,%a5),%a0
+lea (0x178,%a5),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+10:
+move.l (%a0)+,(%a1)+
+dbf %d0,10b
+lea (0x178,%a5),%a0
+lea (0x56,%a5),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+11:
+move.l (%a0)+,(%a1)+
+dbf %d0,11b
+lea (0x56,%a5),%a0
+lea (%a5),%a1
+move.w (%a0),%d0
+addq.w #2,%d0
+lsr.w #2,%d0
+.balignw 4,0x2048
+12:
+move.l (%a0)+,(%a1)+
+dbf %d0,12b
+pea (%a5)
+bsr.w SHOW
+addq.w #4,%sp
+pea (0xfe,%a5)
+jsr (EXEC_$LOG_W).l
+addq.w #4,%sp
+pea (0x156,%a5)
+jsr (EXEC_$LOG_W).l
 movea.l (-0x3c,%fp),%a5
 unlk %fp
 rts
@@ -185,4 +295,4 @@ rts
 .section ".bss.moddata.VARYING_STRINGS","aw",@nobits
 .balign 4
 .Ldata:
-.space 168
+.space 392
