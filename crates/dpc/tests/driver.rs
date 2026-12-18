@@ -8147,6 +8147,26 @@ fn univ_constant_cells() {
     assert!(cells[0] == cells[2] && cells[1] == cells[3] && cells[0] != cells[1], "{asm}");
 }
 
+/// A variable compared with a constant and by the next term of the
+/// condition again: loaded once (MMAP_$SET_WS_INDEX 0xE0D222, DISK_$READ
+/// 0xE3CF64, /lib/streams sio_set_flag 0x2EA60; bead domain-pascal-9kqn).
+#[test]
+fn compared_twice_loaded_once() {
+    let src = "module ct;\ntype e = (f0, f1, f2);\nprocedure r; extern;\n\
+               procedure a(in f: integer; in n: integer);\nbegin\n  \
+               if (f < 5) or else (f > n) then r;\nend;\n\
+               procedure b(in f: integer; in n: integer);\nbegin\n  \
+               if (f <> 3) and then ((f <> 1) or else (n <> 2)) then r;\nend;\n\
+               procedure c(in f: e; in n: integer);\nbegin\n  \
+               if (ord(f) > 31) or else (ord(f) >= n) then r;\nend;\n";
+    let asm = compile_default("ct.pas", src, &[]).1.unwrap();
+    for (k, second) in [("#5", "cmp.w\t(%a1),%d0"), ("#3", "cmpi.w\t#1,%d0"), ("#0x1f", "cmp.w\t(%a1),%d0")] {
+        let i = asm.find(&format!("\tmove.w\t(%a0),%d0\n\tcmpi.w\t{k},%d0\n")).unwrap_or_else(|| panic!("{k}: {asm}"));
+        let next = asm[i..].lines().skip(2).find(|l| l.contains("cmp")).unwrap();
+        assert_eq!(next.trim(), second, "{asm}");
+    }
+}
+
 /// A longword parameter passed on for an integer by reference: an `in`
 /// one in place (/com/edsd put_sd_info 0x909C `movea.l (12,A6),A0; pea
 /// (2,A0)`), a value one, held in a register from the entry, through a

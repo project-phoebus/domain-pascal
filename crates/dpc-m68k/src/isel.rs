@@ -462,6 +462,71 @@ fn chain_variable(c: &IrCond) -> Option<(Addr, Scalar)> {
     var
 }
 
+/// The variable `c`'s first term compares with a constant other than 0
+/// and its second, reached by falling through from it, compares again, with
+/// anything: loaded once before both, whatever terms follow.  In the SAU2
+/// kernel a `cmpi` whose branch falls into another compare of the same
+/// object has it in a register 106 times, in memory 7
+/// (codegen-patterns 7.1, "Compared twice"): DISK_$READ 0xE3CF64 `move.w
+/// (144,A0),D1; cmpi.w #3,D1; beq; cmpi.w #1,D1; bne`, a third term about
+/// something else; MMAP_$SET_WS_INDEX 0xE0D222 `move.w (A2),D0; cmpi.w
+/// #5,D0; bcs; cmp.w (2594,A5),D0; bls` (bead domain-pascal-9kqn).
+fn leading_pair(c: &IrCond) -> Option<(Addr, Scalar)> {
+    let (IrCond::AndThen(a, b) | IrCond::OrElse(a, b)) = c else {
+        return None;
+    };
+    let mut second = &**b;
+    while let IrCond::AndThen(x, _) | IrCond::OrElse(x, _) = second {
+        second = x;
+    }
+    // The variable, also as `ord` gives it, the same word read signed.
+    fn variable(e: &Expr) -> Option<(&Addr, &Scalar)> {
+        match e {
+            Expr::Load { addr, ty } => Some((addr, ty)),
+            Expr::Convert { value, ty, .. } => {
+                variable(value).filter(|(_, t)| t.width == ty.width && !t.pointer && !ty.pointer)
+            }
+            _ => None,
+        }
+    }
+    let (
+        IrCond::Compare { lhs: first, rhs: Expr::Const { value, .. }, .. },
+        IrCond::Compare { lhs: again, rhs: Expr::Const { .. } | Expr::Load { .. }, .. },
+    ) = (&**a, second)
+    else {
+        return None;
+    };
+    let ((addr, ty), (a2, t2)) = (variable(first)?, variable(again)?);
+    // Read signed by one and unsigned by the other, `ord` of an enumeration
+    // (/lib/streams sio_set_flag 0x2EA60 `cmpi.w #31,D0; bhi; cmp.w
+    // (470,A5),D0; blt`), the same load.
+    let same = addr == a2 && ty.width == t2.width && *value != 0;
+    (same && !ty.pointer && !matches!(addr, Addr::Volatile { .. }) && !cond_has_call(c))
+        .then(|| (addr.clone(), *ty))
+}
+
+/// `(x op y) op z` as `x op (y op z)`, the same jumps, when `y` and `z` are
+/// a [`leading_pair`].
+/// Not for a variable `held` in a register, which needs no load.
+fn regrouped(c: &IrCond, held: &dyn Fn(&Addr) -> bool) -> Option<IrCond> {
+    let (a, b, or) = match c {
+        IrCond::AndThen(a, b) => (a, b, false),
+        IrCond::OrElse(a, b) => (a, b, true),
+        _ => return None,
+    };
+    let join = |x: Box<IrCond>, y: Box<IrCond>| match or {
+        true => IrCond::OrElse(x, y),
+        false => IrCond::AndThen(x, y),
+    };
+    let (x, y) = match (&**a, or) {
+        (IrCond::AndThen(x, y), false) | (IrCond::OrElse(x, y), true) => (x, y),
+        _ => return None,
+    };
+    let tail = join(y.clone(), b.clone());
+    leading_pair(&tail).filter(|(a, _)| !held(a))?;
+    Some(join(x.clone(), Box::new(tail)))
+}
+
 /// The reads of the frame slot at `off` in `body`.
 fn frame_refs(body: &[Stmt], off: i32) -> usize {
     let mut n = 0;
@@ -14426,11 +14491,11 @@ impl Selector {
             // AST_$PURIFY 0xE05B14, PROC2_$GET_INFO 0xE408B2).
             IrCond::AndThen(..) | IrCond::OrElse(..)
                 if self.chain_var.is_none()
-                    && chain_variable(c).is_some_and(
+                    && chain_variable(c).or_else(|| leading_pair(c)).is_some_and(
                         |(a, _)| !matches!(a, Addr::Frame(o) if self.pinned(o).is_some()),
                     ) =>
             {
-                let (addr, ty) = chain_variable(c).unwrap();
+                let (addr, ty) = chain_variable(c).or_else(|| leading_pair(c)).unwrap();
                 let w = ty.width;
                 let src = self.ea_of(&addr)?;
                 let d = self.alloc_d()?;
@@ -14445,6 +14510,11 @@ impl Selector {
                 self.chain_var = None;
                 self.chain_load = None;
                 r
+            }
+            IrCond::AndThen(..) | IrCond::OrElse(..)
+                if self.chain_var.is_none() && self.regrouped(c).is_some() =>
+            {
+                self.branch(&self.regrouped(c).unwrap(), when, l)
             }
             IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
                 // `and then` short-circuits on false, `or else` on true.
@@ -14839,6 +14909,11 @@ impl Selector {
             });
             Ok((count, false))
         }
+    }
+
+    /// [`regrouped`], a variable held in a register left out.
+    fn regrouped(&self, c: &IrCond) -> Option<IrCond> {
+        regrouped(c, &|a| matches!(a, Addr::Frame(o) if self.pinned(*o).is_some()))
     }
 
     /// The effective address of the scalar at `addr` as an operand, without

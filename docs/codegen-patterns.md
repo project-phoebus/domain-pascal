@@ -9892,6 +9892,24 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   ../source with `routine_compare.py`: SAU2 67 routines up and 4 down
   (filler artefacts and ASKNODE_$WHO_REMOTE), SAU9 75 up and 2 down.
   Golden `control/or_chain_var`.
+- **Compared twice (Verified by survey; implemented, `leading_pair`, bead
+  domain-pascal-9kqn).**  The same without a whole chain: a term that
+  compares a variable in memory with a constant other than 0, followed, on
+  falling through its branch, by another compare of it, with a constant, 0
+  or a variable, loads it once before both, whatever the other terms are.
+  Over SAU2's compiled code the second compare finds it in a register 106
+  times (chains and `case` included) and in memory 7 (AST_$PURIFY,
+  PROC2_$GET_INFO and TERM_$SET_REAL_LINE_DISCIPLINE 0xE1AB78 among them,
+  the terms not of one condition or at a join): DISK_$READ 0xE3CF64 `move.w
+  (144,A0),D1; cmpi.w #3,D1; beq.s; cmpi.w #1,D1; bne.s`; MMAP_$SET_WS_INDEX
+  0xE0D222 `move.w (A2),D0; cmpi.w #5,D0; bcs.s; cmp.w (2594,A5),D0; bls.s`;
+  RIP_$SERVER's `move.w 0xE26F1A,D1; cmpi.w #2,D1; blt.s; cmpi.w #1,D1`;
+  /lib/streams sio_set_flag 0x2EA60 (Reported by ../source), where the
+  image also keeps the value for the statements after the `if`, which `dpc`
+  loads again.  A first `tst` goes both ways (12 held, 17 in memory): not
+  covered.  Not yet: `in_range(x) or else (x > c)` (TTY_$K_SET_FUNC_CHAR
+  0xE674D2), and compares of different statements (FILE_$SET_PROT_INT,
+  REM_FILE_$SEND_REQUEST).  Exec test `compared_twice`.
 - **A computed value against 0 (Verified by survey; implemented; bead
   domain-pascal-qlzu):** `tools/cmpsurvey.py opflags` takes every
   conditional branch and `s<cc>` in compiled code (SMD_UTILS
