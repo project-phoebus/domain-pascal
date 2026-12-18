@@ -71,3 +71,4 @@ volatile skip exec_$counter is the m68k runner's device register
 ptr_a0 skip disable/enable (ref Appendix E)
 narrow expect its last two lines read exec_$counter, the m68k runner's device register (a plain variable here)
 be_ptr_views expect reads exec_$counter, the m68k runner's device register (a plain variable here)
+large_set_transfer skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)

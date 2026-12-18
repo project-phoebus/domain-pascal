@@ -11544,12 +11544,16 @@ impl Selector {
                 // bmi.s` for `for p := 0 to` a `pinteger` field (gprlib gap
                 // 39, bead domain-pascal-v14u), where the kernel's three
                 // from 0 to an unsigned bound have no guard (0xE53AE2,
-                // 0xE53D50, ASKNODE_ 0xE6533E).
-                let unsigned_to = from >= 0 && {
+                // 0xE53D50, ASKNODE_ 0xE6533E).  From 0 the sign is tested
+                // whatever the index: gpr_circle_filled 0x53CF6 `move.w
+                // (36,A2),D1; bmi.w`, 0x53D90, 0x53E54, a `pinteger` index
+                // (gap 39's second form, bead domain-pascal-hvrx).
+                let own_sign = self.in_program || self.pic;
+                let unsigned_to = from >= 0 && !(own_sign && k == 0) && {
                     let t = e.ty();
                     t.width == Width::Word
                         && !t.pointer
-                        && if self.in_program || self.pic {
+                        && if own_sign {
                             !l.index.ty.is_signed()
                         } else {
                             !t.is_signed() || !l.index.ty.is_signed()

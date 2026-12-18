@@ -7947,9 +7947,29 @@ fn large_set_units(p: &Program, bytes: u32, of: &[&SExpr]) -> Vec<(i32, Width)> 
     units
 }
 
+/// The set `e` views through type transfers to set types of its size: the
+/// same bytes (ref "Type Transfer Functions", p. 4-197), copied as a
+/// variable is (/lib/gprlib set_event_mask 0x1B83C, `levels_t(keys)`,
+/// `moveq #7,D1; move.l (A2)+,(A3)+; dbf`; gprlib gap 128, bead
+/// domain-pascal-lbdu).
+fn transferred_set<'a>(p: &Program, e: &'a SExpr) -> &'a SExpr {
+    match &e.kind {
+        ExprKind::Transfer(x)
+            if e.value.is_none()
+                && is_set(p, e.ty)
+                && is_set(p, x.ty)
+                && p.types.size(x.ty) == p.types.size(e.ty) =>
+        {
+            transferred_set(p, x)
+        }
+        _ => e,
+    }
+}
+
 /// Whether `e` is or combines a set variable smaller than `bytes` whose
 /// first byte falls inside a longword of a set of `bytes` bytes.
 fn set_operand_off_longword(p: &Program, bytes: u32, e: &SExpr) -> bool {
+    let e = transferred_set(p, e);
     if e.value.is_some() {
         return false;
     }
@@ -8185,6 +8205,7 @@ fn large_set_into(
     out: &mut Vec<Stmt>,
 ) -> Res<()> {
     let stmt = |kind| Stmt { kind, span };
+    let value = transferred_set(p, value);
     if let Some(v) = &value.value {
         let ConstValue::Set(members) = v else {
             return Err(unsupported(value.span, "this set value is"));
@@ -8374,6 +8395,7 @@ fn large_set_into(
 /// bits; of `+`, `*`, `-`, the operation on the operands' units.  A
 /// run-time constructor is refused here (it has no units in memory).
 fn large_set_unit(p: &Program, e: &SExpr, bytes: u32, o: i32, w: Width) -> Res<Expr> {
+    let e = transferred_set(p, e);
     let ty = Scalar::unsigned(w);
     if let Some(v) = &e.value {
         let ConstValue::Set(members) = v else {
@@ -8457,6 +8479,7 @@ fn large_set_unit(p: &Program, e: &SExpr, bytes: u32, o: i32, w: Width) -> Res<E
 /// Refused: a constant left operand of `=`/`<>`, a computed operand
 /// (other than of `<=`/`>=`).
 fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Cond> {
+    let (lhs, rhs) = (transferred_set(p, lhs), transferred_set(p, rhs));
     if matches!(rel, Rel::Le | Rel::Ge) {
         best_effort(
             e.span,

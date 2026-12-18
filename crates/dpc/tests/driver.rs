@@ -7679,16 +7679,19 @@ fn aarch64_be_domainos_elf_module() {
     );
 }
 
-/// --pic: a `for` loop over an `integer` index to a `pinteger` bound is
-/// guarded by the index's sign, the bound's load tested by its own flags
+/// --pic: a `for` loop from 0 to a `pinteger` bound is guarded by the
+/// bound's sign whatever the index (a `pinteger` one: gpr_circle_filled
+/// 0x53CF6, bead domain-pascal-hvrx), the bound's load tested by its own flags
 /// (/lib/gprlib gpr_mem_clear 0x1924C `move.w (36,A2),D0; bmi.s; move.w
 /// D0,D3`; gprlib's gap 39, bead domain-pascal-v14u); the kernel's has no
 /// guard from 0 (ASKNODE_ 0xE6533E).
 #[test]
 fn pic_for_to_an_unsigned_bound() {
     let src = "module fub;\ntype pinteger = 0..65535; r_t = record x: integer; n: pinteger; end;\n\
-               procedure h(in i: integer); extern;\n\
-               procedure p(in r: r_t);\nvar i: integer;\nbegin\n  for i := 0 to r.n do h(i);\nend;\n";
-    let asm = compile_with("fub.pas", src, &["--pic"]).unwrap();
-    assert!(asm.contains("move.w\t(2,%a0),%d0\n\tbmi.s\t"), "{asm}");
+               procedure h(in i: INDEX); extern;\n\
+               procedure p(in r: r_t);\nvar i: INDEX;\nbegin\n  for i := 0 to r.n do h(i);\nend;\n";
+    for index in ["integer", "pinteger"] {
+        let asm = compile_with("fub.pas", &src.replace("INDEX", index), &["--pic"]).unwrap();
+        assert!(asm.contains("move.w\t(2,%a0),%d0\n\tbmi.s\t"), "{asm}");
+    }
 }
