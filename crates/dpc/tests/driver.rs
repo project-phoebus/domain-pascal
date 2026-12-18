@@ -5433,6 +5433,29 @@ fn varying_copy_same_maximum() {
     assert!(asm.contains(want), "{asm}");
 }
 
+/// --pic: the cells of an assignment's target before its value's, the
+/// value's first when it is a field (com/db mst_which_page_4 0x2B6A8,
+/// mst_assign_6; gprlib gap 134, bead domain-pascal-zmxo).  The cell made
+/// first is the last in the block.
+#[test]
+fn pic_cells_of_an_assignment() {
+    let cells = |stmt: &str| {
+        let src = format!(
+            "module ca;\ntype r_t = record f: integer; g: integer end;\nvar t, v, w: extern integer; \
+             r: extern r_t;\nprocedure p;\nbegin\n  {stmt};\nend;\n"
+        );
+        let (code, asm, err) = compile_default("ca.pas", &src, &["--pic"]);
+        assert_eq!(code, Some(0), "{err}");
+        let asm = asm.expect("an output");
+        asm.lines()
+            .filter(|l| l.ends_with("| cell"))
+            .map(|l| l.split('\t').nth(2).unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cells("t := v + w"), ["W", "V", "T"]);
+    assert_eq!(cells("t := r.g"), ["T", "R"]);
+}
+
 /// --pic: fpp_$'s pass-B cell in the order of first use among the other
 /// routines' (/lib/gprlib tri_decomp's pgon_pure_data$ 0x8C5E8, gap 90;
 /// bead domain-pascal-z36t): after the call before it, before the one in

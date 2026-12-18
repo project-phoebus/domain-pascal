@@ -316,6 +316,15 @@ fn place_pending(w: &mut Walk) {
     }
 }
 
+/// A field, an element or a pointer's target, also under a type transfer.
+fn selection(e: &SExpr) -> bool {
+    match &e.kind {
+        ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Deref(_) => true,
+        ExprKind::Transfer(x) => selection(x),
+        _ => false,
+    }
+}
+
 fn stmt_inner(w: &mut Walk, s: &SStmt) {
     match &s.kind {
         // A non-local `goto` calls the run time's pas_$nlg2 through its
@@ -326,16 +335,18 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
         }
         StmtKind::Empty | StmtKind::Goto(_) | StmtKind::Exit | StmtKind::Next | StmtKind::Return => {}
         StmtKind::Labeled { stmt: x, .. } => stmt(w, x),
-        // The value's cells before the target's (Reported by ../source:
-        // db run 4, mst_assign_N takes my_mste's cell, the source, before
-        // uid's, the destination).
-        // A whole variable as the value: the target's cells first
-        // (Reported by ../source: /lib/streams create_transcript row 78
-        // 'pad_mgr_$old_type := unstruct_$uid', case_hm_$rock2_manager
-        // row 313 'case_hm_$impure_data2.vforked := pm_$vforked'); a
-        // field or element as the value, the value's first (pmlib
-        // PM_$LIB_INIT row 344, db mst_assign_6); bead domain-pascal-u5vy.
-        StmtKind::Assign { target, value } if matches!(value.kind, ExprKind::Var { .. }) => {
+        // The target's cells before the value's (Reported by ../source:
+        // /lib/streams create_transcript row 78 'pad_mgr_$old_type :=
+        // unstruct_$uid', case_hm_$rock2_manager row 313, /lib/gprlib
+        // real_initialize 0x6E206 'is_wm := proc2_$my_pid =
+        // gpr_$wm_proc_id', gap 134, bead domain-pascal-zmxo; com/db
+        // mst_which_page_4 0x2B6A8 'a4_which_page := mstex div
+        // mstes_per_page', A5-116 and A5-120, and `junk := f(..)`),
+        // though the code loads the value's first.  A field, an element
+        // or a pointer's target as the value: its cells first (pmlib
+        // PM_$LIB_INIT row 344, db mst_assign_6 'uid :=
+        // mste_t(my_mste).uid'; bead domain-pascal-u5vy).
+        StmtKind::Assign { target, value } if !selection(value) => {
             expr(w, target);
             expr(w, value);
         }

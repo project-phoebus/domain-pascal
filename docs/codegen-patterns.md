@@ -3892,7 +3892,10 @@ variables.  Each module's static data is a data segment, addressed off
     in source-text order, the program's own entry stub (16 bytes), each
     routine's stub at its heading (a nested routine's after its
     parent's), and a cell (4 bytes) at the first non-call reference of
-    another unit's variable or routine; in pass B, after the unit, a cell
+    another unit's variable or routine (an assignment's target before its
+    value, db mst_which_page_4 0x2B6A8, unless the value is a field, an
+    element or a pointer's target, db mst_assign_6; gprlib gap 134, bead
+    domain-pascal-zmxo); in pass B, after the unit, a cell
     per called routine not of the unit in first-call (statement) order
     (87 Pascal units; `lower/pic.rs`).  The stubs: an exported routine's
     `lea <A5>.l,A0; jmp code.l; 0`, an internal one's `jmp code.l` and
