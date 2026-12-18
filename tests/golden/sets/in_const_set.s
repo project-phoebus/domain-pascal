@@ -31,14 +31,28 @@ move.w %d2,(GW).l
 move.l (-4,%fp),%d2
 unlk %fp
 rts
-.globl INT_IN
-INT_IN:
+.globl VAL_IN
+VAL_IN:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 moveq #0x7e,%d1
 btst %d0,%d1
 sne %d1
 move.b %d1,%d0
+unlk %fp
+rts
+.globl INT_IN
+INT_IN:
+link.w %fp,#0
+move.w (8,%fp),%d0
+moveq #0x1f,%d1
+cmp.w %d0,%d1
+bcs.s 1f
+move.l #0x3fff0000,%d1
+btst %d0,%d1
+bls.s 1f
+move.w #1,(GW).l
+1:
 unlk %fp
 rts
 .globl ENUM_IN

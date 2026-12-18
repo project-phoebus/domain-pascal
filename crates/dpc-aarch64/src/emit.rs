@@ -1575,9 +1575,20 @@ impl<'a> FnGen<'a> {
                 self.e(format!("sbfx\t{}, w9, #0, #1", rb.w()));
                 Ok(rb)
             }
-            Expr::SetMember { elem, set, .. } => {
+            Expr::SetMember {
+                elem,
+                set,
+                set_width,
+                guard,
+            } => {
                 let s = self.expr(set)?;
                 let k = self.expr(elem)?;
+                if *guard {
+                    // An element outside the set's bits is no member (ref
+                    // 3.9.3); the shift takes its count modulo 32.
+                    self.e(format!("cmp\t{}, #{}", k.w(), 8 * set_width.bytes() - 1));
+                    self.e(format!("csel\t{0}, {0}, wzr, ls", s.w()));
+                }
                 self.e(format!("lsr\t{0}, {0}, {1}", s.w(), k.w()));
                 self.pop(k);
                 self.e(format!("sbfx\t{0}, {0}, #0, #1", s.w()));

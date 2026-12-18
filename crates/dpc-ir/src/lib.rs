@@ -1481,10 +1481,15 @@ pub enum Expr {
     /// p. 4-102; layout ref 3.9.3): true when bit `elem` of `set`, read as
     /// one big-endian integer, is 1.  `set` is a register-sized set value
     /// of `set_width`.  The result is a boolean.
+    ///
+    /// `guard`: the element's type has values outside the set's bits, for
+    /// which the result is false (ref 3.9.3, p. 3-16); without it every
+    /// value of the element is one of the bits.
     SetMember {
         elem: Box<Expr>,
         set: Box<Expr>,
         set_width: Width,
+        guard: bool,
     },
     /// Membership of element `elem` (a word) in the set of `bytes` bytes
     /// (more than 4: not register-sized) in memory at `set` (ref "In",

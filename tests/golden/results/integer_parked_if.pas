@@ -17,6 +17,7 @@
     movea.l D0,A2; move.l (0x20,A2),D2; btst.l D1,D2; beq.b'). }
 module pparkif;
 type
+  func_t = 0..31;
   status_$t = record case integer of 1: (all: integer32); end;
   flags_t = set of 0..31;
   desc_t = record
@@ -49,7 +50,7 @@ begin
   get := n;
 end;
 
-procedure setfc(in line: integer; in func: integer; out status: status_$t);
+procedure setfc(in line: integer; in func: func_t; out status: status_$t);
 var
   d: integer32;
 begin

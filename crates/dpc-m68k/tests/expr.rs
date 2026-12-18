@@ -184,11 +184,11 @@ fn unsupported_expressions() {
         body("function t: integer; internal;\nbegin\n  t := rshft(w, 2);\nend;\n"),
         ["move.w\t(W).l,%d0", "ext.l\t%d0", "lsr.l\t#2,%d0"]
     );
-    // `in' on a one-word set variable with a variable element (guarded
-    // or not, codegen-patterns 5.1: not settled).
+    // `in' as a value with an element whose type reaches beyond the set
+    // (no site, codegen-patterns 5.1).
     let e = error("function t: boolean; internal;\nbegin\n  t := w in ss;\nend;\n");
     assert!(
-        e.contains("one-word set variable with an element that is not constant"),
+        e.contains("an element whose type reaches beyond the set"),
         "{e}"
     );
 }

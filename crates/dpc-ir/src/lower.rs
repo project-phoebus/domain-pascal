@@ -11051,10 +11051,12 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
     let set = value_of(p, rhs)?;
     let mut elem = value_of(p, lhs)?;
     let Expr::Const { value, .. } = set else {
+        let guard = lhs.value.is_none() && leaves_set(p, lhs, &elem, set_width);
         return Ok(Expr::SetMember {
             elem: Box::new(elem),
             set: Box::new(set),
             set_width,
+            guard,
         });
     };
     let runtime = lhs.value.is_none();
@@ -11066,12 +11068,22 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
         elem = reinterpret(elem, Scalar::signed(Width::Word));
     }
     // Only on a one-word constant: a longword constant keeps the element
-    // as it is (no site shows a `0..65535` element widened for one).
+    // as it is (no site shows a `0..65535` element widened for one).  A
+    // variable of a subrange within the set is widened with zeros as well,
+    // and not guarded ([`leaves_set`]): the DISK_ sites, if the volume
+    // index is a `0..10`, where `[1..10]` has no guard and /com/db's
+    // 0x233DC, /lib/swtlib's 0x292F8 have one (`moveq #31; cmp.l; bcs`).
+    let subrange = runtime
+        && matches!(elem, Expr::Load { .. })
+        && unsigned_subrange(&p.types, lhs.ty);
+    if subrange {
+        elem = reinterpret(elem, Scalar::unsigned(Width::Word));
+    }
     let wide = runtime
         && !abs
         && set_width == Width::Word
         && elem.ty().width == Width::Word
-        && long_host_word(&p.types, lhs.ty);
+        && (long_host_word(&p.types, lhs.ty) || subrange);
     if set_width == Width::Word && runtime {
         match elem.ty().width {
             Width::Byte if p.types.is_boolean(lhs.ty) => {
@@ -11096,6 +11108,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
                 if w == Width::Byte {
                     elem = convert(elem, Scalar::unsigned(Width::Long));
                 }
+                let guard = leaves_set(p, lhs, &elem, Width::Long);
                 return Ok(Expr::SetMember {
                     elem: Box::new(elem),
                     set: Box::new(Expr::Const {
@@ -11103,6 +11116,7 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
                         ty: Scalar::unsigned(Width::Long),
                     }),
                     set_width: Width::Long,
+                    guard,
                 });
             }
             Width::Word => {}
@@ -11117,6 +11131,8 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
             )?;
         }
     }
+    // A constant set is tested as a longword, its element against 31.
+    let guard = runtime && leaves_set(p, lhs, &elem, Width::Long);
     let (set, set_width) = if wide {
         elem = convert(elem, Scalar::unsigned(Width::Long));
         (
@@ -11133,7 +11149,39 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
         elem: Box::new(elem),
         set: Box::new(set),
         set_width,
+        guard,
     })
+}
+
+/// Whether the run-time element `e` (`v` in the IR) of an `in` has values
+/// outside the bits of a set of `width`, which are no members (ref 3.9.3,
+/// p. 3-16) and which the register `btst` would take modulo 32: its type's
+/// range reaches beyond 0..bits-1, and it is not masked to them (`x & 7`).
+/// The image checks such elements, `moveq #31,Dx; cmp.w Dk,Dx; bcs`
+/// (/lib/gprlib 0x107EE, `i in pl_mask`, i an integer; about 85 sites in
+/// the kernel, /lib and /com), and tests others unchecked.  **Uncertain:**
+/// the elements' types are not visible in the image; bead
+/// domain-pascal-h7ex.
+fn leaves_set(p: &Program, e: &SExpr, v: &Expr, width: Width) -> bool {
+    let top = 8 * i64::from(width.bytes()) - 1;
+    let within = |lo: i64, hi: i64| lo >= 0 && hi <= top;
+    if let Expr::Binary {
+        op: IrBinOp::And,
+        lhs,
+        rhs,
+        ..
+    } = v
+    {
+        if [lhs, rhs]
+            .iter()
+            .any(|x| matches!(&***x, Expr::Const { value, .. } if within(*value, *value)))
+        {
+            return false;
+        }
+    }
+    !p.types
+        .ordinal_range(e.ty)
+        .is_some_and(|(lo, hi)| within(lo, hi))
 }
 
 /// A one-word set value `e` assigned to a one-byte set (codegen-patterns
@@ -11242,6 +11290,7 @@ fn byte_set_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
             elem: Box::new(elem),
             set: Box::new(value_of(p, rhs)?),
             set_width: Width::Byte,
+            guard: false,
         });
     }
     if rhs.value.is_some() {
@@ -11255,6 +11304,7 @@ fn byte_set_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
         elem: Box::new(value_of(p, lhs)?),
         set: Box::new(value_of(p, rhs)?),
         set_width: Width::Byte,
+        guard: false,
     })
 }
 
@@ -11308,6 +11358,7 @@ fn bit_field_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
         elem: Box::new(elem),
         set: Box::new(Expr::Bits { addr, field, ty }),
         set_width: ty.width,
+        guard: false,
     })
 }
 
@@ -11330,6 +11381,13 @@ fn integer_constructor(p: &Program, e: &SExpr) -> bool {
         }
         _ => false,
     }
+}
+
+/// A word subrange of integers from 0 or above (`0..10`).
+fn unsigned_subrange(types: &TypeTable, ty: TypeId) -> bool {
+    types.size(ty) == 2
+        && types.is_integer(ty)
+        && matches!(types.kind(ty), TypeKind::Subrange { lo, .. } if *lo >= 0)
 }
 
 /// A 2-byte subrange whose host is `integer32` (`0..65535`).
@@ -11475,6 +11533,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
                     ty: long,
                 }),
                 set_width: Width::Long,
+                guard: false,
             };
             return Ok(Expr::Test(Box::new(Cond::AndThen(
                 Box::new(guard),

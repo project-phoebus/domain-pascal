@@ -738,6 +738,7 @@ struct Machine {
     a: [u32; 8],
     z: bool,
     n: bool,
+    c: bool,
 }
 
 fn bytes(s: Size) -> u32 {
@@ -767,6 +768,7 @@ impl Machine {
             a,
             z: false,
             n: false,
+            c: false,
         }
     }
     fn rd(&self, at: u32, s: Size) -> u32 {
@@ -833,6 +835,7 @@ impl Machine {
         let v = v & mask(s);
         self.z = v == 0;
         self.n = v & (mask(s) ^ (mask(s) >> 1)) != 0;
+        self.c = false;
     }
     /// The bit `bit` of `dst` addressed as `bset`/`bclr`/`btst` do: mod
     /// 32 in a data register, mod 8 in a memory byte.
@@ -849,6 +852,9 @@ impl Machine {
             Cond::Eq => self.z,
             Cond::Mi => self.n,
             Cond::Pl => !self.n,
+            Cond::Cs => self.c,
+            Cond::Hi => !self.c && !self.z,
+            Cond::Ls => self.c || self.z,
             c => panic!("condition {c:?}"),
         }
     }
@@ -891,7 +897,17 @@ impl Machine {
                     self.put(&dst, *size, v);
                     self.flags(v, *size);
                 }
-                Insn::Moveq { value, dst } => self.d[*dst as usize] = *value as i32 as u32,
+                Insn::Moveq { value, dst } => {
+                    self.d[*dst as usize] = *value as i32 as u32;
+                    self.flags(*value as i32 as u32, Size::L);
+                }
+                // C is the borrow; `btst` leaves it, `move` clears it.
+                Insn::Cmp { size, src, dst } => {
+                    let a = self.get(&Ea::Reg(Reg::D(*dst)), *size);
+                    let b = self.get(src, *size);
+                    self.flags(a.wrapping_sub(b), *size);
+                    self.c = a < b;
+                }
                 Insn::Clr { size, dst } => {
                     self.put(dst, *size, 0);
                     self.flags(0, *size);
@@ -1369,21 +1385,25 @@ const CONST_TYPES: &str = "type
   pinteger = 0..65535;
   n16 = (f00, f01, f02, f03, f04, f05, f06, f07, f08, f09, f10, f11, f12, f13,
          f14, f15);
+  vol_t = 0..10;
+  m32 = 0..31;
   s32 = set of 0..31;
 var
   gs32: extern s32;
 ";
 
 /// `k in c` for a constant set of one word or one longword and a
-/// run-time element (codegen-patterns 5.1, "`x in c`"): a `0..65535`
-/// element of an integer constructor zero-extended around the longword
-/// constant's load, a one-word set that `moveq` loads.
+/// run-time element (codegen-patterns 5.1, "`x in c`"): an unsigned
+/// subrange's of an integer constructor zero-extended around the longword
+/// constant's load, a one-word set that `moveq` loads; an element whose
+/// type reaches beyond the set checked against 31 (bead
+/// domain-pascal-h7ex).
 #[test]
 fn constant_sets_with_a_run_time_element() {
     // `vol_idx in [1..10]`, AS_IO_SETUP 0xE6B75C..0xE6B76A.
     assert_eq!(
         body(&format!(
-            "{CONST_TYPES}procedure t(var k: pinteger);
+            "{CONST_TYPES}procedure t(var k: vol_t);
              begin gw := 0; if not (k in [1..10]) then gw := 1 end;"
         )),
         [
@@ -1398,8 +1418,8 @@ fn constant_sets_with_a_run_time_element() {
             "1:"
         ]
     );
-    // An `integer` element of a constant `moveq` loads: not extended, the
-    // element first (TTY_$K_SET_DELAY 0xE67A18..0xE67A1C).
+    // An `integer` element: checked first (/com/db 0x11A2A `cmp.w D0,D1;
+    // bcs.s; move.l #0x3FFF0000,D1; btst D0,D1; bls.s`).
     assert_eq!(
         body(
             "procedure t(k: integer); options(val_param);
@@ -1408,9 +1428,12 @@ fn constant_sets_with_a_run_time_element() {
         [
             "move.w\t(8,%fp),%d0",
             "clr.w\t(GW).l",
+            "moveq\t#0x1f,%d1",
+            "cmp.w\t%d0,%d1",
+            "bcs.s\t1f",
             "moveq\t#0x7e,%d1",
             "btst\t%d0,%d1",
-            "beq.s\t1f",
+            "bls.s\t1f",
             "move.w\t#1,(GW).l",
             "1:"
         ]
@@ -1433,10 +1456,10 @@ fn constant_sets_with_a_run_time_element() {
     );
     // As a value, `sne` in the set's register.
     assert_eq!(
-        body(
-            "function t(k: integer): boolean; options(val_param);
-             begin t := k in [0, 1, 2, 4, 5] end;"
-        ),
+        body(&format!(
+            "{CONST_TYPES}function t(k: n16): boolean; options(val_param);
+             begin t := k in [f00, f01, f02, f04, f05] end;"
+        )),
         [
             "move.w\t(8,%fp),%d0",
             "moveq\t#0x37,%d1",
@@ -1445,12 +1468,11 @@ fn constant_sets_with_a_run_time_element() {
             "move.b\t%d1,%d0"
         ]
     );
-    // A longword constructor with a `0..65535` element: as it is (no
-    // site shows one widened for a longword constant; dpc's earlier form
-    // kept).
+    // A longword constructor with a subrange element: as it is (no site
+    // shows one widened for a longword constant).
     assert_eq!(
         body(&format!(
-            "{CONST_TYPES}function t(k: pinteger): boolean; options(val_param);
+            "{CONST_TYPES}function t(k: m32): boolean; options(val_param);
              begin t := k in [1, 31] end;"
         )),
         [
@@ -1461,11 +1483,10 @@ fn constant_sets_with_a_run_time_element() {
             "move.b\t%d1,%d0"
         ]
     );
-    // A `0..65535` element of a longword set variable: as it is (not
-    // extended: no site either way, dpc's earlier form kept).
+    // A subrange element of a longword set variable: as it is.
     assert_eq!(
         body(&format!(
-            "{CONST_TYPES}function t(k: pinteger): boolean; options(val_param);
+            "{CONST_TYPES}function t(k: m32): boolean; options(val_param);
              begin t := k in gs32 end;"
         )),
         [
@@ -1489,20 +1510,19 @@ fn constant_set_refusals() {
         "function t(b: boolean): boolean; options(val_param); begin t := b in [true] end;",
         "with a boolean element",
     );
-    // A one-word constant `moveq` cannot load, with an `integer` element
-    // (`move.w #0xfff` at FILE_$PRIV_LOCK 0xE5F114, `move.l #0x7fe` with
-    // the DISK_ `0..65535` elements) or an enumeration.
+    // An element beyond the set's bits, as a value (no site).
     refused(
         "function t(k: integer): boolean; options(val_param); begin t := k in [1..10] end;",
-        "`moveq` cannot load",
+        "whose type reaches beyond the set",
     );
+    // A one-word constant `moveq` cannot load, with an enumeration.
     refused(
         "procedure t(e: n16); options(val_param); begin if e in [f01, f08] then gw := 1 end;",
         "`moveq` cannot load",
     );
-    // A `0..65535` element with a constant `moveq` loads (no site).
+    // A subrange element with a constant `moveq` loads (no site).
     refused(
-        "function t(k: pinteger): boolean; options(val_param); begin t := k in [1..3] end;",
+        "function t(k: vol_t): boolean; options(val_param); begin t := k in [1..3] end;",
         "`moveq` loads with a `0..65535` element",
     );
     // A `0..65535` element on a declared one-word set type's constant.
@@ -1521,56 +1541,54 @@ fn constant_set_refusals() {
     // An array element: the image loads the constant first (MAC_$OPEN
     // 0xE0B8FC), which dpc's scheduler does not do.
     refused(
-        "var tab: extern array[0..7] of integer;
-         function t(i: integer): boolean; options(val_param); begin t := tab[i] in [0, 1] end;",
+        "var tab: extern array[0..7] of n16;
+         function t(i: integer): boolean; options(val_param); begin t := tab[i] in [f00, f01] end;",
         "array element",
     );
     refused(
-        "var tab: extern array[0..7] of pinteger;
+        "var tab: extern array[0..7] of vol_t;
          function t(i: integer): boolean; options(val_param); begin t := tab[i] in [1..10] end;",
         "array element",
     );
     // An element of a `with` over an array element, its base set just
     // before (ROUTE_$INCOMING 0xE878F8: the constant before the `lea`).
     refused(
-        "type pt = record pad: array[1..22] of integer; active: integer; end;
+        "type pt = record pad: array[1..22] of integer; active: n16; end;
          var ports: extern array[0..7] of pt;
          procedure t(i: integer); options(val_param);
-         begin with ports[i] do if active in [0, 1] then gw := 1 end;",
+         begin with ports[i] do if active in [f00, f01] then gw := 1 end;",
         "address register set just before",
     );
-    // A one-word set variable (guarded or not: not settled).
-    let e = error(
-        "procedure t(p: rp; k: integer); options(val_param);
-         begin if k in p^.w then gw := 1 end;",
-    );
-    assert!(e.contains("one-word set variable"), "{e}");
 }
 
-/// The constant-set tests against the bit model, and the original's
-/// modulo 32 for elements above the set (../source's note on
-/// DISK_$FORMAT_WHOLE: `vol_idx` 33..42 pass the test at 0xE3D2B8):
-/// `btst Dk,Dn` takes bit k mod 32, no range check.
+/// The member tests against the bit model: an element whose type reaches
+/// beyond the set is no member there (ref 3.9.3, p. 3-16; bead
+/// domain-pascal-h7ex), of a constant and of a variable; a subrange's and
+/// an enumeration's tested as they are, bit k mod 32 (../source's note on
+/// DISK_$FORMAT_WHOLE: `vol_idx` 33..42 pass the test at 0xE3D2B8).
 #[test]
-fn constant_sets_take_the_element_mod_32() {
+fn members_outside_the_set() {
     let src = format!(
         "{DECLS}{CONST_TYPES}procedure ti(k: integer); options(val_param);\n\
          begin gw := 0; if k in [1..6] then gw := 1 end;\n\
          procedure tu(var k: pinteger);\n\
          begin gw := 0; if k in [1..10] then gw := 1 end;\n\
          procedure te(e: n16); options(val_param);\n\
-         begin gw := 0; if e in [f00, f03..f06] then gw := 1 end;\n"
+         begin gw := 0; if e in [f00, f03..f06] then gw := 1 end;\n\
+         procedure tv(var k: vol_t);\n\
+         begin gw := 0; if k in [1..10] then gw := 1 end;\n"
     );
     let ti = code(&src, "TI");
     let tu = code(&src, "TU");
     let te = code(&src, "TE");
+    let tv = code(&src, "TV");
     for k in (0..100u32).chain([0x7fff, 0x8000, 0xffe1, 0xffff]) {
         let mut m = Machine::new();
         m.wr(FP + 8, Size::W, k);
         m.run(&ti);
         assert_eq!(
             m.rd(GW, Size::W) == 1,
-            (1..=6).contains(&(k % 32)),
+            (1..=6).contains(&k),
             "integer {k:#x}"
         );
         m.wr(REC, Size::W, k);
@@ -1578,8 +1596,14 @@ fn constant_sets_take_the_element_mod_32() {
         m.run(&tu);
         assert_eq!(
             m.rd(GW, Size::W) == 1,
-            (1..=10).contains(&(k % 32)),
+            (1..=10).contains(&k),
             "pinteger {k:#x}"
+        );
+        m.run(&tv);
+        assert_eq!(
+            m.rd(GW, Size::W) == 1,
+            (1..=10).contains(&(k % 32)),
+            "vol_t {k:#x}"
         );
     }
     for k in 0..16u32 {

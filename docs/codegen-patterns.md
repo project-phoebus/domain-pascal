@@ -4393,10 +4393,34 @@ this pair.
   e.g. FILE_$CHANGE_LOCK_D 0xE5EABE `move.w (A4),D0; move.w (712,A5),D1;
   btst D0,D1`; 3 of them guarded, `moveq #15,D0; cmp.w D3,D0; bcs.s;
   move.w (1056,A5),D1; btst D3,D1; bhi.s`, AST's module-local
-  0xE01C0A..0xE01C16), but which elements are guarded is not settled
-  (the unguarded DISK_ loop 0xE6C792..0xE6C79C `for i := 1 to 10` in
-  ../source's reading, the guarded AST one from `moveq #1,D3` too):
-  `dpc` guards every one, best effort (12.6).
+  0xE01C0A..0xE01C16); see the next entry.
+- **An element whose type reaches beyond the set is checked first (form
+  Verified; which elements, Uncertain; implemented, bead
+  domain-pascal-h7ex, gprlib gap 125).**  An element outside the set's
+  bits is no member (ref 3.9.3, p. 3-16), but `btst Dk,Dn` takes k mod 32.
+  - The form: `moveq #31,Dx; cmp.w Dk,Dx; bcs.s <not a member>; <the set>,
+    Dx; btst Dk,Dx`, then `bhi` (a member) or `bls`: C is still clear from
+    the set's `move`.  The set's address is loaded after the `bcs`
+    (/lib/gprlib 0x107EE..0x107FC `moveq #31,D4; cmp.w D1,D4; bcs.s;
+    movea.l (8,A6),A0; move.l (A0),D4; btst D1,D4; bls.s`).  A one-word set
+    *variable* is checked against 15 (0xE01C0A, 0xE022CA, 0xE02324).  A
+    `0..65535` element is widened and compared as a longword (/com/db
+    0x233DC `move.w (170,A4),D1; cmp.l D1,D0`, /lib/swtlib 0x292F8).
+  - Sites, longword sets: kernel 0xE06F16, 0xE4AFFA, 0xE5B3C2, 0xE5B3E8,
+    0xE6203A, 0xE740C6, 0xE3EF86; gprlib 0x107FA, 0x10912, 0x109E8.
+    Constant sets: /com/db 0x11A2A, 0x233B2, /lib/dblib 0x117E6,
+    /lib/swtlib 0x28DB6, /lib/tfp 0x1788C; none of the kernel's 51.
+  - The rule taken: checked when the element's type has values outside
+    0..31 (0..15 for a one-word variable), as `integer` and `0..65535`
+    have; tested as it is when the type lies within them (an enumeration, a
+    subrange such as `0..10`), or when it is masked (`x & 7`).
+    /lib/gprlib tests an element its insert files declare an enumeration
+    unchecked, `event in events` of a `gpr_$event_t` (0x1B7DC `move.w
+    (522,A0),D1; btst D0,D1; beq`, gap 130, Reported by ../source).
+    **Uncertain:** the elements' types are not visible in the image.  It
+    makes the unguarded elements subranges or enumerations: the DISK_
+    volume index of `[1..10]`, a port's state, a slot number.
+  - As a value (`b := k in s`) no site is known: `shi`, best effort.
 - **Constant member of a one-word or one-longword set (Verified;
   implemented):** see "`in` on sets in memory, constant member" below:
   a set in memory is read only as far as the part holding bit k at the
@@ -4763,8 +4787,9 @@ model run against the bit model of Figure 3-6).
     `0..65535` element, host `integer32`: `move.l`, the 10 DISK_ sites;
     an `integer` one: `move.w`, FILE_$PRIV_LOCK).  It rests on one
     `move.w` site, so `dpc` refuses both forms for other elements.
-  - no constant set is guarded (51 of 51; the guarded forms are all on
-    set variables, above): an element of 32 and more is tested modulo 32
+  - no constant set is guarded in the kernel (51 of 51; /com and /lib
+    have guarded ones, above: the kernel's elements are taken to be of
+    subranges and enumerations): an element of 32 and more is tested modulo 32
     (../source's note on DISK_$FORMAT_WHOLE: `vol_idx` 33..42 pass
     0xE3D2B8), and of 16..31 against the constant's zero bits.
   - a char or `[byte]` element, or a 4-byte one, on a one-word constant
@@ -4776,7 +4801,9 @@ model run against the bit model of Figure 3-6).
     and more tested modulo 32, as above (exec test
     `in_word_const_byte`).  A boolean element stays refused (true is
     0xFF, which `btst` takes as bit 31).
-  - the element: as it is, ×41 (`move.w` ×38, held, computed: MAC_$OPEN
+  - the element (since bead domain-pascal-h7ex dpc takes the ten
+    zero-extended ones to be of an unsigned subrange within the set,
+    `0..10`, not `0..65535`, which is checked): as it is, ×41 (`move.w` ×38, held, computed: MAC_$OPEN
     0xE0B8FE `move.w (0x2c,A3,D1.w),D2` for `route_$port[port].active
     in [0, 1]`, an `integer` in ../source's reading), or zero-extended to
     a longword, `clr.l Dk` first and the word moved in after the
@@ -17935,12 +17962,9 @@ followed; execution test `be_u_kinds`.
   copied into a data register, the other into another, `cmp`, then
   `s<cc>` into a callee-saved register and `tst.b` as at the settled
   sites.
-- **`in` on a one-word set variable with a run-time element** (5.1):
-  always guarded as at AST's module-local 0xE01C0A (`moveq #15,Dx; cmp.w
-  Dk,Dx; bcs.s; move.w set,Ds; btst Dk,Ds; bhi`/`bls`), so that an
-  element outside 0..15 is no member (ref 3.9.3); as a value the set
-  is loaded first (a `move` clears C), then `moveq; cmp; btst; shi`.
-  The image tests some unguarded (0xE5EABE).
+- **`in` as a value with a run-time element whose type reaches beyond the
+  set** (5.1, bead domain-pascal-h7ex): the set is loaded first (a `move`
+  clears C), then `moveq; cmp; btst; shi`.
 - **An unsigned ordering against 0** (7.1).  A type whose values fit the
   signed range of its width (`0..32767`, `linteger` `0..2147483647`): a
   sign test, as the image makes it (Verified at two sites: BAT_$FREE

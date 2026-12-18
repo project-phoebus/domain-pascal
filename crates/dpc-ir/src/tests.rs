@@ -141,6 +141,7 @@ end;
                 ty: Scalar::unsigned(Width::Long)
             }),
             set_width: Width::Long,
+            guard: true,
         }
     );
 }

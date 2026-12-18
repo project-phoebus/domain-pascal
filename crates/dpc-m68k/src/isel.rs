@@ -13813,6 +13813,7 @@ impl Selector {
                         elem,
                         set,
                         set_width,
+                        ..
                     } if matches!(**elem, Expr::Const { .. }) => {
                         let (_, cc) = self.set_bit_test(elem, set, *set_width, false)?;
                         self.jump(if when { cc } else { cc.negate() }, l);
@@ -13826,6 +13827,21 @@ impl Selector {
                         self.jump(if when { Cond::Ne } else { Cond::Eq }, l);
                         return Ok(());
                     }
+                    // An element whose type reaches beyond the set's bits:
+                    // checked first ([`Self::guarded_member`]).
+                    Expr::SetMember {
+                        elem,
+                        set,
+                        set_width: width @ (Width::Word | Width::Long),
+                        guard: true,
+                    } => {
+                        let skip = self.new_label();
+                        let out = if when { skip } else { l };
+                        self.guarded_member(elem, set, *width, Some(out))?;
+                        self.jump(if when { Cond::Hi } else { Cond::Ls }, l);
+                        self.place(skip);
+                        return Ok(());
+                    }
                     // A variable element of a one-longword set: `btst Dn,Dm`
                     // and the branch on Z ([`Self::set_member_reg`]:
                     // tty_$i_set_funcs 0xE67228 `btst D3,D0; beq.b`;
@@ -13834,6 +13850,7 @@ impl Selector {
                         elem,
                         set,
                         set_width: Width::Long,
+                        ..
                     } => {
                         self.set_member_reg(elem, set, false)?;
                         self.jump(if when { Cond::Ne } else { Cond::Eq }, l);
@@ -13846,30 +13863,19 @@ impl Selector {
                         elem,
                         set,
                         set_width: Width::Byte,
+                        ..
                     } => {
                         self.byte_set_member_reg(elem, set)?;
                         self.jump(if when { Cond::Ne } else { Cond::Eq }, l);
                         return Ok(());
                     }
-                    // A one-word constant set that `moveq` loads: the same
-                    // ([`Self::word_set_const`]).
+                    // A one-word set variable, or a constant one that `moveq`
+                    // loads ([`Self::word_set_const`]): the same.
                     Expr::SetMember {
                         elem,
                         set,
                         set_width: Width::Word,
-                    } if !matches!(**set, Expr::Const { .. }) => {
-                        // A set variable: the element's range guarded
-                        // ([`Self::word_set_var`]).
-                        let skip = self.new_label();
-                        self.word_set_var(elem, set, Some(if when { skip } else { l }))?;
-                        self.jump(if when { Cond::Hi } else { Cond::Ls }, l);
-                        self.place(skip);
-                        return Ok(());
-                    }
-                    Expr::SetMember {
-                        elem,
-                        set,
-                        set_width: Width::Word,
+                        ..
                     } => {
                         self.word_set_const(elem, set)?;
                         let start = self.out.len();
@@ -21940,6 +21946,7 @@ impl Selector {
                 elem,
                 set,
                 set_width,
+                guard,
             } => {
                 if matches!(**elem, Expr::Const { .. }) {
                     let (r, cc) = self.set_bit_test(elem, set, *set_width, true)?;
@@ -21965,10 +21972,10 @@ impl Selector {
                     });
                     return Ok(Val::Tmp(r));
                 }
-                if *set_width == Width::Word && !matches!(**set, Expr::Const { .. }) {
-                    // A one-word set variable, the element's range guarded
-                    // ([`Self::word_set_var`]): `shi` after the `btst`.
-                    self.word_set_var(elem, set, None)?;
+                if *guard {
+                    // The element's range checked ([`Self::guarded_member`]):
+                    // `shi` after the `btst`.
+                    self.guarded_member(elem, set, *set_width, None)?;
                     let r = self.alloc_d()?;
                     self.out.push(Insn::Scc {
                         cond: Cond::Hi,
@@ -28580,11 +28587,9 @@ impl Selector {
     ///   0xE87A9C, XNS' module-local 0xE17C2E; RIP_$FIND_NEXTHOP 0xE156E2,
     ///   ROUTE_$SERVICE 0xE6A0BC after the base's load), which `dpc`'s
     ///   scheduler does not produce;
-    /// - a set variable (unguarded `move.w; btst` at 0xE5EABE `move.w
-    ///   (A4),D0; move.w (712,A5),D1; btst D0,D1`; guarded `moveq #15,Dx;
-    ///   cmp.w Dk,Dx; bcs.s; move.w; btst; bhi`/`bls` when the element's
-    ///   type reaches beyond the word, AST's module-local 0xE01C0A..0xE01C16,
-    ///   ×3; which elements are guarded is not settled).
+    /// - a set variable: taken (`move.w; btst` at 0xE5EABE `move.w
+    ///   (A4),D0; move.w (712,A5),D1; btst D0,D1`); an element whose type
+    ///   reaches beyond the word is guarded ([`Self::guarded_member`]).
     fn word_set_const(&mut self, elem: &Expr, set: &Expr) -> Res<()> {
         match set {
             Expr::Const { value, .. } => {
@@ -28613,37 +28618,45 @@ impl Selector {
                     Err(unsupported(self.span, MOVEQ))
                 }
             }
-            _ => Err(unsupported(
-                self.span,
-                "`in` on a one-word set variable with an element that is not constant \
-                 (unguarded or guarded by the element's range: not settled, codegen-patterns \
-                 5.1) is",
-            )),
+            // A variable ([`Self::set_member_reg`]): FILE_$CHANGE_LOCK_D
+            // 0xE5EABE `move.w (A4),D0; move.w (712,A5),D1; btst D0,D1`.
+            _ => Ok(()),
         }
     }
 
-    /// `elem in set` for a variable element and a one-word set variable
-    /// (ref 3.9.3: `in` is false for an element outside the set's base
-    /// type; the register `btst` takes the bit mod 32, and the bits above
-    /// the word are not the set's): the element's range guarded, as the
-    /// AST module-local 0xE01C0A..0xE01C16 does, `moveq #15,Dx; cmp.w
-    /// Dk,Dx; bcs.s <not a member>; move.w <set>,Ds; btst Dk,Ds`, then
-    /// `bhi` (a member: C clear, Z clear) or `bls` (codegen-patterns 5.1).
+    /// `elem in set` for an element whose type has values outside the bits
+    /// of a set of one word or one longword (ref 3.9.3: `in` is false for
+    /// them; the register `btst` takes the bit mod 32, and the bits above a
+    /// word are not the set's): the element checked first, `moveq
+    /// #15,Dx; cmp.w Dk,Dx; bcs.s <not a member>; move.w <set>,Ds; btst
+    /// Dk,Ds` at AST's module-local 0xE01C0A..0xE01C16, then `bhi` (a
+    /// member: C clear, Z clear) or `bls`; a longword set's against 31
+    /// (0xE06F0E..0xE06F18, /lib/gprlib 0x107EE..0x107FC `moveq #31,D4;
+    /// cmp.w D1,D4; bcs.s; movea.l (8,A6),A0; move.l (A0),D4; btst D1,D4;
+    /// bls.s`), and a constant set's, a longword whatever its type
+    /// (/com/db 0x11A2A `moveq #31,D1; ...; cmp.w D0,D1; bcs.s; move.l
+    /// #0x3FFF0000,D1; btst D0,D1`, /lib/dblib 0x117E6 `move.l #65535`);
+    /// about 85 sites in the kernel, /lib and /com; codegen-patterns 5.1,
+    /// bead domain-pascal-h7ex, gprlib gap 125.
     /// With `out`, the `bcs` to it, for a condition.  Without (a value),
     /// the set loaded before the guard, since a `move` clears C, and no
-    /// branch: the caller's `shi` reads both flags.  Best effort (not
-    /// byte-identical; bead domain-pascal-uaq7): the guard everywhere; the
-    /// image tests an element whose type fits the word unguarded
-    /// (0xE5EABE `move.w (A4),D0; move.w (712,A5),D1; btst D0,D1`), and
-    /// which elements are guarded is not settled.  Returns the register
-    /// the `btst` read the set in.
-    fn word_set_var(&mut self, elem: &Expr, set: &Expr, out: Option<u32>) -> Res<RegNo> {
-        best_effort(
-            self.span,
-            "`in` on a one-word set variable with an element that is not constant \
-             (unguarded or guarded by the element's range: not settled, codegen-patterns \
-             5.1) is",
-        )?;
+    /// branch: the caller's `shi` reads both flags (no site: best effort,
+    /// not byte-identical).  Returns the register the `btst` read the set
+    /// in.
+    fn guarded_member(
+        &mut self,
+        elem: &Expr,
+        set: &Expr,
+        width: Width,
+        out: Option<u32>,
+    ) -> Res<RegNo> {
+        if out.is_none() {
+            best_effort(
+                self.span,
+                "`in` as a value with an element whose type reaches beyond the set (no site, \
+                 codegen-patterns 5.1) is",
+            )?;
+        }
         let held = |s: &Self, e: &Expr| match e {
             Expr::Load {
                 addr: Addr::Frame(o),
@@ -28657,7 +28670,10 @@ impl Selector {
         let load_set = |s: &mut Self| -> Res<RegNo> {
             match held(s, set) {
                 Some(n) => Ok(n),
-                None => s.eval_d(set),
+                None => match set {
+                    Expr::Const { value, .. } => s.load_const(*value, Width::Long),
+                    _ => s.eval_d(set),
+                },
             }
         };
         let k = match held(self, elem) {
@@ -28669,7 +28685,11 @@ impl Selector {
         } else {
             None
         };
-        let x = self.load_const(15, Width::Word)?;
+        let top = match (set, width) {
+            (Expr::Const { .. }, _) | (_, Width::Long) => 31,
+            _ => 15,
+        };
+        let x = self.load_const(top, Width::Word)?;
         self.out.push(Insn::Cmp {
             size: size_of(elem.ty().width),
             src: Ea::Reg(Reg::D(k)),
@@ -28883,7 +28903,8 @@ impl Selector {
             Expr::Load {
                 addr: Addr::Frame(o),
                 ty: Scalar {
-                    width: Width::Long, ..
+                    width: Width::Word | Width::Long,
+                    ..
                 },
             } if matches!(self.pinned(*o), Some(Reg::D(_))) => {
                 let Some(Reg::D(r)) = self.pinned(*o) else {
@@ -28894,14 +28915,15 @@ impl Selector {
             Expr::Load {
                 addr,
                 ty: Scalar {
-                    width: Width::Long, ..
+                    width: w @ (Width::Word | Width::Long),
+                    ..
                 },
             } => {
                 let ea = self.ea_of(addr)?;
                 let bit = bit_of(self, elem)?;
                 let r = self.alloc_d()?;
                 self.out.push(Insn::Move {
-                    size: Size::L,
+                    size: size_of(*w),
                     src: ea,
                     dst: Ea::Reg(Reg::D(r)),
                 });
@@ -32625,6 +32647,7 @@ mod tests {
                 Scalar::unsigned(Width::Long),
             )),
             set_width: Width::Long,
+            guard: false,
         };
         let f = func(
             1,

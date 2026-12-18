@@ -39,7 +39,7 @@ move.l %a0,%d0
 tst.l (%a3)
 bne.s 1f
 cmpi.w #0x11,(%a2)
-ble.s 2f
+bls.s 2f
 move.l #0x350002,(%a3)
 bra.s 1f
 2:
