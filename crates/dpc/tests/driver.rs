@@ -2895,6 +2895,40 @@ procedure m_$p; begin end;
     );
 }
 
+/// dpc's predeclared pointer-size pair (owner, 2026-12-17): exactly one
+/// true per target, both declared, neither settable; `PtrInt` follows.
+#[test]
+fn pointer_size_conditional_variables() {
+    let include = concat!(env!("CARGO_MANIFEST_DIR"), "/../../include");
+    for (target, yes, no) in [
+        ("m68k-apollo-domainos", "_PTR__32", "_PTR__64"),
+        ("aarch64_be-apollo-domainos", "_PTR__32", "_PTR__64"),
+        ("arm64-apple-darwin", "_PTR__64", "_PTR__32"),
+    ] {
+        let src = format!(
+            "module m;\n%include 'ptrint.ins.pas';\n\
+             %ifdef not {yes} %then %error 'undeclared' %endif\n\
+             %ifdef not {no} %then %error 'undeclared' %endif\n\
+             %if {yes} and not {no} %then\n\
+             function m_$p(p: univ_ptr): PtrInt; begin m_$p := PtrInt(p); end;\n\
+             %else\n%error 'the wrong size'\n%endif\n"
+        );
+        let target = format!("--target={target}");
+        let name = format!("pointer_size_{}", &target[9..12]);
+        let asm = compile_with(&name, &src, &["-I", include, &target])
+            .unwrap_or_else(|(_, e)| panic!("{target}: {e}"));
+        assert!(asm.contains("M_$P"), "{asm}");
+    }
+    for (name, src, want) in [
+        ("ptr_enable", "module m;\n%enable _PTR__32\n", "cannot be enabled"),
+        ("ptr_var", "module m;\n%var _PTR__64\n", "_PTR__64"),
+    ] {
+        let (code, err) = compile_with(name, src, &[]).unwrap_err();
+        assert_eq!(code, Some(1));
+        assert!(err.contains(want), "{err}");
+    }
+}
+
 /// `goto` forms the selector refuses (bead domain-pascal-o4q,
 /// codegen-patterns 7.5), each at the statement's position.
 #[test]
@@ -7291,6 +7325,35 @@ fn aarch64_be_domainos_elf_module() {
     for bad in ["__TEXT", "__DATA", "@PAGE", "@GOT", "\"_M_$F\"", "\nL0_"] {
         assert!(!asm.contains(bad), "`{bad}` in:\n{asm}");
     }
+    // ILP32 (bead domain-pascal-xfqa): an initialised pointer is a `.word';
+    // a pointer argument is read from its 8-byte slot's top; a longword
+    // shifted in the 64-bit view loses its upper half before it is used
+    // as an address.
+    let src = dir.join("q.pas");
+    std::fs::write(
+        &src,
+        "module q;\ndefine q_$f;\ntype lp = ^integer32;\n\
+         var t: static integer32 := 7; p: static lp := addr(t);\n\
+         function q_$f(a: lp; n: integer32): integer32; options(val_param);\n\
+         begin\n  q_$f := a^ + lp(lshft(n, 2))^ + p^;\nend;\n",
+    )
+    .unwrap();
+    let out = dir.join("q.s");
+    let run = dpc()
+        .args(["--target=aarch64_be-apollo-domainos", "-o"])
+        .arg(&out)
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let asm = std::fs::read_to_string(&out).unwrap();
+    assert!(asm.contains("\t.word\t.Ldpc.data.0+0"), "{asm}");
+    assert!(!asm.contains(".quad"), "{asm}");
+    assert!(asm.contains("ldr\tw19, [x29, #20]"), "{asm}");
+    let lines: Vec<&str> = asm.lines().collect();
+    let shift = lines.iter().position(|l| l.starts_with("\tlsl\tx")).expect("a shift");
+    let reg = lines[shift].split(['x', ',']).nth(1).unwrap();
+    assert_eq!(lines[shift + 1], format!("\tmov\tw{reg}, w{reg}"), "{asm}");
     // A program needs the run time.
     let prog = dir.join("p.pas");
     std::fs::write(&prog, "program p;\nbegin\nend.\n").unwrap();

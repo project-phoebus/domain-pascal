@@ -338,9 +338,10 @@ pub struct Param {
     pub conv: ParamConv,
     /// Frame offset of the argument slot in the callee.
     pub slot_offset: i32,
-    /// Frame offset of the value itself when passed by value (differs from
-    /// `slot_offset` when the value is smaller than its slot; on m68k a
-    /// byte is in the slot's first byte, so they are equal).
+    /// Frame offset of the value itself when passed by value, of its
+    /// address when passed by address (differs from `slot_offset` when that
+    /// is smaller than its slot and not at the slot's start; on m68k a byte
+    /// is in the slot's first byte, so they are equal).
     pub value_offset: i32,
     /// Frame offset of the callee's local copy, when
     /// [`ParamConv::local_copy`] is set.  Body references to the parameter

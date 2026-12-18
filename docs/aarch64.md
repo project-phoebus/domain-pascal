@@ -56,7 +56,7 @@ returns 0.
 | function results | ordinals, sets of 1 word or 2, pointers and `integer64` in x0/w0 (`dpc-sema` `result_reg`); a single or a double in s0/d0; a record or array as C returns a struct ("Record results"), whatever the routine options (`Target::native_record_results`) |
 | record arguments | Pascal's own conventions (by address, or by value up to 4 bytes under `val_param`), except under `c_param`, where a record goes as C passes a struct ("Records by value"; `Target::c_param_record`) |
 | real arguments | by value under `val_param` (a single or a double), in v0-v7 apart from x0-x7 (`Target::fp_arg_registers`), the stack past them |
-| predeclared `_ISP__M68K` etc. (ref 4.7, p. 4-46) | all false |
+| predeclared `_ISP__M68K` etc. (ref 4.7, p. 4-46) | all false; dpc's own `_PTR__64` true, `_PTR__32` false (docs/reference-clarifications.md) |
 | byte order | little-endian |
 | a main program's external variables | by symbol, not through cells below a data base |
 
@@ -105,14 +105,14 @@ Owner, 2026-11-12: a portable way to keep an address in an integer.
     widens 16-bit operands to 32); `lshft`, `rshft`, `arshft`, `xor`,
     `&`, `!` and `~` work on all 64 bits; `firstof`/`lastof` are -2**63
     and 2**63 - 1.
-  - It goes by value under `val_param` where pointers are 8 bytes, and a
+  - It goes by value under `val_param`, filling an argument slot, and a
     function returns it in x0.
   - `write` prints it (format kind 11, dpc's own, read by the aarch64 run
     time only).
 - **`PtrInt`** (named `PointerInt` until the owner renamed it,
   2026-11-26; no alias kept: nothing outside this repository spelled
   it) is declared in dpc's include file
-  `include/ptrint.ins.pas`: `integer32` under `%if _ISP__M68K`,
+  `include/ptrint.ins.pas`: `integer32` under `%if _PTR__32`,
   `integer64` otherwise.  A type transfer between it and a pointer is
   always of equal sizes.  Use it with `-I include` and `%include
   'ptrint.ins.pas'`.
@@ -439,15 +439,35 @@ audit of each point, and what dpc does:
 The owner's decision (2026-12-17, epic bead domain-pascal-qz48): the
 native Domain/OS port, SAU 31 (a Raspberry Pi 4 run big-endian), is
 compiled by dpc with the triple `aarch64_be-apollo-domainos`:
-big-endian, ILP32 when finished, freestanding ELF, the standard AAPCS64
+big-endian, ILP32 (4-byte pointers), freestanding ELF, the standard AAPCS64
 with x18 left alone.  Its first program loader is the SAU 31 PROM
 (the sau31-prom tree, `docs/interface.md`).
 
-**Step one (this state) keeps 8-byte pointers.**  ILP32 (4-byte
-pointers, as the PROM's table and the kernel use) is step two; until
-then an address shared with C or the PROM is declared `integer32` (or
-`PtrInt`), and a longword view of a pointer reads its high half
-(tests/exec/pointer_consts.pas, an `xfail`).
+### 4-byte pointers (ILP32)
+
+Bead domain-pascal-xfqa.  A pointer takes 4 bytes in memory, as on the
+m68k, in the PROM's table and in the kernel; everything is below 4 GB.
+
+- **In a register** an address is 64 bits, zero-extended.  Loads (`ldr w`)
+  and 32-bit operations clear the upper half themselves; after the others
+  that leave a longword (a shift, done in the 64-bit view; a narrowed
+  `integer64`; a call's result, whose upper half AAPCS64 leaves
+  undefined) the emitter clears it (`FnGen::clean`), since a longword may
+  be transferred to a pointer type.
+- **As an argument** an address takes one 8-byte slot, like any other
+  (`Target::address_slot_size`): a whole x register or stack slot, the
+  upper half zero, so a C callee with 8-byte pointers reads it too.  In
+  its home the callee reads the 4 bytes at the slot's top.
+- **Initialised**: `.word sym+off` (`R_AARCH64_ABS32`).  The object file is
+  still ELF64, and code forms addresses with `adrp` + `:lo12:`.
+- The static link slot that nested routines read is 4 bytes, at x29-4.
+- `integer64` still goes by value under `val_param`, in an x register.
+- The predeclared `_PTR__32` is true, so `PtrInt` is `integer32`.
+
+Homebrew's clang has no ILP32 ABI for aarch64_be (`-mabi=ilp32` is an
+unknown ABI), so C beside dpc's code is LP64: pointers as arguments and
+results agree, but **a C struct or variable shared with Pascal holds an
+address as `uint32_t`**, as the PROM's `prom_if.h` does.
 
 ### Use
 
@@ -466,9 +486,10 @@ time yet.  `-g` is ignored with a note (its directives are Mach-O's).
 
 | Question | arm64-apple-darwin | aarch64_be-apollo-domainos |
 |---|---|---|
+| pointer size | 8 | 4 (below 4 GB; "4-byte pointers" above) |
 | object format | Mach-O: `__TEXT,__text`, `_` before symbols, `@PAGE`/`@GOTPAGE` | ELF: `.text`, `.data`, `.section .rodata`; no prefix; `adrp` + `:lo12:` (not position-independent, no GOT); `.L` local labels; `.comm` alignment in bytes |
 | byte order | little-endian | big-endian (`Target::big_endian`), so every image is the m68k's: integers, pointers, register-sized sets, packed fields (no `rev`) |
-| stack arguments | packed at their natural size (Apple) | one 8-byte slot each (AAPCS64 C.12-C.16, `packed_stack_args` `None`); a value of less than 8 bytes at the slot's top (big-endian; `Target::small_arg_offset_in_slot`, as clang places them) |
+| stack arguments | packed at their natural size (Apple) | one 8-byte slot each (AAPCS64 C.12-C.16, `packed_stack_args` false); a value of less than 8 bytes at the slot's top (big-endian; `Target::small_arg_offset_in_slot`, as clang places them) |
 | argument homes | a narrow value at its slot's lowest address | at the slot's top, where `stp x0, x1` leaves its bytes (`dpc-sema` places the parameter there) |
 | record results in x0/x1 | bytes from the least significant | bytes from the most significant, as `ldr` loads them (AAPCS64 C.10, B.6) |
 | alignment | unaligned access allowed | strict (below) |
@@ -503,9 +524,7 @@ section 4).  So:
 - The C side is built with `-mstrict-align`, and reads a Pascal longword
   or pointer through a 2-aligned type (`tools/exectest/a64_stubs.c`).
 
-Real values in memory are still loaded with one `ldr s`/`ldr d`; a real
-field at an address only 2-aligned would fault (no test reaches one; reals
-need libm anyway).
+- A real in memory goes through x9 (`FnGen::fp_mem`), split the same way.
 
 ### Tests
 
@@ -519,20 +538,18 @@ Makefile; its scripts (`mksd.py`, `install-apollofs.sh`) and the Pi 4
 device tree it fetched are used as they are.  The expected output is the
 m68k's, since data is big-endian there too; the exceptions are in
 tests/exec/aarch64_be.txt: main programs and units that need the run
-time (skipped), `exec_$counter`'s device semantics (`expect` files in
-tests/exec/aarch64_be/), and the 8-byte pointer case above (`xfail`).
+time (skipped), and `exec_$counter`'s device semantics (`expect` files in
+tests/exec/aarch64_be/).  tests/exec-a64/ilp32.pas tests the 4-byte
+pointers, with junk in registers' upper halves on purpose;
+tests/exec-a64/aapcs_args.pas the arguments C and Pascal pass each other
+(reals, records, the stack).
 
-### Known limits (step one)
+### Known limits
 
-- 8-byte pointers (ILP32 is step two).
 - Modules only; no run time: no `write`/`writeln`, files, non-local
   `goto` out of a routine (`PAS_$NLG2`), libm functions.
 - `disable`/`enable`/`set_sr` are refused, as on arm64-apple-darwin.
 - No debug information.
-- Records passed by value under `c_param` follow AAPCS64's big-endian
-  rules in the emitter, but no test exercises them under the PROM yet
-  (tests/exec-a64's record and real tests print with `writeln`, which
-  needs the run time).
 
 ## Building and running
 

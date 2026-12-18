@@ -3,14 +3,14 @@
 //! - `arm64-apple-darwin`: Mach-O assembly that runs in user mode on
 //!   macOS (owner, 2026-11-12);
 //! - `aarch64_be-apollo-domainos`: big-endian, freestanding ELF, standard
-//!   AAPCS64 with x18 left alone, for the native Domain/OS port (SAU 31;
-//!   owner, 2026-12-17).  ILP32 when finished; pointers are still 8 bytes
-//!   in this first step (bead domain-pascal-qz48).
+//!   AAPCS64 with x18 left alone, ILP32 (4-byte pointers), for the native
+//!   Domain/OS port (SAU 31; owner, 2026-12-17; beads domain-pascal-qz48,
+//!   domain-pascal-xfqa).
 //!
 //! Unlike `dpc-m68k`, this backend reproduces nothing of Apollo's: it aims
 //! at correct code under Apple's arm64 calling convention, so that Pascal
-//! and C call each other directly.  The owner's decisions: pointers are 8
-//! bytes, data is little-endian, calls follow Apple's arm64 ABI
+//! and C call each other directly.  The owner's decisions for macOS:
+//! pointers are 8 bytes, data is little-endian, calls follow Apple's arm64 ABI
 //! (2026-11-12; explicitly the hidden result pointer in x8 and reals
 //! through routine pointers, 2026-11-27).
 
@@ -49,8 +49,13 @@ impl Target for Aarch64 {
         }
     }
 
+    /// Domain/OS is ILP32: an address is 4 bytes in memory, zero-extended
+    /// in a register (everything is below 4 GB).
     fn pointer_size(&self) -> u32 {
-        8
+        match self.os {
+            Os::Darwin => 8,
+            Os::DomainOs => 4,
+        }
     }
 
     /// Every argument takes one 8-byte slot, which is one of x0-x7 or a
@@ -74,17 +79,19 @@ impl Target for Aarch64 {
         }
     }
 
-    /// Apple's arm64 convention: x0-x7, then the stack, each argument at
-    /// its natural size and alignment (a 2-byte value takes 2 bytes).
-    /// AAPCS64 (Domain/OS): one 8-byte slot each (`None`).
-    fn packed_stack_args(&self) -> Option<usize> {
-        match self.os {
-            Os::Darwin => Some(8),
-            Os::DomainOs => None,
-        }
+    /// x0-x7, then the stack.
+    fn register_args(&self) -> Option<usize> {
+        Some(8)
     }
 
-    /// Apple's arm64 convention: a real value argument in v0-v7, counted
+    /// Apple's arm64 convention: each stack argument at its natural size
+    /// and alignment (a 2-byte value takes 2 bytes).  AAPCS64 (Domain/OS):
+    /// one 8-byte slot each.
+    fn packed_stack_args(&self) -> bool {
+        self.os == Os::Darwin
+    }
+
+    /// AAPCS64, Apple's too: a real value argument in v0-v7, counted
     /// apart from the integer and pointer arguments' x0-x7.
     fn fp_arg_registers(&self) -> usize {
         8
@@ -108,17 +115,28 @@ impl Target for Aarch64 {
     }
 
     /// The reference's predeclared names (ref 4.7, p. 4-46), all false:
-    /// this is neither an MC680x0 nor an Apollo a88k nor COFF.
+    /// this is neither an MC680x0 nor an Apollo a88k nor COFF.  And dpc's
+    /// own pair for the pointer size (owner, 2026-12-17), exactly one true.
     fn predeclared_cond_vars(&self) -> &'static [(&'static str, bool)] {
-        &[
-            ("_ISP__M68K", false),
-            ("_ISP__A88K", false),
-            ("_BFMT__COFF", false),
-            ("isp_$m68k", false),
-            ("isp_$a88k", false),
-            ("obj_$coff", false),
-            ("obj_$bin", false),
-        ]
+        macro_rules! vars {
+            ($ptr32:expr) => {
+                &[
+                    ("_ISP__M68K", false),
+                    ("_ISP__A88K", false),
+                    ("_BFMT__COFF", false),
+                    ("isp_$m68k", false),
+                    ("isp_$a88k", false),
+                    ("obj_$coff", false),
+                    ("obj_$bin", false),
+                    ("_PTR__32", $ptr32),
+                    ("_PTR__64", !$ptr32),
+                ]
+            };
+        }
+        match self.os {
+            Os::Darwin => vars!(false),
+            Os::DomainOs => vars!(true),
+        }
     }
 
     /// Apple's arm64 convention for record results: the hidden address in
@@ -185,13 +203,27 @@ mod tests {
     fn domain_os_description() {
         let t: &dyn Target = &DOMAIN_OS;
         assert_eq!(t.name(), "aarch64_be");
-        assert_eq!(t.pointer_size(), 8);
+        assert_eq!(t.pointer_size(), 4);
+        assert_eq!(t.arg_slot_size(), 8);
+        assert_eq!(t.address_slot_size(), 8);
         assert!(t.big_endian());
-        assert_eq!(t.packed_stack_args(), None);
+        assert_eq!(t.register_args(), Some(8));
+        assert!(!t.packed_stack_args());
+        assert_eq!(t.small_arg_offset_in_slot(4), 4);
         assert_eq!(t.small_arg_offset_in_slot(2), 6);
         assert_eq!(t.small_arg_offset_in_slot(8), 0);
         assert_eq!(t.runtime_library(), None);
         assert!(!t.unaligned_access());
+    }
+
+    /// `_PTR__32` and `_PTR__64` follow the pointer size.
+    #[test]
+    fn pointer_size_conditionals() {
+        for t in [DARWIN, DOMAIN_OS] {
+            let vars = t.predeclared_cond_vars();
+            assert!(vars.contains(&("_PTR__32", t.pointer_size() == 4)), "{}", t.name());
+            assert!(vars.contains(&("_PTR__64", t.pointer_size() == 8)), "{}", t.name());
+        }
     }
 
     /// AAPCS64's composites (B.3, C.10-C.15).

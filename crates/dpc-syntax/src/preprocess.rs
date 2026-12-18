@@ -914,7 +914,7 @@ mod tests {
     /// The predeclared conditional variables the tests run with: the m68k
     /// list (dpc-m68k `Target::predeclared_cond_vars`), written out here
     /// because this crate does not depend on the targets.
-    const PREDECLARED: [(&str, bool); 7] = [
+    const PREDECLARED: [(&str, bool); 9] = [
         ("_ISP__M68K", true),
         ("_ISP__A88K", false),
         ("_BFMT__COFF", true),
@@ -922,6 +922,8 @@ mod tests {
         ("isp_$a88k", false),
         ("obj_$coff", true),
         ("obj_$bin", false),
+        ("_PTR__32", true),
+        ("_PTR__64", false),
     ];
 
     fn opts() -> Options {

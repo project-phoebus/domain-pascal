@@ -57,4 +57,3 @@ volatile skip exec_$counter is the m68k runner's device register
 ptr_a0 skip disable/enable (ref Appendix E)
 narrow expect its last two lines read exec_$counter, the m68k runner's device register (a plain variable here)
 be_ptr_views expect reads exec_$counter, the m68k runner's device register (a plain variable here)
-pointer_consts xfail 8-byte pointers in step one: a longword view of a pointer reads its high half (ILP32 in step two)

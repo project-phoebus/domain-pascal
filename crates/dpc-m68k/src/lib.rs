@@ -167,6 +167,10 @@ impl Target for M68k {
             ("isp_$a88k", false),
             ("obj_$coff", true),
             ("obj_$bin", false),
+            // dpc's own, not in the reference (owner, 2026-12-17): the
+            // pointer size, exactly one true.
+            ("_PTR__32", true),
+            ("_PTR__64", false),
         ]
     }
 
@@ -192,7 +196,7 @@ mod tests {
         assert_eq!(t.val_param_max_size(), 4);
         assert_eq!(t.runtime_library(), Some("libm_arith.a"));
         let vars = t.predeclared_cond_vars();
-        assert_eq!(vars.len(), 7);
+        assert_eq!(vars.len(), 9);
         for (n, v) in [
             ("_ISP__M68K", true),
             ("_ISP__A88K", false),
@@ -201,6 +205,8 @@ mod tests {
             ("isp_$a88k", false),
             ("obj_$coff", true),
             ("obj_$bin", false),
+            ("_PTR__32", true),
+            ("_PTR__64", false),
         ] {
             assert!(vars.contains(&(n, v)), "{n}");
         }

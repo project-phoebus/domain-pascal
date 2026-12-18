@@ -210,6 +210,13 @@ fn config_errors() {
         "{}",
         r.stderr
     );
+    let r = run("config_predeclared_ptr", src, &["-config", "_PTR__64"]);
+    assert_eq!(r.code, Some(1));
+    assert!(
+        r.stderr.contains("cannot be set with -config"),
+        "{}",
+        r.stderr
+    );
     // A usage error: no names, or not a name.
     let r = run("config_empty", src, &["-config"]);
     assert_eq!(r.code, Some(2));

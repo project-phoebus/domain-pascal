@@ -49,6 +49,9 @@ volatile skip exec_$counter is the m68k runner's device register
 # Supervisor instructions (ref Appendix E) have no user-mode meaning.
 ptr_a0 skip disable/enable (ref Appendix E)
 
+# 4-byte pointers (aarch64_be-apollo-domainos): tools/exectest_be.py.
+ilp32 skip 4-byte pointers
+
 
 # A type transfer between a pointer (8 bytes on aarch64) and integer32 (4)
 # is refused: ref "Type Transfer Functions", p. 4-197, wants equal sizes.

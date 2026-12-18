@@ -3650,15 +3650,20 @@ impl<'t> Checker<'t> {
         // argument 1 at the first argument offset, pushed right to left).
         let mut params = Vec::new();
         let mut offset = self.target.first_arg_offset();
-        // Apple's arm64 stack arguments (`Target::packed_stack_args`): past
-        // the register arguments, each at its natural size and alignment
-        // from the first stack slot.
+        // Arguments in registers (`Target::register_args`; aarch64): past
+        // them the stack arguments, from the first stack slot, each at its
+        // natural size and alignment under Apple's convention
+        // (`Target::packed_stack_args`), one slot each under AAPCS64.
+        let in_regs = self.target.register_args();
         let packed = self.target.packed_stack_args();
-        let stack_base = packed.map(|n| {
+        let stack_base = in_regs.map(|n| {
             self.target.first_arg_offset() + (n as u32 * self.target.arg_slot_size()) as i32
         });
         let mut stack_off = 0i32;
         let ptr = self.target.pointer_size() as i32;
+        // Where an address sits in its slot (a 4-byte pointer in an 8-byte
+        // big-endian slot: at its top).
+        let ptr_in_slot = self.target.small_arg_offset_in_slot(self.target.pointer_size()) as i32;
         // Under Apple's convention the integer and the floating point
         // arguments take their registers in order apart
         // (`Target::fp_arg_registers`); an argument whose class has no
@@ -3684,7 +3689,7 @@ impl<'t> Checker<'t> {
                          offset: &mut i32,
                          slot: u32|
          -> (i32, Option<u8>) {
-            match (packed, stack_base) {
+            match (in_regs, stack_base) {
                 (Some(n), Some(base)) => {
                     let (align, len) = match rec {
                         Some(conv::RecordArg::FpRegs { count, size: m }) => {
@@ -3695,7 +3700,11 @@ impl<'t> Checker<'t> {
                                 return (dpc_target::FP_ARG_HOME_BASE - 8 * k as i32, Some(k as u8));
                             }
                             fp_idx = fp_regs;
-                            (m as i32, size)
+                            if packed {
+                                (m as i32, size)
+                            } else {
+                                (8, (size + 7) / 8 * 8)
+                            }
                         }
                         Some(conv::RecordArg::IntRegs(units)) => {
                             let units = units as usize;
@@ -3720,7 +3729,11 @@ impl<'t> Checker<'t> {
                                 *offset = (*offset).max(at + 8);
                                 return (at, None);
                             }
-                            (natural.clamp(1, 8), natural.max(1))
+                            if packed {
+                                (natural.clamp(1, 8), natural.max(1))
+                            } else {
+                                (8, 8)
+                            }
                         }
                     };
                     stack_off = (stack_off + align - 1) / align * align;
@@ -3764,7 +3777,7 @@ impl<'t> Checker<'t> {
                         let in_slot = if c.passing == Passing::ByValue {
                             self.target.small_arg_offset_in_slot(self.types.size(t)) as i32
                         } else {
-                            0
+                            ptr_in_slot
                         };
                         let fp = c.passing == Passing::ByValue
                             && matches!(self.types.kind(self.types.canon(t)), TypeKind::Real { .. });
@@ -3778,7 +3791,15 @@ impl<'t> Checker<'t> {
                             &mut offset,
                             c.slot_size.min(MAX_OBJECT_SIZE),
                         );
-                        let value_offset = if packed.is_some() { slot_offset } else { slot_offset + in_slot };
+                        // A record under the platform's C convention has
+                        // its bytes from the slot's start (AAPCS64 C.12,
+                        // C.14: as in memory); a floating point register's
+                        // home is placed later.
+                        let value_offset = if rec.is_some() || fp_reg.is_some() {
+                            slot_offset
+                        } else {
+                            slot_offset + in_slot
+                        };
                         let var = self.add_var(Var {
                             name: n.name.clone(),
                             ty: t,
@@ -3829,7 +3850,7 @@ impl<'t> Checker<'t> {
                         ty: t,
                         conv: c,
                         slot_offset: at,
-                        value_offset: at,
+                        value_offset: at + ptr_in_slot,
                         copy_offset: None,
                         fp_reg: None,
                     });
@@ -3874,8 +3895,8 @@ impl<'t> Checker<'t> {
             // arguments move up past the homes' area, which the backend
             // rounds to 16 bytes (docs/aarch64.md, "Frame").  A floating
             // point register's home is placed by the backend.
-            let shift = self.target.pointer_size() as i32;
-            let stack_shift = match (packed, stack_base) {
+            let shift = self.target.address_slot_size() as i32;
+            let stack_shift = match (in_regs, stack_base) {
                 (Some(n), Some(base)) => {
                     let homes = (n as i32 + 1) * shift;
                     first + round_up(homes as u32, 16) as i32 - base
@@ -3897,7 +3918,7 @@ impl<'t> Checker<'t> {
             }
             ((end - first) as u32, 0)
         } else if hidden {
-            let shift = self.target.pointer_size() as i32;
+            let shift = self.target.address_slot_size() as i32;
             for prm in &mut params {
                 prm.slot_offset += shift;
                 prm.value_offset += shift;
@@ -3996,7 +4017,8 @@ impl<'t> Checker<'t> {
             let hidden = res.reg == conv::ResultReg::Hidden;
             let storage = if hidden {
                 Storage::HiddenResult {
-                    slot: self.target.first_arg_offset(),
+                    slot: self.target.first_arg_offset()
+                        + self.target.small_arg_offset_in_slot(self.target.pointer_size()) as i32,
                 }
             } else {
                 Storage::Frame { offset: 0 }

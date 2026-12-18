@@ -272,7 +272,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
                      [--redundant-zero-test] [--with-pointer-slots] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos \
-                     (8-byte pointers until ILP32 lands)] [-g] \
+                     (ILP32: 4-byte pointers)] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
                      -b [pathname], -nb, -natural, -comchk, ... (docs/compiler-options.md)] \
@@ -357,8 +357,8 @@ enum TargetName {
     Aarch64Darwin,
     /// Big-endian aarch64, freestanding ELF, AAPCS64 with x18 left alone:
     /// the native Domain/OS port, SAU 31 (owner, 2026-12-17;
-    /// docs/aarch64.md).  ILP32 when finished; 8-byte pointers in this
-    /// first step (bead domain-pascal-qz48).  Modules only: no run time.
+    /// docs/aarch64.md).  ILP32: 4-byte pointers (bead
+    /// domain-pascal-xfqa).  Modules only: no run time.
     Aarch64BeDomainOs,
 }
 

@@ -163,8 +163,8 @@ What the reference says (6.4.8, p. 6-12; 4.7, pp. 4-45..4-52):
 - `%config`, usable only in a predicate, is true if the command line
   contains `-config` and false otherwise (p. 4-50).
 - The predeclared variables (`_ISP__M68K`, `_ISP__A88K`, `_BFMT__COFF`,
-  and by the owner's ruling `isp_$m68k`, `isp_$a88k`, `obj_$coff`,
-  `obj_$bin`) cannot be set with `-config` (p. 4-48).
+  by the owner's ruling `isp_$m68k`, `isp_$a88k`, `obj_$coff`,
+  `obj_$bin`, and dpc's own `_PTR__32`, `_PTR__64`) cannot be set with `-config` (p. 4-48).
 - `%if` tests whether a variable is true, `%ifdef` whether it is declared
   with `%var` (p. 4-49).  A name used in a predicate must be declared
   (p. 4-50).

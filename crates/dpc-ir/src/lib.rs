@@ -1681,6 +1681,23 @@ pub fn set_pointer_type(t: Scalar) {
     POINTER_TYPE.with(|c| c.set(t));
 }
 
+thread_local! {
+    static WIDE_REALS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a double's bits travel in one 8-byte register, as a
+/// [`Width::Quad`] (aarch64: `dpc_sema::Program::fp_args`), rather than
+/// staying in memory (the m68k).
+pub fn wide_reals() -> bool {
+    WIDE_REALS.with(|c| c.get())
+}
+
+/// Set [`wide_reals`] for this thread (`lower` does, from the program's
+/// target).
+pub fn set_wide_reals(wide: bool) {
+    WIDE_REALS.with(|c| c.set(wide));
+}
+
 /// An address.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Addr {

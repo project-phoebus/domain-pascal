@@ -13,7 +13,16 @@
    access is allowed. */
 typedef int32_t pas_i32 __attribute__((aligned(2)));
 typedef uint32_t pas_u32 __attribute__((aligned(2)));
+
+/* A Pascal pointer in memory: 4 bytes on aarch64_be-apollo-domainos
+   (ILP32), where C, compiled LP64 (clang has no ILP32 for it), must hold
+   one in a 32-bit integer; 8 bytes on macOS. */
+#ifdef __AARCH64EB__
+typedef uint32_t pas_ptr __attribute__((aligned(2)));
+#else
 typedef const void *pas_ptr __attribute__((aligned(2)));
+#endif
+#define PAS_TO_PTR(p) ((const void *)(uintptr_t)(p))
 
 void dpc_print_bool(unsigned b)
 {
@@ -43,11 +52,20 @@ void EXEC_$LOGV_C(int32_t v) { printf("%u\n", v & 0xff); }
 void EXEC_$MARK(int32_t v) { printf("mark %d\n", (int16_t)v); }
 
 /* Junk in the bits above a result smaller than 32 bits, as the m68k
-   runner leaves it. */
-int32_t EXEC_$ID_L(const pas_i32 *v) { return *v; }
+   runner leaves it, and in x0 above a 32-bit one, which AAPCS64 leaves
+   undefined (declared wider here to put it there). */
+int64_t EXEC_$ID_L(const pas_i32 *v) { return (int64_t)(0x5a5a5a5a00000000u | (uint32_t)*v); }
 int32_t EXEC_$ID_W(const int16_t *v) { return (int32_t)(0x5a5a0000u | (uint16_t)*v); }
 int32_t EXEC_$ID_BOOL(const uint8_t *v) { return (int32_t)(0x5a5a5a00u | *v); }
-const void *EXEC_$ID_P(const pas_ptr *v) { return *v; }
+const void *EXEC_$ID_P(const pas_ptr *v) { return PAS_TO_PTR(*v); }
+
+/* A pointer as the ninth argument, on the stack: C reads all 8 bytes
+   (tests/exec-a64/ilp32.pas). */
+int32_t EXEC_$NINTH_P(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_t f, int32_t g,
+                      int32_t h, const pas_i32 *p)
+{
+    return a + b + c + d + e + f + g + h == 36 ? *p : -1;
+}
 
 /* Clobber the scratch registers a call may change (x0-x17). */
 void EXEC_$CLOBBER(void)

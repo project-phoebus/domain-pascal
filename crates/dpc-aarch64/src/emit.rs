@@ -58,9 +58,18 @@ type Res<T> = Result<T, Diagnostic>;
 /// The evaluation-stack registers (callee-saved under Apple's arm64 ABI).
 const EVAL: [u8; 10] = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28];
 
-/// The offset of a routine's link slot (`dpc-ir`'s `link_slot`: the
-/// pointer-sized slot right below the frame pointer).
-const LINK_SLOT: i64 = -8;
+/// The size of an address in memory ([`dpc_target::Target::pointer_size`]):
+/// 8 bytes on macOS, 4 on Domain/OS (ILP32).  In a register an address is
+/// always 64 bits, a 4-byte one zero-extended: every operation on the
+/// 32-bit view clears the upper half, and the others are followed by
+/// [`FnGen::clean`].
+fn ptr_bytes() -> u32 {
+    if elf() {
+        4
+    } else {
+        8
+    }
+}
 
 thread_local! {
     /// Whether the unit being emitted is ELF (Domain/OS) rather than
@@ -151,11 +160,11 @@ fn adr_lines(x: &str, label: &str) -> [String; 2] {
     }
 }
 
-/// Bytes a value of `t` occupies: a pointer is 8 bytes whatever its IR
-/// width says (`Expr::AddrOf` is typed [`Scalar::POINTER`]).
+/// Bytes a value of `t` occupies: a pointer is [`ptr_bytes`] whatever its
+/// IR width says (`Expr::AddrOf` is typed [`Scalar::POINTER`]).
 fn nbytes(t: Scalar) -> u32 {
     if t.pointer {
-        8
+        ptr_bytes()
     } else {
         t.width.bytes()
     }
@@ -407,7 +416,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             let _ = writeln!(out, "\t.p2align\t3\n{}:", local(format!("l_dpc.const.{i}")));
             match &c.symbol {
                 Some((name, off)) => {
-                    let _ = writeln!(out, "\t.quad\t{}{:+}", sym(name), off);
+                    let _ = writeln!(out, "\t{}\t{}{:+}", address_directive(), sym(name), off);
                 }
                 None => emit_bytes(&mut out, &c.bytes),
             }
@@ -431,17 +440,27 @@ fn emit_bytes(out: &mut String, b: &[u8]) {
     }
 }
 
+/// The directive for a relocated address ([`ptr_bytes`]).
+fn address_directive() -> &'static str {
+    if ptr_bytes() == 4 {
+        ".word"
+    } else {
+        ".quad"
+    }
+}
+
 /// The contents of data area `a`: its initial values over zeros, its
 /// exported variables' labels at their offsets, and its addresses as
-/// relocated `.quad`s.
+/// relocated `.quad`s or `.word`s ([`address_directive`]).
 fn data_block(out: &mut String, a: &DataArea) {
     let size = a.size as usize;
     let mut bytes = vec![0u8; size];
     let mut addrs: Vec<(usize, InitAddr)> = Vec::new();
     for init in &a.init {
         let at = init.offset as usize;
-        let n = init.value.size(8) as usize;
-        addrs.retain(|(o, _)| o + 8 <= at || *o >= at + n);
+        let ptr = ptr_bytes() as usize;
+        let n = init.value.size(ptr_bytes()) as usize;
+        addrs.retain(|(o, _)| o + ptr <= at || *o >= at + n);
         match &init.value {
             InitValue::Int { size, value } => {
                 let n = *size as usize;
@@ -456,7 +475,7 @@ fn data_block(out: &mut String, a: &DataArea) {
             }
             InitValue::Bytes(b) => bytes[at..at + b.len()].copy_from_slice(b),
             InitValue::Address(x) => {
-                bytes[at..at + 8].fill(0);
+                bytes[at..at + ptr].fill(0);
                 addrs.push((at, x.clone()));
             }
             InitValue::Bits { bit, width, value } => {
@@ -499,8 +518,8 @@ fn data_block(out: &mut String, a: &DataArea) {
                     format!("{}{:+}", data_label_of(section), offset)
                 }
             };
-            let _ = writeln!(out, "\t.quad\t{target}");
-            pos += 8;
+            let _ = writeln!(out, "\t{}\t{target}", address_directive());
+            pos += ptr_bytes() as usize;
             ai += 1;
             continue;
         }
@@ -894,6 +913,33 @@ impl<'a> FnGen<'a> {
         }
     }
 
+    /// Clear the upper half of `r` where addresses are 4 bytes and `t` is:
+    /// a longword may become an address ([`ptr_bytes`]), and this one was
+    /// formed in the 64-bit view (a shift, a narrowed `integer64`) or came
+    /// back from a call (AAPCS64 leaves the upper half of x0 undefined).
+    fn clean(&mut self, r: R, t: Scalar) {
+        if ptr_bytes() == 4 && nbytes(t) == 4 {
+            self.e(format!("mov\t{0}, {0}", r.w()));
+        }
+    }
+
+    /// Load (`load`) or store the real of `size` bytes in register number
+    /// `v` at `base + off`: through x9 where alignment is strict
+    /// ([`strict`]; the address is at least even).
+    fn fp_mem(&mut self, load: bool, v: u8, base: &str, off: i64, size: u32) {
+        let (f, g) = if size == 4 { ("s", "w9") } else { ("d", "x9") };
+        if !strict() {
+            let op = if load { "ldr" } else { "str" };
+            self.mem_op(op, &format!("{f}{v}"), base, off, size);
+        } else if load {
+            self.mem_op_al("ldr", g, base, off, size, ANY_ALIGN);
+            self.e(format!("fmov\t{f}{v}, {g}"));
+        } else {
+            self.e(format!("fmov\t{g}, {f}{v}"));
+            self.mem_op_al("str", g, base, off, size, ANY_ALIGN);
+        }
+    }
+
     /// The canonical 32- or 64-bit pattern of constant `v` of type `t`.
     fn const_bits(v: i64, t: Scalar) -> i64 {
         match (nbytes(t), t.sign) {
@@ -1000,8 +1046,7 @@ impl<'a> FnGen<'a> {
         }
         for &(o, k, bytes) in &f.fp_params {
             let off = self.frame_off(o);
-            let reg = format!("{}{k}", if bytes == 4 { "s" } else { "d" });
-            self.mem_op("str", &reg, "x29", off, bytes);
+            self.fp_mem(false, k, "x29", off, bytes);
         }
         self.sub_sp(total);
         for j in 0..nsaved {
@@ -1024,10 +1069,12 @@ impl<'a> FnGen<'a> {
         for &(slot, off) in &f.big_locals {
             let at = self.big_base + off as i64;
             self.add_imm("x9", "x29", at);
-            self.mem_op("str", "x9", "x29", slot as i64, 8);
+            let (r, n) = if ptr_bytes() == 4 { ("w9", 4) } else { ("x9", 8) };
+            self.mem_op("str", r, "x29", slot as i64, n);
         }
         for c in &f.param_copies {
-            self.mem_op("ldr", "x9", "x29", c.slot as i64, 8);
+            let (r, n) = if ptr_bytes() == 4 { ("w9", 4) } else { ("x9", 8) };
+            self.mem_op("ldr", r, "x29", c.slot as i64, n);
             self.add_imm("x10", "x29", c.copy as i64);
             self.copy_mem("x10", "x9", c.bytes);
         }
@@ -1579,6 +1626,9 @@ impl<'a> FnGen<'a> {
                     self.ext64(&r.x(), r, from);
                 } else {
                     self.canon(r, *ty);
+                    if nbytes(from) == 8 {
+                        self.clean(r, *ty);
+                    }
                 }
                 Ok(r)
             }
@@ -1587,6 +1637,7 @@ impl<'a> FnGen<'a> {
                 let r = self.push()?;
                 self.e(format!("mov\t{}, x0", r.x()));
                 self.canon(r, *ty);
+                self.clean(r, *ty);
                 Ok(r)
             }
             Expr::Test(c) => {
@@ -1686,6 +1737,7 @@ impl<'a> FnGen<'a> {
                     _ => "asr",
                 };
                 self.e(format!("{m}\t{0}, {0}, {1}", l.x(), r.x()));
+                self.clean(l, ty);
             }
             BinOp::Min | BinOp::Max => {
                 self.e(format!("cmp\t{a}, {b}"));
@@ -1987,9 +2039,12 @@ impl<'a> FnGen<'a> {
                 // aarch64_be-none-elf: `strh w10, [sp, #6]` for a short,
                 // `str w8, [sp, #4]` for a float in slot 0), as `dpc-sema`
                 // places the callee's parameters
-                // (`Target::small_arg_offset_in_slot`).
+                // (`Target::small_arg_offset_in_slot`).  The whole
+                // register is stored: the value lands there, and above a
+                // 4-byte address are the zeros a C callee with 8-byte
+                // pointers reads.
                 off = round(off, 8);
-                dest.push(Dest::Stack(off + 8 - size.min(8), size));
+                dest.push(Dest::Stack(off, 8));
                 off += 8;
             } else {
                 off = round(off, size);
@@ -2135,7 +2190,11 @@ impl<'a> FnGen<'a> {
             let Some(at) = at else { continue };
             match dest[k] {
                 Dest::Int(i) => self.e(format!("ldr\tx{i}, [sp, #{at}]")),
-                Dest::Fp(i, 4) => self.e(format!("ldr\ts{i}, [sp, #{at}]")),
+                // Staged as a whole register: a single is its low half.
+                Dest::Fp(i, 4) => {
+                    let at = at + if be() { 4 } else { 0 };
+                    self.e(format!("ldr\ts{i}, [sp, #{at}]"))
+                }
                 Dest::Fp(i, _) => self.e(format!("ldr\td{i}, [sp, #{at}]")),
                 Dest::X8 => self.e(format!("ldr\tx8, [sp, #{at}]")),
                 Dest::Kept => {}
@@ -2153,7 +2212,11 @@ impl<'a> FnGen<'a> {
                 let h = self.link_home;
                 self.mem_op("ldr", "x15", "x29", h, 8);
                 for _ in 1..k {
-                    self.e(format!("ldur\tx15, [x15, #{LINK_SLOT}]"));
+                    // The outer routine's link slot (`dpc-ir`'s
+                    // `link_slot`: pointer-sized, right below the frame
+                    // pointer).
+                    let r = if ptr_bytes() == 4 { "w15" } else { "x15" };
+                    self.e(format!("ldur\t{r}, [x15, #-{}]", ptr_bytes()));
                 }
             }
         }
@@ -2244,7 +2307,7 @@ impl<'a> FnGen<'a> {
             macro_rules! s_mem {
                 () => {{
                     let r = operand(self)?;
-                    self.e(format!("ldr\ts18, [{}]", r.x()));
+                    self.fp_mem(true, 18, &r.x(), 0, 4);
                 }};
             }
             macro_rules! s_inl {
@@ -2263,7 +2326,7 @@ impl<'a> FnGen<'a> {
             macro_rules! d_mem {
                 () => {{
                     let r = operand(self)?;
-                    self.e(format!("ldr\td18, [{}]", r.x()));
+                    self.fp_mem(true, 18, &r.x(), 0, 8);
                 }};
             }
             macro_rules! d_inl {
@@ -2297,7 +2360,7 @@ impl<'a> FnGen<'a> {
             match w {
                 0xFF8A => {
                     let r = operand(self)?;
-                    self.e(format!("ldr\ts16, [{}]", r.x()));
+                    self.fp_mem(true, 16, &r.x(), 0, 4);
                 }
                 0xFF6A => {
                     let r = operand(self)?;
@@ -2354,7 +2417,7 @@ impl<'a> FnGen<'a> {
                 }
                 0xFFD0 | 0xFF3E => {
                     let r = operand(self)?;
-                    self.e(format!("str\ts16, [{}]", r.x()));
+                    self.fp_mem(false, 16, &r.x(), 0, 4);
                     if w == 0xFF3E {
                         return Ok(());
                     }
@@ -2403,7 +2466,7 @@ impl<'a> FnGen<'a> {
                 }
                 0x0074 => {
                     let r = operand(self)?;
-                    self.e(format!("ldr\td17, [{}]", r.x()));
+                    self.fp_mem(true, 17, &r.x(), 0, 8);
                 }
                 0x0078 => {
                     d_inl!();
@@ -2411,7 +2474,7 @@ impl<'a> FnGen<'a> {
                 }
                 0x007C | 0x0080 => {
                     let r = operand(self)?;
-                    self.e(format!("str\td17, [{}]", r.x()));
+                    self.fp_mem(false, 17, &r.x(), 0, 8);
                     if w == 0x0080 {
                         return Ok(());
                     }

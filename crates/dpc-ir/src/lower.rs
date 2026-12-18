@@ -78,6 +78,7 @@ pub fn lower(program: &Program) -> Result<Module, Vec<Diagnostic>> {
 /// which routines load the data base (codegen-patterns 4).
 pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec<Diagnostic>> {
     crate::set_pointer_type(ptr_scalar(program));
+    crate::set_wide_reals(program.fp_args);
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut errors = Vec::new();
     EXTERN_CELLS.with(|c| c.borrow_mut().clear());
@@ -250,6 +251,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
 /// decided, so the functions are not fit for code generation.
 pub fn lower_each(program: &Program) -> (Vec<Function>, Vec<Diagnostic>) {
     crate::set_pointer_type(ptr_scalar(program));
+    crate::set_wide_reals(program.fp_args);
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut functions = Vec::new();
     let mut errors = Vec::new();
@@ -2401,7 +2403,7 @@ fn lower_routine_in_context(
                 r.params
                     .iter()
                     .filter(|prm| prm.passing() == Passing::ByAddress)
-                    .map(|prm| prm.slot_offset),
+                    .map(|prm| prm.value_offset),
             )
             .collect(),
         scalar_locals: scalar_locals(p, r, uplevel),
@@ -3638,7 +3640,7 @@ fn param_copies(p: &Program, r: &Routine) -> Res<(Vec<ParamCopy>, Vec<Stmt>)> {
                     dst: Addr::Frame(copy),
                     src: Addr::Indirect {
                         base: Box::new(Expr::Load {
-                            addr: Addr::Frame(prm.slot_offset),
+                            addr: Addr::Frame(prm.value_offset),
                             ty: ptr_scalar(p),
                         }),
                         offset: 0,
@@ -3659,7 +3661,7 @@ fn param_copies(p: &Program, r: &Routine) -> Res<(Vec<ParamCopy>, Vec<Stmt>)> {
             ));
         }
         out.push(ParamCopy {
-            slot: prm.slot_offset,
+            slot: prm.value_offset,
             copy,
             bytes: p.types.size(prm.ty),
             span: p.var(prm.var).span,
@@ -6345,7 +6347,7 @@ impl Cx<'_> {
                 matches!(&**base, Expr::Load { addr: Addr::Frame(o), .. }
                 if *o <= WITH_TEMP_BASE
                     || self.r.params.iter().any(|prm| prm.passing() == Passing::ByAddress
-                        && prm.copy_offset.is_none() && prm.slot_offset == *o))
+                        && prm.copy_offset.is_none() && prm.value_offset == *o))
             }
             _ => false,
         }
@@ -12902,12 +12904,11 @@ fn min_max(p: &Program, e: &SExpr, b: Builtin, x: &SExpr, y: &SExpr) -> Res<Expr
 /// docs/aarch64.md) and dpc's `integer64`.
 pub(crate) fn width_of_type(types: &TypeTable, ty: TypeId) -> Option<Width> {
     let size = types.size(ty);
-    // A double too on a target with 8-byte registers (its pointers are
-    // 8 bytes: aarch64), whose real results and value parameters carry a
-    // double's bits in one register (bead domain-pascal-s6tc); the m68k
-    // keeps doubles in memory.
-    let wide_real = matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 8 })
-        && crate::pointer_type().width == Width::Quad;
+    // A double too on a target that passes reals in floating point
+    // registers (aarch64), whose real results and value parameters carry a
+    // double's bits in one 8-byte register (bead domain-pascal-s6tc); the
+    // m68k keeps doubles in memory.
+    let wide_real = matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 8 }) && crate::wide_reals();
     Width::of_size(size).or_else(|| {
         (size == 8 && (types.is_pointer(ty) || types.is_integer(ty) || wide_real))
             .then_some(Width::Quad)
@@ -14751,12 +14752,10 @@ fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
                 // By address: the slot holds a pointer (LOG_$READ 0xE17810
                 // `movea.l (0xc,A6),A0; move.w (A0),...`).
                 Passing::ByAddress => {
-                    let width = (prm.conv.slot_size == p.pointer_size)
-                        .then(|| ptr_scalar(p).width)
-                        .ok_or_else(|| unsupported(span, "an address slot of this size is"))?;
+                    let width = ptr_scalar(p).width;
                     Ok(Addr::Indirect {
                         base: Box::new(Expr::Load {
-                            addr: Addr::Frame(prm.slot_offset),
+                            addr: Addr::Frame(prm.value_offset),
                             ty: Scalar {
                                 pointer: true,
                                 ..Scalar::unsigned(width)

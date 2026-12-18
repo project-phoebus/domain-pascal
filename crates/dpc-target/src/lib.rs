@@ -70,13 +70,28 @@ pub trait Target {
     /// which refuses `%enable` and `-config` of them (p. 4-48).
     fn predeclared_cond_vars(&self) -> &'static [(&'static str, bool)];
 
-    /// Arguments past the first `n` (those in registers) are laid out on
-    /// the stack at their natural size and alignment, packed, rather than
-    /// one slot each: Apple's arm64 convention (docs/aarch64.md, "Calls";
-    /// bead domain-pascal-z796).  `None` (the default, the m68k): every
-    /// argument one slot.
-    fn packed_stack_args(&self) -> Option<usize> {
+    /// How many integer and pointer arguments travel in registers
+    /// (aarch64: x0-x7), the callee giving each a home slot from the first
+    /// argument offset up; the others go on the stack, after the homes.
+    /// `None` (the default, the m68k): every argument on the stack, one
+    /// slot after another.
+    fn register_args(&self) -> Option<usize> {
         None
+    }
+
+    /// With [`Target::register_args`], whether the stack arguments are laid
+    /// out at their natural size and alignment, packed (Apple's arm64
+    /// convention: docs/aarch64.md, "Calls"; bead domain-pascal-z796),
+    /// rather than one slot each (AAPCS64 C.12-C.16).
+    fn packed_stack_args(&self) -> bool {
+        false
+    }
+
+    /// The size of the slot of an argument that is an address: a pointer's
+    /// size in whole slots (aarch64_be-apollo-domainos: a 4-byte pointer in
+    /// an 8-byte slot).
+    fn address_slot_size(&self) -> u32 {
+        self.pointer_size().div_ceil(self.arg_slot_size()) * self.arg_slot_size()
     }
 
     /// How many floating point argument registers a real value

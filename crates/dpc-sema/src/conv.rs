@@ -113,7 +113,7 @@ pub fn param_conv(
 ) -> ParamConv {
     let by_address = ParamConv {
         passing: Passing::ByAddress,
-        slot_size: target.pointer_size(),
+        slot_size: target.address_slot_size(),
         local_copy: false,
         record: None,
     };
@@ -138,8 +138,10 @@ pub fn param_conv(
     // A pointer goes by value whatever the target's pointer size: on the
     // 680x0 a pointer is four bytes, and so within ref 5.5.7's limit; an
     // 8-byte pointer (aarch64, docs/aarch64.md) keeps that convention, and
-    // so does an integer of a pointer's size (dpc's integer64 there).
-    let pointer_sized = (types.is_pointer(ty) || types.is_integer(ty)) && size == target.pointer_size();
+    // so does an integer that fills an argument slot (dpc's integer64 on
+    // aarch64).
+    let pointer_sized =
+        (types.is_pointer(ty) || types.is_integer(ty)) && size <= target.address_slot_size();
     // A real, on a target that passes reals in floating point registers
     // (aarch64, Apple's convention: a double as well as a single), goes by
     // value too, so that it reaches C there (bead domain-pascal-s6tc).
