@@ -529,6 +529,19 @@ section 4).  So:
 
 - A real in memory goes through x9 (`FnGen::fp_mem`), split the same way.
 
+### `set_sr`, `disable` and `enable`
+
+Inline, at EL1 only (arm64-apple-darwin refuses them).  There is one
+interrupt level, PSTATE's I bit; the debug, SError and FIQ masks are left
+as they are.  The layout is agreed with `../source`, whose assembly uses
+it too (bead domain-pascal-gjfx):
+
+- `set_sr` returns `16#2700` if IRQs were masked, `16#2000` if not;
+- of the word given to `set_sr` only bits 10..8 count: nonzero masks IRQs,
+  zero unmasks them, so a returned word restores the state, nested or not;
+- `disable` masks (`msr daifset, #2`), `enable` unmasks (`msr daifclr,
+  #2`).
+
 ### Tests
 
 `make exectest-be` (`tools/exectest_be.py`) compiles the execution tests
@@ -551,7 +564,6 @@ tests/exec-a64/aapcs_args.pas the arguments C and Pascal pass each other
 
 - Modules only; no run time: no `write`/`writeln`, files, non-local
   `goto` out of a routine (`PAS_$NLG2`), libm functions.
-- `disable`/`enable`/`set_sr` are refused, as on arm64-apple-darwin.
 - No debug information.
 
 ## Building and running

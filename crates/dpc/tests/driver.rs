@@ -7517,6 +7517,27 @@ fn aarch64_be_domainos_elf_module() {
     let shift = lines.iter().position(|l| l.starts_with("\tlsl\tx")).expect("a shift");
     let reg = lines[shift].split(['x', ',']).nth(1).unwrap();
     assert_eq!(lines[shift + 1], format!("\tmov\tw{reg}, w{reg}"), "{asm}");
+    // `disable`, `enable` and `set_sr` on PSTATE's I bit (bead
+    // domain-pascal-gjfx); tests/exec/set_sr_state.pas runs them.
+    let src = dir.join("sr.pas");
+    std::fs::write(
+        &src,
+        "module sr;\nvar a: integer;\nprocedure p;\nbegin\n  disable;\n  \
+         a := set_sr(16#2700);\n  enable;\nend;\n",
+    )
+    .unwrap();
+    let out = dir.join("sr.s");
+    let run = dpc()
+        .args(["--target=aarch64_be-apollo-domainos", "-o"])
+        .arg(&out)
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let asm = std::fs::read_to_string(&out).unwrap();
+    for want in ["\tmsr\tdaifset, #2", "\tmrs\tx16, daif", "\tmsr\tdaif, x16", "\tmsr\tdaifclr, #2"] {
+        assert_eq!(asm.lines().filter(|l| *l == want).count(), 1, "`{want}` in:\n{asm}");
+    }
     // A program needs the run time.
     let prog = dir.join("p.pas");
     std::fs::write(&prog, "program p;\nbegin\nend.\n").unwrap();

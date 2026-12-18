@@ -1652,6 +1652,27 @@ impl<'a> FnGen<'a> {
                 self.label(&done);
                 Ok(r)
             }
+            // `set_sr` (ref Appendix E, p. E-5), Domain/OS only: the word is
+            // the 68010's status register in supervisor mode with one
+            // interrupt level, PSTATE's I bit: 16#2700 masked, 16#2000
+            // not.  Of the new word only the level (bits 10..8) counts,
+            // nonzero masking; the other masks (D, A, F) are kept (the
+            // layout agreed with ../source for SAU 31; bead
+            // domain-pascal-gjfx).
+            Expr::SetSr(x) if elf() => {
+                let r = self.expr(x)?;
+                self.e("mrs\tx16, daif");
+                self.e(format!("tst\t{}, #0x700", r.w()));
+                self.e("cset\tw17, ne");
+                self.e(format!("ubfx\t{}, x16, #7, #1", r.x()));
+                self.e("bfi\tx16, x17, #7, #1");
+                self.e("msr\tdaif, x16");
+                self.e("mov\tw16, #0x2000");
+                self.e("mov\tw17, #0x2700");
+                self.e(format!("cmp\t{}, #0", r.w()));
+                self.e(format!("csel\t{}, w17, w16, ne", r.w()));
+                Ok(r)
+            }
             Expr::SetSr(_) => Err(unsupported(
                 self.span,
                 "`set_sr` (ref Appendix E, a supervisor instruction) is",
@@ -2945,6 +2966,9 @@ impl<'a> FnGen<'a> {
                 let r = self.ret.clone();
                 self.e(format!("b\t{r}"));
             }
+            // Domain/OS: PSTATE's I bit, as `set_sr` above.
+            StmtKind::Disable if elf() => self.e("msr\tdaifset, #2"),
+            StmtKind::Enable if elf() => self.e("msr\tdaifclr, #2"),
             StmtKind::Disable | StmtKind::Enable => {
                 return Err(unsupported(
                     self.span,

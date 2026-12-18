@@ -24,6 +24,7 @@ ogf8_results expect little-endian memory dumps
 records expect little-endian memory dumps
 set_byte_updates expect little-endian memory dumps (register-sized sets)
 set_compares expect little-endian memory dumps (register-sized sets)
+set_sr_state skip supervisor instructions (user mode)
 sets expect little-endian memory dumps (register-sized sets)
 small_copies expect little-endian memory dumps
 textfiles expect -ERROUT is the standard error stream there, not the m68k runner's [name] lines
