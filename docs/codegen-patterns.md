@@ -12544,6 +12544,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   - `dpc` (`isel.rs`, `update_const`) keeps the register over a run of
     such updates, one after the other in the source.  `&` and `!` in
     memory are `andi`/`ori` and registers both (5.1): not this rule.
+- **One bit inverted in memory (Verified at the sites given;
+  implemented, gprlib gap 115, bead domain-pascal-7di7).**
+  - `r.b := not r.b` of a packed record's boolean: `bchg #k` on its byte
+    (/lib/gprlib 0x646DE `bchg #5,(-79,A6)`).
+  - `x := xor(x, c)` with one bit in `c`: a word's with `bchg` on its byte
+    (DIR_$MAP_PAGE 0xE4B37C and 0xE4B3B2 `bchg #0,(31,A0)`, the word at
+    30), a longword's with `eori.l` (/lib/gprlib 0x21C58, 0x21FDE `eori.l
+    #0x200000,(12,A4)`).  No other `bchg` of a word or `eori` to memory in
+    the SAU2 image, /lib or /com.
 - **`x := x + a * b`: the product added into memory (Reported by
   ../source, /lib/gprlib decomp1 rows 512, 521 `add.l D1,(A0)`, gprlib
   gap 74, bead domain-pascal-kdwg; Verified in the kernel):** the product

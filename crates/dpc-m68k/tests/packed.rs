@@ -627,6 +627,7 @@ impl Machine {
                     let v = match op {
                         BitOp::Set => a | (1 << bit),
                         BitOp::Clr => a & !(1 << bit),
+                        BitOp::Chg => a ^ (1 << bit),
                     };
                     self.put(dst, Size::B, v);
                 }

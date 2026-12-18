@@ -964,6 +964,7 @@ impl Machine {
         match op {
             Some(BitOp::Set) => self.put(dst, s, v | (1 << b)),
             Some(BitOp::Clr) => self.put(dst, s, v & !(1 << b)),
+            Some(BitOp::Chg) => self.put(dst, s, v ^ (1 << b)),
             None => {}
         }
     }

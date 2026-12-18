@@ -909,6 +909,7 @@ impl AluOp {
 pub enum BitOp {
     Set,
     Clr,
+    Chg,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1246,6 +1247,7 @@ impl fmt::Display for Insn {
                 let mn = match op {
                     BitOp::Set => "bset",
                     BitOp::Clr => "bclr",
+                    BitOp::Chg => "bchg",
                 };
                 write!(f, "{mn}\t#{bit},{dst}")
             }
@@ -1253,6 +1255,7 @@ impl fmt::Display for Insn {
                 let mn = match op {
                     BitOp::Set => "bset",
                     BitOp::Clr => "bclr",
+                    BitOp::Chg => "bchg",
                 };
                 write!(f, "{mn}\t{},{dst}", Reg::D(*bit))
             }

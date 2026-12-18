@@ -1452,6 +1452,36 @@ end;
     assert_eq!(call.iter().filter(|l| l.starts_with("addi.l")).count(), 2, "{call:?}");
 }
 
+/// One bit inverted in memory (codegen-patterns 8; gprlib gap 115, bead
+/// domain-pascal-7di7): DIR_$MAP_PAGE 0xE4B37C, /lib/gprlib 0x21C58 and
+/// 0x646DE.
+#[test]
+fn one_bit_inverted_in_memory() {
+    let one = |stmt: &str| {
+        let lines = compile(&format!(
+            "module m;
+type f_t = packed record a, b, c: boolean; d: 0..8191; end;
+  r_t = record x: integer; l: integer32; f: f_t; end; p_t = ^r_t;
+procedure p(q: p_t); options(val_param);
+begin
+  {stmt}
+end;
+"
+        ))
+        .unwrap();
+        let i = lines.iter().position(|l| l.starts_with("movea.l")).unwrap();
+        let j = lines.iter().position(|l| l.starts_with("unlk")).unwrap();
+        lines[i + 1..j].to_vec()
+    };
+    assert_eq!(one("q^.x := xor(q^.x, 1);"), ["bchg\t#0,(1,%a0)"]);
+    assert_eq!(one("q^.x := xor(q^.x, 16#100);"), ["bchg\t#0,(%a0)"]);
+    assert_eq!(
+        one("q^.l := xor(q^.l, 16#200000);"),
+        ["eori.l\t#0x200000,(2,%a0)"]
+    );
+    assert_eq!(one("q^.f.c := not q^.f.c;"), ["bchg\t#5,(6,%a0)"]);
+}
+
 /// The same push twice (codegen-patterns 1.5; gprlib gaps 116 and 121,
 /// beads domain-pascal-m3vl, domain-pascal-g1g5): copied from the stack
 /// when the operand has an extension word, else made again; a volatile

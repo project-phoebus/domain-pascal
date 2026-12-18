@@ -22598,6 +22598,9 @@ impl Selector {
         if a != addr || lhs.ty() != *ty {
             return Ok(false);
         }
+        if *op == BinOp::Xor {
+            return self.xor_in_place(addr, *c, ty.width);
+        }
         let alu = match op {
             BinOp::Add => AluOp::Add,
             BinOp::Sub => AluOp::Sub,
@@ -22704,6 +22707,61 @@ impl Selector {
                 op,
                 size,
                 imm: c,
+                dst,
+            },
+        });
+        Ok(true)
+    }
+
+    /// `x := xor(x, c)` of an object in memory, done there when `c` is one
+    /// bit (gprlib gap 115, bead domain-pascal-7di7):
+    ///
+    /// - a word's bit with `bchg` on its byte: DIR_$MAP_PAGE 0xE4B37C,
+    ///   0xE4B3B2 `bchg #0,(31,A0)` for `handle.cur_slot :=
+    ///   xor(handle.cur_slot, 1)`, the word at 30;
+    /// - a longword with `eori.l`: /lib/gprlib 0x21C58, 0x21FDE `eori.l
+    ///   #0x200000,(12,A4)`.
+    ///
+    /// The only sites of `bchg` on a word or of `eori` on memory in the
+    /// SAU2 image, /lib and /com.  Any other constant, a byte, a volatile
+    /// object and an indexed or absolute operand: false, loaded, changed
+    /// and stored.
+    fn xor_in_place(&mut self, addr: &Addr, c: i64, w: Width) -> Res<bool> {
+        if !matches!(addr, Addr::Indirect { .. } | Addr::Frame(_) | Addr::Static(_))
+            || matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
+        {
+            return Ok(false);
+        }
+        let (bits, mask) = match w {
+            Width::Word => (16, c & 0xffff),
+            Width::Long => (32, c & 0xffff_ffff),
+            _ => return Ok(false),
+        };
+        if mask.count_ones() != 1 {
+            return Ok(false);
+        }
+        let dst = self.ea_of(addr)?;
+        if bits == 32 {
+            self.out.push(Insn::AluImm {
+                op: AluOp::Eor,
+                size: Size::L,
+                imm: imm(c, w),
+                dst,
+            });
+            return Ok(true);
+        }
+        let k = mask.trailing_zeros();
+        let byte = if k >= 8 { Some(dst.clone()) } else { ea_plus(&dst, 1) };
+        self.out.push(match byte {
+            Some(dst) => Insn::BitImm {
+                op: BitOp::Chg,
+                bit: (k % 8) as u8,
+                dst,
+            },
+            None => Insn::AluImm {
+                op: AluOp::Eor,
+                size: Size::W,
+                imm: imm(c, w),
                 dst,
             },
         });
@@ -27775,6 +27833,29 @@ impl Selector {
     fn store_bits(&mut self, addr: &Addr, field: BitField, value: &Expr, mask: bool) -> Res<()> {
         if matches!(addr, Addr::Frame(o) | Addr::Enclosing(o) if *o > 0) {
             return Err(unsupported(self.span, "assigning to a parameter is"));
+        }
+        // `r.b := not r.b` of a one-bit boolean in its byte: `bchg`
+        // (/lib/gprlib gpr_gao_read_pixels 0x646DE `bchg #5,(-79,A6)`, the
+        // one site; gprlib gap 115, bead domain-pascal-7di7).
+        if let Expr::Test(c) = value {
+            if let IrCond::Not(x) = &**c {
+                if let IrCond::Test(Expr::Bits { addr: a, field: f, .. }) = &**x {
+                    if field.width == 1
+                        && field.unit == Width::Byte
+                        && value.ty() == Scalar::BOOLEAN
+                        && (a, *f) == (addr, field)
+                        && matches!(addr, Addr::Indirect { .. } | Addr::Frame(_) | Addr::Static(_))
+                    {
+                        let dst = self.ea_of(addr)?;
+                        self.out.push(Insn::BitImm {
+                            op: BitOp::Chg,
+                            bit: field.shift as u8,
+                            dst,
+                        });
+                        return Ok(());
+                    }
+                }
+            }
         }
         if self.addr_needs_reg(addr) && self.value_needs_reg(value) {
             best_effort(
