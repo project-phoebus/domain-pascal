@@ -449,13 +449,23 @@ fn constant_members_in_memory() {
         "procedure t(p: rp); options(val_param); begin gw := 0; if e31 in p^.l then gw := 1 end;"
     )
     .contains("member 7, 15 or 31"));
-    // Member 7 of a set read whole (volatile here) is tested in a register,
-    // where no `btst #7` exists either; refused.
-    assert!(error(
-        "type vw = [volatile] set of 0..15; var gv: extern vw;
-         procedure t; begin gw := 0; if 7 in gv then gw := 1 end;"
-    )
-    .contains("member 7, 15 or 31"));
+    // Member 7 of a set in a register (read whole, as volatile, here): its
+    // byte's sign (0xE19106 `move.w (6,A0),D3; tst.b D3; bpl`; /lib/gprlib
+    // 0x48F80, gap 183, bead domain-pascal-nxs6).
+    assert_eq!(
+        body(
+            "type vw = [volatile] set of 0..15; var gv: extern vw;
+             procedure t; begin gw := 0; if 7 in gv then gw := 1 end;"
+        ),
+        [
+            "clr.w\t(GW).l",
+            "move.w\t(GV).l,%d0",
+            "tst.b\t%d0",
+            "bpl.s\t1f",
+            "move.w\t#1,(GW).l",
+            "1:"
+        ]
+    );
     // A volatile or device set is read whole, at its own size, never
     // narrowed (ref 3.15.1, 3.15.3: referenced exactly as written).
     assert_eq!(

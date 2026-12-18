@@ -5246,13 +5246,19 @@ model run against the bit model of Figure 3-6).
     `expr/calls_sets`, `stores/bool_stores`): the rule above for a set at
     `(An)`, `(d,An)` or an absolute address; the whole set for an
     indexed operand, a volatile set (not catalogued) and a set held in a
-    register.  Refused: member 7, 15 or 31 tested in a register (member
-    15 of a word or of a longword's low word, 31 of a longword, 7 of a
-    set read whole: volatile, indexed or held), since no `btst #7`,
-    `#15` or `#31` exists on any operand among the 916 `btst #k` of
-    compiled code (a lead for 7: 0xE19106..0xE1910C `move.w (6,A0),D3;
-    tst.b D3; bpl` on the WIN_ controller's status word, the type not
-    known); a loaded
+    register.  Member 7 of a set in a register, held or read whole, is
+    its byte's sign, `tst.b Dn; bmi`/`bpl`, `smi` as a value (Verified,
+    ../source's reading of the types: AST_$GET_ATTRIBUTES 0xE04828 `tst.b
+    D2; smi D0`, 0xE049D2 `tst.b D2; bpl`; SIO2681_$INQ_LINE 0xE72628 `tst.b
+    D0; bpl`; TTY_$I_RCV 0xE1BC8C `tst.b D4; bpl`; RING_$SENDP 0xE75CF8
+    `tst.b D7; bpl`; bead domain-pascal-nxs6; Reported by ../source:
+    /lib/gprlib gsr_$$draw_edges_on_fills 0x48F80, 0x4922A `tst.b D3;
+    bpl`, `7 in gsr_op_bits_t(flags)`, gap 183; in the kernel
+    0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3; bpl` on the WIN_
+    controller's status word, the type not known).  Best effort, `btst
+    #k`: member 15 of a word or of a longword's low word and 31 of a
+    longword tested in a register, since no `btst #7`, `#15` or `#31`
+    exists on any operand among the 916 `btst #k` of compiled code; a loaded
     part reused for several tests (PROC1_$SUSPEND, TTY_$I_RCV 0xE1BBC2
     `move.w (22,A2),D1` for members 9, 3 and 4) is not reproduced: `dpc`
     tests each member in memory (bead domain-pascal-ozaq).

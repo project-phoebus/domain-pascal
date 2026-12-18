@@ -29769,13 +29769,13 @@ impl Selector {
     ///   (REM_NAME_SERVER_LOCAL 0xE4A412..0xE4A41A `move.w (22,A0),D0; btst
     ///   #13,D0; sne D0`).
     ///
-    /// Member 7, 15 or 31 tested in a register is refused (member 15 of a
-    /// word set or of a longword's low word, 31 of a longword, 7 of a set
-    /// read whole: volatile, indexed or held): compiled code has no `btst
-    /// #7`, `#15` or `#31` on any operand (916 `btst #k` sites), so the
-    /// original tested such a bit some other way, not catalogued for sets
-    /// (a lead for 7: 0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3;
-    /// bpl` on the WIN_ controller's status word).  The whole-value
+    /// Member 7 of a set in a register is its byte's sign, `tst.b Dn`
+    /// (/lib/gprlib 0x48F80, gap 183; 0xE19106..0xE1910C `move.w (6,A0),D3;
+    /// tst.b D3; bpl`).  Member 15 of a word set or of a longword's low
+    /// word, and 31 of a longword, are best effort: compiled code has no
+    /// `btst #7`, `#15` or `#31` on any operand (916 `btst #k` sites), so
+    /// the original tested such a bit some other way, not catalogued for
+    /// sets.  The whole-value
     /// tests of k < 8 in memory that the image also has (0xE013BA `move.w
     /// (190,A2),D0; btst #4,D0`; tty_$i_put_chars 0xE1B0E6) are read as
     /// integer bit tests (`&` of one bit, `odd`), not as `in`
@@ -29854,7 +29854,7 @@ impl Selector {
                     });
                     return Ok((None, Cond::Mi));
                 }
-                if matches!(k, 7 | 15 | 31) {
+                if matches!(k, 15 | 31) {
                     // Best effort: `btst #k` like any other member.
                     dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
                 }
@@ -29871,6 +29871,17 @@ impl Selector {
             // `btst #1,D1; sne D0`, `proc1_flag_suspended in f` with `f`
             // held in D1, ../source proc1/suspend.pas; bead
             // domain-pascal-61fd).
+            // Member 7 of a held set: its byte's sign, as in memory
+            // (Reported by ../source: /lib/gprlib gsr_$$draw_edges_on_fills
+            // 0x48F80, 0x4922A `tst.b D3; bpl`, gap 183, bead
+            // domain-pascal-nxs6).
+            Val::Reg(Reg::D(r)) if w != Width::Byte && k == 7 => {
+                self.out.push(Insn::Tst {
+                    size: Size::B,
+                    dst: Ea::Reg(Reg::D(r)),
+                });
+                return Ok((None, Cond::Mi));
+            }
             Val::Reg(Reg::D(r)) if w != Width::Byte && !matches!(k, 7 | 15 | 31) => {
                 self.out.push(Insn::BtstImm {
                     bit: k as u8,
@@ -29878,7 +29889,7 @@ impl Selector {
                 });
                 return Ok((None, Cond::Ne));
             }
-            // A held one-byte set, or member 7, 15 or 31 of a held set, as
+            // A held one-byte set, or member 15 or 31 of a held set, as
             // a value: best effort (bead domain-pascal-5kgg), `btst #k` on
             // the register as above.
             Val::Reg(Reg::D(r)) => {
@@ -29904,6 +29915,15 @@ impl Selector {
         if w == Width::Byte {
             dpc_syntax::diag::best_effort(Self::byte_set_whole(self.span))?;
         }
+        if k == 7 && w != Width::Byte {
+            // Its byte's sign: gap 183, above; 0xE19106 `move.w (6,A0),D3;
+            // tst.b D3; bpl`, the WIN_ controller's status word.
+            self.out.push(Insn::Tst {
+                size: Size::B,
+                dst: Ea::Reg(Reg::D(r)),
+            });
+            return Ok((Some(r), Cond::Mi));
+        }
         if matches!(k, 7 | 15 | 31) {
             dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
         }
@@ -29925,8 +29945,8 @@ impl Selector {
         )
     }
 
-    /// The refusal of [`Self::set_bit_test`] for bit 7, 15 or 31 of a
-    /// set tested in a register.
+    /// The refusal of [`Self::set_bit_test`] for bit 15 or 31 of a set
+    /// tested in a register (7 of a one-byte one).
     fn sign_member(span: Span) -> Diagnostic {
         unsupported(
             span,
