@@ -5018,6 +5018,75 @@ end;
     assert!(lines.iter().any(|l| l.starts_with(".short\t0x4ef9\t| entry stub of HELPER")), "{asm}");
 }
 
+/// `--pic`: a nested routine with a section attribute of its own (SR10.2
+/// /lib/gprlib gpr_clear 0x1949A; gprlib gap 111, bead
+/// domain-pascal-44df): called through a cell, its data base its own
+/// section's, from the stub, the parent's frame through the dynamic link.
+/// From any routine but its parent: refused, as without `--pic`.
+#[test]
+fn pic_nested_routine_in_another_section() {
+    let unit = |rest: &str| {
+        format!(
+            "module picn;
+procedure outer(in n: integer);
+var
+  v: integer;
+  [section(far_proc$, far_data$)]
+  procedure inner;
+  var
+    k: static integer := 1;
+    procedure deep;
+    begin
+      v := v + 1;
+      k := k + 1;
+    end;
+  begin
+    v := v + k;
+    deep;
+  end;
+{rest}begin
+  v := n;
+  inner;
+end;
+"
+        )
+    };
+    let (_, asm, err) = compile_default("pic_nested", &unit(""), &["--pic"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
+    let body = |l: &str| {
+        let k = lines.iter().position(|x| *x == l).unwrap_or_else(|| panic!("{l}\n{asm}"));
+        let n = lines[k..].iter().position(|x| *x == "rts").unwrap();
+        lines[k..k + n].to_vec()
+    };
+    let inner = body("INNER:");
+    // Its own section's base (0x691EC), the parent's frame (0x691EE).
+    assert!(inner.contains(&"movea.l\t%a0,%a5"), "{asm}");
+    assert!(inner.iter().any(|l| l.starts_with("movea.l\t(%fp),%a")), "{asm}");
+    // One nested in it, in its section: `bsr`, the base inherited.
+    assert!(inner.contains(&"bsr.s\tDEEP"), "{asm}");
+    assert!(!body("DEEP:").contains(&"movea.l\t%a0,%a5"), "{asm}");
+    // The parent's call, through the cell below its stub (0x195E8).
+    let outer = body("OUTER:");
+    let call = outer.iter().position(|l| *l == "jsr\t(%a0)").unwrap_or_else(|| panic!("{asm}"));
+    assert_eq!(outer[call - 1], "movea.l\t(-0x14,%a5),%a0", "{asm}");
+    assert!(
+        lines.contains(&".short\t0x41f9\t| entry stub of INNER: lea .Ldata.FAR_DATA$.l,a0"),
+        "{asm}"
+    );
+    // A sibling in the parent's section, and one in the routine's own.
+    let near = unit("  procedure near;\n  begin\n    inner;\n  end;\n");
+    let (_, asm, err) = compile_default("pic_nested_near", &near, &["--pic"]);
+    assert!(asm.is_none() && err.contains("from a routine other than its enclosing one"), "{err}");
+    let far = unit(
+        "  [section(far_proc$, far_data$)]\n  procedure two;\n  begin\n    inner;\n  end;\n",
+    );
+    let (_, asm, err) = compile_default("pic_nested_far", &far, &["--pic"]);
+    assert!(asm.is_none() && err.contains("called by a routine other than that one"), "{err}");
+    let (_, asm, err) = compile_default("pic_nested_abs", &unit(""), &[]);
+    assert!(asm.is_none() && err.contains("in another code section than its enclosing"), "{err}");
+}
+
 /// `--pic`: `addr` of a routine reads its cell, and the routine's stub
 /// takes the `lea` form (Reported by ../source, evidence/reloc-audit/
 /// batch2-lib-small.md: new_dispose, pasio, pbu); an internal routine

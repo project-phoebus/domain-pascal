@@ -14573,8 +14573,17 @@ A5 offsets aside):
     0xE14B12 shape; whether the original's rule is "called from another
     data section" or "called from another code section" cannot be told
     apart, the pairs always coincide).
-  - *Refused:* a nested routine in another code section than its
-    parent, section names with characters other than letters, digits,
+  - *A nested routine with a section attribute of its own* (`--pic`;
+    Verified in SR10.2 /lib/gprlib gpr_clear 0x1949A; gprlib gap 111,
+    bead domain-pascal-44df): called through a cell as any routine of
+    another section, `movea.l (-164,A5),A0; jsr (A0)` (0x195E8, 0x195F4,
+    0x19602, 0x19610); it takes its own section's data from its stub and
+    its parent's frame from the dynamic link, gpr_bw_clear 0x691E4
+    `movea.l A0,A5; movea.l (A6),A2`.  All four are called by their
+    parent only.
+  - *Refused:* such a routine called by another than its parent (its
+    static link: not seen), or in a unit with absolute addresses (not
+    seen); section names with characters other than letters, digits,
     `_`, `$`, `.` (overlay sections: above).
   - *Fragments of several code sections* (test scaffolding, bead
     domain-pascal-xdh.6): `--fragment-origin=SECTION=0xADDR` per code

@@ -1432,6 +1432,18 @@ fn set_static_links(fs: &mut [Function]) -> Result<(), Vec<Diagnostic>> {
             break;
         }
     }
+    // A nested routine in another code section than its parent, which
+    // calls it through a cell and passes no link.
+    for (j, f) in fs.iter().enumerate() {
+        let parent = parent_of(j).and_then(index);
+        if passed[j] && parent.is_some_and(|q| fs[q].code_section != f.code_section) {
+            errors.push(unsupported(
+                f.span,
+                "a nested routine in another code section than its enclosing routine, called by \
+                 a routine other than that one (the static link of such a call: not seen), is",
+            ));
+        }
+    }
     // levels[i][sym]: for each call of routine i of a nested routine
     // whose link is passed, how many levels out its parent is.
     let far: Vec<Vec<(String, u32)>> = (0..fs.len())
@@ -2255,17 +2267,29 @@ fn lower_routine_in_context(
     }
     // The data section whose block the routine's data base points at: a
     // nested routine inherits its enclosing routine's base (codegen-
-    // patterns 4), so its top-level routine's.
+    // patterns 4), so its top-level routine's; or that of the routine
+    // around it entered from another code section (below), which has its
+    // own section's.
     let mut top = r;
     while let Some(pid) = top.parent {
+        if p.pic && p.routine(pid).code_section != top.code_section {
+            break;
+        }
         top = p.routine(pid);
     }
     if let Some(pid) = r.parent {
         // ref 5.7.1, p. 5-25: nested routines inherit their outer
         // routine's sections unless they name their own.  One in another
-        // code section would be reached by `jsr` with its static link,
-        // which the image does not show.
-        if p.routine(pid).code_section != r.code_section {
+        // code section, position-independent: called through a cell as any
+        // routine of another section, its stub giving it its own
+        // section's data, and the enclosing frame reached through the
+        // dynamic link, so called by its parent only ([`Addr::Enclosing`];
+        // [`set_static_links`]): SR10.2 /lib/gprlib gpr_clear 0x1949A,
+        // `movea.l (-164,A5),A0; jsr (A0)` at 0x195E8; gpr_bw_clear
+        // 0x691E4 `movea.l A0,A5; movea.l (A6),A2` (gprlib gap 111, bead
+        // domain-pascal-44df).  In a unit with absolute addresses: not
+        // seen.
+        if !p.pic && p.routine(pid).code_section != r.code_section {
             errors.push(unsupported(
                 r.span,
                 "a nested routine in another code section than its enclosing routine is",
@@ -2336,6 +2360,28 @@ fn lower_routine_in_context(
         .unwrap_or_else(|d| errors.push(d));
     }
     let frame_size = assign_temps(&mut body, frame, &result_temps, fresh);
+    // A nested routine of another code section has no way to be given its
+    // link but the dynamic one: its parent's calls only.
+    {
+        let mut calls = Vec::new();
+        for st in &body {
+            stmt_calls(st, &mut calls);
+        }
+        let far = calls.iter().any(|c| {
+            matches!(&c.callee, Callee::Local(sym) if p.routines.iter().any(|g| {
+                &g.symbol == sym
+                    && g.code_section != r.code_section
+                    && g.parent.is_some_and(|q| p.routine(q).symbol != r.symbol)
+            }))
+        });
+        if far {
+            errors.push(unsupported(
+                r.span,
+                "a call of a nested routine in another code section from a routine other than \
+                 its enclosing one (the static link of such a call: not seen) is",
+            ));
+        }
+    }
     set_call_sections(p, &r.code_section, &r.data_section, &mut body);
     if hidden && r.parent.is_some() {
         let mut up = Vec::new();
@@ -2721,7 +2767,6 @@ fn set_loads_data_base(
         .iter()
         .map(|f| {
             f.pic
-                && f.nesting.is_none()
                 && celled.iter().any(|(sec, sym)| *sym == f.symbol && *sec != f.data_section)
         })
         .collect();
