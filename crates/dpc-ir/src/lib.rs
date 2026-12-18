@@ -33,6 +33,7 @@
 
 pub mod constprop;
 mod lower;
+pub mod sections;
 
 #[cfg(test)]
 mod tests;

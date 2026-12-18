@@ -7473,7 +7473,12 @@ fn aarch64_be_domainos_elf_module() {
         .unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let asm = std::fs::read_to_string(&out).unwrap();
-    for want in ["\t.text", "\t.globl\t\"M_$F\"", "\"M_$F\":", "\t.data"] {
+    for want in [
+        "\t.text",
+        "\t.globl\t\"M_$F\"",
+        "\"M_$F\":",
+        "\t.section\t\".bss.moddata.M\",\"aw\",@nobits",
+    ] {
         assert!(asm.lines().any(|l| l == want), "no `{want}` in:\n{asm}");
     }
     assert!(asm.contains(":lo12:.Ldpc.data.0"), "{asm}");
@@ -7517,6 +7522,54 @@ fn aarch64_be_domainos_elf_module() {
     let shift = lines.iter().position(|l| l.starts_with("\tlsl\tx")).expect("a shift");
     let reg = lines[shift].split(['x', ',']).nth(1).unwrap();
     assert_eq!(lines[shift + 1], format!("\tmov\tw{reg}, w{reg}"), "{asm}");
+    // The m68k's section names, a wired routine's constant in its own code
+    // section (bead domain-pascal-zsd9).
+    let compile = |name: &str, text: &str| {
+        let src = dir.join(format!("{name}.pas"));
+        std::fs::write(&src, text).unwrap();
+        let out = dir.join(format!("{name}.s"));
+        let run = dpc()
+            .args(["--target=aarch64_be-apollo-domainos", "-o"])
+            .arg(&out)
+            .arg(&src)
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read_to_string(&out).unwrap()
+    };
+    let asm = compile(
+        "sec",
+        "module m_$m;\ndefine m_$d;\nvar m_$d: integer32 := 5;\n\
+         [section(wired_proc, wired_data)]\nprocedure p;\n\
+         var i: static integer; r: array [1..12] of char;\n\
+         begin\n  i := i + 1;\n  r := 'abcdefghijkl';\nend;\n\
+         procedure q;\nbegin\n  m_$d := 3;\nend;\n",
+    );
+    let sections: Vec<&str> = asm
+        .lines()
+        .filter(|l| l.starts_with("\t.section") || *l == "\t.text")
+        .collect();
+    let wired = "\t.section\t\".text.M_$M.WIRED_PROC\",\"ax\",@progbits";
+    assert_eq!(
+        sections,
+        [
+            "\t.text",
+            wired,
+            "\t.text",
+            "\t.section\t\".moddata.M_$M\",\"aw\",@progbits",
+            "\t.section\t\".bss.moddata.M_$M.WIRED_DATA\",\"aw\",@nobits",
+            wired,
+        ],
+        "{asm}"
+    );
+    // A module of data only whose initial value is an address in it.
+    let asm = compile(
+        "w",
+        "module w, , wired_data;\ntype lp = ^integer32;\n\
+         var t: static integer32 := 7; p: static lp := addr(t);\n",
+    );
+    assert!(asm.contains("\t.word\t.Ldpc.data.0+0"), "{asm}");
+    assert!(asm.contains("\n.Ldpc.data.0:"), "{asm}");
     // `disable`, `enable` and `set_sr` on PSTATE's I bit (bead
     // domain-pascal-gjfx); tests/exec/set_sr_state.pas runs them.
     let src = dir.join("sr.pas");

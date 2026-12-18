@@ -490,7 +490,7 @@ time yet.  `-g` is ignored with a note (its directives are Mach-O's).
 | Question | arm64-apple-darwin | aarch64_be-apollo-domainos |
 |---|---|---|
 | pointer size | 8 | 4 (below 4 GB; "4-byte pointers" above) |
-| object format | Mach-O: `__TEXT,__text`, `_` before symbols, `@PAGE`/`@GOTPAGE` | ELF: `.text`, `.data`, `.section .rodata`; no prefix; `adrp` + `:lo12:` (not position-independent, no GOT); `.L` local labels; `.comm` alignment in bytes |
+| object format | Mach-O: `__TEXT,__text`, `_` before symbols, `@PAGE`/`@GOTPAGE` | ELF: the m68k's section names ("Sections" below); no prefix; `adrp` + `:lo12:` (not position-independent, no GOT); `.L` local labels; `.comm` alignment in bytes |
 | byte order | little-endian | big-endian (`Target::big_endian`), so every image is the m68k's: integers, pointers, register-sized sets, packed fields (no `rev`) |
 | stack arguments | packed at their natural size (Apple) | one 8-byte slot each (AAPCS64 C.12-C.16, `packed_stack_args` false); a value of less than 8 bytes at the slot's top (big-endian; `Target::small_arg_offset_in_slot`, as clang places them) |
 | argument homes | a narrow value at its slot's lowest address | at the slot's top, where `stp x0, x1` leaves its bytes (`dpc-sema` places the parameter there) |
@@ -528,6 +528,22 @@ section 4).  So:
   or pointer through a 2-aligned type (`tools/exectest/a64_stubs.c`).
 
 - A real in memory goes through x9 (`FnGen::fp_mem`), split the same way.
+
+### Sections
+
+The m68k's names (`dpc_ir::sections`), which the kernel's linker script
+places (bead domain-pascal-zsd9); names are upper-cased:
+
+- code: `.text`, or `.text.<UNIT>.<SECTION>` for a named section (ref
+  5.7.1, and the module heading, ref 7.1.1);
+- the unit's data: `.moddata.<UNIT>[.<SECTION>]` with initial values,
+  else `.bss.moddata.<UNIT>[.<SECTION>]`, which takes no room in the file
+  and must be cleared before the program runs;
+- an overlay section the unit defines: `.data.overlay.<NAME>` or
+  `.bss.overlay.<NAME>`; otherwise a common symbol;
+- a routine's constants: its own code section, as on the m68k, so that a
+  wired routine's constants are wired with it.  A constant used in two
+  code sections is in both.
 
 ### `set_sr`, `disable` and `enable`
 

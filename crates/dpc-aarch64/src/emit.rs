@@ -29,6 +29,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use dpc_ir::sections::{code_section_name, data_section_name, DEFAULT_CODE_SECTION};
 use dpc_ir::{
     overlay_symbol, Addr, Aggregate, Arg, ArgAbi, BinOp, Call, Callee, Cond, DataArea, Expr, ForLoop,
     Function, InitAddr, InitValue, LinkArg, Module, PoolConst, Rel, Scalar, SetOp, Sign,
@@ -290,18 +291,23 @@ impl Av {
     }
 }
 
-/// The module's constant cells ([`Addr::Const`]), in first-use order.
+/// The module's constant cells ([`Addr::Const`]), in first-use order, each
+/// with the output section it goes to: one for Mach-O (`__const`), the
+/// using routine's code section for Domain/OS, as on the m68k, so that a
+/// wired routine's constants are wired with it.
 #[derive(Default)]
 struct Pool {
-    cells: Vec<PoolConst>,
+    /// The section of the routine being generated.
+    section: String,
+    cells: Vec<(String, PoolConst)>,
 }
 
 impl Pool {
     fn label(&mut self, c: &PoolConst) -> String {
-        let i = match self.cells.iter().position(|x| x == c) {
+        let i = match self.cells.iter().position(|(s, x)| *s == self.section && x == c) {
             Some(i) => i,
             None => {
-                self.cells.push(c.clone());
+                self.cells.push((self.section.clone(), c.clone()));
                 self.cells.len() - 1
             }
         };
@@ -329,6 +335,9 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
         .enumerate()
         .map(|(i, a)| (a.section.clone(), local(format!("l_dpc.data.{i}"))))
         .collect();
+    // For the addresses in initial values too, so also in a module with no
+    // routines.
+    DATA_LABELS.with(|m| *m.borrow_mut() = data_labels.clone());
     let mut pool = Pool::default();
     let dbg = opts.debug.as_ref();
     let mut subprograms = Vec::new();
@@ -341,7 +350,18 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
         d.file_directives(&mut out);
         out.push_str("Ldpc_text_begin:\n");
     }
+    // Domain/OS: the m68k's section names, for the kernel's linker script
+    // (bead domain-pascal-zsd9).
+    let mut section = "\t.text\n".to_string();
     for (i, f) in module.functions.iter().enumerate() {
+        if elf {
+            let s = code_directive(&code_section_name(&module.name, &f.code_section));
+            if s != section {
+                let _ = write!(out, "\n{s}");
+                section.clone_from(&s);
+            }
+            pool.section = s;
+        }
         let mut g = FnGen::new(f, i, &data_labels, &mut pool);
         g.dbg = dbg;
         match g.function() {
@@ -384,9 +404,9 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
     if dbg.is_some() {
         out.push_str("Ldpc_text_end:\n");
     }
-    let data_section = if elf { "\t.data" } else { "\t.section\t__DATA,__data" };
     for (i, a) in module.data.iter().enumerate() {
-        let _ = writeln!(out, "\n{data_section}\n\t.p2align\t3");
+        let name = data_section_name(&module.name, &a.section, !a.init.is_empty());
+        let _ = writeln!(out, "\n{}\n\t.p2align\t3", data_directive(&name, a));
         let _ = writeln!(out, "{}:", local(format!("l_dpc.data.{i}")));
         data_block(&mut out, a);
     }
@@ -401,18 +421,23 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             let align = if elf { 8 } else { 3 };
             let _ = writeln!(out, "\n\t.comm\t{name}, {}, {align}", a.size.max(1));
         } else {
-            let _ = writeln!(out, "\n{data_section}\n\t.p2align\t3");
+            let prefix = if a.init.is_empty() { ".bss" } else { ".data" };
+            let sect = format!("{prefix}.overlay.{}", overlay_symbol(&a.section));
+            let _ = writeln!(out, "\n{}\n\t.p2align\t3", data_directive(&sect, a));
             let _ = writeln!(out, "\t.globl\t{name}\n{name}:");
             data_block(&mut out, a);
         }
     }
     if !pool.cells.is_empty() {
-        out.push_str(if elf {
-            "\n\t.section\t.rodata\n"
-        } else {
-            "\n\t.section\t__DATA,__const\n"
-        });
-        for (i, c) in pool.cells.iter().enumerate() {
+        if !elf {
+            out.push_str("\n\t.section\t__DATA,__const\n");
+        }
+        let mut section = "";
+        for (i, (s, c)) in pool.cells.iter().enumerate() {
+            if s != section {
+                let _ = write!(out, "\n{s}");
+                section = s;
+            }
             let _ = writeln!(out, "\t.p2align\t3\n{}:", local(format!("l_dpc.const.{i}")));
             match &c.symbol {
                 Some((name, off)) => {
@@ -447,6 +472,25 @@ fn address_directive() -> &'static str {
     } else {
         ".quad"
     }
+}
+
+/// The directive for code section `name` (Domain/OS).
+fn code_directive(name: &str) -> String {
+    if name == DEFAULT_CODE_SECTION {
+        "\t.text\n".into()
+    } else {
+        format!("\t.section\t\"{name}\",\"ax\",@progbits\n")
+    }
+}
+
+/// The directive for the section of data block `a`: `name` for Domain/OS,
+/// without contents when `a` has no initial values.
+fn data_directive(name: &str, a: &DataArea) -> String {
+    if !elf() {
+        return "\t.section\t__DATA,__data".into();
+    }
+    let kind = if a.init.is_empty() { "@nobits" } else { "@progbits" };
+    format!("\t.section\t\"{name}\",\"aw\",{kind}")
 }
 
 /// The contents of data area `a`: its initial values over zeros, its
@@ -603,7 +647,6 @@ impl<'a> FnGen<'a> {
         data_labels: &'a HashMap<String, String>,
         pool: &'a mut Pool,
     ) -> FnGen<'a> {
-        DATA_LABELS.with(|m| *m.borrow_mut() = data_labels.clone());
         let wbase = round(f.frame_size as i64, 8);
         let with_slots = f
             .with_temps
