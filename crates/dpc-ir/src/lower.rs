@@ -12918,6 +12918,23 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
                 best_effort(e.span, "`odd` of a byte value (widened to a word; no site) is")?;
                 x = convert(x, Scalar::unsigned(Width::Word));
             }
+            // The right shift of an unsigned word: shifted as a word, bit 0
+            // being the same (/lib/gprlib gpr_mem_read_pixels 0x19874 `lsr.w
+            // D0,D6; lsr.b #1,D6`; an `integer`'s is widened by its sign,
+            // /com/db 0x439C0 `lsr.l D2,D1`; bead domain-pascal-du5c).
+            let mut shift = &x;
+            while let Expr::Convert { value, ty, .. } = shift {
+                if value.ty().width != ty.width {
+                    break;
+                }
+                shift = value;
+            }
+            if matches!(shift, Expr::Binary { op: IrBinOp::Shr, ty, .. } if ty.width == Width::Long)
+            {
+                if let Some(word) = narrow(shift, Scalar::unsigned(Width::Word)) {
+                    x = word;
+                }
+            }
             Ok(Expr::Test(Box::new(Cond::Odd(x))))
         }
         Builtin::Abs => abs_value(p, e, &args[0]),

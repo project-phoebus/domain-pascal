@@ -3254,8 +3254,8 @@ begin
 end;
 ";
     let asm = compile_with("k1sv_ok", ok, &[]).unwrap();
-    // `odd` stored: `btst #0; sne` into a register, then `move.b`.
-    assert!(asm.contains("sne\t%d0\n\tmove.b\t%d0,(2,%a5)"), "{asm}");
+    // `odd` of a computed value stored: `lsr.b #1; scs`, then `move.b`.
+    assert!(asm.contains("lsr.b\t#1,%d0\n\tscs\t%d0\n\tmove.b\t%d0,(2,%a5)"), "{asm}");
     // `in_range` of an enumeration: one unsigned compare with the last
     // ordinal.
     assert!(asm.contains("cmpi.w\t#2,(4,%a5)\n\tbhi.s"), "{asm}");

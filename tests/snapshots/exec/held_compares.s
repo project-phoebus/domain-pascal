@@ -46,7 +46,7 @@ addi.w #0x80,(4,%a5)
 8:
 cmp.w %d0,%d1
 beq.s 9f
-addi.w #0x100,(4,%a5)
+addi.b #1,(4,%a5)
 9:
 pea (4,%a5)
 jsr (EXEC_$LOG_W).l
@@ -100,7 +100,7 @@ addi.w #0x80,(4,%a5)
 8:
 cmp.w %d0,%d1
 beq.s 9f
-addi.w #0x100,(4,%a5)
+addi.b #1,(4,%a5)
 9:
 pea (4,%a5)
 jsr (EXEC_$LOG_W).l

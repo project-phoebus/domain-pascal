@@ -12863,17 +12863,26 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   `0 in s` there; the code is the same either way.  As a value (the
   operand of a plain `and`/`or`, 7.1), `sne` into a new register when
   the tested one holds a variable (AST_$GET_LOCATION 0xE0472E `btst
-  #0,D2; sne D0`; DISK_$ADD_QUE 0xE3C744 `btst #0,D2; sne D4`), into the
-  tested one when it holds a value computed for the test, as `in` does
-  (5.1, 0xE4A412).  A word or longword variable in memory: loaded
-  whole, then `lsr.b #1` and the carry, `bcs` when odd (tty_$i_put_chars
+  #0,D2; sne D0`; DISK_$ADD_QUE 0xE3C744 `btst #0,D2; sne D4`).  A value
+  computed for the test, or a call's result: `lsr.b #1` and the carry,
+  whatever the width (Verified by an ad-hoc scan of /lib and /com, script
+  not kept: about 50 sites, /com/db 0x439C0 `lsr.l D2,D1; lsr.b #1,D1;
+  bcc.s`, /lib/gprlib 0x19876 after `lsr.w`, 0x19BD6, /lib/ftnlib 0x1220E
+  after `sub.b`, /lib/clib 0x1E29A a call's result; each `btst #0` after
+  an operation is of a register read again later; gprlib gap 112, bead
+  domain-pascal-du5c); as a value `scs` into the tested register
+  (/lib/streams 0x10056, /com/chpass 0x8242), or into a register of its
+  own that is then tested (`scs D2; tst.b D2`, 9 sites, not modelled).  A
+  word or longword variable in memory: loaded whole, then `lsr.b #1` and the carry, `bcs` when odd (tty_$i_put_chars
   0xE1B0F6 `move.l (12,A0),D1; lsr.b #1,D1; bcc.s`; AREA_$COPY 0xE0905A;
   all 9 `lsr.b #1` of compiled code, 5.1 "Member 0 (or bit 0) as `lsr.b
   #1`", where the reading is argued: `btst #0` after a whole load is
   `(x & 1) <> 0`, 7.1 "One bit"; `0 in s` of a set in memory is
   `btst #0` on its last byte).  **Not supported** (`isel.rs`,
-  `odd_test`): `odd` of a variable in memory as a value (`lsr.b #1;
-  scs` into another register at both sites, 0xE052FA and 0xE70E98, the
+  `odd_test`): the register of `odd` of a variable in memory as a value
+  (`dpc`: the loaded one, best effort, as at /lib/streams 0x12BE6,
+  /lib/swtlib 0x26CAA and /lib/pmlib 0x242D6; `lsr.b #1;
+  scs` into another register at both kernel sites, 0xE052FA and 0xE70E98, the
   latter's load in D3: bead domain-pascal-uwfe), `odd` of a byte
   (`dpc-ir`), and storing `odd(x)` of a register (like any comparison
   stored, 7.1).  Goldens `control/and_or`, `control/one_bit`; exec tests

@@ -57,8 +57,8 @@ move.w %d2,-(%sp)
 move.l (4,%a5),-(%sp)
 jsr (M$DIS$LLW).l
 addq.w #8,%sp
-btst #0,%d0
-sne %d0
+lsr.b #1,%d0
+scs %d0
 tst.b %d0
 bpl.s 3f
 subq.l #2,%sp

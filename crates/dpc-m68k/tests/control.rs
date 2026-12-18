@@ -1370,6 +1370,28 @@ end;
     );
 }
 
+/// `odd` of a value computed for the test: `lsr.b #1` and the carry
+/// (/com/db 0x439C0, an `integer` shifted as a longword; /lib/gprlib
+/// 0x19874, a `0..65535` word as a word; /lib/clib 0x1E29A, a call's
+/// result); gprlib gap 112, bead domain-pascal-du5c.
+#[test]
+fn odd_of_a_computed_value_is_lsr() {
+    let b = body(&format!(
+        "{ZERO_DECLS}
+procedure t(x: integer; u: pinteger; n: integer); val_param;
+begin
+  if odd(rshft(x, n)) then r := 0;
+  if odd(rshft(u, n)) then r := 1;
+end;
+"
+    ));
+    let shifts: Vec<&String> = b.iter().filter(|l| l.starts_with("lsr")).collect();
+    assert_eq!(shifts.len(), 4, "{b:?}");
+    assert!(shifts[0].starts_with("lsr.l") && shifts[2].starts_with("lsr.w"), "{b:?}");
+    assert!(shifts[1].starts_with("lsr.b\t#1") && shifts[3].starts_with("lsr.b\t#1"), "{b:?}");
+    assert_eq!(b.iter().filter(|l| l.starts_with("bcc")).count(), 2, "{b:?}");
+}
+
 /// What stays refused of the one-bit tests (bead domain-pascal-3xwx):
 /// bit 7, 15 or 31 (no `btst #7`/`#15`/`#31` in compiled code), a byte
 /// variable in memory, a variable in memory as a boolean value (`&` or

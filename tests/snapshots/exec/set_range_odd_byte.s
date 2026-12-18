@@ -67,8 +67,8 @@ move.b #7,(4,%a5)
 move.b #8,(5,%a5)
 clr.w %d0
 move.b (4,%a5),%d0
-btst #0,%d0
-beq.s 1f
+lsr.b #1,%d0
+bcc.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 5f
@@ -81,8 +81,8 @@ addq.w #4,%sp
 2:
 clr.w %d0
 move.b (5,%a5),%d0
-btst #0,%d0
-beq.s 3f
+lsr.b #1,%d0
+bcc.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 6f

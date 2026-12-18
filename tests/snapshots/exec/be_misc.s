@@ -57,8 +57,8 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(2,%a5)
-btst #0,%d0
-sne %d0
+lsr.b #1,%d0
+scs %d0
 move.b %d0,(0x14,%a5)
 pea (0x14,%a5)
 jsr (EXEC_$LOG_BOOL).l

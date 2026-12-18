@@ -26046,15 +26046,15 @@ impl Selector {
             return Ok(count);
         }
         if let IrCond::Odd(x) = c {
-            // `btst #0; sne`: into the tested register when it held a value
-            // computed for the test, as `in` does (REM_NAME_SERVER_LOCAL
-            // 0xE4A412 `btst #13,D0; sne D0`), into a new one when it holds
-            // a variable (AST_$GET_LOCATION 0xE0472E `btst #0,D2; sne D0`;
+            // A value computed for the test: `lsr.b #1; scs` into the
+            // tested register (/lib/streams 0x10056, /com/chpass 0x8242, a
+            // call's result in D0).  A variable: `btst #0; sne` into a new
+            // one (AST_$GET_LOCATION 0xE0472E `btst #0,D2; sne D0`;
             // DISK_$ADD_QUE 0xE3C744 `btst #0,D2; sne D4`).
-            let (d, held, _) = self.odd_test(x, true)?;
+            let (d, held, cc) = self.odd_test(x, true)?;
             let d = if held { self.alloc_d()? } else { d };
             self.out.push(Insn::Scc {
-                cond: Cond::Ne,
+                cond: cc,
                 dst: Ea::Reg(Reg::D(d)),
             });
             return Ok(d);
@@ -26884,10 +26884,14 @@ impl Selector {
     /// it holds the value for longer (a register-held variable) are
     /// returned too.  Codegen-patterns 8, `odd`; bead domain-pascal-3xwx.
     ///
-    /// - `x` in a data register (a register-held variable, or a value
-    ///   computed for the test): `btst #0` on it, Z (FIM_$BUILD_DF
-    ///   0xE0A6F6 `btst #0,D5`, 0xE0A8EE `btst #0,D0`, both register-held
-    ///   longwords).
+    /// - A register-held variable: `btst #0` on it, Z (FIM_$BUILD_DF
+    ///   0xE0A6F6 `btst #0,D5`, 0xE0A8EE `btst #0,D0`, longwords).
+    /// - A value computed for the test, or a call's result: `lsr.b #1` and
+    ///   the carry, whatever its width (/com/db 0x439C0 `lsr.l D2,D1;
+    ///   lsr.b #1,D1; bcc.s`, /lib/gprlib 0x19876 after `lsr.w`, /lib/ftnlib
+    ///   0x1220E `sub.b`, /lib/clib 0x1E29A a call; about 50 sites of /lib
+    ///   and /com, where `btst #0` is of a register read again later;
+    ///   gprlib gap 112, bead domain-pascal-du5c).
     /// - A word or longword variable in memory: loaded whole into a data
     ///   register, then `lsr.b #1` and the carry (`tools/setsurvey.py
     ///   onebit`: all 9 `lsr.b #1` in compiled code, each on a word or
@@ -26903,14 +26907,32 @@ impl Selector {
     ///   **Uncertain**: the image cannot show the source.
     ///
     /// Refused: a byte variable in memory (no `lsr.b #1` after a byte
-    /// load); a variable in memory as a value (`scs` into a new register
+    /// load); a variable in memory as a value, best effort (`scs` into a new register
     /// at both sites, 0xE052FE and 0xE70E9C, the latter with the load in
     /// D3: not modelled; bead domain-pascal-uwfe); a constant.
     fn odd_test(&mut self, x: &Expr, value: bool) -> Res<(RegNo, bool, Cond)> {
         let (d, held) = match self.eval(x)? {
             Val::Reg(Reg::D(r)) => (r, true),
-            Val::Tmp(r) => (r, false),
-            Val::Mem(ea) if x.ty().width != Width::Byte && !value => {
+            Val::Tmp(d) => {
+                self.out.push(Insn::Shift {
+                    op: ShiftOp::Lsr,
+                    size: Size::B,
+                    count: ShiftCount::Imm(1),
+                    dst: d,
+                });
+                return Ok((d, false, Cond::Cs));
+            }
+            Val::Mem(ea) if x.ty().width != Width::Byte => {
+                if value {
+                    // The tested register at 3 sites of /lib (/lib/streams
+                    // 0x12BE6 `move.w (62,A3),D0; lsr.b #1,D0; scs D0`).
+                    best_effort(
+                        self.span,
+                        "`odd` of a variable in memory as a boolean value (`lsr.b #1; scs` into \
+                         another register at 0xE052FE and 0xE70E9C: not settled, bead \
+                         domain-pascal-uwfe) is",
+                    )?;
+                }
                 let d = self.alloc_d()?;
                 self.out.push(Insn::Move {
                     size: size_of(x.ty().width),
@@ -26931,14 +26953,8 @@ impl Selector {
             Val::Mem(ea) => {
                 best_effort(
                     self.span,
-                    if value {
-                        "`odd` of a variable in memory as a boolean value (`lsr.b #1; scs` into \
-                         another register at 0xE052FE and 0xE70E9C: not settled, bead \
-                         domain-pascal-uwfe) is"
-                    } else {
-                        "`odd` of a byte variable in memory (no `lsr.b #1` after a byte load in \
-                         compiled code) is"
-                    },
+                    "`odd` of a byte variable in memory (no `lsr.b #1` after a byte load in \
+                     compiled code) is",
                 )?;
                 let d = self.alloc_d()?;
                 self.out.push(Insn::Move {

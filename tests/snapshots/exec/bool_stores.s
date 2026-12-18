@@ -32,8 +32,8 @@ lea (4,%a5),%a0
 move.l %a0,(0x18,%a5)
 move.w (2,%a5),%d0
 addq.w #1,%d0
-btst #0,%d0
-sne %d0
+lsr.b #1,%d0
+scs %d0
 move.b %d0,(0x10,%a0)
 pea (0x14,%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -47,8 +47,8 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.w %d2,%d0
 addq.w #1,%d0
-btst #0,%d0
-sne %d0
+lsr.b #1,%d0
+scs %d0
 move.b %d0,(%a5)
 pea (%a5)
 jsr (EXEC_$LOG_BOOL).l
