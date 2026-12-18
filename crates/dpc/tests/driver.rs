@@ -7249,3 +7249,61 @@ end;
     assert!(!asm.contains("add.l\t(%a0),"), "{asm}");
     assert!(asm.contains("lsl.w\t#4,%d1\n\tadd.w\t%d1,(%a5)"), "{asm}");
 }
+
+/// `--target=aarch64_be-apollo-domainos` (bead domain-pascal-qz48): ELF
+/// spellings for a freestanding big-endian unit, and no main program.
+#[test]
+fn aarch64_be_domainos_elf_module() {
+    let dir = scratch("aarch64_be_domainos_elf_module");
+    let src = dir.join("m.pas");
+    std::fs::write(
+        &src,
+        "module m;\ndefine m_$f, m_$g;\nvar k: integer32;\n\
+         type r_t = record a: integer; b: integer32; end;\n\
+         function m_$f(x: integer32; y: integer): integer32; options(val_param);\n\
+         var i: integer;\n\
+         begin\n  k := x;\n  for i := 1 to y do k := k + i;\n  m_$f := k;\nend;\n\
+         procedure m_$g(var r: r_t; v: integer32); options(val_param);\n\
+         begin\n  r.b := v;\nend;\n",
+    )
+    .unwrap();
+    let out = dir.join("m.s");
+    let run = dpc()
+        .args(["--target=aarch64_be-apollo-domainos", "-o"])
+        .arg(&out)
+        .arg(&src)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let asm = std::fs::read_to_string(&out).unwrap();
+    for want in ["\t.text", "\t.globl\t\"M_$F\"", "\"M_$F\":", "\t.data"] {
+        assert!(asm.lines().any(|l| l == want), "no `{want}` in:\n{asm}");
+    }
+    assert!(asm.contains(":lo12:.Ldpc.data.0"), "{asm}");
+    // Big-endian slots: the longword in slot 16's low half, the word at
+    // slot 24's top.
+    assert!(asm.contains("ldr\tw19, [x29, #20]"), "{asm}");
+    // Strict alignment: the longword at offset 2 of a record reached
+    // through a pointer is stored as two words, the high one first.
+    for want in ["\tstrh\tw17, [x16, #0]", "\tstrh\tw19, [x16, #2]"] {
+        assert!(asm.lines().any(|l| l == want), "no `{want}` in:\n{asm}");
+    }
+    for bad in ["__TEXT", "__DATA", "@PAGE", "@GOT", "\"_M_$F\"", "\nL0_"] {
+        assert!(!asm.contains(bad), "`{bad}` in:\n{asm}");
+    }
+    // A program needs the run time.
+    let prog = dir.join("p.pas");
+    std::fs::write(&prog, "program p;\nbegin\nend.\n").unwrap();
+    let run = dpc()
+        .args(["--target=aarch64_be-apollo-domainos", "-o"])
+        .arg(dir.join("p.s"))
+        .arg(&prog)
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(
+        String::from_utf8_lossy(&run.stderr).contains("a main program is not supported"),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}

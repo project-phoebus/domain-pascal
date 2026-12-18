@@ -4,7 +4,7 @@
 CARGO   ?= cargo
 PYTHON  ?= python3
 
-PHONY_A64 := exectest-a64 debugtest-a64
+PHONY_A64 := exectest-a64 debugtest-a64 exectest-be
 .PHONY: all build runtime stable test exectest $(PHONY_A64) corpus conform snapshot snapshot-update linktest srcsurvey clean
 
 all: build
@@ -114,6 +114,15 @@ exectest: build
 # an arm64 macOS host.  About 40 seconds.
 exectest-a64: build
 	$(PYTHON) tools/exectest_a64.py
+
+# The execution tests on aarch64_be-apollo-domainos (docs/aarch64.md,
+# "aarch64_be-apollo-domainos"): the same tests compiled big-endian and
+# EXed one after another by the SAU 31 PROM in one QEMU raspi4b run, with
+# the exceptions of tests/exec/aarch64_be.txt.  Needs Homebrew llvm and
+# lld, QEMU 9.2+, dtc and the sau31-prom tree ($SAU31_PROM); skipped with
+# a notice without them.  Not part of `make test'.
+exectest-be: build
+	$(PYTHON) tools/exectest_be.py
 
 # DWARF line information on aarch64 (`dpc -g'; docs/aarch64.md, "Debug
 # information"): the same instructions with and without -g over the exec

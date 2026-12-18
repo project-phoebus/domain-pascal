@@ -1,0 +1,60 @@
+# tests/exec/aarch64_be.txt - the execution tests on aarch64_be-apollo-domainos
+# (tools/exectest_be.py, under the SAU 31 PROM in QEMU raspi4b; docs/aarch64.md,
+# "aarch64_be-apollo-domainos").
+#
+#   NAME skip REASON     the test does not apply to this target yet
+#   NAME xfail REASON    a known failure (must fail)
+#   NAME expect REASON   the output differs by design; it is
+#                        tests/exec/aarch64_be/NAME.expect
+#
+# The expected output is the test's own (the m68k's): data is big-endian there too.
+# Step one of bead domain-pascal-qz48 has no run time: main programs are
+# refused, and a unit that calls the Pascal run time or libm does not link.
+
+array3_fn_result skip a main program (no run time yet)
+call_result_field skip a main program (no run time yet)
+cmp_call_rhs skip a main program (no run time yet)
+disasm_forms skip a main program (no run time yet)
+for_field skip a main program (no run time yet)
+index_string_const skip a main program (no run time yet)
+nested_result_store skip a main program (no run time yet)
+or_of_calls skip a main program (no run time yet)
+program_cells_order skip a main program (no run time yet)
+program_goto skip a main program (no run time yet)
+program_goto_deep skip a main program (no run time yet)
+program_goto_nested skip a main program (no run time yet)
+program_main skip a main program (no run time yet)
+program_merge_a5 skip a main program (no run time yet)
+program_statics skip a main program (no run time yet)
+program_statics2 skip a main program (no run time yet)
+program_statics3 skip a main program (no run time yet)
+program_statics4 skip a main program (no run time yet)
+record_const_arg skip a main program (no run time yet)
+redundant_zero_test skip a main program (no run time yet)
+result_parts skip a main program (no run time yet)
+while_true skip a main program (no run time yet)
+wide_word_sums skip a main program (no run time yet)
+with_result skip a main program (no run time yet)
+char_array_forms skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+fp_args skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+fp_pointers skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+fp_uplevel skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+integer64 skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+many_args skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+nonlocal_goto skip needs the run time (PAS_$NLG2)
+nonlocal_goto_for skip needs the run time (PAS_$NLG2)
+nonlocal_goto_regs skip needs the run time (PAS_$NLG2)
+reals skip needs the run time (atan, cos, exp, log, pow, sin)
+record_args_c skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+record_results_c skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+textfiles skip needs the run time (PAS_$CLOSE, PAS_$OPEN, PAS_$OUTPUT, PAS_$REWRITE, PAS_$WRITE, PAS_$WRITELN)
+varying_strings skip needs the run time (PAS_$APPEND, PAS_$CTOV, PAS_$OUTPUT, PAS_$SUBSTR, PAS_$WRITE, PAS_$WRITELN)
+writes skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+reads skip reads input (no input under the PROM)
+be_l_stmts skip exec_$counter is the m68k runner's device register
+param_attrs skip exec_$counter is the m68k runner's device register
+volatile skip exec_$counter is the m68k runner's device register
+ptr_a0 skip disable/enable (ref Appendix E)
+narrow expect its last two lines read exec_$counter, the m68k runner's device register (a plain variable here)
+be_ptr_views expect reads exec_$counter, the m68k runner's device register (a plain variable here)
+pointer_consts xfail 8-byte pointers in step one: a longword view of a pointer reads its high half (ILP32 in step two)

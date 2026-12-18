@@ -11,7 +11,7 @@
 //!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
 //!            [--data-temps=BYTES]
 //!            [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms]
-//!            [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g]
+//!            [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos] [-g]
 //!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
 //!
 //! The reference's compiler options (ref 6.4, Table 6-2, pp. 6-6..6-8:
@@ -271,7 +271,8 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
                      [--redundant-zero-test] [--with-pointer-slots] [--pic] \
-                     [--target=m68k-apollo-domainos|arm64-apple-darwin] [-g] \
+                     [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos \
+                     (8-byte pointers until ILP32 lands)] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
                      -b [pathname], -nb, -natural, -comchk, ... (docs/compiler-options.md)] \
@@ -354,6 +355,11 @@ enum TargetName {
     M68k,
     /// aarch64, Mach-O for macOS user mode (Apple `as`).
     Aarch64Darwin,
+    /// Big-endian aarch64, freestanding ELF, AAPCS64 with x18 left alone:
+    /// the native Domain/OS port, SAU 31 (owner, 2026-12-17;
+    /// docs/aarch64.md).  ILP32 when finished; 8-byte pointers in this
+    /// first step (bead domain-pascal-qz48).  Modules only: no run time.
+    Aarch64BeDomainOs,
 }
 
 impl TargetName {
@@ -366,6 +372,7 @@ impl TargetName {
         ("aarch64-apple-darwin", TargetName::Aarch64Darwin),
         ("aarch64-apple-macos", TargetName::Aarch64Darwin),
         ("arm64-apple-macos", TargetName::Aarch64Darwin),
+        ("aarch64_be-apollo-domainos", TargetName::Aarch64BeDomainOs),
     ];
 
     /// The target of `triple`.  An OS version suffix is accepted, as LLVM
@@ -816,10 +823,10 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         return Err("--data-temps needs --size-class-layout".into());
     }
     let target = target.unwrap_or_default();
-    if debug && target == TargetName::M68k {
+    if debug && target != TargetName::Aarch64Darwin {
         refs.notes.push(
             "-g: dpc makes debug information for aarch64-apple-darwin only; \
-             the m68k output has none"
+             this target's output has none"
                 .into(),
         );
     }
@@ -874,7 +881,8 @@ fn compile(
     let m68k = dpc_m68k::M68k { cpu: args.refs.cpu };
     let target: &dyn Target = match args.target {
         TargetName::M68k => &m68k,
-        TargetName::Aarch64Darwin => &dpc_aarch64::Aarch64,
+        TargetName::Aarch64Darwin => &dpc_aarch64::DARWIN,
+        TargetName::Aarch64BeDomainOs => &dpc_aarch64::DOMAIN_OS,
     };
     let opts = preprocess::Options {
         include_dirs: args.include_dirs.clone(),
@@ -950,10 +958,25 @@ fn compile(
             dpc_ir::constprop::substitute_constants(f, &abnormal);
         }
     }
-    let asm = if args.target == TargetName::Aarch64Darwin {
+    let asm = if args.target != TargetName::M68k {
+        let os = if args.target == TargetName::Aarch64BeDomainOs {
+            // Freestanding: a main program would need the run time's
+            // `main` and I/O (docs/aarch64.md).
+            if let Some(m) = program.main {
+                return Err(vec![Diagnostic::error(
+                    program.routine(m).span,
+                    "a main program is not supported on aarch64_be-apollo-domainos yet \
+                     (modules only: no run time)",
+                )]);
+            }
+            dpc_aarch64::Os::DomainOs
+        } else {
+            dpc_aarch64::Os::Darwin
+        };
         let opts = dpc_aarch64::emit::Options {
+            os,
             main: program.main.map(|m| program.routine(m).symbol.clone()),
-            debug: args.debug.then(|| {
+            debug: (args.debug && os == dpc_aarch64::Os::Darwin).then(|| {
                 let dir = std::env::current_dir()
                     .map(|d| d.display().to_string())
                     .unwrap_or_else(|_| ".".into());
@@ -1158,7 +1181,8 @@ fn print_runtime_target(opt: &str) -> Option<Result<&'static dyn Target, String>
         Some(TargetName::M68k) => Ok(&dpc_m68k::M68k {
             cpu: dpc_m68k::Cpu::M68010,
         }),
-        Some(TargetName::Aarch64Darwin) => Ok(&dpc_aarch64::Aarch64),
+        Some(TargetName::Aarch64Darwin) => Ok(&dpc_aarch64::DARWIN),
+        Some(TargetName::Aarch64BeDomainOs) => Ok(&dpc_aarch64::DOMAIN_OS),
         _ => Err(format!("--print-runtime: unknown target `{name}`")),
     })
 }
@@ -1514,6 +1538,7 @@ mod tests {
             ("arm64-apple-darwin", TargetName::Aarch64Darwin),
             ("arm64-apple-macos14.0", TargetName::Aarch64Darwin),
             ("aarch64-apple-darwin23.1.0", TargetName::Aarch64Darwin),
+            ("aarch64_be-apollo-domainos", TargetName::Aarch64BeDomainOs),
         ] {
             let a = args(&[&format!("--target={t}"), "m.pas"]).unwrap();
             assert_eq!(a.target, k, "{t}");
@@ -1530,7 +1555,7 @@ mod tests {
             .unwrap()
             .is_ok_and(|t| t.name() == "aarch64"));
         assert!(TargetName::supported().starts_with("m68k-apollo-domainos, arm64-apple-darwin"));
-        assert!(USAGE.contains("--target=m68k-apollo-domainos|arm64-apple-darwin"));
+        assert!(USAGE.contains("--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos"));
     }
 
     #[test]

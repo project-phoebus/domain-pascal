@@ -6,6 +6,15 @@
 #include <stdint.h>
 #include <stdio.h>
 
+/* A Pascal longword or pointer is only word (2-byte) aligned (ref 3.10.5,
+   a record's fields): read through these, so that a strictly aligned
+   target (aarch64_be-apollo-domainos under the SAU 31 PROM, MMU off;
+   tools/exectest_be.py) splits the access.  No change where unaligned
+   access is allowed. */
+typedef int32_t pas_i32 __attribute__((aligned(2)));
+typedef uint32_t pas_u32 __attribute__((aligned(2)));
+typedef const void *pas_ptr __attribute__((aligned(2)));
+
 void dpc_print_bool(unsigned b)
 {
     if (b == 0xff) printf("true\n");
@@ -13,12 +22,12 @@ void dpc_print_bool(unsigned b)
     else printf("bool?0x%02x\n", b);
 }
 
-void EXEC_$LOG_L(const int32_t *v) { printf("%d\n", *v); }
+void EXEC_$LOG_L(const pas_i32 *v) { printf("%d\n", *v); }
 void EXEC_$LOG_W(const int16_t *v) { printf("%d\n", *v); }
 void EXEC_$LOG_UW(const uint16_t *v) { printf("%u\n", *v); }
 void EXEC_$LOG_C(const uint8_t *v) { printf("%u\n", *v); }
 void EXEC_$LOG_BOOL(const uint8_t *v) { dpc_print_bool(*v); }
-void EXEC_$LOG_X(const uint32_t *v) { printf("0x%08x\n", *v); }
+void EXEC_$LOG_X(const pas_u32 *v) { printf("0x%08x\n", *v); }
 
 void EXEC_$LOG_MEM(const uint8_t *v, const uint16_t *n)
 {
@@ -35,10 +44,10 @@ void EXEC_$MARK(int32_t v) { printf("mark %d\n", (int16_t)v); }
 
 /* Junk in the bits above a result smaller than 32 bits, as the m68k
    runner leaves it. */
-int32_t EXEC_$ID_L(const int32_t *v) { return *v; }
+int32_t EXEC_$ID_L(const pas_i32 *v) { return *v; }
 int32_t EXEC_$ID_W(const int16_t *v) { return (int32_t)(0x5a5a0000u | (uint16_t)*v); }
 int32_t EXEC_$ID_BOOL(const uint8_t *v) { return (int32_t)(0x5a5a5a00u | *v); }
-const void *EXEC_$ID_P(const void *const *v) { return *v; }
+const void *EXEC_$ID_P(const pas_ptr *v) { return *v; }
 
 /* Clobber the scratch registers a call may change (x0-x17). */
 void EXEC_$CLOBBER(void)
@@ -57,7 +66,7 @@ void EXEC_$CLOBBER(void)
    routines, which preserve x19-x28. */
 void EXEC_$NOSAVE(void) {}
 void EXEC_$NOSAVE_W(int32_t v) { printf("%d\n", (int16_t)v); }
-int32_t EXEC_$NOSAVE_ID_L(const int32_t *v) { return *v; }
+int32_t EXEC_$NOSAVE_ID_L(const pas_i32 *v) { return *v; }
 
 /* A device register on the m68k (the runner counts reads); a plain
    variable here: tests that rely on the counting are skipped

@@ -1,5 +1,11 @@
-//! The aarch64 target: Mach-O assembly that runs in user mode on macOS
-//! (owner, 2026-11-12; CLAUDE.md 4.5; docs/aarch64.md).
+//! The aarch64 targets (CLAUDE.md 4.5; docs/aarch64.md):
+//!
+//! - `arm64-apple-darwin`: Mach-O assembly that runs in user mode on
+//!   macOS (owner, 2026-11-12);
+//! - `aarch64_be-apollo-domainos`: big-endian, freestanding ELF, standard
+//!   AAPCS64 with x18 left alone, for the native Domain/OS port (SAU 31;
+//!   owner, 2026-12-17).  ILP32 when finished; pointers are still 8 bytes
+//!   in this first step (bead domain-pascal-qz48).
 //!
 //! Unlike `dpc-m68k`, this backend reproduces nothing of Apollo's: it aims
 //! at correct code under Apple's arm64 calling convention, so that Pascal
@@ -13,13 +19,34 @@ pub mod emit;
 
 use dpc_target::{RecordArg, Target};
 
-/// The aarch64 target description (macOS, Mach-O).
+/// Which aarch64 target: the operating system and object format.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Os {
+    /// macOS user mode, Mach-O, Apple's arm64 ABI, little-endian.
+    #[default]
+    Darwin,
+    /// Domain/OS on SAU 31: freestanding ELF, AAPCS64, big-endian.
+    DomainOs,
+}
+
+/// The aarch64 target description.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct Aarch64;
+pub struct Aarch64 {
+    pub os: Os,
+}
+
+/// `arm64-apple-darwin`.
+pub const DARWIN: Aarch64 = Aarch64 { os: Os::Darwin };
+
+/// `aarch64_be-apollo-domainos`.
+pub const DOMAIN_OS: Aarch64 = Aarch64 { os: Os::DomainOs };
 
 impl Target for Aarch64 {
     fn name(&self) -> &'static str {
-        "aarch64"
+        match self.os {
+            Os::Darwin => "aarch64",
+            Os::DomainOs => "aarch64_be",
+        }
     }
 
     fn pointer_size(&self) -> u32 {
@@ -36,15 +63,25 @@ impl Target for Aarch64 {
         8
     }
 
-    /// Little-endian: a small value sits at its slot's lowest address.
-    fn small_arg_offset_in_slot(&self, _size: u32) -> u32 {
-        0
+    /// Where a small value sits in its 8-byte slot: at the lowest address
+    /// little-endian; at the slot's top big-endian, where AAPCS64 (C.16)
+    /// puts an argument of less than 8 bytes on the stack and where a
+    /// 64-bit store of its register leaves its bytes.
+    fn small_arg_offset_in_slot(&self, size: u32) -> u32 {
+        match self.os {
+            Os::Darwin => 0,
+            Os::DomainOs => 8 - size.min(8),
+        }
     }
 
     /// Apple's arm64 convention: x0-x7, then the stack, each argument at
     /// its natural size and alignment (a 2-byte value takes 2 bytes).
+    /// AAPCS64 (Domain/OS): one 8-byte slot each (`None`).
     fn packed_stack_args(&self) -> Option<usize> {
-        Some(8)
+        match self.os {
+            Os::Darwin => Some(8),
+            Os::DomainOs => None,
+        }
     }
 
     /// Apple's arm64 convention: a real value argument in v0-v7, counted
@@ -103,20 +140,29 @@ impl Target for Aarch64 {
         })
     }
 
+    /// macOS: yes.  Domain/OS: no, as on the 68010 (`dpc-ir` refuses a
+    /// multi-byte reference at an address not known to be even): the
+    /// PROM runs programs with the MMU off, where an unaligned access
+    /// faults, and the emitter splits an access it cannot prove aligned
+    /// knowing the address is at least even (`emit`, "strict alignment").
     fn unaligned_access(&self) -> bool {
-        true
+        self.os == Os::Darwin
     }
 
     fn big_endian(&self) -> bool {
-        false
+        self.os == Os::DomainOs
     }
 
     fn program_extern_cells(&self) -> bool {
         false
     }
 
+    /// Domain/OS is freestanding: no run time yet.
     fn runtime_library(&self) -> Option<&'static str> {
-        Some("libdpcrt.a")
+        match self.os {
+            Os::Darwin => Some("libdpcrt.a"),
+            Os::DomainOs => None,
+        }
     }
 }
 
@@ -126,7 +172,7 @@ mod tests {
 
     #[test]
     fn target_description() {
-        let t: &dyn Target = &Aarch64;
+        let t: &dyn Target = &DARWIN;
         assert_eq!(t.name(), "aarch64");
         assert_eq!(t.pointer_size(), 8);
         assert_eq!(t.first_arg_offset(), 16);
@@ -135,10 +181,23 @@ mod tests {
         assert!(t.native_record_results());
     }
 
+    #[test]
+    fn domain_os_description() {
+        let t: &dyn Target = &DOMAIN_OS;
+        assert_eq!(t.name(), "aarch64_be");
+        assert_eq!(t.pointer_size(), 8);
+        assert!(t.big_endian());
+        assert_eq!(t.packed_stack_args(), None);
+        assert_eq!(t.small_arg_offset_in_slot(2), 6);
+        assert_eq!(t.small_arg_offset_in_slot(8), 0);
+        assert_eq!(t.runtime_library(), None);
+        assert!(!t.unaligned_access());
+    }
+
     /// AAPCS64's composites (B.3, C.10-C.15).
     #[test]
     fn c_param_records() {
-        let t: &dyn Target = &Aarch64;
+        let t: &dyn Target = &DARWIN;
         assert_eq!(t.c_param_record(6, None), Some(RecordArg::IntRegs(1)));
         assert_eq!(t.c_param_record(12, None), Some(RecordArg::IntRegs(2)));
         assert_eq!(t.c_param_record(16, None), Some(RecordArg::IntRegs(2)));

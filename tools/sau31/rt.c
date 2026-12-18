@@ -1,0 +1,231 @@
+/*
+ * tools/sau31/rt.c - the C side of a test program the SAU 31 PROM runs
+ * (tools/exectest_be.py): its start routine, printf over the PROM's puts,
+ * and the memset/memcpy clang may call.
+ *
+ * The PROM starts the program at EL1, big-endian, MMU off (every access
+ * Device memory, so no unaligned access: built with -mstrict-align), x0
+ * the handoff block and x30 a return into the PROM (sau31-prom
+ * docs/interface.md, section 4).  dpc_start clears the bss, runs the
+ * generated driver (dpc_driver_main) and returns; the PROM then prints
+ * "PROGRAM RETURNED" and its prompt.
+ */
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "prom_if.h"
+
+int dpc_driver_main(void);
+int printf(const char *fmt, ...);
+
+extern char __bss_start[], __bss_end[];
+
+static const struct prom_table *T;
+
+void *memset(void *d, int c, size_t n)
+{
+    uint8_t *p = d;
+
+    while (n--)
+        *p++ = (uint8_t)c;
+    return d;
+}
+
+void *memcpy(void *d, const void *s, size_t n)
+{
+    uint8_t *p = d;
+    const uint8_t *q = s;
+
+    while (n--)
+        *p++ = *q++;
+    return d;
+}
+
+void *memmove(void *d, const void *s, size_t n)
+{
+    uint8_t *p = d;
+    const uint8_t *q = s;
+
+    if (p < q) {
+        while (n--)
+            *p++ = *q++;
+    } else {
+        while (n--)
+            p[n] = q[n];
+    }
+    return d;
+}
+
+static void prom_puts(const char *s)
+{
+    ((void (*)(const char *))(uintptr_t)T->entry[PROM_PUTS])(s);
+}
+
+uint64_t dpc_start(uint32_t handoff)
+{
+    (void)handoff;
+    for (char *p = __bss_start; p < __bss_end; p++)
+        *p = 0;
+    T = (const struct prom_table *)(uintptr_t)PROM_TABLE_ADDR;
+    dpc_driver_main();
+    return 0;
+}
+
+/* ---- printf: %d %i %u %x %X %c %s %f %%, with l/ll, width, 0, -, .prec */
+
+struct buf {
+    char b[512];
+    size_t n;
+};
+
+static void put(struct buf *o, char c)
+{
+    if (o->n == sizeof o->b - 1) {
+        o->b[o->n] = 0;
+        prom_puts(o->b);
+        o->n = 0;
+    }
+    o->b[o->n++] = c;
+}
+
+static void field(struct buf *o, const char *s, size_t len, int width, int left, char pad)
+{
+    int fill = width > (int)len ? width - (int)len : 0;
+
+    if (!left && pad == '0' && len && (s[0] == '-')) {
+        put(o, '-');
+        s++;
+        len--;
+    }
+    if (!left)
+        while (fill-- > 0)
+            put(o, pad);
+    while (len--)
+        put(o, *s++);
+    if (left)
+        while (fill-- > 0)
+            put(o, ' ');
+}
+
+static size_t utoa(char *t, unsigned long long v, unsigned base, int upper)
+{
+    char r[24];
+    size_t n = 0, k = 0;
+    const char *dig = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+
+    do {
+        r[n++] = dig[v % base];
+        v /= base;
+    } while (v);
+    while (n)
+        t[k++] = r[--n];
+    return k;
+}
+
+int printf(const char *fmt, ...)
+{
+    struct buf o = { .n = 0 };
+    va_list ap;
+
+    va_start(ap, fmt);
+    for (const char *f = fmt; *f; f++) {
+        if (*f != '%') {
+            put(&o, *f);
+            continue;
+        }
+        f++;
+        int left = 0, width = 0, prec = -1, lng = 0;
+        char pad = ' ';
+        for (;; f++) {
+            if (*f == '-')
+                left = 1;
+            else if (*f == '0')
+                pad = '0';
+            else
+                break;
+        }
+        while (*f >= '0' && *f <= '9')
+            width = width * 10 + (*f++ - '0');
+        if (*f == '.') {
+            prec = 0;
+            f++;
+            while (*f >= '0' && *f <= '9')
+                prec = prec * 10 + (*f++ - '0');
+        }
+        while (*f == 'l') {
+            lng++;
+            f++;
+        }
+        char t[64];
+        size_t n = 0;
+        switch (*f) {
+        case 'd':
+        case 'i': {
+            long long v = lng ? va_arg(ap, long long) : va_arg(ap, int);
+            unsigned long long u = v < 0 ? -(unsigned long long)v : (unsigned long long)v;
+            if (v < 0)
+                t[n++] = '-';
+            n += utoa(t + n, u, 10, 0);
+            field(&o, t, n, width, left, pad);
+            break;
+        }
+        case 'u':
+        case 'x':
+        case 'X': {
+            unsigned long long v = lng ? va_arg(ap, unsigned long long) : va_arg(ap, unsigned);
+            n = utoa(t, v, *f == 'u' ? 10 : 16, *f == 'X');
+            field(&o, t, n, width, left, pad);
+            break;
+        }
+        case 'c':
+            t[0] = (char)va_arg(ap, int);
+            field(&o, t, 1, width, left, ' ');
+            break;
+        case 's': {
+            const char *s = va_arg(ap, const char *);
+            size_t len = 0;
+            while (s[len])
+                len++;
+            field(&o, s, len, width, left, ' ');
+            break;
+        }
+        case 'f': {
+            double v = va_arg(ap, double);
+            if (prec < 0)
+                prec = 6;
+            if (v < 0) {
+                t[n++] = '-';
+                v = -v;
+            }
+            unsigned long long scale = 1;
+            for (int i = 0; i < prec; i++)
+                scale *= 10;
+            unsigned long long all = (unsigned long long)(v * (double)scale + 0.5);
+            n += utoa(t + n, all / scale, 10, 0);
+            if (prec) {
+                t[n++] = '.';
+                unsigned long long frac = all % scale;
+                for (unsigned long long d = scale / 10; d; d /= 10) {
+                    t[n++] = (char)('0' + frac / d);
+                    frac %= d;
+                }
+            }
+            field(&o, t, n, width, left, pad);
+            break;
+        }
+        case '%':
+            put(&o, '%');
+            break;
+        default:
+            put(&o, '%');
+            put(&o, *f);
+            break;
+        }
+    }
+    va_end(ap);
+    o.b[o.n] = 0;
+    if (o.n)
+        prom_puts(o.b);
+    return (int)o.n;
+}

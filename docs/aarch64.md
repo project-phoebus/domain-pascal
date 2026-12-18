@@ -1,9 +1,15 @@
-# The aarch64 target (Mach-O, macOS user mode)
+# The aarch64 targets
 
 The owner started this backend on 2026-11-12 so that Domain Pascal can be
 compiled to run in user mode on an Apple-silicon Mac (CLAUDE.md 1 and
 4.5; epic bead domain-pascal-gamq).  It is the first target besides the
 m68k, and the first step towards retargeting Domain/OS.
+
+It has two targets.  Most of this document describes the first,
+`arm64-apple-darwin` (Mach-O, macOS user mode).  The second,
+`aarch64_be-apollo-domainos` (big-endian freestanding ELF, for the
+native Domain/OS port), is described in its own section,
+"aarch64_be-apollo-domainos" below, by its differences from the first.
 
 Unlike the m68k backend it reproduces nothing of Apollo's: it aims at
 correct code.  The exec tests are its gate ("Tests" below).
@@ -17,7 +23,8 @@ clang -arch arm64 m.o $(dpc --print-runtime=arm64-apple-darwin) -o m
 ```
 
 `--target` takes an LLVM-style triple (owner, 2026-11-12).  Supported:
-`m68k-apollo-domainos` (the default) and `arm64-apple-darwin`, the
+`m68k-apollo-domainos` (the default), `aarch64_be-apollo-domainos`
+(below) and `arm64-apple-darwin`, the
 canonical name, as Apple's tools spell it (owner, 2026-11-27); it may
 also be spelt `aarch64-apple-darwin`, `aarch64-apple-macos` or
 `arm64-apple-macos`, with an optional OS version
@@ -426,6 +433,106 @@ audit of each point, and what dpc does:
   needs equal sizes (ref p. 4-197), so dpc refuses it on aarch64 (owner,
   2026-11-26: kept).  Such code needs `PtrInt` instead (above); the
   exec tests that made one use it under `%if` (tests/exec/aarch64.txt).
+
+## aarch64_be-apollo-domainos
+
+The owner's decision (2026-12-17, epic bead domain-pascal-qz48): the
+native Domain/OS port, SAU 31 (a Raspberry Pi 4 run big-endian), is
+compiled by dpc with the triple `aarch64_be-apollo-domainos`:
+big-endian, ILP32 when finished, freestanding ELF, the standard AAPCS64
+with x18 left alone.  Its first program loader is the SAU 31 PROM
+(the sau31-prom tree, `docs/interface.md`).
+
+**Step one (this state) keeps 8-byte pointers.**  ILP32 (4-byte
+pointers, as the PROM's table and the kernel use) is step two; until
+then an address shared with C or the PROM is declared `integer32` (or
+`PtrInt`), and a longword view of a pointer reads its high half
+(tests/exec/pointer_consts.pas, an `xfail`).
+
+### Use
+
+```
+dpc --target=aarch64_be-apollo-domainos -o m.s m.pas
+clang --target=aarch64_be-none-elf -c m.s -o m.o        # Homebrew LLVM
+ld.lld -EB --no-pie -T prog.ld head.o rt.o m.o -o prog.elf
+```
+
+`tools/sau31/` holds a program header, a linker script and a small C
+start-up for programs the PROM starts with `EX` (see "Tests" in this
+section).  A module only: a `program` is refused, since there is no run
+time yet.  `-g` is ignored with a note (its directives are Mach-O's).
+
+### What differs from arm64-apple-darwin
+
+| Question | arm64-apple-darwin | aarch64_be-apollo-domainos |
+|---|---|---|
+| object format | Mach-O: `__TEXT,__text`, `_` before symbols, `@PAGE`/`@GOTPAGE` | ELF: `.text`, `.data`, `.section .rodata`; no prefix; `adrp` + `:lo12:` (not position-independent, no GOT); `.L` local labels; `.comm` alignment in bytes |
+| byte order | little-endian | big-endian (`Target::big_endian`), so every image is the m68k's: integers, pointers, register-sized sets, packed fields (no `rev`) |
+| stack arguments | packed at their natural size (Apple) | one 8-byte slot each (AAPCS64 C.12-C.16, `packed_stack_args` `None`); a value of less than 8 bytes at the slot's top (big-endian; `Target::small_arg_offset_in_slot`, as clang places them) |
+| argument homes | a narrow value at its slot's lowest address | at the slot's top, where `stp x0, x1` leaves its bytes (`dpc-sema` places the parameter there) |
+| record results in x0/x1 | bytes from the least significant | bytes from the most significant, as `ldr` loads them (AAPCS64 C.10, B.6) |
+| alignment | unaligned access allowed | strict (below) |
+| x18 | reserved by Apple | left alone (never used) |
+| run time | `libdpcrt.a` over libc | none (`--print-runtime` says so) |
+
+The register use, frames, static link (x15) and record conventions are
+otherwise the same.
+
+### Strict alignment
+
+The PROM starts a program with the MMU off: every access is to Device
+memory, and an unaligned one faults (sau31-prom `docs/interface.md`,
+section 4).  So:
+
+- `Target::unaligned_access` is false, as on the 68010: the front end
+  lays byte-aligned fields out as the m68k does, and `dpc-ir` refuses a
+  multi-byte reference at an address not known to be even.  Every
+  multi-byte object is therefore at least 2-aligned.
+- The emitter knows each memory operand's base alignment: the frame
+  pointer 16, the unit's own data and constants 8, anything reached
+  through a pointer, an index or another unit's symbol 2 (an array
+  element takes the smaller of its base's and its scale's).
+- An access of 2 bytes or more that is not known to be aligned to its
+  size is split into pieces of the alignment it has, most significant
+  first (`FnGen::split_mem`): an `integer32` at a record's offset 2 is
+  stored with two `strh`, the address formed in x16, a later piece
+  through x17.
+- Block copies (`copy_mem`) read each longword, word or byte chunk whole
+  before writing it, as the m68k's `move.l` copies do, but through byte
+  pieces (an array of char may start at an odd address).
+- The C side is built with `-mstrict-align`, and reads a Pascal longword
+  or pointer through a 2-aligned type (`tools/exectest/a64_stubs.c`).
+
+Real values in memory are still loaded with one `ldr s`/`ldr d`; a real
+field at an address only 2-aligned would fault (no test reaches one; reals
+need libm anyway).
+
+### Tests
+
+`make exectest-be` (`tools/exectest_be.py`) compiles the execution tests
+(tests/exec/, tests/exec-a64/) for this triple, links each with its C
+driver and the stubs into a program, puts them all on one Apollo volume
+with sau31-prom's sysboot, and has the PROM `EX` them in turn in one
+QEMU raspi4b run (the log is `tmp/exectest_be/qemu.log`).  The PROM and
+sysboot are built from the sau31-prom tree into tmp/, with its own
+Makefile; its scripts (`mksd.py`, `install-apollofs.sh`) and the Pi 4
+device tree it fetched are used as they are.  The expected output is the
+m68k's, since data is big-endian there too; the exceptions are in
+tests/exec/aarch64_be.txt: main programs and units that need the run
+time (skipped), `exec_$counter`'s device semantics (`expect` files in
+tests/exec/aarch64_be/), and the 8-byte pointer case above (`xfail`).
+
+### Known limits (step one)
+
+- 8-byte pointers (ILP32 is step two).
+- Modules only; no run time: no `write`/`writeln`, files, non-local
+  `goto` out of a routine (`PAS_$NLG2`), libm functions.
+- `disable`/`enable`/`set_sr` are refused, as on arm64-apple-darwin.
+- No debug information.
+- Records passed by value under `c_param` follow AAPCS64's big-endian
+  rules in the emitter, but no test exercises them under the PROM yet
+  (tests/exec-a64's record and real tests print with `writeln`, which
+  needs the run time).
 
 ## Building and running
 
