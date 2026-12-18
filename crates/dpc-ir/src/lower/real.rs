@@ -30,9 +30,11 @@
 //!   `op` after `l` is loaded; a computed `r` with a variable or constant
 //!   `l` is loaded first and `l` taken by the reversed word (`srsub`,
 //!   `srdiv`; `sadd`, `smul` as they are: /com/lst 0x8946, 0x9200, /com/db
-//!   0x24530); two computed operands: `r` first into a temporary
-//!   (`sstore_a`), then `l`, then `op_a` of the temporary (/com/lst
-//!   0x89A4..0x89AA).
+//!   0x24530); two computed operands: one first into a temporary
+//!   (`sstore_a`), then the other, then `op_a` of the temporary: `l` of
+//!   `+` and `*` (/lib/gprlib gsr_text 0x3E164) unless only `r` converts
+//!   an integer, and is no more than that (0x3EE8C), `r` of `-` and `/`
+//!   (0x3E1A6, 0x3E32C; /com/lst 0x89A4..0x89AA).
 //! - A function's result is stored into a temporary before the sequence
 //!   (`move.l D0,(-8,A6)`), the calls in the order of the operands'
 //!   evaluation, and loaded from it (/com/lvolfs 0x88C2..0x88E4: the
@@ -81,7 +83,7 @@ pub(super) enum Prec {
 }
 
 /// The operation words (fpp_ops.tsv's `op`).
-mod op {
+pub(super) mod op {
     pub const S_LOAD_A: u16 = 0xFF8A;
     pub const S_LOAD_V: u16 = 0xFF6A;
     pub const S_LOAD_I: u16 = 0xFFAA;
@@ -132,6 +134,28 @@ fn s_reversed(op: BinOp) -> Option<[u16; 3]> {
     })
 }
 
+/// The `_a` word of the operation whose `_a` word is `w` with its operands
+/// exchanged.
+pub(super) fn s_reversed_word(w: u16) -> Option<u16> {
+    [BinOp::Add, BinOp::Mul, BinOp::Sub, BinOp::RealDiv]
+        .into_iter()
+        .find_map(|b| {
+            let (x, y) = (s_words(b)?[1], s_reversed(b)?[1]);
+            (w == x).then_some(y).or((w == y).then_some(x))
+        })
+}
+
+/// The entry of a sequence whose first word is `first`, as the selector
+/// names it.
+pub(super) fn entry_of(entry: &str, first: u16) -> String {
+    match first {
+        op::S_LOAD_A => format!("{entry}ESLA"),
+        op::S_LOAD_V => format!("{entry}ESLV"),
+        op::S_LOAD_I => format!("{entry}ESLC"),
+        _ => entry.to_string(),
+    }
+}
+
 /// scmp_v, scmp_a, scmp_i.
 const S_CMP: [u16; 3] = [0x0048, 0x004C, 0x0050];
 
@@ -174,7 +198,7 @@ fn common(p: &Program, a: &SExpr, b: &SExpr) -> Prec {
 
 /// The pseudo frame offset of the first floating point temporary
 /// ([`place_temps`]): outside any frame, below the result temporaries'.
-const REAL_TEMP_BASE: i32 = -0x7000_0000;
+pub(super) const REAL_TEMP_BASE: i32 = -0x7000_0000;
 
 /// The floating point temporaries of the routine being lowered: their
 /// slots (size, distance of the slot's bottom from the pool's top), the
@@ -228,6 +252,16 @@ pub(super) fn pool_temp(bytes: u32) -> Addr {
     })
 }
 
+/// The sizes of the routine's temporaries, by number.
+pub(super) fn temp_sizes() -> Vec<u32> {
+    POOL.with(|p| p.borrow().slots.iter().map(|s| s.0).collect())
+}
+
+/// Other slots for the routine's temporaries ([`super::keep`]).
+pub(super) fn set_slots(slots: Vec<(u32, u32)>) {
+    POOL.with(|p| p.borrow_mut().slots = slots);
+}
+
 /// Give the floating point temporaries their frame offsets, right below
 /// the frame of `frame` bytes (its locals, result and `with` slots),
 /// longword aligned, and return the frame size with them (`frame` when
@@ -259,7 +293,7 @@ pub(super) fn place_temps(body: &mut [Stmt], frame: u32) -> u32 {
 }
 
 /// Visit every frame offset of `s` and the statements in it.
-fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
+pub(super) fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
     fn addr(a: &mut Addr, f: &mut dyn FnMut(&mut i32)) {
         match a {
             Addr::Frame(o) => f(o),
@@ -502,12 +536,8 @@ impl Seq {
         // In a position-independent unit, the entry's cell (the entry as
         // the selector names it from the first word).
         let entry = "FPP_$".to_string();
-        let sym = match self.words.get(..2).map(|w| u16::from_be_bytes([w[0], w[1]])) {
-            Some(0xFF8A) => format!("{entry}ESLA"),
-            Some(0xFF6A) => format!("{entry}ESLV"),
-            Some(0xFFAA) => format!("{entry}ESLC"),
-            _ => entry.clone(),
-        };
+        let first = self.words.get(..2).map_or(0, |w| u16::from_be_bytes([w[0], w[1]]));
+        let sym = entry_of(&entry, first);
         let cell = super::pic_cell_offset(&sym);
         Ok((
             self.pre,
@@ -782,6 +812,20 @@ fn s_temp(p: &Program, s: &mut Seq, x: &SExpr) -> Res<Addr> {
     Ok(t)
 }
 
+/// Whether computing `e` converts an integer.
+fn converts(p: &Program, e: &SExpr) -> bool {
+    if e.value.is_some() {
+        return false;
+    }
+    match &e.kind {
+        _ if prec_of(p, e.ty).is_none() => true,
+        ExprKind::Binary { lhs, rhs, .. } => converts(p, lhs) || converts(p, rhs),
+        ExprKind::Unary { operand, .. } => converts(p, operand),
+        ExprKind::Builtin { args, .. } => args.iter().any(|a| converts(p, a)),
+        _ => false,
+    }
+}
+
 /// `l op r` in SA (the order above).
 fn s_arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr) -> Res<()> {
     let Some(w) = s_words(op) else {
@@ -805,8 +849,18 @@ fn s_arith(p: &Program, s: &mut Seq, op: BinOp, l: &SExpr, r: &SExpr) -> Res<()>
             return Ok(());
         }
     }
-    let t = s_temp(p, s, r)?;
-    s_load(p, s, l)?;
+    // Two computed operands: of `+` and `*` the left one first, into the
+    // temporary (/lib/gprlib gsr_text 0x3E164 `path.x * up_y + path.y *
+    // up_x`), but a converted integer first when the left one has none
+    // (0x3EE8C `s * h + n`, 0x3F060 `scale * dx + m.tx`); of `-` and `/`
+    // the right one (0x3E1A6, 0x3E32C; /com/lst 0x89A4).
+    let (first, second) = match op {
+        BinOp::Add | BinOp::Mul if prec_of(p, r.ty).is_none() && !converts(p, l) => (r, l),
+        BinOp::Add | BinOp::Mul => (l, r),
+        _ => (r, l),
+    };
+    let t = s_temp(p, s, first)?;
+    s_load(p, s, second)?;
     s.addr(t, false);
     s.op(w[1]);
     Ok(())

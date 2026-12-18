@@ -13453,7 +13453,8 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     /lib/gprlib fill gpr_$$clip_trap_list 0x57B22..0x57B30, gpr_$triangle
     0x59F10, gpr_$multitriangle 0x5A502; gap 162, bead
     domain-pascal-6b7p), where an integer x takes `divs.w` (0x482BA).
-    `mod` likewise, M$OIS$WLW (no site).
+    A remainder fits a word and stays one, M$OIS$WLW, extended
+    (CAL_$WEEKDAY 0xE686C0).
     Refused: unsigned `mod` by 2^k (no site: mask or division?); MC68020:
     the mask (section 14, "Unsigned arithmetic and byte constants").
   - **A longword `div` whose quotient is used as a word, by a word (or a
@@ -13945,7 +13946,10 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | A value pushed right after the same one: `move.l (SP),-(SP)` | /com/lst 0x91F0 (`cur[1] * cur[1]`), 0x921E, 0x924C, 0x927A, 0x92A8 |
 | `l op r`: a variable or constant `r` is `op`'s operand after `l` is loaded | /com/lst 0x92E0 (`cur[3] / cur[1]`), 0x9394 (`tot[k] + cur[k]`) |
 | A computed `r` with a variable `l`: `r` loaded, `l` by the reversed word (`srsub`, `srdiv`; `sadd`, `smul` themselves) | /com/lst 0x8946 (`sq + n * n`: `sfltu32_v; sadd_v`), 0x9200 `srsub_v`; /com/db 0x24530 `srdiv_v` |
-| Two computed operands: `r` into a temporary (`sstore_a`), then `l`, then `op_a` of it | /com/lst 0x89A4..0x89AA (`fstore / nfiles`) |
+| Two computed operands of `-` or `/`: `r` into a temporary (`sstore_a`), then `l`, then `op_a` of it | /com/lst 0x89A4..0x89AA (`fstore / nfiles`); /lib/gprlib gsr_text 0x3E1A6, 0x3E32C |
+| Two computed operands of `+` or `*`: `l` into the temporary, then `r`, then `op_a` of it | /lib/gprlib gsr_text 0x3E164, 0x3E77E |
+| The same with `r` an integer converted and none converted in `l`: `r` first | /lib/gprlib gsr_text 0x3EE8C, 0x3F060 (`scale * dx + m.tx`) |
+| A single used again (an integer converted, an operation's result, as a whole): `sstore_a` into a temporary where it is computed, the `_a` words after ("Values kept", below) | /lib/gprlib gsr_text 0x3E77E, 0x3E164 |
 | An integer quotient `i / j` is a single (`dpc-sema`) | /com/lst 0x899E; /com/db 0x2452C |
 | A function's result is stored into a temporary before the sequence (`move.l D0,(d,A6)`), in the order the operands are evaluated (the right operand's first when both are computed), and loaded from it | /com/lvolfs 0x88C0..0x88E4 (`float(free_sum) * 100.0 / float(total_sum)`: total_sum's call first, -8, then free_sum's, -12) |
 | An assignment computes into a temporary (`sstore_a_ret`) and copies it with `move.l`; a constant is stored as its bits (`clr.l` for 0.0) | /com/lst 0x894A, 0x89AE, 0x9162, 0x8916; /com/lvolfs 0x88F4; /com/db 0x24516; /com/prf 0xCAEE |
@@ -14005,6 +14009,36 @@ tests `reals` and `reals_single` run the words on an interpreter of the
 runner's own (`tools/exectest/runner.c`, `run_fpp`, the host's IEEE
 arithmetic, the entries and the condition codes of the compares); the
 aarch64 backend translates the words (`dpc-aarch64` `emit.rs`, `fpp`).
+
+**Values kept** (Verified in /lib/gprlib gsr_text: the sequences of
+gsr_concat_text_2d_matrix 0x3E696, gsr_text_setup_axis_params 0x3DECE and
+the two of gsr_$$text_axis_aligned at 0x3F874 and 0x3F8AC come out with
+the image's words, operands and temporaries, the frame's size apart; gap
+154, bead domain-pascal-oatr; `dpc-ir` `lower/keep.rs`).
+
+- **What:** an integer converted or an operation's result, matched as a
+  whole; a variable only loaded is never one.  `scale * up_y` is kept for
+  `-(scale * up_y * exp)` and `-(scale * up_y * base)` (0x3E356, 0x3E40E).
+- **Where it is known:** in the code its computation always reaches:
+  later statements, the arms of a later `if` (0x3E32C, two `if`s after
+  0x3E164; an arm that returns has no effect on what follows), the
+  arguments to the left in the same call (0x3F8AC).  Not after a store to
+  something it is computed from.  dpc's, with no site: a store through a
+  pointer may change any other pointer's object, a routine called
+  anything it can reach, and a loop's body starts with nothing known.
+- **How it is used:** with one operand known, the other is computed and
+  the known one taken by `op_a`, the reversed operation's when it is the
+  left (0x3E7CE, 0x3E820); both known: the left one loaded (0x3E862
+  `sload_a (-68,A6); smul_a (-60,A6)`).  A whole value assigned again is
+  copied with no sequence: 0x3DF1C `move.l (-104,A6),(-76,A6)` for
+  `height := n.font_height`.
+- **Temporaries:** the free one freed last, or a new one below.  A
+  sequence's own are freed after it, in the order its arguments are
+  pushed, its result's after the copy.  A value kept gives its slot back
+  only when it is used again at least twice, the last time in the same run
+  of statements (Uncertain, from one place: 0x3E900 takes -40 and -52, two
+  products three statements use; -44, -56, -60, -64 and, in
+  gsr_text_setup_axis_params, -104..-128 are never taken again).
 
 ### 8.10 `write` and `writeln` (best effort; no kernel site; bead domain-pascal-338r)
 

@@ -27,6 +27,7 @@ use crate::{
 
 type Res<T> = Result<T, Diagnostic>;
 
+mod keep;
 mod pic;
 mod real;
 mod write;
@@ -2423,6 +2424,7 @@ fn lower_routine_in_context(
     // the calls' temporaries below them ([`real::place_temps`]).
     settle_transfers(&mut body);
     drop_transfer_marks(&mut body);
+    keep::keep_values(&mut body, uplevel);
     let frame = real::place_temps(&mut body, with_slots(r.frame_size, elem_temps));
     // Before August 1988 (`--compiler-date`) no call reuses another's
     // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16
@@ -12335,14 +12337,16 @@ fn convert(v: Expr, ty: Scalar) -> Expr {
                 in_place: false,
             }
         }
-        // The quotient or remainder of a word sum, difference or product,
-        // divided in 32 bits and narrowed ([`binary`]): the longword one
+        // The quotient of a word sum, difference or product, divided in 32
+        // bits and narrowed ([`binary`]): the longword one
         // (ref 4.3.1, p. 4-5; Reported by ../source: /lib/gprlib fill
         // gpr_$$clip_trap_list 0x57B22..0x57B30, M$DIS$LLW for an integer32
         // `x := (a * b + ... + height div 2) div height`, where `divs.w`
         // would leave the dividend if the quotient did not fit a word; gap
         // 162, bead domain-pascal-6b7p; by a power of two gsr_$$wide_arc
-        // 0x382E8, gap 76, bead domain-pascal-2z2a).
+        // 0x382E8, gap 76, bead domain-pascal-2z2a).  A remainder
+        // fits the word its divisor is, and the image uses it as a word
+        // (CAL_$WEEKDAY 0xE686C0).
         Expr::Convert {
             value,
             ty: t,
@@ -12353,7 +12357,7 @@ fn convert(v: Expr, ty: Scalar) -> Expr {
             && matches!(
                 *value,
                 Expr::Binary {
-                    op: IrBinOp::Div | IrBinOp::Mod,
+                    op: IrBinOp::Div,
                     ..
                 }
             ) =>

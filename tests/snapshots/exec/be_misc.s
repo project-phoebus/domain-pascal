@@ -32,9 +32,8 @@ move.w (8,%a5),-(%sp)
 move.l %d0,-(%sp)
 jsr (M$OIS$WLW).l
 addq.w #8,%sp
-move.w %d0,%d1
-ext.l %d1
-move.l %d1,(0xc,%a5)
+ext.l %d0
+move.l %d0,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_L).l
 movem.l (-8,%fp),%d2/%a5

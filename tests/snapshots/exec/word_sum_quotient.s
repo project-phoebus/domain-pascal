@@ -31,9 +31,7 @@ muls.w (0xa,%fp),%d0
 move.w (0xc,%fp),-(%sp)
 move.l %d0,-(%sp)
 jsr (M$OIS$WLW).l
-move.w %d0,%d1
-ext.l %d1
-move.l %d1,%d0
+ext.l %d0
 unlk %fp
 rts
 .globl WSQ_$NEST
@@ -54,6 +52,19 @@ link.w %fp,#-4
 move.l (8,%fp),%d0
 divs.w (0xc,%fp),%d0
 ext.l %d0
+unlk %fp
+rts
+.globl WSQ_$MODC
+WSQ_$MODC:
+link.w %fp,#-4
+move.w (8,%fp),%d0
+subq.l #2,%sp
+muls.w (0xa,%fp),%d0
+move.w #0xc,-(%sp)
+move.l %d0,-(%sp)
+jsr (M$OIS$WLW).l
+muls.w #0x99,%d0
+addq.l #2,%d0
 unlk %fp
 rts
 .balignw 4,0x2048

@@ -8019,3 +8019,23 @@ fn masks_of_a_held_local_in_place() {
     let asm = compile_default("mip.pas", src, &[]).1.unwrap();
     assert!(asm.contains("\tandi.w\t#0xc,%d0\n\tori.w\t#1,%d0\n"), "{asm}");
 }
+
+/// A real subexpression used again is kept in a temporary, `sstore_a`
+/// (0xffd0), and taken from there (/lib/gprlib gsr_text 0x3E77E; gap 154,
+/// bead domain-pascal-oatr); not across a store to its operand.
+#[test]
+fn real_subexpression_kept() {
+    let src = |between: &str| {
+        format!(
+            "module rk;\nprocedure t(in n: integer; out y, z: real);\nvar a, b: real;\n\
+             begin\n  a := n;\n  b := 2.5;\n  y := a * b + 1.5;\n  {between}\n  \
+             z := a * b + 4.5;\nend;\n"
+        )
+    };
+    let asm = compile_default("rk1.pas", &src(""), &[]).1.unwrap();
+    assert_eq!(asm.matches("0x0024").count(), 1, "{asm}");
+    assert_eq!(asm.matches("0xffd0").count(), 1, "{asm}");
+    let asm = compile_default("rk2.pas", &src("a := 7.5;"), &[]).1.unwrap();
+    assert_eq!(asm.matches("0x0024").count(), 2, "{asm}");
+    assert!(!asm.contains("0xffd0"), "{asm}");
+}

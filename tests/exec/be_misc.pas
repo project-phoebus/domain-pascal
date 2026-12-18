@@ -1,13 +1,13 @@
 { Execution test (bead domain-pascal-5kgg, best effort): forms whose
-  image form is not settled: a word `div'/`mod' of a sum used as a
-  longword (the longword one, codegen-patterns 8; gap 162), the address
+  image form is not settled: a word `mod' of a sum used as a
+  longword (the word's remainder extended, codegen-patterns 8), the address
   of a field of another unit's record as a value (`lea abs.l', 6 sites,
   against `move.l #sym+d': not settled, codegen-patterns 1.5), `odd' of
   a word variable in memory as a boolean value (ref p. 4-128; `lsr.b #1;
   scs' at 0xE052FE: not settled; here loaded and `btst #0').
 
   link: addr_values_data.mod.pas
-  warns: best effort (not byte-identical): a signed `mod` by a word used as a longword
+  warns: best effort (not byte-identical): an M$ARITH call with a word argument and a computed operand
   warns: best effort (not byte-identical): the address of a constant or of a part of another unit's object
   warns: best effort (not byte-identical): `odd` of a variable in memory as a boolean value
   call: BE_MISC_$DIV w:100 w:-30 w:7
