@@ -13426,8 +13426,9 @@ from evidence/com/db/amap.codegen.md:
   SR10.2 /lib/dialoglib names 8.7(127) as its only Pascal maker and
   widens, as the kernel does (10.1): `min(count + 4, K)` of an integer16,
   `ext.l; addq.l #4; cmpi.l #K; ble.s` at 0x9854, 0x9BCE, 0xAD04, 0x13CEA,
-  0x1DC82 and 0x1EFDC; 0xDEA0 the same for a difference.  /lib/gprlib too
-  (Reported by ../source: autorefresh 0x20ED2, 0x21800; gsr_attr 0x39640).
+  0x1DC82 and 0x1EFDC; 0xDEA0 the same for a difference.  /lib/gprlib's
+  autorefresh too, 0x20EEE, 0x20F08, 0x21810 and 0x2182E (Reported by
+  ../source; that library names two makers, 8.7(127) and PRISM 8.7(226)).
   An `if x < 1 then x := 1` is not amap's form either: dpc compares that
   with an immediate.  dpc now widens under every revision.
 - A sum or difference of two signed word values as the index of an array
