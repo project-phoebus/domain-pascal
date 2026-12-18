@@ -831,6 +831,24 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   source's shape unknown (a local or a `with`?); `dpc` refuses `p.f^`
   unless the record is held, and `q^.f^` through anything else (bead
   domain-pascal-royb).
+- **The same with the record's own pointer in memory, `q^.p.f^`**
+  (Verified in the kernel and, by an ad-hoc survey of the units dpc
+  compiles, script not kept, in /lib; bead domain-pascal-g9vw): the
+  record's pointer loaded, then the pointer field pushed, `move.l
+  (d,An),-(SP)`, when the field's offset is a multiple of 4: TTY_$I_ERR
+  0xE1BE88 `move.l (0x2a4,A0),-(SP)`, 0xE1BE96 `move.l (0x2a8,A0),-(SP)`.
+  Compiled kernel code has `movea.l (d,An),Am; pea (Am)` at 12 places, 11
+  with d = -4 (array elements, below) and TIME_$ADVANCE_CALLBACK 0xE16440
+  (above).  In /lib: /lib/gprlib
+  autorefresh 0x20798, 0x209BC `move.l (452,A1),-(SP)`; 64 such pushes,
+  the most in /lib/streams passthru; none of them `movea.l; pea (An)`.
+  The field's offset decides, not whether the target or a field at its
+  start is passed (/lib/clib unix_ipc's `unix_ipc_$db_p^.lock` is
+  pushed).  At offset 2 it is loaded, `movea.l (2,A1),A2; pea (A2)`:
+  /lib/streams dir_io 0x166D2, 0x1670E, 0x1685A, the only three sites,
+  all one field.  Not modelled: a pointer an earlier statement left in a
+  register is `pea (An)` (/lib/streams fork 0xC534 after `tst.l (A1)`).
+  Exec test `pointer_targets_chain`.
 - **An object through a pointer the push loads** (Verified at the sites;
   bead domain-pascal-s9j): `movea.l <pointer>,An; pea (d,An)`.  Ad-hoc
   survey of the compiled routines with a `link` (script not kept):
@@ -866,7 +884,7 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
   through a pointer, a chain `movea.l (d,Am),An; movea.l (k,An),Ak; pea
   (d',Ak)`: the form is the same at the 4 such pushes with a
   displacement in compiled code (NETLOG_$LOG_IT's callers 0xE135E2,
-  0xE01546, 0xE02C86, PMAP_$FLUSH 0xE139CA; the first is the
+  0xE01546, 0xE02C86, PMAP_$FLUSH 0xE139CA; with none, above; the first is the
   `aste.aote^.uid` of pmap/flush.pas), the registers are not: A1 then A3
   at 0xE135E2 and 0xE01546 (A2 the static link), A3 then A4 at 0xE02C86
   with A1 free, A0 then A2 at 0xE139CA (the last register never A1).

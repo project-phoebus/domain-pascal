@@ -20657,6 +20657,40 @@ impl Selector {
                         dst,
                     });
                 }
+                // The same with the record's pointer itself loaded for the
+                // push: the pointer field pushed, when its offset is a
+                // multiple of 4 (codegen-patterns 1.5; bead
+                // domain-pascal-g9vw): TTY_$I_ERR 0xE1BE88 `move.l
+                // (0x2a4,A0),-(SP)`; /lib/gprlib autorefresh 0x20798,
+                // 0x209BC `move.l (452,A1),-(SP)` for `scr^.vdh^`, 64
+                // such pushes of /lib.  A field at offset 2, /lib/streams
+                // dir_io 0x166D2, 0x1670E, 0x1685A, is loaded: `movea.l
+                // (2,A1),A2; pea (A2)`, below.
+                Addr::Indirect { base, offset: 0 }
+                    if matches!(
+                        &**base,
+                        Expr::Load {
+                            addr: Addr::Indirect { offset, .. },
+                            ty: Scalar {
+                                width: Width::Long,
+                                ..
+                            },
+                        } if offset % 4 == 0
+                    ) =>
+                {
+                    let Expr::Load { addr: field, .. } = &**base else {
+                        unreachable!()
+                    };
+                    let src = self.ea_of(field)?;
+                    if !is_memory_ea(&src) {
+                        return Err(self.pointer_target_refusal(base, false));
+                    }
+                    self.out.push(Insn::Move {
+                        size: Size::L,
+                        src,
+                        dst,
+                    });
+                }
                 // An object inside one a pointer in memory points to, the
                 // pointer loaded into an address register for the push:
                 // `movea.l <pointer>,An; pea (d,An)` (ad-hoc survey of
