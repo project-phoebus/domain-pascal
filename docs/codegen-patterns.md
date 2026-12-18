@@ -12630,7 +12630,17 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   `M$MIS$LLL` (row 907, 0x20338 `sub.l D1,D2; move.l D2,D1; move.l
   D1,-(SP); move.l D1,-(SP); jsr`).  A longword variable as `x * x`
   (`move.l (SP),-(SP)`, OS_$SHUTDOWN 0xE6D600; whether that site is a
-  `sqr` is not known).  dpc: `UnOp::Sqr`, `Selector::sqr`.
+  `sqr` is not known).  An operand holding a `div` by a power of two
+  (gprlib gap 76, bead domain-pascal-2z2a; gsr_wide_arc
+  `gsr_$$wide_arc` rows 1264, 1266): formed at longword width, the
+  `div` too (0x382E4..0x382F4 `move.w D4,D1; move.w D2,D3; ext.l D1;
+  ext.l D3; subq.l #1,D3; bpl.s; addq.l #1,D3; asr.l #1,D3; add.l
+  D3,D1`, then pushed from D1 twice).  Uncertain: the copy to a
+  register of its own is made at rows 907 and 1264 (0x382D2 `sub.l
+  D1,D5; move.l D5,D1`) but not at row 1266, where the sum is formed in
+  D1; dpc copies always.  Row 1264 reuses `width div 2` from the `if`
+  before it (D3, 0x382B6), as gap 75 does.  dpc: `UnOp::Sqr`,
+  `Selector::sqr`.
 - **`odd(x)` (ref "Odd", p. 4-128; register form Verified at two sites;
   memory form read off 9 sites, Uncertain; implemented, beads
   domain-pascal-5aw.19, domain-pascal-3xwx).**  `btst #0` on the integer
@@ -12980,6 +12990,12 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     against 234 `lsr.w #k,Dn`; LOG_$READ's worker 0xE177D2..0xE177D8
     `move.w (A0),D0; lsr.w #1,D0` halves a `0..65535` word, C `>> 1`, our
     reconstruction `div 2`); implemented (bead domain-pascal-5aw.17).
+    A signed word `div` by 2^k of a sum or difference, used as a
+    longword: the longword quotient, divided at longword width and not
+    narrowed (Reported by ../source, /lib/gprlib gsr_wide_arc row 1266,
+    0x382E8..0x382F4 `ext.l D3; subq.l #1,D3; bpl.s; addq.l #1,D3; asr.l
+    #1,D3; add.l D3,D1`; bead domain-pascal-2z2a); other word `div`s and
+    `mod`s used as longwords stay best effort.
     Refused: unsigned `mod` by 2^k (no site: mask or division?); MC68020:
     the mask (section 14, "Unsigned arithmetic and byte constants").
   - **A longword `div` whose quotient is used as a word, by a word (or a

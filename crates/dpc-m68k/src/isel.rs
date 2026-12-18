@@ -24695,7 +24695,7 @@ impl Selector {
             return Ok(Val::Tmp(self.mul_long(ty, x, x)?));
         }
         let name = self.marith_name("MI", signed, "LLL")?;
-        if expr_has_call(x) {
+        if expr_calls(x) {
             return Err(unsupported(self.span, "`sqr` of an operand that calls a function is"));
         }
         if self.in_args && !self.in_temp {
@@ -25258,6 +25258,24 @@ impl Selector {
                 },
                 v => Val::Tmp(self.in_tmp(v, from.width)?),
             });
+        }
+        if let Expr::Convert { value: inner, .. } = value {
+            // A signed word `div` by a power of two of a sum or
+            // difference, used as a longword: the longword quotient, the
+            // branch and shift at longword width, not narrowed and widened
+            // again
+            // (../source /lib/gprlib gsr_wide_arc gsr_$$wide_arc row
+            // 1266, 0x382E8..0x382F4 `ext.l D3; subq.l #1,D3; bpl.s;
+            // addq.l #1,D3; asr.l #1,D3; add.l D3,D1` for `r + (width -
+            // 1) div 2` squared; gprlib gap 76, bead domain-pascal-2z2a).
+            if ty.width == Width::Long
+                && matches!(&**inner, Expr::Binary { op: BinOp::Div, rhs, ty: t, .. }
+                    if t.width == Width::Long
+                        && t.is_signed()
+                        && matches!(**rhs, Expr::Const { value: c, .. } if c > 1 && c & (c - 1) == 0))
+            {
+                return self.eval(inner);
+            }
         }
         if matches!(value, Expr::Convert { value: inner, .. }
             if matches!(**inner, Expr::Binary { op: BinOp::Div | BinOp::Mod, .. }))

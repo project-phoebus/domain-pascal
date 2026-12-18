@@ -58,4 +58,41 @@ move.w (8,%fp),%d0
 muls.w %d0,%d0
 unlk %fp
 rts
+.globl SQR_$IN
+SQR_$IN:
+link.w %fp,#-4
+move.w (8,%fp),%d0
+ext.l %d0
+move.w (0xa,%fp),%d1
+bpl.s 1f
+addq.w #1,%d1
+1:
+asr.w #1,%d1
+ext.l %d1
+sub.l %d1,%d0
+move.l %d0,%d1
+move.l %d1,-(%sp)
+move.l %d1,-(%sp)
+jsr (M$MIS$LLL).l
+unlk %fp
+rts
+.globl SQR_$OUT
+SQR_$OUT:
+link.w %fp,#-4
+move.w (8,%fp),%d0
+move.w (0xa,%fp),%d1
+ext.l %d0
+ext.l %d1
+subq.l #1,%d1
+bpl.s 1f
+addq.l #1,%d1
+1:
+asr.l #1,%d1
+add.l %d1,%d0
+move.l %d0,%d1
+move.l %d1,-(%sp)
+move.l %d1,-(%sp)
+jsr (M$MIS$LLL).l
+unlk %fp
+rts
 .balignw 4,0x2048
