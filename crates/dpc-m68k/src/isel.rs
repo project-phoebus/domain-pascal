@@ -3184,6 +3184,15 @@ fn clear_bits_with_bclr(out: &mut [Insn]) {
             Size::W => 16,
             Size::L => 32,
         };
+        // Not the clearing half of a value put into the bit (Reported by
+        // ../source: /lib/gprlib real_initialize 0x6F244 `st.fail :=
+        // <expression>`, `andi.b #127,(A1); andi.b #-128,D6; or.b
+        // D6,(A1)`; gap 133, bead domain-pascal-l2kv).
+        if out[k + 1..].iter().take(3).any(|i| {
+            matches!(i, Insn::AluToMem { op: AluOp::Or, dst: d, .. } if d == dst)
+        }) {
+            continue;
+        }
         let all = (1u64 << bits) - 1;
         let cleared = !(*imm as u64) & all;
         if cleared == 0 || cleared & (cleared - 1) != 0 {

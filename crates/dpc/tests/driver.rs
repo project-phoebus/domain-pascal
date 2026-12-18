@@ -7107,6 +7107,25 @@ end;
     assert!(a < b, "{asm}");
 }
 
+// A value put into one bit clears it with `andi.b` under the program
+// forms too, not `bclr` (../source /lib/gprlib real_initialize 0x6F244;
+// 194 such sites in /lib and /com, none `bclr`; gap 133, bead
+// domain-pascal-l2kv).
+#[test]
+fn program_bit_insertion_clears_with_andi() {
+    let src = "module g133;
+define p;
+type s_t = packed record fail: boolean; rest: 0..127; c: char; end;
+procedure p(out st: s_t; in a: integer; in b: integer);
+begin
+  st.fail := a <> b;
+end;
+";
+    let (_, asm, err) = compile_default("g133", src, &["--program-forms"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("andi.b\t#0x7f,(") && !asm.contains("bclr"), "{asm}");
+}
+
 // Three tests joined by `and`: the last first, then the other two
 // (../source /lib/gprlib gsr_$$pix_move_asrc 0x3B808; gap 119, bead
 // domain-pascal-z46u); `and then` in written order.
