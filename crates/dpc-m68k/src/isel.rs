@@ -13162,14 +13162,14 @@ impl Selector {
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
                 let signed = for_domain(l.index.ty, &l.from, &l.to, self.in_program || self.pic).is_signed();
-                if signed && self.in_program {
-                    // A program's: `bmi`, after a `tst.w` of the count in
-                    // the early-1988 build (Reported by ../source: SR10.2
-                    // /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;
-                    // bmi.s`, linked 1988-04-06; /usr/apollo/bin/emt,
-                    // 8.7(10), 1989-06-09, `sub.w; bmi` with no `tst.w`).
-                    // No kernel site is known: `blt` there stays best
-                    // effort (codegen-patterns 7.4).
+                if signed {
+                    // `bmi`: 56 sites of SAU2, no `blt` (0xE010B6, AREA_$RESIZE
+                    // 0xE088E4, 0xE08A5A, 0xE08B5A; bead domain-pascal-w28b);
+                    // after a `tst.w` of the count in the early-1988 build
+                    // (Reported by ../source: SR10.2 /com/help append_hlp
+                    // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`, linked
+                    // 1988-04-06; /usr/apollo/bin/emt, 8.7(10), 1989-06-09,
+                    // `sub.w; bmi` with no `tst.w`).
                     if self.early_1988("a `to - from` guard's `tst.w`")? {
                         self.out.push(Insn::Tst {
                             size: Size::W,
@@ -13178,7 +13178,7 @@ impl Selector {
                     }
                     self.jump(Cond::Mi, exit);
                 } else {
-                    self.jump(if signed { Cond::Lt } else { Cond::Cs }, exit);
+                    self.jump(Cond::Cs, exit);
                 }
                 let c = self.alloc_d()?;
                 setup.push(self.out.len());
