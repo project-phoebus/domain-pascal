@@ -34056,10 +34056,16 @@ impl Selector {
         // D2,D3; lsl.w #2,D3; movea.l (0x4d8,A5,D3.w),A2`, D3 read again
         // at the end; FIM_$GET_FIM_ADDR 0x3C40C390 `move.w
         // PROC1_$AS_ID,D1; move.l (0x3c,A5,D1.w*4),D0`, read once).  A
-        // scale of 2 is always folded in the image (284 of 284 sites);
-        // 4 and 8 in about half of theirs (262 of 495, 209 of 240), by a
-        // rule not found (bead domain-pascal-9jvz): this one holds for
-        // the oracle routines.
+        // scale of 2 is always folded in the image (284 of 284 sites),
+        // reused or not (SAU6 MMAP_$FREE_WSL 0x7800D958 `move.w
+        // (0xa22,A5,D2.w*2),D3; clr.w (0xa22,A5,D2.w*2)`); 8 at 209 of
+        // 240 (MBUS_$INT 0x7800B3FE `move.l (A5,D0.w*8),D3; move.l
+        // (4,A5,D0.w*8),(-4,A6)`; not NETWORK_$GET_NET 0x7800FC72), 4 at
+        // 262 of 495, by a rule not found (bead domain-pascal-9jvz).  So
+        // 2 and 8 always fold, and 4 is held only for a variable not in
+        // a register already: of the variants tried the nearest to the
+        // SAU6 and SAU9 images that keeps the held sites of the oracle
+        // routines.
         let fold = self.cpu.is_68020() && matches!(scale, 2 | 4 | 8);
         let x = {
             let mut once = |s: &mut Self| -> Res<()> {
@@ -34074,7 +34080,11 @@ impl Selector {
                 };
                 once(self)?;
                 d
-            } else if let Some(leaf) = self.scaled_leaf(index) {
+            } else if let Some(leaf) = match scale {
+                2 | 8 if fold => None,
+                4 if fold => self.cse_leaf(index),
+                _ => self.scaled_leaf(index),
+            } {
                 // A scaled index is a reusable computation (codegen-patterns
                 // 12.4 R7: FIM_$ACKNOWLEDGE's `PROC1_$AS_ID * 12`,
                 // 0xE0A972..0xE0A97E, indexes FIM_$QUIT_EC at 0xE0A994 and

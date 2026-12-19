@@ -19721,9 +19721,19 @@ explain.
   indices (AREA_$CREATE_FROM 0x3C409214 `move.w (38,A2),D0; lsl.w #2,D0;
   move.l (A2),(0x4d8,A5,D0.w)`), and folded sites include frame
   variables (AREA_$TRANSFER 0x3C409FC8).  No surface feature of the
-  instruction stream separates the two classes.  **dpc folds unless the
-  scaled index is a computation held for reuse or a reuse of one
-  (section 12.4 R7, `isel.rs` `index_reg_with`)**, which gives every
+  instruction stream separates the two classes.  A reused index of scale
+  2 or 8 is folded each time (SAU6 MMAP_$FREE_WSL 0x7800D958, VME_$INT
+  0x7800B616, MBUS_$DEFINE_INT 0x7800B3B8, PROC2_$NAME_TO_UID's x4
+  beside them; the x8 the other way in NETWORK_, 0x7800FC1E, and
+  DIR_$OLD_CREATE_DIRU 0x7805E706).  **dpc folds 2 and 8 always, and 4
+  unless the scaled index is a computation held for reuse or a reuse of
+  one (section 12.4 R7, `isel.rs` `index_reg_with`)**; an index in a
+  register already (a local held there, a variable through a held
+  pointer) does not count for that: holding those too, as the MC68010
+  code does, made the routines of SAU6 and SAU9 further (an ad-hoc
+  opcode comparison; AST_$UPDATE 0x7800234C holds one, MST_$UNTHREAD_PMAP
+  0x7800E97E does not).  The rule
+  before, holding every reused one, gave every
   oracle routine's form; over the whole SAU9 tree the option turns 9
   routines identical and 2 the other way (AUDIT_$IS_PROCESS_AUDITED
   above; DISK_$GET_ERROR_INFO 0x3C472CB6, whose loop alignment moved

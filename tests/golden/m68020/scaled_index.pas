@@ -12,6 +12,12 @@
     `move.w (0xc42,A5,D2.w*2),(A0)' (SAU9 PROC1_$GET_TYPE 0x3C4175D4);
   - an 8-byte element copied out: `lea (0x3e0,A5,D0.w*8),A0; move.l
     (A0)+,(A1); move.l (A0)+,(4,A1)' (SAU9 NAME_$GET_NDIR_UID 0x3C45FD4E);
+  - an element read and written through one index, in its register: a
+    scale of 2 or 8 stays in both operands (SAU6 MMAP_$FREE_WSL
+    0x7800D958 `move.w (0xa22,A5,D2.w*2),D3; clr.w (0xa22,A5,D2.w*2)';
+    MBUS_$DEFINE_INT 0x7800B3B8 `move.l A0,(A5,D3.w*8); move.l
+    (16,A6),(4,A5,D3.w*8)'), a scale of 4 is formed once and held (SAU9
+    AREA_$FREE_ASID 0x3C4094BE `move.w D2,D3; lsl.w #2,D3');
   - a byte element beyond a byte, scale 1: `tst.b (0xd47,A5,D0.w)' (SAU9
     BAT_$ALLOCATE 0x3C442FD4). }
 module scaled_index;
@@ -45,4 +51,13 @@ end;
 function bat_$is_busy(vol: integer): boolean; options(val_param);
 begin
   bat_$is_busy := bat_$busy[vol];
+end;
+procedure reused(i: integer; out a, b: integer32; out c: integer); options(val_param);
+begin
+  c := proc1_$type[i];
+  proc1_$type[i] := 0;
+  a := name_$ndir_uid[i].high;
+  name_$ndir_uid[i].high := 0;
+  b := fim_$user_fim_addr[i];
+  fim_$user_fim_addr[i] := 0;
 end;
