@@ -13050,7 +13050,7 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   nest := 0 to max_lev`, `pinteger` and `linteger`: `move.w
   (0x56de,A5),D7; clr.w (0x5712,A5); ...; addq.w #1,(0x5712,A5); dbf
   D7`; Reported by ../source).  Elsewhere a wider bound stays wide
-  (reference-clarifications question 47, unanswered).
+  (reference-clarifications question 47).
 - **The `to - from` guard in a program:** `sub.w; bmi`, with a `tst.w`
   of the count between in the early-1988 build (help append_hlp 0x8236,
   linked 1988-04-06) and none in the later ones (/usr/apollo/bin/emt,
@@ -13122,6 +13122,7 @@ the image has the unsigned guard.
   `for i := last_node + 2 to il_126`).  A bound computed from unsigned
   words is taken as a word: `n - 1` of n = 0 is -1 and runs no pass.  A
   bound above 16#7FFF lies outside the index's type.
+  Only on the m68k (`Target::exact_for_bounds`; docs/aarch64.md).
 - **An unsigned word index: unsigned.**
   - From 1: flp_format_track 0xE3DC9E..0xE3DCA8 `tst.w (0x20,A0); beq.b;
     move.w (0x20,A0),D0; subq.w #1,D0`.  dpc: `tst.w` of the bound's

@@ -134,6 +134,16 @@ pub trait Target {
         None
     }
 
+    /// Whether a `for` loop compares its integer bounds at their own
+    /// values, whatever the index's type (ISO 7185 6.8.3.9): the owner's
+    /// answer for every target but the m68k, whose backend reproduces the
+    /// original compiler, a bound cut to the index's word
+    /// (reference-clarifications 47; codegen-patterns 7.4; bead
+    /// domain-pascal-741l).
+    fn exact_for_bounds(&self) -> bool {
+        true
+    }
+
     /// Whether a word or longword may be referenced at an odd address.
     /// The MC68010 traps on one, so a reference to a byte-aligned object
     /// (`aligned(0)`, ref 3.15.6.3) of more than one byte at an address

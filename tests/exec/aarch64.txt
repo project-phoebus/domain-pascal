@@ -43,6 +43,10 @@ be_ptr_views expect a word stored through a record view over a longword's first 
 ogf8_args expect the first byte of an integer32 constant (16#12345678) passed to a 1-byte univ parameter: little-endian
 be_h4ba_misc expect a byte field stored over a variant's longword (all = 16#11223344, head the third byte): little-endian integer
 
+# `for' bounds outside the index's type: the original's words on the m68k,
+# the bounds' values elsewhere (reference-clarifications 47).
+for_long_low skip the original compiler's low-word bound (m68k only); exec-a64/for_exact
+
 # The m68k runner's device register: each read of exec_$counter counts there.
 param_attrs skip exec_$counter is the m68k runner's device register
 volatile skip exec_$counter is the m68k runner's device register

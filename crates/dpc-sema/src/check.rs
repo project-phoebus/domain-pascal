@@ -1231,6 +1231,7 @@ impl<'t> Checker<'t> {
             name: unit.name.name.clone(),
             is_program: matches!(unit.kind, ast::UnitKind::Program { .. }),
             unaligned_access: self.target.unaligned_access(),
+            exact_for_bounds: self.target.exact_for_bounds(),
             pointer_size: self.target.pointer_size(),
             big_endian: self.target.big_endian(),
             extern_cells: self.target.program_extern_cells(),

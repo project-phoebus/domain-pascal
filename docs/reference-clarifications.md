@@ -109,6 +109,13 @@ Question: in a constant expression such as `c = rshft(-9, 3)`, is the value the 
 Owner's answer (2026-10-14): refuse it until something needs it.  (The lead's reading, not adopted: a 32-bit logical shift, as Delphi and Free Pascal also do for wide constant folding.)
 Consequence: none; dpc already leaves rshft of a negative constant unfolded, so it is refused in a const declaration and by the existing run-time check elsewhere.  No use in the corpus or in ../source's Pascal at the time of the ruling.
 
+## For bounds outside the index's type ("For", pp. 4-89..4-90)
+Asked: 2026-11 and 2026-12-19, by the `for` work (open question 47)
+Passage: see open question 47.  P. 4-90: "If you set up a meaningless relationship between the start_exp and the stop_exp [...] Pascal does not execute the loop even once."  ISO 7185 6.8.3.9 compares the bounds' values.
+Question: what does a loop run when a bound lies outside the index's type: the passes the values name, or those of the bound cut to the index's width?
+Owner's answer (2026-12-19, through the orchestrator): on m68k targets, keep reproducing Apollo's compiler; on aarch64_be-apollo-domainos and any other non-m68k target, follow ISO 7185 6.8.3.9: compare the bounds' actual values, no pass when the range is empty.
+Consequence: the m68k is unchanged (question 47's text; codegen-patterns 7.4).  Elsewhere (`Target::exact_for_bounds`; docs/aarch64.md) every integer bound, run-time or constant, is compared at its own value, whatever the index's type.  So a longword bound of a 16-bit index is no longer read as its low word there: the narrowing of the next entry (question 41) holds for assignments, arguments and results on every target, but not for a `for` bound off the m68k.  Word sums, differences and negations in a bound are formed in more than 16 bits (ref 4.3.1, p. 4-5).  The index itself keeps its type's width, so inside a pass beyond its type it holds the low bits.  Tests `exec-a64/for_exact`, `exec/for_long_low` (bead domain-pascal-741l).
+
 ## Narrowing integer32 to integer16 (5.1 p. 5-3; Appendix D pp. D-3, D-4)
 Asked: 2026-10-15, by the 8td work (open question 41)
 Passage: see open question 41 (5.1: "the second argument must be an integer16 value"; D-3: "you may pass an integer argument that is outside the corresponding parameter's declared subrange"; D-4: no overflow detection).
@@ -943,7 +950,7 @@ Raised by the overlay-section work (bead domain-pascal-raxl):
     gives the image's code.  A transfer to a type of another size stays
     refused by p. 4-197's size rule.*
 
-47. **"For", pp. 4-89..4-90 (PDF pp. 222-223, checked).**
+47. **Answered 2026-12-19; see Clarifications, "For bounds outside the index's type".**  **"For", pp. 4-89..4-90 (PDF pp. 222-223, checked).**
     "start_exp: An expression matching the type of the index_variable";
     "If you set up a meaningless relationship between the start_exp and
     the stop_exp (for example, for x := 8 to 5 or for x := 10 downto 20),
@@ -955,26 +962,22 @@ Raised by the overlay-section work (bead domain-pascal-raxl):
     The image guards a `0..65535` index against a bound of the same width
     unsigned (PCHIST_$CNTL's nested 0xE5CD1A `tst.w; beq`, the bound
     declared `integer` in ../source's reconstruction), so a bound of -1
-    there would run 65536 passes.  *Current (best effort, bead
+    there would run 65536 passes.  *On the m68k (bead
     domain-pascal-1mtr): a run-time bound wider than the index is
     compared in a type holding both (no pass); a bound of the index's
     width in the index's sign, as the image (so `0..65535` against an
     `integer` -1 runs 65536 passes), except a `0..2147483647` index
     against a signed longword, compared signed.  Word indices held in a
-    register, signed, are unchanged (the bound narrowed as an assignment
-    narrows it), except against unsigned-word bounds (bead
-    domain-pascal-3iws): an `integer` index whose run-time bounds are all
-    unsigned words (`0..65535`, `pinteger`) and whose constant bound is
-    non-negative is guarded unsigned (ref 4.3.3; question 32), as the
-    image's flp_format_track 0xE3DC9E (`tst.w; beq`), so `for i := 1 to
-    n` with n = 40000 runs 40000 passes; a bound computed from unsigned
-    words whose value may leave the word (`n - 1`, `a + 1`) is kept at 32
-    bits and compared there; from a negative constant the guard stays
-    signed (codegen-patterns 7.4).  A run-time lower bound (bead domain-pascal-sq4a,
+    register, signed, take the bound narrowed as an assignment narrows
+    it.  Against unsigned-word bounds (`0..65535`,
+    `pinteger`) the m68k guards an `integer` index signed, in words, as
+    the image (NAME_$VALIDATE_LEAF 0xE54478 `bmi`; bead
+    domain-pascal-741l, changed 2026-12-19 from an unsigned guard, bead
+    domain-pascal-3iws), so `for i := 1 to n` with n = 40000 runs no
+    pass (codegen-patterns 7.4).  A run-time lower bound (bead domain-pascal-sq4a,
     codegen-patterns 7.4 "Run-time lower bounds") takes the same path:
     `sub.w from,T; bcs` for a `0..65535` index, so `for i := lo to k - 1`
-    with lo = 0 and an `integer` k of 0 also runs 65536 passes.*  Awaiting
-    the owner.
+    with lo = 0 and an `integer` k of 0 also runs 65536 passes.*
 
 48. **3.14, p. 3-52; 7.2.2, Method 2, p. 7-4; 7.2.4, Method 4, p. 7-7.**
     3.14: "All the variables named in all the identifier_lists will be
