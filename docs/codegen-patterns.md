@@ -7333,6 +7333,19 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     the image; TTY_$K_RESET 4 bytes short, TTY_$K_DRAIN_OUTPUT 4 bytes
     short and TTY_$K_SIMULATE_TERMINAL_INPUT 4 too many, TTY_$K_SET_FLAG
     and TTY_$K_INQ_FLAGS without the copy (no parking in the image);
+  - **not for a value parameter with no mode, passed by value, whose
+    value the routine uses nowhere else** (bead domain-pascal-meqe): no
+    temporary and no slot, the `with`'s register loaded from the argument
+    slot.  SR10.2 /lib/gprlib gsr_wide_arc linepts 0x37768 `link #-8` (the
+    4 bytes of an `internal` routine, a boolean), `movea.l (8,A6),A0`,
+    arcpts 0x37806 and init_line; its address passed (`pea (8,A6)`) is not
+    a use of its value, /lib/streams get_byte_pos 0x1D4A6, get_seek_key
+    0x1D584, get_count 0x1B448.  Nine frames exact by this, none lost, in
+    gprlib and streams.  A parameter used elsewhere too is held, and the
+    temporary a copy of it: /lib/awslib rm move_children 0xC066, `link
+    #-8`, `movea.l A2,A0`.  An `in` parameter has the temporary: /lib/dblib
+    xpstk_$get_pc 0x12166 `link #-4` (three routines, one unit:
+    **Uncertain**);
   - the variable's data register stays its own as far as the temporary's
     last use before a call: the scratch values of TTY_$K_SET_INPUT_FLAG
     0xE6768E are in D1 and D2 with D0 otherwise free; SR10.2 /lib/gprlib

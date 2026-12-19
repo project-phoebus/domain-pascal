@@ -10,8 +10,8 @@
   - nested: p changed by a nested routine;
   - twice: two `with`s over the same pointer, one in the other, and the
     pointer read after both;
-  - param: a value parameter, its one use the `with`, and one used again
-    after it;
+  - param: a value parameter, its one use the `with`, one used again
+    after it, and one that a callee changes through its address in it;
   - loop: the statement in a loop that steps p between passes.
 
   dpc: --with-pointer-slots
@@ -32,6 +32,8 @@
   3
   208
   208
+  2
+  2
   1
   2
   3
@@ -148,6 +150,15 @@ begin
   exec_$log_l(p^.v);
 end;
 
+procedure param_changed(p: p_t); internal;
+begin
+  with p^ do begin
+    exec_$log_l(n);
+    advance(p);
+    exec_$log_l(n);
+  end;
+end;
+
 procedure loop(first: p_t); internal;
 var
   p: p_t;
@@ -176,5 +187,6 @@ begin
   exec_$log_l(x);
   param_again(addr(b), x);
   exec_$log_l(x);
+  param_changed(addr(b));
   loop(addr(a));
 end;

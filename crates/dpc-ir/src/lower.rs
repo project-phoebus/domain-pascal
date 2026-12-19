@@ -4981,6 +4981,104 @@ fn var_touched(stmts: &[SStmt], v: VarId, assign: bool) -> bool {
     stmts.iter().any(|s| stmt(s, v, assign))
 }
 
+/// How many times `stmts` name variable `v`, read or assigned, not counting
+/// its address passed as an argument (which leaves it in its slot).
+fn var_mentions(stmts: &[SStmt], v: VarId) -> usize {
+    fn expr(e: &SExpr, v: VarId) -> usize {
+        match &e.kind {
+            ExprKind::Var { var, .. } => (*var == v) as usize,
+            ExprKind::Const
+            | ExprKind::Result { .. }
+            | ExprKind::WithRecord(_)
+            | ExprKind::RoutineAddr(_) => 0,
+            ExprKind::Field { base, .. } => expr(base, v),
+            ExprKind::Index { base, index, .. } => expr(base, v) + expr(index, v),
+            ExprKind::Deref(x) | ExprKind::Unary { operand: x, .. } | ExprKind::Transfer(x) => {
+                expr(x, v)
+            }
+            ExprKind::Binary { lhs, rhs, .. } => expr(lhs, v) + expr(rhs, v),
+            ExprKind::SetCons(items) => items
+                .iter()
+                .map(|(a, b)| expr(a, v) + b.as_ref().map_or(0, |b| expr(b, v)))
+                .sum(),
+            ExprKind::Call(c) => call(c, v),
+            ExprKind::Builtin { args, .. } => args.iter().map(|a| expr(a, v)).sum(),
+        }
+    }
+    fn call(c: &SCall, v: VarId) -> usize {
+        c.args
+            .iter()
+            .filter(|a| {
+                !(a.conv.passing == Passing::ByAddress
+                    && matches!(a.expr.kind, ExprKind::Var { var, .. } if var == v))
+            })
+            .map(|a| expr(&a.expr, v))
+            .sum::<usize>()
+            + match &c.callee {
+                SCallee::Pointer(x) => expr(x, v),
+                _ => 0,
+            }
+    }
+    stmts
+        .iter()
+        .map(|s| match &s.kind {
+            SStmtKind::Empty
+            | SStmtKind::Goto(_)
+            | SStmtKind::Exit
+            | SStmtKind::Next
+            | SStmtKind::Return => 0,
+            SStmtKind::Labeled { stmt, .. } => var_mentions(std::slice::from_ref(stmt), v),
+            SStmtKind::Assign { target, value } => expr(target, v) + expr(value, v),
+            SStmtKind::Call(c) => call(c, v),
+            SStmtKind::Builtin { args, .. } => args.iter().map(|a| expr(a, v)).sum(),
+            SStmtKind::Compound(b) => var_mentions(&b.stmts, v),
+            SStmtKind::If {
+                cond,
+                then_branch,
+                else_branch,
+            } => {
+                expr(cond, v)
+                    + var_mentions(std::slice::from_ref(then_branch), v)
+                    + else_branch
+                        .as_ref()
+                        .map_or(0, |e| var_mentions(std::slice::from_ref(e), v))
+            }
+            SStmtKind::Case {
+                expr: x,
+                arms,
+                otherwise,
+            } => {
+                expr(x, v)
+                    + arms
+                        .iter()
+                        .map(|a| var_mentions(std::slice::from_ref(&a.stmt), v))
+                        .sum::<usize>()
+                    + otherwise.as_ref().map_or(0, |o| var_mentions(o, v))
+            }
+            SStmtKind::While { cond, body } => {
+                expr(cond, v) + var_mentions(std::slice::from_ref(body), v)
+            }
+            SStmtKind::Repeat { body, cond } => var_mentions(body, v) + expr(cond, v),
+            SStmtKind::For {
+                var,
+                from,
+                to,
+                body,
+                ..
+            } => {
+                expr(var, v)
+                    + expr(from, v)
+                    + expr(to, v)
+                    + var_mentions(std::slice::from_ref(body), v)
+            }
+            SStmtKind::With { items, body } => {
+                items.iter().map(|(_, r)| expr(r, v)).sum::<usize>()
+                    + var_mentions(std::slice::from_ref(body), v)
+            }
+        })
+        .sum()
+}
+
 /// The first offset of the `with` temporaries ([`Function::with_temps`]):
 /// far below any frame object, never addressed in memory.
 pub const WITH_TEMP_BASE: i32 = -0x4000_0000;
@@ -6511,16 +6609,30 @@ impl Cx<'_> {
             // an address register throughout, cl_$get_flag_info 0x1016C;
             // the kernel has both, HINT_$ADD_NET 0xE49C76 `link #0`; bead
             // domain-pascal-njy0).
-            if p.with_pointer_slots && matches!(rec.kind, ExprKind::Deref(_)) {
+            let a = addr_of(p, rec)?;
+            // Not for a pointer parameter passed by value whose value has
+            // no other use: it has no register of its own, and the `with`'s
+            // is loaded from its argument slot (SR10.2 /lib/gprlib
+            // gsr_wide_arc linepts 0x37768 `link #-8`, the 4 bytes of an
+            // `internal` routine and a boolean, `movea.l (8,A6),A0`;
+            // arcpts 0x37806; /lib/streams get_byte_pos 0x1D4A6, its
+            // address passed `pea (8,A6)`).  One used elsewhere is held,
+            // and the temporary a copy: rm's move_children 0xC066 `movea.l
+            // A2,A0`, `link #-8`.  An `in` one has the temporary:
+            // /lib/dblib xpstk_$get_pc 0x12166 `link #-4`.  Bead
+            // domain-pascal-meqe.
+            let by_value = matches!(&a, Addr::Indirect { base, .. }
+                if matches!(&**base, Expr::Load { addr: Addr::Frame(o), ty } if *o > 0 && ty.pointer))
+                && self.only_use(rec);
+            let own = p.with_pointer_slots && matches!(rec.kind, ExprKind::Deref(_)) && !by_value;
+            if own {
                 self.with_elem_temps.set(self.with_elem_temps.get() + 1);
             }
-            let a = addr_of(p, rec)?;
             // Under the option the temporary is its own object, as its slot
             // says: the pointer variable, then only copied, is held in a
             // data register (TTY_$K_FLUSH_OUTPUT 0xE1C10A `move.l A0,D0;
             // tst.l (A2); bne; movea.l D0,A2`, `link #-12`: the pointer, a
             // word, the temporary; bead domain-pascal-w5vq).
-            let own = p.with_pointer_slots && matches!(rec.kind, ExprKind::Deref(_));
             let bound = if self.with_static(&a) || (!own && self.with_stable(rec, body)) {
                 a
             } else {
@@ -6697,6 +6809,27 @@ impl Cx<'_> {
             }
             _ => false,
         }
+    }
+
+    /// Whether the record `p^` (or `T(p)^`) is the one place the routine
+    /// uses the value of `p` ([`var_mentions`]), a parameter with no mode.
+    fn only_use(&self, rec: &SExpr) -> bool {
+        let ExprKind::Deref(ptr) = &rec.kind else {
+            return false;
+        };
+        let mut x = &**ptr;
+        while let ExprKind::Transfer(y) = &x.kind {
+            x = y;
+        }
+        let ExprKind::Var { var, uplevel: 0 } = x.kind else {
+            return false;
+        };
+        let block = self.r.body.as_ref().expect("routine with a body");
+        self.r
+            .params
+            .iter()
+            .any(|p| p.var == var && p.mode == ParamMode::Value)
+            && var_mentions(&block.stmts, var) == 1
     }
 
     /// Whether `rec` is `v^` (or a field of it) for a pointer variable `v`

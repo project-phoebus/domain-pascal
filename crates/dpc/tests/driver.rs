@@ -6293,7 +6293,7 @@ procedure flush(var d: d_t); options(extern);
 function lock(var l: integer): integer; options(extern);
 var (l$)
   spin: extern integer;
-define k_flush, k_set, get_pc, arp;
+define k_flush, k_set, get_pc, arp, line;
 procedure k_flush(in line: integer; out st: st_t);
 var
   tty: dp_t;
@@ -6331,6 +6331,14 @@ begin
   with dp_t(hdr)^ do
     if u^.b then a := 1 else a := 2;
 end;
+procedure peek(var d: dp_t); options(extern);
+procedure line(seg: dp_t; var x: integer32); options(val_param);
+begin
+  with seg^ do begin
+    x := a;
+    if b then peek(seg);
+  end;
+end;
 ";
     let (_, asm, err) = compile_default("with_ptr_temp", src, &["--with-pointer-slots"]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
@@ -6363,6 +6371,11 @@ end;
     let t = routine("ARP");
     assert!(t.contains("move.l\t(0xc,%fp),%d0\n"), "{t}");
     assert!(t.contains("movea.l\t%d0,%a1\n"), "{t}");
+    // A value parameter with no other use of its value (its address passed
+    // is none): no temporary, /lib/streams get_byte_pos 0x1D4A6; GET_PC's
+    // is an `in` one (bead domain-pascal-meqe).
+    let t = routine("LINE");
+    assert!(t.contains("link.w\t%fp,#0\n"), "{t}");
 }
 
 /// `f := nil` as a pointer function's only assignment, not its last

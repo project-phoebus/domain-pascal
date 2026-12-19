@@ -117,12 +117,12 @@ movem.l (-0x20,%fp),%a2-%a4
 unlk %fp
 rts
 PARAM_ONCE:
-link.w %fp,#-8
-movea.l (0xc,%fp),%a0
-clr.l (%a0)
-movea.l (8,%fp),%a1
-move.l (%a1),(%a0)
-st (8,%a1)
+link.w %fp,#-4
+movea.l (8,%fp),%a0
+movea.l (0xc,%fp),%a1
+clr.l (%a1)
+move.l (%a0),(%a1)
+st (8,%a0)
 unlk %fp
 rts
 PARAM_AGAIN:
@@ -137,6 +137,21 @@ move.l (4,%a1),(%a0)
 pea (4,%a2)
 jsr (EXEC_$LOG_L).l
 movea.l (-0xc,%fp),%a2
+unlk %fp
+rts
+PARAM_CHANGED:
+link.w %fp,#-4
+pea (%a2)
+movea.l (8,%fp),%a2
+pea (%a2)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+pea (8,%fp)
+bsr.w ADVANCE
+addq.w #4,%sp
+pea (%a2)
+jsr (EXEC_$LOG_L).l
+movea.l (-8,%fp),%a2
 unlk %fp
 rts
 LOOP:
@@ -203,6 +218,9 @@ bsr.w PARAM_AGAIN
 addq.w #8,%sp
 pea (-0x34,%fp)
 jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+pea (-0x20,%fp)
+bsr.w PARAM_CHANGED
 addq.w #4,%sp
 pea (-0x10,%fp)
 bsr.w LOOP
