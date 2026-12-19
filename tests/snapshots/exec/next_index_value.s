@@ -170,7 +170,7 @@ move.w %d4,%d1
 addq.w #2,%d0
 addq.w #1,%d1
 sub.w %d1,%d0
-blt.s 22f
+bmi.s 22f
 move.w %d0,%d5
 move.w %d1,%d6
 .balignw 4,0x2048

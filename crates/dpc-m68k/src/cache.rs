@@ -246,12 +246,17 @@ fn right_after_store(out: &[Insn], st: &State, k: usize) -> bool {
 /// object elsewhere, too (`if x = 0 then .. else if x = k`:
 /// MST_$LOOKUP_OBJECT 0xE43DC4 `move.l (A2),D0; beq.s; cmpi.l
 /// #0x230001,D0; bne.s`; through a pointer none is tested in memory).
-/// Only where D0 or D1 is free.
+/// Also where the fall-through starts with a load of the object for a
+/// compare with another value, `(x <> 0) and (x <= y)`: AREA_$GROW
+/// 0xE08BFA `move.w (10,A6),D0; beq.s; cmp.w (1506,A5),D0`, words and
+/// bytes 20 to 0, longwords 5 to 2 (0xE0DE50, 0xE449CA; bead
+/// domain-pascal-3mbm).
+/// Only where the load's register, D0 or D1 is free.
 pub fn load_tested(out: &mut [Insn], exit: &[Reg], volatile: &[usize]) {
     let mut live = None;
     for k in 0..out.len() {
         let Insn::Tst {
-            size: s @ (Size::L | Size::W),
+            size: s,
             dst: m,
         } = &out[k]
         else {
@@ -272,7 +277,19 @@ pub fn load_tested(out: &mut [Insn], exit: &[Reg], volatile: &[usize]) {
             Insn::Move { size: Size::L, src, dst } => {
                 *s == Size::L && at == Root::Frame && src == m && !matches!(dst, Ea::PreDec(SP) | Ea::Reg(_))
             }
-            Insn::Cmpi { size, dst, .. } => size == s && dst == m,
+            Insn::Cmpi { size, dst, .. } => size == s && *s != Size::B && dst == m,
+            // Loaded for a compare with another value.
+            Insn::Move {
+                size,
+                src,
+                dst: Ea::Reg(Reg::D(r)),
+            } => {
+                u == k + 2
+                    && size == s
+                    && src == m
+                    && matches!(&out.get(u + 1), Some(Insn::Cmp { size, src, dst })
+                        if size == s && (dst == r || *src == Ea::Reg(Reg::D(*r))))
+            }
             _ => false,
         };
         if !read || volatile.contains(&u) {
@@ -280,9 +297,19 @@ pub fn load_tested(out: &mut [Insn], exit: &[Reg], volatile: &[usize]) {
         }
         let (size, m) = (*s, m.clone());
         let live: &Vec<_> = live.get_or_insert_with(|| liveness(out, exit, &[]));
-        let free = [0, 1].into_iter().map(Reg::D).find(|&r| {
+        // The load's own register before D0 and D1.
+        let own = match &out[u] {
+            Insn::Move { dst: Ea::Reg(r), .. } => Some(*r),
+            _ => None,
+        };
+        let free = own.into_iter().chain([Reg::D(0), Reg::D(1)]).find(|&r| {
             !live[k].contains(&RegKey(r))
-                && !(k + 2..=u).any(|j| access(&out[j]).uses.contains(&r) || access(&out[j]).defs.contains(&r))
+                && !(k + 2..=u).any(|j| {
+                    Some(r) != own && {
+                        let a = access(&out[j]);
+                        a.uses.contains(&r) || a.defs.contains(&r)
+                    }
+                })
         });
         if let Some(r) = free {
             out[k] = Insn::Move {

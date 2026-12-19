@@ -6381,6 +6381,18 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       computed index is `.w` into an array that fits (39 visible sites;
       DISK above) and, at the one site into one that does not,
       zero-extended (AREA_ 0xE076C6, `id + 1` with `id` sign-extended).
+    - *`--signed-index-products=ROUTINE,...`* (bead domain-pascal-7c6g): in
+      these routines a variable whose type has a negative lower bound and
+      whose range times the size does not fit (`integer`) is `muls.w #c`
+      and `.l` where the scaling is a multiply, into an array that fits
+      too.  Measured on SAU2 (2026-12-19): every scaling by the type (H1)
+      144 routines nearer and 616 further with ../source's declarations;
+      the multiplies alone 103 and 77, of them PROC2_ 57 and 6 and XPD_ 7
+      and 0; with the lists of `tools/mulflags.py` (68 routines, from the
+      image's `muls.w`) 62 and 3.  Where the lists leave a routine out
+      though its index is declared `integer`, the image's `mulu.w`/`.w`
+      says the original's type was narrower (RIP_, TPAD_, BAT_, ROUTE_).
+      Golden `data/signed_products`, exec test `signed_products`.
     - *`dpc` (accepted code unchanged):* a word index is `.w` when every
       index × element size of the array's bounds fits in -32768..32767 (as
       before; review of bead domain-pascal-5aw.13: a `.w` index is
@@ -10046,7 +10058,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   is another block); SAU9 30 to 1.  Compares: 10 to 3 (0xE5D546, 0xE6404E,
   0xE641C6: the same local changed or pushed later; no rule); SAU9 8 to 3.
   A push, a `pea` of it or a `movea.l` from it leaves the test on memory,
-  152 to 0 (0xE00B72).  *Before a compare with a constant* a word and an
+  152 to 0 (0xE00B72).  *Before a compare with another value*, `(x <> 0)
+  and (x <= y)`, the variable is loaded first whatever it is (bead
+  domain-pascal-3mbm): AREA_$GROW 0xE08BFA `move.w (10,A6),D0; beq.s;
+  cmp.w (1506,A5),D0`; SAU2 words and bytes 20 to 0, longwords 5 to 2
+  (0xE0DE50, 0xE449CA).  *Before a compare with a constant* a word and an
   object elsewhere too: through a pointer or in the unit's data, 0 of the
   SAU2's are tested in memory (longwords 28, words 50 loaded:
   MST_$LOOKUP_OBJECT 0xE43DC4 `move.l (A2),D0; beq.s; cmpi.l
@@ -10109,7 +10125,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   rule extended without evidence).  Driver test
   `ordered_branch_on_a_store_is_refused`.  A label between them
   (a join) keeps the `tst` of the slot (the image tests the register
-  there, not reproduced); other memory is tested again, as before.
+  there, not reproduced).  *Memory through a pointer without a
+  displacement* (Verified by survey; implemented; bead
+  domain-pascal-stuk): a branch right after a `move` to `(An)`, whatever
+  its source, is on the move's flags, 37 sites of SAU2 to 0 (ACL_$COPY
+  0xE493A6 `move.l (-180,A6),(A2); bne.w`, AREA_$TRANSFER 0xE0825C,
+  DIR_$OPEN_DIR 0xE4BA2E `move.l A0,(A1); bne.s`; 0xE5DF86 tests the
+  register).  With a displacement or an index the kernel does either,
+  13 on the flags to 10 tested again: no rule, tested again (bead
+  domain-pascal-v1oj).
   Golden `tests/golden/control/store_flags`; driver test
   `branch_on_the_store_flags_only_right_after_the_store`.
 - **A compare with a nonzero constant right after a store (Verified by
@@ -12495,8 +12519,10 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     `for_count_tested`);
   - a run-time lower bound, ascending: **best effort (not
     byte-identical; bead domain-pascal-sq4a)**, `to` into `T`, `sub.w
-    from,T`, `blt EXIT` (the image's `bmi`, which would skip a count
-    above 32767; `bcs` for an unsigned index, no site), `move.w
+    from,T`, `bmi EXIT` (Verified by survey: 56 `sub.w; bmi` before a
+    `dbf` loop in SAU2, no `blt`, AREA_$RESIZE 0xE088E4; it skips a
+    count above 32767, the original's own, bead domain-pascal-w28b;
+    `bcs` for an unsigned index, no site), `move.w
     T,Dc`, the index `move.w from,Di` (`from` read a second time, as
     KBD's module-local 0xE1CA10..0xE1CA1C; a volatile `from`, or one
     with a call, is read once into a data register both use, no site
@@ -12726,9 +12752,11 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   and 1988-08-16); without the option, the later form.  Golden
   `program/for_guard_1988`.
 - the run-time guard is `to - from` (`from - to` for `downto`) into the
-  count, then `blt` (in a program's routines `tst; bmi`, Reported by
+  count, then `blt` (a longword or unusual form of the loop only; the
+  plain word loop has `bmi`, above; in a program's routines `tst; bmi`,
+  Reported by
   ../source: SR10.2 /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;
-  bmi.s`, edsd, mtvol, dmtvol, uctnode; no kernel site known) (`bcs`
+  bmi.s`, edsd, mtvol, dmtvol, uctnode) (`bcs`
   for an unsigned index; `tst; bmi` from a signed
   0; none from an unsigned 0), except a `linteger` bound from 1
   (Verified; implemented, gprlib gap 113, bead domain-pascal-raov): the
@@ -17714,7 +17742,30 @@ by hand.
   MSG_$WAITI 0xE59C66, SIO_$K_TIMED_BREAK 0xE67F5C: a product is not
   built from another product's partial result, R10), or are inside
   expressions the model splits.
-- **Calls** (Uncertain): after a call most values are computed again
+- **The leaf may be held in a register or read through a held pointer**
+  (Verified at the sites; bead domain-pascal-bsz0).  With the variable in
+  a data register only a write of that register ends the reuse: not a
+  call, not a store.  Through a pointer in an address register (a
+  by-address parameter): ACL_$CHECK_FAULT_RIGHTS 0xE48A28 keeps the
+  products of both parameters over the four compares of an `or else`
+  chain; gprlib init_dn300_vdh 0x499BC..0x49A10 keeps `vdh^.unit * 204`
+  over its stores to other fields of `vdh^` (Reported, gprlib gap 106;
+  bead domain-pascal-rdd7).  A store through another pointer or to
+  another unit's object ends it
+  (AST_$UPDATE_ASTE 0xE0162A after `move.l D6,(-136,A3)`,
+  AST_$ACTIVATE_ASTE_CANNED 0xE2F2E6, 0xE2F2F8, 0xE2F30A, 0xE2F31C).
+- **A store through a pointer does not end the reuse of another unit's
+  variable** whose address the unit never takes: DIR_$VALIDATE_HANDLE
+  0xE4B5D8, read at 0xE4B5F2 after `move.w #3,(12,A2)`.
+- **Element addresses** (Verified at the sites).  An element past a
+  byte's displacement is reached through `lea (0,An,Dx),Am`; a later
+  access with the same base, index and size takes Am, at another
+  displacement too: ACL_$GET_RES_SIDS 0xE48926..0xE4895E, three arrays of
+  one data section through one `lea`.  The address ends with the index,
+  or with a write of its base register.  The image does not do so at the
+  `lea (0,A5,D0.w)` of DISK_$READ_MULTI, DISK_$WRITE_MULTI and
+  DISK_$FORMAT, which form it again (no separator found).
+- **Calls** (a variable in memory; Uncertain): after a call most values are computed again
   (sums 25 / 162), some are held in a callee-saved register (sign
   extensions 11 / 6; TIME_$WAIT 0xE1662C computes `AS_ID * 12` again
   while D3 still holds it from before a call).  No rule found.
@@ -17722,7 +17773,8 @@ by hand.
   (shifts 4 / 2 with a back edge).  Module-local 0xE1C9FC: `n * 4` in D1
   (0xE1CA0C) is read at 0xE1CA4A after the `dbf` loop
   0xE1CA2C..0xE1CA46 (and from the `bmi` that skips it), which `dpc`
-  also does.  Whether a value is reused inside a loop: not studied.
+  also does.  Inside a loop `dpc` reuses a value within one pass, not
+  into the next (bead domain-pascal-bsz0; measured on SAU2, below).
 - Within one statement (ref 6.4.24, p. 6-27, `-dba`): TIME_$WAIT
   0xE16610 reads `PROC1_$AS_ID` once for its ×4 and ×12 (`move.w D0,D1`)
   where FIM_$ACKNOWLEDGE reads it twice (0xE0A972, 0xE0A980): R8.
@@ -17730,30 +17782,44 @@ by hand.
 **Implemented** (`crates/dpc-m68k/src/isel.rs`, `cse_value`,
 `cse_valid`, `store_may_write`): the widening of a plain variable (a
 by-value parameter, a frame local, a variable of the unit's data or
-another unit's; not the enclosing routine's, not a register-held
-local), its scaled index and its product by a constant (one key: a
-scaled index and a product are the same value).  The body is selected
+another unit's; not the enclosing routine's), its scaled index and its product by a constant (one key: a
+scaled index and a product are the same value); the last two also of a
+register-held local and of a variable through a held pointer
+(`scaled_leaf`), and the address of an element (`cse_elem`).  The body is
+selected
 twice: a probe records which computations a later one may reuse, the
 second selection holds exactly those in their register (`Val::Reg`, so
 users copy it or work on the other operand) and the later ones read it.
-A reuse is valid when, between the two, there is no call, no label a
+When the held values would cost the body a spill, one whose removal
+relieves it (the one held longest first) is computed again instead, as
+often as needed (best effort: which values the
+image's allocator gives up is not known, `docs/register-model.md`).
+A reuse is valid when, between the two, there is no call (a variable in
+memory only), no label a
 branch from before the first targets (so the first dominates: one in an
 `if`'s condition reaches after the `if`, one in a `then` part does not),
-no loop around either, and no store that may write the variable: the
+both are in the same pass of a loop, and no store may write the
+variable: the
 variable itself (overlapping bytes), an element at a run-time index of
 the same frame, unit data or named array, a store through a pointer when
-the variable is in the unit's data or another unit's, or in the frame
-once some frame object's address escaped (the `forwarded` rule of 12.5);
+the variable is in the unit's data or through a pointer, or is another
+unit's whose address the unit takes, or in the frame once some frame
+object's address escaped (the `forwarded` rule of 12.5);
 any memory write outside a recorded store statement counts as one, and
 so does a recorded store that may write the variable whatever it
 emitted (a store to a register-held variable writes no memory).
 Stores to other variables do not count (FIM_$ACKNOWLEDGE).  Everything
-else is computed again, as before (where the image reuses after a call
-or into a loop, `dpc` diverges: not refused, since no rule is known).
-An element's address is held only from an `if`'s test into a call
+else is computed again, as before (where the image reuses a memory
+variable's value after a call, `dpc` diverges: not refused, since no
+rule is known).  An element within a byte's displacement has its address
+held only from an `if`'s test into a call
 through a routine pointer in it that begins the `then` part (1.6, "Held
 across an `if`'s test"; IO_$ENABLE_DEVICE 0xE1A876; bead
 domain-pascal-59st).
+Measured over SAU2's translated routines (bead domain-pascal-bsz0): the
+shifts `dpc` has beyond the image's fell from 791 to 412, its `lea`s
+from 292 to 51.
+Golden `regalloc/elem_reuse` and execution test `elem_reuse`.
 Golden `tests/golden/regalloc/cse` (FIM_$ACKNOWLEDGE's ×12 with unit
 data, LOG_$READ's worker to 0xE177CA plus a sum with the held value);
 driver test `computed_values_are_reused_only_while_valid` (operand
@@ -17889,6 +17955,15 @@ survey).**
   order of the stores of XPD_$RESET_PTRACE_OPTS (0xE5B15E..0xE5B16C,
   offsets 0xC, 0, 0xD, 4, 8) is then the source's own (conformance unit
   `xpd_reset_ptrace_opts.pas`, Uncertain).
+- **A compare stays next to its branch** (Verified by survey;
+  implemented, bead domain-pascal-si9z): in SAU2's image no `lea`,
+  `movea` or `pea` stands between a `tst`, `cmp`, `cmpi` or `btst` and
+  the `b<cc>` that reads it, while `lea`/`movea` right before the `tst`
+  and its branch is seen over 1200 times (BAT_$DISMOUNT 0xE3B92A `lea
+  (0,A5,D0.w),A2; tst.b D3; bmi.w`).  Every instruction of the run before
+  such a compare is ordered before it.  A loaded or computed value's own
+  flags may wait (`move.w (8,A6),D0; movea.l (10,A6),A0; beq.s`,
+  0xE14774).
 - **Two reads through one base** (Verified by survey; implemented, bead
   domain-pascal-dqtn): an instruction that reads memory does not pass an
   earlier one that reads through the same base register (A6 and A5
@@ -19646,9 +19721,19 @@ explain.
   indices (AREA_$CREATE_FROM 0x3C409214 `move.w (38,A2),D0; lsl.w #2,D0;
   move.l (A2),(0x4d8,A5,D0.w)`), and folded sites include frame
   variables (AREA_$TRANSFER 0x3C409FC8).  No surface feature of the
-  instruction stream separates the two classes.  **dpc folds unless the
-  scaled index is a computation held for reuse or a reuse of one
-  (section 12.4 R7, `isel.rs` `index_reg_with`)**, which gives every
+  instruction stream separates the two classes.  A reused index of scale
+  2 or 8 is folded each time (SAU6 MMAP_$FREE_WSL 0x7800D958, VME_$INT
+  0x7800B616, MBUS_$DEFINE_INT 0x7800B3B8, PROC2_$NAME_TO_UID's x4
+  beside them; the x8 the other way in NETWORK_, 0x7800FC1E, and
+  DIR_$OLD_CREATE_DIRU 0x7805E706).  **dpc folds 2 and 8 always, and 4
+  unless the scaled index is a computation held for reuse or a reuse of
+  one (section 12.4 R7, `isel.rs` `index_reg_with`)**; an index in a
+  register already (a local held there, a variable through a held
+  pointer) does not count for that: holding those too, as the MC68010
+  code does, made the routines of SAU6 and SAU9 further (an ad-hoc
+  opcode comparison; AST_$UPDATE 0x7800234C holds one, MST_$UNTHREAD_PMAP
+  0x7800E97E does not).  The rule
+  before, holding every reused one, gave every
   oracle routine's form; over the whole SAU9 tree the option turns 9
   routines identical and 2 the other way (AUDIT_$IS_PROCESS_AUDITED
   above; DISK_$GET_ERROR_INFO 0x3C472CB6, whose loop alignment moved

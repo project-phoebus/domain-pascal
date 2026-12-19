@@ -141,7 +141,6 @@ pea (%a5)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 move.w (%a0),(%a5)
-tst.w (%a5)
 bne.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)

@@ -1581,6 +1581,7 @@ fn db(always_from: Option<&str>, always: &[&str], absolute: &[&str]) -> DataBase
         always_from: always_from.map(str::to_string).into_iter().collect(),
         always: always.iter().map(|s| s.to_string()).collect(),
         absolute: absolute.iter().map(|s| s.to_string()).collect(),
+        ..DataBaseOptions::default()
     }
 }
 

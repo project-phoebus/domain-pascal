@@ -29,8 +29,6 @@ bra.s 2f
 move.w %d0,%d1
 lsl.w #2,%d1
 clr.l (0x28,%a5,%d1.w)
-move.w %d0,%d1
-lsl.w #2,%d1
 clr.l (0x48,%a5,%d1.w)
 addq.w #1,%d0
 2:

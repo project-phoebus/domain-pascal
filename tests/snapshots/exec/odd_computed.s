@@ -219,13 +219,11 @@ clr.w (-0xe,%fp)
 2:
 move.w (-0xe,%fp),%d0
 add.w %d0,%d0
-move.w (-8,%fp,%d0.w),%d0
-lsr.b #1,%d0
+move.w (-8,%fp,%d0.w),%d1
+lsr.b #1,%d1
 bcc.s 4f
 addq.w #1,(-0x10,%fp)
 4:
-move.w (-0xe,%fp),%d0
-add.w %d0,%d0
 move.w (-8,%fp,%d0.w),%d0
 add.w (-0xe,%fp),%d0
 lsr.b #1,%d0

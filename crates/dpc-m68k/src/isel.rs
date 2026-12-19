@@ -22,6 +22,7 @@
 //! image has not shown are rejected, not guessed.
 
 use dpc_ir::{
+    by_mul_insn, by_shifts,
     Access, Addr, Arg, BinOp, BitField, Call, Callee, CaseArm, Cond as IrCond, Expr, ForLoop,
     Function, LinkArg, Rel, ResultClass, ResultSpec, Scalar, SetOp, Sign, StaticLink, Stmt,
     StmtKind, UnOp, Width,
@@ -759,35 +760,6 @@ fn swap_rel(r: Rel) -> Rel {
         Rel::Le => Rel::Ge,
         Rel::Ge => Rel::Le,
     }
-}
-
-/// Whether a multiplication by the constant `c` is done with shifts and
-/// adds ([`Selector::mul_const`]): `c` = 2^s × m with m = 1 or 2^k ± 1
-/// (2^k - 1 for k >= 3), `c` in 1..=0xffff.
-fn by_shifts(c: i64) -> bool {
-    if !(1..=0xffff).contains(&c) {
-        return false;
-    }
-    let m = (c >> c.trailing_zeros()) as u32;
-    m == 1 || (m - 1).is_power_of_two() || (m > 3 && (m + 1).is_power_of_two())
-}
-
-/// Whether a multiplication by the constant `c` that is not done with
-/// shifts and adds ([`by_shifts`]) is one `mul<s>.w` (codegen-patterns 8,
-/// "Multiplication by a constant"; `tools/arithsurvey.py scale`): `c` in
-/// 1..=0xffff with an odd part of four bits or more (23: ×46, ×92; 75:
-/// ×150; 51, 57, 61, 125, 141, 153, 203, 311, 655, 1083, 12345), or one of the
-/// odd parts of three bits seen with a multiply: 11 (×44, TPAD_$SET_UNIT_MODE
-/// 0xE69826), 25 (×100, VTOC_$MOUNT 0xE38614), 21 (×336, 0xE395AA; ×84,
-/// HINT_$GET_HINTS 0xE4999A), 67 (×268, 0xE1D7A2), 145 (×580, 0xE2FB08).  Odd part 13 is done bit by bit
-/// (×26, NETLOG_$LOG_IT 0xE71BBA, the one such site) and no other odd part
-/// of three bits is seen: refused (bead domain-pascal-irb4).
-fn by_mul_insn(c: i64) -> bool {
-    if !(1..=0xffff).contains(&c) || by_shifts(c) {
-        return false;
-    }
-    let m = (c >> c.trailing_zeros()) as u32;
-    m.count_ones() >= 4 || [11, 21, 25, 67, 145].contains(&m)
 }
 
 /// Whether a product of `x` by a constant of 1..=127 done with a multiply
@@ -1607,6 +1579,22 @@ fn select_body_moded(
     modes: &[(Span, CallMode)],
     cpu: Cpu,
 ) -> Result<Body, Diagnostic> {
+    let before = dpc_syntax::diag::take_best_effort();
+    let selected = select_body_held(f, sched, overlays, modes, cpu);
+    dpc_syntax::diag::restore_best_effort(before);
+    selected
+}
+
+/// [`select_body_moded`], with no warnings recorded before it: first a
+/// probe, then, where the probe finds values computed twice, with the
+/// first of them held (codegen-patterns 12.4 R7).
+fn select_body_held(
+    f: &Function,
+    sched: Schedule,
+    overlays: &Overlays,
+    modes: &[(Span, CallMode)],
+    cpu: Cpu,
+) -> Result<Body, Diagnostic> {
     // A pointer result variable whose every assignment is last is kept
     // in its frame slot when one assignment reads memory, found for a
     // local only when selection sees it in the frame
@@ -1630,33 +1618,74 @@ fn select_body_moded(
         Selected::Reslot(..) => unreachable!("selected again until settled"),
         Selected::Predefine(..) => unreachable!("selected again by select_body_with"),
     };
-    if hits.is_empty() {
-        return Ok(body);
-    }
-    let Selected::Body(body, again) = select_body_with(
-        f,
-        CsePlan::Hold(hits.clone()),
-        sched,
-        &in_a0,
-        overlays,
-        slot,
-        modes,
-        cpu,
-    )?
-    else {
-        unreachable!("an A0-held local is not found again")
+    let probe = dpc_syntax::diag::take_best_effort();
+    let spill = body.spill;
+    // Without the values `dropped`, one more at each try: a hold is only
+    // used when it costs the body nothing.  Only the body used leaves its
+    // warnings.
+    let mut dropped: Vec<u32> = Vec::new();
+    // The body with the values but `dropped` held, its warnings apart.
+    let hold = |dropped: &[u32]| {
+        let plan = held_hits(&hits, dropped);
+        let tried = select_body_with(
+            f,
+            CsePlan::Hold(plan.clone()),
+            sched,
+            &in_a0,
+            overlays,
+            slot,
+            modes,
+            cpu,
+        );
+        (plan, tried, dpc_syntax::diag::take_best_effort())
     };
-    if again != hits {
-        // The second selection must find the reuses the first one did:
-        // the validity of a reuse depends only on labels, calls and
-        // stores, which holding a value does not change.
-        best_effort(
-            f.span,
-            "a body whose reusable computed values change when they are held (codegen-patterns \
-             12.4 R7) is",
-        )?;
+    loop {
+        if held_hits(&hits, &dropped).is_empty() {
+            dpc_syntax::diag::restore_best_effort(probe);
+            return Ok(body);
+        }
+        let (plan, tried, warnings) = hold(&dropped);
+        // Longest held first.
+        let mut defs: Vec<(u32, u32)> = plan.iter().map(|h| (h.at - h.def, h.def)).collect();
+        defs.sort_by_key(|&(len, def)| (std::cmp::Reverse(len), def));
+        let mut seen = Vec::new();
+        defs.retain(|&(_, d)| !seen.contains(&d) && { seen.push(d); true });
+        let longest = defs[0].1;
+        let drop = match tried {
+            Ok(Selected::Body(held, again)) => {
+                // A value some user changed in its register, or one
+                // computed inside a computation that is now reused.
+                match plan.iter().find(|h| !again.contains(h)) {
+                    Some(gone) => gone.def,
+                    None if held.spill > spill => {
+                        // The values take registers the body needs: the
+                        // first one that relieves it is computed again.
+                        let relieves = |d: u32| {
+                            let without: Vec<u32> =
+                                dropped.iter().copied().chain([d]).collect();
+                            matches!(
+                                hold(&without).1,
+                                Ok(Selected::Body(b, _)) if b.spill < held.spill
+                            )
+                        };
+                        defs.iter()
+                            .map(|&(_, d)| d)
+                            .take(16)
+                            .find(|&d| relieves(d))
+                            .unwrap_or(longest)
+                    }
+                    None => {
+                        dpc_syntax::diag::restore_best_effort(warnings);
+                        return Ok(held);
+                    }
+                }
+            }
+            Ok(_) => unreachable!("an A0-held local is not found again"),
+            // Also how selection asks for another call mode.
+            Err(refusal) => return Err(refusal),
+        };
+        dropped.push(drop);
     }
-    Ok(body)
 }
 
 /// Where a function body assigns its result (codegen-patterns 3, "`nil`
@@ -1841,7 +1870,7 @@ fn pointer_result_in_slot(
 /// What [`select_body_with`] gives: the body and the reuses found, or the
 /// pointer locals to select again held in A0 ([`Selector::a0_locals`]).
 enum Selected {
-    Body(Body, Vec<(u32, u32)>),
+    Body(Body, Vec<CseHit>),
     InA0(Vec<i32>),
     /// Select again with the pointer result variable in its frame slot,
     /// or without it ([`Selector::slot_wanted`]).
@@ -1979,6 +2008,7 @@ fn select_body_once(
     }
     s.uplevel = f.uplevel_refs.clone();
     s.escaped = escaped_frame_objects(f);
+    s.escaped_symbols = escaped_symbols(f);
     s.address_slots = f.address_params.clone();
     s.section_cells = f.section_cells.clone();
     s.assigned_params = assigned_params(f);
@@ -3520,6 +3550,36 @@ fn select_body_once(
     for (lea, user, span) in &once_pairs {
         if !out.windows(2).any(|w| w[0] == *lea && w[1] == *user) {
             best_effort(*span, ONCE_LEA_SCHEDULED)?;
+        }
+    }
+    for (lea, count, _) in &elem_count_pairs {
+        // R11 puts the count above the `lea` where the index lives on (its
+        // count in another register): the image has it right after
+        // (VTOC_$MOUNT 0xE38616..0xE3861A).
+        let Some(l) = out.iter().position(|i| i == lea) else {
+            continue;
+        };
+        let run = out[..l]
+            .iter()
+            .rposition(|i| {
+                matches!(
+                    i,
+                    Insn::Label(_) | Insn::Branch { .. } | Insn::Dbf { .. } | Insn::Scc { .. }
+                )
+            })
+            .map_or(0, |k| k + 1);
+        let (Some(c), Insn::Moveq { dst, .. }) =
+            (out[run..l].iter().position(|i| i == count), count)
+        else {
+            continue;
+        };
+        let (c, d) = (run + c, Reg::D(*dst));
+        let free = out[c + 1..=l].iter().all(|i| {
+            let a = crate::regs::access(i);
+            !a.uses.contains(&d) && !a.defs.contains(&d)
+        });
+        if free {
+            out[c..=l].rotate_left(1);
         }
     }
     for (lea, count, span) in &elem_count_pairs {
@@ -7082,7 +7142,8 @@ fn may_write_frame(i: &Insn, o: i32, escaped: bool) -> bool {
 /// Whether a store of `wbytes` bytes at `w` may write the plain variable
 /// `l` of `lbytes` bytes ([`Selector::cse_valid`]; codegen-patterns 12.4
 /// R7).  `escaped`: some frame object's address escaped
-/// ([`escaped_frame_objects`]).
+/// ([`escaped_frame_objects`]), or, for another unit's variable, its own
+/// ([`escaped_symbols`]).
 fn store_may_write(w: &Addr, wbytes: u32, l: &Addr, lbytes: u32, escaped: bool) -> bool {
     /// What a write's address is rooted at, and whether its offset is
     /// exact (not an element at a run-time index).
@@ -7123,8 +7184,27 @@ fn store_may_write(w: &Addr, wbytes: u32, l: &Addr, lbytes: u32, escaped: bool) 
         // overlap; nor do two named objects of other units (0xE0A9A6, a
         // store to FIM_$QUIT_INH, does not end the reuse of `PROC1_$AS_ID
         // * 12` at 0xE0A9B0).
-        ((Root::Pointer, _), Addr::Frame(_)) => escaped,
+        // Another unit's variable, as DIR_$VALIDATE_HANDLE 0xE4B5F2, which
+        // reads the `PROC1_$AS_ID * 16` of 0xE4B5D8 after `move.w
+        // #3,(12,A2)`.
+        ((Root::Pointer, _), Addr::Frame(_) | Addr::Symbol { .. }) => escaped,
+        // Two fields through the same pointer: gprlib init_dn300_vdh
+        // 0x499BC..0x49A10 keeps `vdh^.unit * 204` over its stores to the
+        // other fields of `vdh^` (bead domain-pascal-rdd7).
+        ((Root::Pointer, exact), Addr::Indirect { base, offset })
+            if exact && matches!(w, Addr::Indirect { base: b, .. } if b == base) =>
+        {
+            let Addr::Indirect { offset: p, .. } = w else {
+                unreachable!("just matched")
+            };
+            overlap(*p, *offset)
+        }
         ((Root::Pointer, _), _) => true,
+        // A variable through a pointer: any store but one to the frame
+        // (AST_$ACTIVATE_ASTE_CANNED 0xE2F2D6..0xE2F30C scales `(14,A2)`
+        // again after each store to an element of another unit's array).
+        ((Root::Frame(_), _), Addr::Indirect { .. }) => escaped,
+        (_, Addr::Indirect { .. }) => true,
         _ => false,
     }
 }
@@ -7160,6 +7240,36 @@ fn escaped_frame_objects(f: &Function) -> Vec<i32> {
             | Addr::Symbol { .. }
             | Addr::Indirect { .. }
             | Addr::Const(_) => None,
+        }
+    }
+    let mut out = Vec::new();
+    walk(&f.body, &mut |n| match n {
+        Node::Call(c) => {
+            for a in &c.args {
+                if let Arg::Address {
+                    addr,
+                    writable: true,
+                    ..
+                } = a
+                {
+                    out.extend(root(addr));
+                }
+            }
+        }
+        Node::Expr(Expr::AddrOf(a)) => out.extend(root(a)),
+        Node::Expr(_) | Node::Addr(_) => {}
+    });
+    out
+}
+
+/// The other units' objects whose address `f`'s body takes, or passes to a
+/// parameter the callee may write.
+fn escaped_symbols(f: &Function) -> Vec<String> {
+    fn root(a: &Addr) -> Option<String> {
+        match a {
+            Addr::Symbol { name, .. } => Some(name.clone()),
+            Addr::Index { base, .. } | Addr::Volatile { addr: base, .. } => root(base),
+            _ => None,
         }
     }
     let mut out = Vec::new();
@@ -10493,6 +10603,9 @@ pub struct Selector {
     /// (a `while`'s or `repeat`'s test, a `for`'s step) and the label
     /// `exit` goes to (after the loop), once made ([`Self::loop_target`]).
     loops: Vec<(Option<u32>, Option<u32>)>,
+    /// A number for each of [`Self::loops`], and the last one given.
+    loop_ids: Vec<u32>,
+    last_loop: u32,
     /// The pointers of the `for` loops being selected, stepped through
     /// arrays by the element size ([`Self::for_`]): the index's frame
     /// offset, the array, and the (virtual) address register.
@@ -10600,6 +10713,8 @@ pub struct Selector {
     stored: Vec<(i32, Size, Reg, usize)>,
     /// [`escaped_frame_objects`] of the routine.
     escaped: Vec<i32>,
+    /// [`escaped_symbols`] of the routine.
+    escaped_symbols: Vec<String>,
     /// The slots of the routine's parameters passed by address
     /// ([`dpc_ir::Function::address_params`]).
     address_slots: Vec<i32>,
@@ -10666,9 +10781,14 @@ pub struct Selector {
     /// The number of the next computation [`Self::cse_value`] sees.
     cse_next: u32,
     /// Reuses found: (the reusing computation, the computation reused).
-    cse_hits: Vec<(u32, u32)>,
+    cse_hits: Vec<CseHit>,
     /// The (virtual) data registers of held computed values.
     cse_regs: Vec<RegNo>,
+    /// The address registers that hold an element's address for a later
+    /// reuse.
+    cse_elems: Vec<RegNo>,
+    /// [`Self::cse_elem_reg`].
+    cse_same: Vec<(RegNo, RegNo)>,
     /// The statements' memory writes: the range of `out` they emitted,
     /// the object written and its size in bytes ([`Self::cse_valid`]).
     writes: Vec<(usize, usize, Addr, u32)>,
@@ -10737,7 +10857,32 @@ enum CsePlan {
     /// The reuses found by the probe, (reusing, reused) by number: the
     /// reused computations are held in their register, the reusing ones
     /// read it.
-    Hold(Vec<(u32, u32)>),
+    Hold(Vec<CseHit>),
+}
+
+/// A computation that reuses an earlier one ([`Selector::cse_value`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CseHit {
+    /// The number of the one that reuses, and the first number after the
+    /// computations in it.
+    at: u32,
+    end: u32,
+    /// The number of the one reused.
+    def: u32,
+}
+
+/// The hits of `hits` but those that reuse one of `dropped` and those
+/// inside a computation that is itself a reuse, not made then.
+fn held_hits(hits: &[CseHit], dropped: &[u32]) -> Vec<CseHit> {
+    let kept: Vec<CseHit> = hits
+        .iter()
+        .filter(|h| !dropped.contains(&h.def))
+        .copied()
+        .collect();
+    kept.iter()
+        .filter(|h| !kept.iter().any(|o| o.at < h.at && h.at < o.end))
+        .copied()
+        .collect()
 }
 
 /// What a reusable computation computes: always of a plain variable
@@ -10751,6 +10896,19 @@ enum CseKey {
     /// index ([`Selector::index_reg`]) or a product by a constant
     /// ([`Selector::mul_const`]).
     Scaled(Expr, i64),
+    /// The address `lea (0,An,Dx),Am` of an element: what the base
+    /// register holds, the index and the element's size.
+    Elem(ElemBase, Expr, u32),
+}
+
+/// What the base register of an element's address holds.
+#[derive(Clone, Debug, PartialEq)]
+enum ElemBase {
+    /// A register that does not change (A5, the frame pointer), or a
+    /// pointer's, checked apart ([`Cse::base`]).
+    Reg(RegNo),
+    /// Another unit's symbol, with its bias.
+    Symbol(String),
 }
 
 /// The next value of a `for` index, `i + 1` (`i - 1` of a `downto`), that
@@ -10780,12 +10938,21 @@ struct Cse {
     key: CseKey,
     /// The variable it reads, and the variable's size.
     leaf: (Addr, u32),
+    /// The register the variable is held in, when it is a local in one.
+    var: Option<Reg>,
+    /// The address register it is reached through, when it is.
+    through: Option<RegNo>,
     /// Its number ([`Selector::cse_next`]).
     id: u32,
-    /// The data register holding the value.
-    reg: RegNo,
+    /// The register holding the value.
+    reg: Reg,
+    /// The address register an element's base is held in, when it is a
+    /// pointer's.
+    base: Option<RegNo>,
     /// The index in `out` after the computation.
     at: usize,
+    /// The innermost loop it is in ([`Selector::loop_ids`]).
+    pass: Option<u32>,
 }
 
 /// Whether `body` has a `next` or a `goto`, after which the rest of a
@@ -10980,6 +11147,8 @@ impl Selector {
             elem8_row: None,
             other_base_loads: Vec::new(),
             loops: Vec::new(),
+            loop_ids: Vec::new(),
+            last_loop: 0,
             stepped: Vec::new(),
             loop_jumps: Vec::new(),
             ptr_locals: Vec::new(),
@@ -11019,6 +11188,7 @@ impl Selector {
             label_flags: None,
             stored: Vec::new(),
             escaped: Vec::new(),
+            escaped_symbols: Vec::new(),
             address_slots: Vec::new(),
             section_cells: Vec::new(),
             volatile_eas: Vec::new(),
@@ -11028,6 +11198,8 @@ impl Selector {
             cse_next: 0,
             cse_hits: Vec::new(),
             cse_regs: Vec::new(),
+            cse_elems: Vec::new(),
+            cse_same: Vec::new(),
             writes: Vec::new(),
             user_labels: Vec::new(),
             gotos_total: Vec::new(),
@@ -11045,6 +11217,19 @@ impl Selector {
     /// selected so far, so not that back edge.
     fn in_loop(&self) -> bool {
         !self.loops.is_empty() || self.open_back > 0
+    }
+
+    /// A loop's body starts, with its labels for `next` and `exit`.
+    fn enter_loop(&mut self, targets: (Option<u32>, Option<u32>)) {
+        self.loops.push(targets);
+        self.last_loop += 1;
+        self.loop_ids.push(self.last_loop);
+    }
+
+    /// The body of the innermost loop ends.
+    fn leave_loop(&mut self) -> Option<(Option<u32>, Option<u32>)> {
+        self.loop_ids.pop();
+        self.loops.pop()
     }
 
     /// The local label of the routine's label `id`.
@@ -12328,7 +12513,7 @@ impl Selector {
         // the body is popped (codegen-patterns 1.1).  `next` goes to the
         // test, `exit` past it (codegen-patterns 7.4); their labels are
         // made when one is used.
-        self.loops.push((None, None));
+        self.enter_loop((None, None));
         self.seq(
             f,
             body,
@@ -12337,7 +12522,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        let (test, exit) = self.loops.pop().expect("pushed above");
+        let (test, exit) = self.leave_loop().expect("pushed above");
         (self.span, self.multi) = (span, multi);
         // A call in the test is followed by the conditional branch: popped.
         (self.call_no_pop, self.called) = (false, false);
@@ -12405,7 +12590,7 @@ impl Selector {
         self.jump(Cond::T, test);
         self.out.push(Insn::Align4);
         self.place(head);
-        self.loops.push((Some(test), Some(exit)));
+        self.enter_loop((Some(test), Some(exit)));
         // The test follows the body: a call in it is popped.
         self.seq(
             f,
@@ -12415,7 +12600,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        self.loops.pop();
+        self.leave_loop();
         (self.span, self.multi) = (span, multi);
         (self.call_no_pop, self.called) = (false, false);
         self.place(test);
@@ -12977,14 +13162,14 @@ impl Selector {
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
                 let signed = for_domain(l.index.ty, &l.from, &l.to, self.in_program || self.pic).is_signed();
-                if signed && self.in_program {
-                    // A program's: `bmi`, after a `tst.w` of the count in
-                    // the early-1988 build (Reported by ../source: SR10.2
-                    // /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;
-                    // bmi.s`, linked 1988-04-06; /usr/apollo/bin/emt,
-                    // 8.7(10), 1989-06-09, `sub.w; bmi` with no `tst.w`).
-                    // No kernel site is known: `blt` there stays best
-                    // effort (codegen-patterns 7.4).
+                if signed {
+                    // `bmi`: 56 sites of SAU2, no `blt` (0xE010B6, AREA_$RESIZE
+                    // 0xE088E4, 0xE08A5A, 0xE08B5A; bead domain-pascal-w28b);
+                    // after a `tst.w` of the count in the early-1988 build
+                    // (Reported by ../source: SR10.2 /com/help append_hlp
+                    // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`, linked
+                    // 1988-04-06; /usr/apollo/bin/emt, 8.7(10), 1989-06-09,
+                    // `sub.w; bmi` with no `tst.w`).
                     if self.early_1988("a `to - from` guard's `tst.w`")? {
                         self.out.push(Insn::Tst {
                             size: Size::W,
@@ -12993,7 +13178,7 @@ impl Selector {
                     }
                     self.jump(Cond::Mi, exit);
                 } else {
-                    self.jump(if signed { Cond::Lt } else { Cond::Cs }, exit);
+                    self.jump(Cond::Cs, exit);
                 }
                 let c = self.alloc_d()?;
                 setup.push(self.out.len());
@@ -13036,7 +13221,7 @@ impl Selector {
         self.out.push(Insn::Align4);
         self.place(head);
         let body_start = self.out.len();
-        self.loops.push((Some(step), Some(exit)));
+        self.enter_loop((Some(step), Some(exit)));
         let begun = index.is_some() && self.begin_next_value(Addr::Frame(off), l.down, &body);
         self.seq(
             f,
@@ -13046,7 +13231,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        self.loops.pop();
+        self.leave_loop();
         // A part of a stepped element at displacement 0 (the low word of a
         // longword element at -2, say): `(An)` or `(An)+` as for a whole
         // element at 0 ([`Self::index_ea`]), never `(0,An)`; not seen.
@@ -13685,7 +13870,7 @@ impl Selector {
         let step = self.new_label();
         self.out.push(Insn::Align4);
         self.place(head);
-        self.loops.push((Some(step), Some(exit)));
+        self.enter_loop((Some(step), Some(exit)));
         let begun = match (&home, index) {
             (Some(h), _) => self.begin_next_value(h.clone(), l.down, &l.body),
             (None, Some(_)) => self.begin_next_value(Addr::Frame(off), l.down, &l.body),
@@ -13699,7 +13884,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        self.loops.pop();
+        self.leave_loop();
         (self.span, self.multi) = (span, multi);
         (self.call_no_pop, self.called) = (false, false);
         self.place(step);
@@ -15778,9 +15963,13 @@ impl Selector {
         // size: `beq`/`bne`/`bmi`/`bpl` on the move's flags (Reported by
         // ../source: SR10.2 /com/uctnode find_server, rd_info,
         // rd_dir_c_ent, mk_uid `move.l (14,A0),(A3); bne`, a reply's
-        // status into the status parameter).  Kernel modules test the
-        // memory again or not by a rule not known (above).
-        if self.in_program
+        // status into the status parameter).  So too elsewhere through a
+        // pointer without a displacement: 37 sites of SAU2, never a `tst`
+        // of the memory (ACL_$COPY 0xE493A6 `move.l (-180,A6),(A2);
+        // bne.w`, AREA_$TRANSFER 0xE0825C, DIR_$OPEN_DIR 0xE4BA2E).  With
+        // a displacement or an index the kernel does either by a rule not
+        // known (13 on the flags, 0xE4B02A; 10 with the `tst`, 0xE160CA).
+        if (self.in_program || matches!(ea, Ea::Ind(_)))
             && !matches!(ea, Ea::Reg(_))
             && matches!(cc, Cond::Eq | Cond::Ne | Cond::Mi | Cond::Pl)
         {
@@ -16325,6 +16514,18 @@ impl Selector {
                 let shared = self.run_const(lhs, *value, ty.width)?;
                 let mut ea = self.operand(addr)?;
                 if let Some(dst) = shared {
+                    if let Ea::Reg(Reg::D(x)) = ea {
+                        // An object in a register is the destination:
+                        // cc.m68k 0xDD18C, 0xDD1D2 `cmp.w D0,D1`, the
+                        // constant in D0 (Reported by domain-c; bead
+                        // domain-pascal-ms6w).
+                        self.out.push(Insn::Cmp {
+                            size,
+                            src: Ea::Reg(Reg::D(dst)),
+                            dst: x,
+                        });
+                        return Ok(rel_cond(op, signed));
+                    }
                     self.out.push(Insn::Cmp { size, src: ea, dst });
                     return Ok(rel_cond(swap_rel(op), signed));
                 }
@@ -19126,11 +19327,19 @@ impl Selector {
                     _ => None,
                 }) == Some(true) =>
             {
+                // A row's address held for a later element goes into
+                // another register (0xE58938..0xE58946 `lea
+                // (0,A5,D0.l),A1; lea (2384,A1),A2; ...; lea (992,A1),A2`).
+                let dst = if self.cse_elems.contains(&am) {
+                    self.alloc_a()?
+                } else {
+                    am
+                };
                 self.out.push(Insn::Lea {
                     src: Ea::Disp(d, am),
-                    dst: am,
+                    dst,
                 });
-                Ok(am)
+                Ok(dst)
             }
             // An element of an array beyond 32K into the unit's data,
             // whose address the index already formed with `adda.l #d,Am`
@@ -20520,6 +20729,7 @@ impl Selector {
             slot_allowed: _,
             slot_wanted: _,
             escaped: _,
+            escaped_symbols: _,
             address_slots: _,
             section_cells: _,
             volatile_eas: _,
@@ -20531,12 +20741,16 @@ impl Selector {
             cse_next: _,
             cse_hits: _,
             cse_regs: _,
+            cse_elems: _,
+            cse_same: _,
             user_labels: _,
             gotos_total: _,
             gotos_seen: _,
             open_back: _,
             label_clean: _,
             link_at_entry: _,
+            loop_ids: _,
+            last_loop: _,
         } = self;
         // The positions after an instruction recorded so far are at or
         // before the statement's start (the store's value and destination
@@ -20850,8 +21064,9 @@ impl Selector {
     /// variable of the unit's data or another unit's.  Not a variable of
     /// the enclosing routine (re-read even within one statement, R8:
     /// 0xE03FEE/0xE03FF8, 0xE135DA/0xE135E2, MST_ 0xE30B5C), nor a local
-    /// held in a register (12.5) or reached by a nested routine, nor an
-    /// element or a field reached through a pointer (not surveyed).
+    /// reached by a nested routine, nor an element.  Locals held in a
+    /// register and variables through a held pointer count for scaled
+    /// indexes and products only ([`Self::scaled_leaf`]).
     fn cse_leaf(&self, e: &Expr) -> Option<(Addr, u32)> {
         let Expr::Load { addr, ty } = e else {
             return None;
@@ -20868,6 +21083,50 @@ impl Selector {
             Addr::Frame(_) | Addr::Static(_) | Addr::Symbol { .. } => {
                 Some((addr.clone(), ty.bytes()))
             }
+            _ => None,
+        }
+    }
+
+    /// The register of the local `addr`, when it is one held in a data
+    /// register.
+    fn held_reg(&self, addr: &Addr) -> Option<Reg> {
+        match addr {
+            Addr::Frame(o) if *o < 0 && !self.is_uplevel(*o) => {
+                self.pinned(*o).filter(|r| matches!(r, Reg::D(_)))
+            }
+            _ => None,
+        }
+    }
+
+    /// [`Self::cse_leaf`], a local held in a data register, or a variable
+    /// through a pointer held in an address register
+    /// (ACL_$CHECK_FAULT_RIGHTS 0xE48A60..0xE48ABE: the products of `pid1`
+    /// and `pid2`, by address, formed once for four compares).
+    fn scaled_leaf(&self, e: &Expr) -> Option<(Addr, u32)> {
+        self.cse_leaf(e).or_else(|| match e {
+            Expr::Load { addr, ty }
+                if self.held_reg(addr).is_some() || self.held_base(addr).is_some() =>
+            {
+                Some((addr.clone(), ty.bytes()))
+            }
+            _ => None,
+        })
+    }
+
+    /// The address register of the pointer the variable `addr` is reached
+    /// through, when it is held in one (a by-address parameter).
+    fn held_base(&self, addr: &Addr) -> Option<RegNo> {
+        let Addr::Indirect { base, .. } = addr else {
+            return None;
+        };
+        match &**base {
+            Expr::Load {
+                addr: Addr::Frame(o),
+                ..
+            } if !self.is_uplevel(*o) => match self.pinned(*o) {
+                Some(Reg::A(a)) => Some(a),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -20895,59 +21154,159 @@ impl Selector {
     ) -> Res<Val> {
         let id = self.cse_next;
         self.cse_next += 1;
-        let (reuse, hold) = match &self.cse_plan {
-            CsePlan::Probe => (None, false),
-            CsePlan::Hold(hits) => (
-                hits.iter().find(|h| h.0 == id).map(|h| h.1),
-                hits.iter().any(|h| h.1 == id),
-            ),
-        };
-        if let Some(def) = reuse {
-            let c = self
-                .cse
-                .iter()
-                .find(|c| c.id == def)
-                .cloned()
-                .filter(|c| c.key == key && self.cse_valid(c));
-            let Some(c) = c else {
-                return Err(unsupported(
-                    self.span,
-                    "a reuse of a computed value that is no longer valid when held                      (codegen-patterns 12.4 R7) is",
-                ));
-            };
-            self.cse_hits.push((id, def));
-            return Ok(Val::Reg(Reg::D(c.reg)));
-        }
-        if let CsePlan::Probe = self.cse_plan {
-            let found = self
-                .cse
-                .iter()
-                .rev()
-                .find(|c| c.key == key && self.cse_valid(c))
-                .map(|c| c.id);
-            if let Some(def) = found {
-                // Computed again here, as before, but the hold selection
-                // reuses it.  Not itself a computation to reuse: a later
-                // one reuses the first, as the hold selection does.
-                self.cse_hits.push((id, def));
-                return Ok(Val::Tmp(compute(self)?));
+        let (reuse, hold) = self.cse_planned(id);
+        if let Some(h) = reuse {
+            if let Some(c) = self.cse_found(h.def, &key) {
+                self.cse_hits.push(h);
+                self.cse_next = h.end;
+                let Reg::D(d) = c.reg else {
+                    unreachable!("a computed value is in a data register")
+                };
+                return Ok(Val::Reg(Reg::D(d)));
             }
         }
+        let found = self.cse_probe(&key);
         let d = compute(self)?;
-        if !self.in_loop() {
-            self.cse.push(Cse {
-                key,
-                leaf,
-                id,
-                reg: d,
-                at: self.out.len(),
-            });
+        if let Some(def) = found {
+            // Computed again here, as before, but the hold selection
+            // reuses it.  Not itself a computation to reuse: a later one
+            // reuses the first, as the hold selection does.
+            let end = self.cse_next;
+            self.cse_hits.push(CseHit { at: id, end, def });
+            return Ok(Val::Tmp(d));
         }
+        self.cse_made(key, leaf, id, Reg::D(d), None);
         if hold {
             self.cse_regs.push(d);
             return Ok(Val::Reg(Reg::D(d)));
         }
         Ok(Val::Tmp(d))
+    }
+
+    /// Whether the plan has computation `id` reuse an earlier one, and
+    /// whether it has `id` held for a later one.
+    fn cse_planned(&self, id: u32) -> (Option<CseHit>, bool) {
+        match &self.cse_plan {
+            CsePlan::Probe => (None, false),
+            CsePlan::Hold(hits) => (
+                hits.iter().find(|h| h.at == id).copied(),
+                hits.iter().any(|h| h.def == id),
+            ),
+        }
+    }
+
+    /// The computation `def` of `key`, when it is still valid.
+    fn cse_found(&self, def: u32, key: &CseKey) -> Option<Cse> {
+        self.cse
+            .iter()
+            .find(|c| c.id == def)
+            .filter(|c| c.key == *key && self.cse_valid(c))
+            .cloned()
+    }
+
+    /// In the probe, the latest valid computation of `key`.
+    fn cse_probe(&self, key: &CseKey) -> Option<u32> {
+        if !matches!(self.cse_plan, CsePlan::Probe) {
+            return None;
+        }
+        self.cse
+            .iter()
+            .rev()
+            .find(|c| c.key == *key && self.cse_valid(c))
+            .map(|c| c.id)
+    }
+
+    /// Record the computation `id`, just made into `reg`.
+    fn cse_made(
+        &mut self,
+        key: CseKey,
+        leaf: (Addr, u32),
+        id: u32,
+        reg: Reg,
+        base: Option<RegNo>,
+    ) {
+        if self.open_back == 0 {
+            self.cse.push(Cse {
+                key,
+                var: self.held_reg(&leaf.0),
+                through: self.held_base(&leaf.0),
+                leaf,
+                id,
+                reg,
+                base,
+                at: self.out.len(),
+                pass: self.loop_ids.last().copied(),
+            });
+        }
+    }
+
+    /// The register that holds an element's address in the hold selection,
+    /// for `a`, into which the probe forms it again.
+    fn cse_elem_reg(&self, a: RegNo) -> RegNo {
+        self.cse_same
+            .iter()
+            .find(|(b, _)| *b == a)
+            .map_or(a, |&(_, first)| first)
+    }
+
+    /// The operand at `disp` of an element whose address `compute` forms
+    /// with `lea (0,An,Dx),Am` (a displacement beyond a byte): the address
+    /// register of an earlier one with the same base, index and size,
+    /// when it is still valid ([`Self::cse_valid`]; codegen-patterns 12.4
+    /// R7, "Element addresses").
+    fn cse_elem(
+        &mut self,
+        base: ElemBase,
+        index: &Expr,
+        scale: u32,
+        disp: i32,
+        compute: impl FnOnce(&mut Self) -> Res<Ea>,
+    ) -> Res<Ea> {
+        let leaf = self.scaled_leaf(index);
+        let (Some(leaf), false) = (
+            leaf,
+            (-128..128).contains(&disp)
+                || !(-0x8000..0x8000).contains(&disp)
+                || self.cpu.is_68020(),
+        ) else {
+            return compute(self);
+        };
+        let ptr = match base {
+            ElemBase::Reg(a) if a != DATA_BASE_A && a != FP => Some(a),
+            _ => None,
+        };
+        let key = CseKey::Elem(base, index.clone(), scale);
+        let id = self.cse_next;
+        self.cse_next += 1;
+        let (reuse, hold) = self.cse_planned(id);
+        if let Some(h) = reuse {
+            if let Some(Cse { reg: Reg::A(a), .. }) = self.cse_found(h.def, &key) {
+                self.cse_hits.push(h);
+                self.cse_next = h.end;
+                return Ok(Ea::Disp(disp, a));
+            }
+        }
+        let found = self.cse_probe(&key);
+        let ea = compute(self)?;
+        if let Some(def) = found {
+            let end = self.cse_next;
+            self.cse_hits.push(CseHit { at: id, end, def });
+            let first = self.cse.iter().find(|c| c.id == def).map(|c| c.reg);
+            if let (Ea::Disp(_, a), Some(Reg::A(first))) = (&ea, first) {
+                self.cse_same.push((*a, first));
+            }
+            return Ok(ea);
+        }
+        if let (Ea::Disp(_, a), Some(Insn::Lea { dst, .. })) = (&ea, self.out.last()) {
+            if a == dst {
+                let a = *a;
+                self.cse_made(key, leaf, id, Reg::A(a), ptr);
+                if hold {
+                    self.cse_elems.push(a);
+                }
+            }
+        }
+        Ok(ea)
     }
 
     /// Whether a value held for a later reuse (12.4 R7) is in a register
@@ -20958,35 +21317,37 @@ impl Selector {
             return false;
         };
         self.cse.iter().any(|c| {
-            self.cse_regs.contains(&c.reg)
-                && hits.iter().any(|h| h.1 == c.id && h.0 >= self.cse_next)
+            matches!(c.reg, Reg::D(d) if self.cse_regs.contains(&d))
+                && hits
+                    .iter()
+                    .any(|h| h.def == c.id && h.at >= self.cse_next)
         })
     }
 
     /// Whether the computation `c` still holds its value here, for every
     /// path that reaches here (codegen-patterns 12.4 R7):
     ///
-    /// - neither it nor this point is inside a loop (a value computed
-    ///   before a loop is reused after it, past its back edge, as in the
-    ///   image: module-local 0xE1C9FC's `n * 4`, D1 from 0xE1CA0C, read
-    ///   at 0xE1CA4A after the `dbf` loop 0xE1CA2C..0xE1CA46; whether the
-    ///   image reuses one inside a loop is not checked), and no label
-    ///   between them is the target of a
+    /// - both are in the same pass of the same loop, or outside any
+    ///   ([`Cse::pass`]; a value computed before a loop is reused after
+    ///   it, past its back edge, as in the image: module-local 0xE1C9FC's
+    ///   `n * 4`, D1 from 0xE1CA0C, read at 0xE1CA4A after the `dbf` loop
+    ///   0xE1CA2C..0xE1CA46), and no label between them is the target of a
     ///   branch or `case` table from before it (so it dominates this
     ///   point: a value computed in an `if`'s condition is valid after
     ///   the `if`, one computed in a `then` part is not);
-    /// - no call between (the image mostly computes again after a call:
-    ///   by `tools/csesurvey.py agg`, sums 16 reused and 74 computed
-    ///   again, differences 9 and 88, shifts 8 and 24; when it keeps one
-    ///   in a callee-saved register is not known);
-    /// - no store between that may write the variable it reads: one to
+    /// - the variable is held in a data register: no instruction between
+    ///   writes it.  Calls and stores do not count;
+    /// - it is in memory: no call between (the image mostly computes again
+    ///   after a call: by `tools/csesurvey.py agg`, sums 16 reused and 74
+    ///   computed again, differences 9 and 88, shifts 8 and 24);
+    /// - and no store between that may write the variable it reads: one to
     ///   the variable itself (or to an element of the same array, frame
     ///   or unit data at a run-time index), or through a pointer when the
-    ///   variable is in the unit's data or another unit's (the image
-    ///   computes again after such stores: 0xE53462, 0xE6E924, 0xE71C0E,
-    ///   and 0xE4B388 after a `bchg` of the variable's low byte) or in the
-    ///   frame and some frame object's address escaped (as for
-    ///   [`Self::forwarded`]).  Stores to other named objects do not
+    ///   variable is in the unit's data or itself reached through one (the
+    ///   image computes again after such stores: 0xE53462, 0xE6E924,
+    ///   0xE71C0E, and 0xE4B388 after a `bchg` of the variable's low
+    ///   byte), or in the frame, or another unit's, and its address
+    ///   escaped ([`store_may_write`]).  Stores to other named objects do not
     ///   count (0xE0A9A6 before 0xE0A9B0), nor stores through a pointer
     ///   parameter when the variable is a parameter or a local (0xE177C0,
     ///   0xE177CA before 0xE177D0).  An instruction that writes memory
@@ -20994,7 +21355,7 @@ impl Selector {
     /// - when it is held, its register not written since (an internal
     ///   check; in the probe its users modify it in place).
     fn cse_valid(&self, c: &Cse) -> bool {
-        if self.in_loop() || c.at > self.out.len() {
+        if self.open_back > 0 || c.pass != self.loop_ids.last().copied() || c.at > self.out.len() {
             return false;
         }
         let region = &self.out[c.at..];
@@ -21014,11 +21375,40 @@ impl Selector {
         if from_before {
             return false;
         }
-        let escaped = !self.escaped.is_empty();
+        if c.var != self.held_reg(&c.leaf.0) || c.through != self.held_base(&c.leaf.0) {
+            return false;
+        }
+        // In the probe its users may still modify it in place.
+        let held = match c.reg {
+            Reg::D(d) => self.cse_regs.contains(&d),
+            Reg::A(a) => self.cse_elems.contains(&a),
+        };
+        let written = |i: &Insn| {
+            let defs = crate::regs::access(i).defs;
+            held && defs.contains(&c.reg) || [c.base, c.through]
+                    .iter()
+                    .flatten()
+                    .any(|&b| defs.contains(&Reg::A(b)))
+        };
+        // A variable in a register: only an instruction writes it.
+        if let Some(var) = c.var {
+            return region.iter().all(|i| {
+                let defs = crate::regs::access(i).defs;
+                !matches!(
+                    i,
+                    Insn::Words(_) | Insn::NosaveWrites | Insn::Encoded { .. }
+                ) && !defs.contains(&var)
+                    && !written(i)
+            });
+        }
+        let escaped = match &c.leaf.0 {
+            Addr::Symbol { name, .. } => self.escaped_symbols.contains(name),
+            _ => !self.escaped.is_empty(),
+        };
         // A store statement since the computation that may write the
         // variable, whatever it emitted: one to a variable held in a
         // register writes no memory, but is recorded here all the same:
-        // register-held locals are not leaves, and an assignment to a
+        // an assignment to a
         // parameter (in its slot or in the register of its entry load,
         // codegen-patterns 12.2, "Assigned parameters") is followed by
         // [`Self::wrote`] with its address, so a computation from the
@@ -21038,10 +21428,7 @@ impl Selector {
             ) {
                 return false;
             }
-            // In the probe its users may still modify it in place.
-            if self.cse_regs.contains(&c.reg)
-                && crate::regs::access(i).defs.contains(&Reg::D(c.reg))
-            {
+            if written(i) {
                 return false;
             }
             match mem_dst(i) {
@@ -26155,7 +26542,7 @@ impl Selector {
         if x.ty() != ty || !(ty.width == Width::Word || by_shifts(c)) {
             return None;
         }
-        Some((x, c, self.cse_leaf(x)?))
+        Some((x, c, self.scaled_leaf(x)?))
     }
 
     /// Two word values multiplied with `muls.w`/`mulu.w`: the left one (or
@@ -33422,11 +33809,14 @@ impl Selector {
                     )?;
                 }
                 let imm = biased_symbol(name, bias);
-                let (x, a) = self.other_unit_index(name, &imm, index, scale)?;
-                if self.base_reused && !(-128..128).contains(&disp) {
-                    best_effort(self.span, KEPT_BASE_LEA)?;
-                }
-                return self.split_element_ea(a, x, index, disp);
+                let key = ElemBase::Symbol(imm.clone());
+                return self.cse_elem(key, index, scale, disp, |s| {
+                    let (x, a) = s.other_unit_index(name, &imm, index, scale)?;
+                    if s.base_reused && !(-128..128).contains(&disp) {
+                        best_effort(s.span, KEPT_BASE_LEA)?;
+                    }
+                    s.split_element_ea(a, x, index, disp)
+                });
             }
             Addr::Indirect { base: p, offset: o } => {
                 if scale != 1 {
@@ -33506,48 +33896,53 @@ impl Selector {
                 ))
             }
         };
-        let x = self.index_reg(index, scale)?;
         // The test of an element whose address the `then` part's call
         // reads: `lea (0,A5,Dx),Am` and `(d,Am)` within a byte too
         // (IO_$ENABLE_DEVICE 0xE1A876 `lea (0,A5,D0.w),A2; tst.l
         // (0x70,A2)`; [`Self::elem_hold`]).
-        if let Some(h) = self
+        let hold = self
             .elem_hold_req
             .as_ref()
             .filter(|h| h.base == *base && h.index == *index && h.scale == scale)
-            .cloned()
-        {
-            let disp = disp0 + offset;
-            if (-0x8000..0x8000).contains(&disp) {
-                let a = self.alloc_a()?;
-                self.out.push(Insn::Lea {
-                    src: Ea::Idx(0, areg, x, index.ty().width == Width::Long),
-                    dst: a,
-                });
-                self.held_elem = Some(HeldElem {
-                    elem: h,
-                    reg: a,
-                    at: self.out.len() - 1,
-                });
-                // Coloured before the address an enclosing `with` holds
-                // for an element: A2, the `with`'s A3 (IO_$ENABLE_DEVICE
-                // 0xE1A866/0xE1A876, IO_$DISABLE_DEVICE 0xE1A810/0xE1A820,
-                // IO_$RELEASE 0xE1A6F6/0xE1A706).
-                let withs: Vec<RegNo> = self
-                    .ptr_locals
-                    .iter()
-                    .filter(|(o, _)| self.elem_ptrs.contains(o))
-                    .filter_map(|&(_, r)| r)
-                    .collect();
-                for w in withs {
-                    self.colour_after.push((Reg::A(a), Reg::A(w)));
-                }
-                return Ok(if disp == 0 {
-                    Ea::Ind(a)
-                } else {
-                    Ea::Disp(disp, a)
-                });
+            .cloned();
+        let Some(h) = hold else {
+            let key = ElemBase::Reg(self.cse_elem_reg(areg));
+            return self.cse_elem(key, index, scale, disp0 + offset, |s| {
+                let x = s.index_reg(index, scale)?;
+                s.element_ea(areg, x, index, disp0 + offset)
+            });
+        };
+        let x = self.index_reg(index, scale)?;
+        let disp = disp0 + offset;
+        if (-0x8000..0x8000).contains(&disp) {
+            let a = self.alloc_a()?;
+            self.out.push(Insn::Lea {
+                src: Ea::Idx(0, areg, x, index.ty().width == Width::Long),
+                dst: a,
+            });
+            self.held_elem = Some(HeldElem {
+                elem: h,
+                reg: a,
+                at: self.out.len() - 1,
+            });
+            // Coloured before the address an enclosing `with` holds
+            // for an element: A2, the `with`'s A3 (IO_$ENABLE_DEVICE
+            // 0xE1A866/0xE1A876, IO_$DISABLE_DEVICE 0xE1A810/0xE1A820,
+            // IO_$RELEASE 0xE1A6F6/0xE1A706).
+            let withs: Vec<RegNo> = self
+                .ptr_locals
+                .iter()
+                .filter(|(o, _)| self.elem_ptrs.contains(o))
+                .filter_map(|&(_, r)| r)
+                .collect();
+            for w in withs {
+                self.colour_after.push((Reg::A(a), Reg::A(w)));
             }
+            return Ok(if disp == 0 {
+                Ea::Ind(a)
+            } else {
+                Ea::Disp(disp, a)
+            });
         }
         self.element_ea(areg, x, index, disp0 + offset)
     }
@@ -33661,10 +34056,16 @@ impl Selector {
         // D2,D3; lsl.w #2,D3; movea.l (0x4d8,A5,D3.w),A2`, D3 read again
         // at the end; FIM_$GET_FIM_ADDR 0x3C40C390 `move.w
         // PROC1_$AS_ID,D1; move.l (0x3c,A5,D1.w*4),D0`, read once).  A
-        // scale of 2 is always folded in the image (284 of 284 sites);
-        // 4 and 8 in about half of theirs (262 of 495, 209 of 240), by a
-        // rule not found (bead domain-pascal-9jvz): this one holds for
-        // the oracle routines.
+        // scale of 2 is always folded in the image (284 of 284 sites),
+        // reused or not (SAU6 MMAP_$FREE_WSL 0x7800D958 `move.w
+        // (0xa22,A5,D2.w*2),D3; clr.w (0xa22,A5,D2.w*2)`); 8 at 209 of
+        // 240 (MBUS_$INT 0x7800B3FE `move.l (A5,D0.w*8),D3; move.l
+        // (4,A5,D0.w*8),(-4,A6)`; not NETWORK_$GET_NET 0x7800FC72), 4 at
+        // 262 of 495, by a rule not found (bead domain-pascal-9jvz).  So
+        // 2 and 8 always fold, and 4 is held only for a variable not in
+        // a register already: of the variants tried the nearest to the
+        // SAU6 and SAU9 images that keeps the held sites of the oracle
+        // routines.
         let fold = self.cpu.is_68020() && matches!(scale, 2 | 4 | 8);
         let x = {
             let mut once = |s: &mut Self| -> Res<()> {
@@ -33679,7 +34080,11 @@ impl Selector {
                 };
                 once(self)?;
                 d
-            } else if let Some(leaf) = self.cse_leaf(index) {
+            } else if let Some(leaf) = match scale {
+                2 | 8 if fold => None,
+                4 if fold => self.cse_leaf(index),
+                _ => self.scaled_leaf(index),
+            } {
                 // A scaled index is a reusable computation (codegen-patterns
                 // 12.4 R7: FIM_$ACKNOWLEDGE's `PROC1_$AS_ID * 12`,
                 // 0xE0A972..0xE0A97E, indexes FIM_$QUIT_EC at 0xE0A994 and
@@ -33725,7 +34130,7 @@ impl Selector {
             CsePlan::Probe => false,
             CsePlan::Hold(hits) => hits
                 .iter()
-                .any(|h| h.0 == self.cse_next || h.1 == self.cse_next),
+                .any(|h| h.at == self.cse_next || h.def == self.cse_next),
         }
     }
 
@@ -39750,11 +40155,12 @@ mod tests {
         assert!(w(&elem(Addr::Frame(-20)), &Addr::Frame(-4), false));
         assert!(w(&elem(Addr::Static(100)), &Addr::Static(2), false));
         assert!(w(&elem(sym("X", 0)), &sym("X", 8), false));
-        // Through a pointer: the unit's data and other units' objects
-        // always, the frame once some frame object's address escaped.
+        // Through a pointer: the unit's data always, the frame and other
+        // units' objects once an address escaped.
         let p = through(14, 0);
         assert!(w(&p, &Addr::Static(2), false));
-        assert!(w(&p, &sym("X", 0), false));
+        assert!(!w(&p, &sym("X", 0), false));
+        assert!(w(&p, &sym("X", 0), true));
         assert!(!w(&p, &Addr::Frame(-4), false));
         assert!(!w(&p, &Addr::Frame(12), false));
         assert!(w(&p, &Addr::Frame(-4), true));

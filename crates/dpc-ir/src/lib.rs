@@ -557,6 +557,43 @@ pub struct DataBaseOptions {
     /// unit's data absolutely (AUDIT_$SUSPEND 0xE70DB6, AUDIT_$RESUME
     /// 0xE70DD6, REM_NAME_$REGISTER_SERVER 0xE4A4AE).
     pub absolute: Vec<String>,
+    /// In these routines a word index of a signed type whose range times
+    /// the element size does not fit in 16 bits is scaled by a multiply
+    /// as `muls.w #c` and used as a `.l` index, though the array's
+    /// offsets fit (PROC2_$ACKNOWLEDGE 0xE3F364; codegen-patterns 5.2,
+    /// "The form is chosen per index expression"; bead
+    /// domain-pascal-7c6g); not a choice of the data base, but a list of
+    /// the unit's routines like those above.
+    pub signed_products: Vec<String>,
+}
+
+/// Whether a multiplication by the constant `c` is done with shifts and
+/// adds (codegen-patterns 8, "Multiplication by a constant"): `c` = 2^s × m with m = 1 or 2^k ± 1
+/// (2^k - 1 for k >= 3), `c` in 1..=0xffff.
+pub fn by_shifts(c: i64) -> bool {
+    if !(1..=0xffff).contains(&c) {
+        return false;
+    }
+    let m = (c >> c.trailing_zeros()) as u32;
+    m == 1 || (m - 1).is_power_of_two() || (m > 3 && (m + 1).is_power_of_two())
+}
+
+/// Whether a multiplication by the constant `c` that is not done with
+/// shifts and adds ([`by_shifts`]) is one `mul<s>.w` (codegen-patterns 8,
+/// "Multiplication by a constant"; `tools/arithsurvey.py scale`): `c` in
+/// 1..=0xffff with an odd part of four bits or more (23: ×46, ×92; 75:
+/// ×150; 51, 57, 61, 125, 141, 153, 203, 311, 655, 1083, 12345), or one of the
+/// odd parts of three bits seen with a multiply: 11 (×44, TPAD_$SET_UNIT_MODE
+/// 0xE69826), 25 (×100, VTOC_$MOUNT 0xE38614), 21 (×336, 0xE395AA; ×84,
+/// HINT_$GET_HINTS 0xE4999A), 67 (×268, 0xE1D7A2), 145 (×580, 0xE2FB08).  Odd part 13 is done bit by bit
+/// (×26, NETLOG_$LOG_IT 0xE71BBA, the one such site) and no other odd part
+/// of three bits is seen: refused (bead domain-pascal-irb4).
+pub fn by_mul_insn(c: i64) -> bool {
+    if !(1..=0xffff).contains(&c) || by_shifts(c) {
+        return false;
+    }
+    let m = (c >> c.trailing_zeros()) as u32;
+    m.count_ones() >= 4 || [11, 21, 25, 67, 145].contains(&m)
 }
 
 /// A variable of a program's own data ([`Addr::Static`]) that only the

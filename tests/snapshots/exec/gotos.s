@@ -6,7 +6,6 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(%a5)
-tst.w (%a5)
 bne.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -166,7 +165,6 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d1
 moveq #1,%d0
 move.w %d1,(%a5)
-tst.w (%a5)
 bne.s 1f
 subq.l #2,%sp
 move.w #3,-(%sp)

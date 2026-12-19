@@ -19,7 +19,6 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(%a5)
-tst.w (%a5)
 beq.s 1f
 subq.l #2,%sp
 move.w %d0,-(%sp)
