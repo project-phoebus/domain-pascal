@@ -106,4 +106,30 @@ move.w (-6,%fp),-(%sp)
 jsr (EXEC_$MARK).l
 unlk %fp
 rts
+.globl WORD
+WORD:
+link.w %fp,#0
+movea.l (8,%fp),%a0
+move.w (%a0),%d0
+beq.s 1f
+cmpi.w #4,%d0
+bne.s 2f
+move.w #0x28,(%a0)
+2:
+1:
+unlk %fp
+rts
+.globl TLX_$WORD
+TLX_$WORD:
+link.w %fp,#-4
+move.w (8,%fp),%d0
+move.w %d0,(-2,%fp)
+pea (-2,%fp)
+bsr.s WORD
+addq.w #4,%sp
+subq.l #2,%sp
+move.w (-2,%fp),-(%sp)
+jsr (EXEC_$MARK).l
+unlk %fp
+rts
 .balignw 4,0x2048

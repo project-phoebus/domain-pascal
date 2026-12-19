@@ -11,6 +11,9 @@
   call: TLX_$BOTH l:0 w:3
   call: TLX_$BOTH l:7 w:3
   call: TLX_$BOTH l:9 w:3
+  call: TLX_$WORD w:0
+  call: TLX_$WORD w:4
+  call: TLX_$WORD w:5
   expect:
     mark 100
     mark -5
@@ -23,6 +26,9 @@
     mark 4
     mark -1
     mark 4
+    mark 0
+    mark 40
+    mark 5
 }
 module tested_longword;
 %include 'exec.ins.pas';
@@ -89,4 +95,21 @@ begin
   add(n, k, sum, st);
   exec_$mark(st.all);
   exec_$mark(sum);
+end;
+
+procedure word(in out n: integer);
+begin
+  if n <> 0 then begin
+    if n = 4 then
+      n := 40;
+  end;
+end;
+
+procedure tlx_$word(in n: integer); options(val_param);
+var
+  v: integer;
+begin
+  v := n;
+  word(v);
+  exec_$mark(v);
 end;

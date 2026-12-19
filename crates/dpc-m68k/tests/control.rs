@@ -132,9 +132,9 @@ end;
         [
             "movea.l\t(8,%fp),%a0",
             "movea.l\t(0xc,%fp),%a1",
-            "tst.w\t(%a0)",
+            "move.w\t(%a0),%d0",
             "ble.s\t2f",
-            "cmpi.w\t#0x4000,(%a0)",
+            "cmpi.w\t#0x4000,%d0",
             "bls.s\t1f",
             "2:",
             "move.l\t#0x220003,(%a1)",

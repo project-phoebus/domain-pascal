@@ -10041,8 +10041,17 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   is another block); SAU9 30 to 1.  Compares: 10 to 3 (0xE5D546, 0xE6404E,
   0xE641C6: the same local changed or pushed later; no rule); SAU9 8 to 3.
   A push, a `pea` of it or a `movea.l` from it leaves the test on memory,
-  152 to 0 (0xE00B72).  Not words (9 pushes and 10 loads, tested in memory)
-  nor longwords through a pointer (0xE4A564).  Implemented in
+  152 to 0 (0xE00B72).  *Before a compare with a constant* a word and an
+  object elsewhere too: through a pointer or in the unit's data, 0 of the
+  SAU2's are tested in memory (longwords 28, words 50 loaded:
+  MST_$LOOKUP_OBJECT 0xE43DC4 `move.l (A2),D0; beq.s; cmpi.l
+  #0x230001,D0; bne.s`, `if .. = 0 then .. else if .. = k`; DIR_$UNLOCK_OBJ
+  0xE4B240 `move.w (10,A2),D0; beq.w; cmpi.w #2,D0`), a word of the frame
+  loaded 7 times and tested twice (0xE77034, 0xE7748E).  *Before a store* only
+  longwords of the frame: words are tested in memory (9 pushes and 10
+  loads follow) and so are longwords through a pointer (0xE4A564).  *Where
+  the branch is taken* the object is read from memory again: SAU2 16 to 0
+  (0xE130F8 a compare, 0xE02E3A a store), SAU9 20 to 0.  Implemented in
   `cache.rs` (`load_tested`): D0 or D1, where one is free.  Which of the two
   the image takes (D1 at 0xE4A542) is the allocator's order, not settled.
   Golden `stores/tested_longword`.
