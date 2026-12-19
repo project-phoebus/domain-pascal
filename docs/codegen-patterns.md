@@ -14187,7 +14187,13 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   calls a function (not seen), nor where one operand alone calls M$ARITH
   (above).  A sum keeps its left operand first in most (/lib/gprlib
   0x482AC, two products: 32 of 42); a comparison starts the left (7.1).
-  Golden `expr/sub_order`.
+  Golden `expr/sub_order`.  Some of the sites that start the left
+  operand come from a variable assigned before: SAU3 PBU2_$WIRE 0xE59C9A
+  `move.l D2,D0; move.l D2,D3; add.l (A3),D0; lsr.l #8,D3; subq.l #1,D0;
+  lsr.l #2,D3; move.l D0,D4; lsr.l #8,D4; lsr.l #2,D4; sub.l D3,D4` is
+  `last := va + length - 1; npages := last div 1024 - va div 1024 + 1`,
+  the copy `move.l D0,D4` the sign of it, the rest the scheduler's
+  (`dpc` gives the sequence; bead domain-pascal-9lir).
 - **No libgcc-style helpers.** M$ARITH is the whole integer runtime seen so
   far.
 - **Floating point:** not used in the kernel as far as is known.  The
