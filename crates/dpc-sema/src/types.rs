@@ -810,6 +810,30 @@ impl TypeTable {
         id
     }
 
+    /// The integer subrange `lo..hi` under `[long]`, where its own storage
+    /// is smaller (ref 3.15.5 p. 3-61: "the compiler uses all of the bits
+    /// in the larger object to represent the value"): a longword, aligned
+    /// as an `integer32`, whose range stays `lo..hi`.
+    pub fn long_subrange(&mut self, base: TypeId, lo: i64, hi: i64) -> TypeId {
+        let long = self.get(self.builtins.integer32).clone();
+        let info = TypeInfo {
+            name: None,
+            kind: TypeKind::Subrange {
+                base: self.builtins.integer32,
+                lo,
+                hi,
+            },
+            attrs: TypeAttrs {
+                size_bits: Some(32),
+                ..self.get(base).attrs.clone()
+            },
+            ..long
+        };
+        let id = TypeId(self.types.len() as u32);
+        self.types.push(info);
+        id
+    }
+
     /// `base` under a size attribute larger than its storage: a type of
     /// its own whose uses the checker refuses; its layout is not used.
     pub fn oversized(&mut self, base: TypeId, bits: u32) -> TypeId {

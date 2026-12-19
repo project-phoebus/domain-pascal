@@ -1,0 +1,1 @@
+tests/exec/long_subrange.pas -I tests/exec

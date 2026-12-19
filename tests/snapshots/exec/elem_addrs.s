@@ -85,12 +85,11 @@ link.w %fp,#-8
 move.w (8,%fp),%d0
 movea.l #EB_$RECS,%a0
 move.w %d0,%d1
-ext.l %d1
-lsl.l #2,%d1
-move.l %d1,%d0
-add.l %d0,%d0
-add.l %d0,%d1
-lea (0,%a0,%d1.l),%a0
+lsl.w #2,%d1
+move.w %d1,%d0
+add.w %d0,%d0
+add.w %d0,%d1
+lea (0,%a0,%d1.w),%a0
 move.l (0xc,%a0),%d0
 add.l (0x10,%a0),%d0
 unlk %fp

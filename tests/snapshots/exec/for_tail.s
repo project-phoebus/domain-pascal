@@ -434,7 +434,7 @@ unlk %fp
 rts
 .globl FORTL_$FROMFOLD
 FORTL_$FROMFOLD:
-link.w %fp,#-0xc
+link.w %fp,#-8
 move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 clr.l %d2
@@ -448,12 +448,12 @@ dbf %d0,2b
 1:
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-0x10,%fp),%d2
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl FORTL_$WIDE
 FORTL_$WIDE:
-link.w %fp,#-0xc
+link.w %fp,#-8
 move.l %d2,-(%sp)
 move.l (8,%fp),%d0
 clr.l %d2
@@ -489,12 +489,12 @@ bcc.s 6b
 5:
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-0x10,%fp),%d2
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl FORTL_$REHOME
 FORTL_$REHOME:
-link.w %fp,#-8
+link.w %fp,#-4
 movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d2
 moveq #2,%d3
@@ -520,7 +520,7 @@ dbf %d2,5b
 subq.l #2,%sp
 move.w (-2,%fp),-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0x10,%fp),%d2-%d3
+movem.l (-0xc,%fp),%d2-%d3
 unlk %fp
 rts
 FORTL_BUMP:

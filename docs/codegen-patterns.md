@@ -1990,6 +1990,18 @@ module supplies the two run-time routines).
       explained.
     - *Rev 8.89* too: cc.m68k and cc.a88k, 4588 routines, 437 frames
       nearer and 192 further, equal 2257 to 2316.
+    - *An index nothing reads* (`for i := 1 to n do` a body without `i`)
+      has no place of its own (Reported for two /lib/gprlib routines by
+      ../source; Verified by survey for the kernel's compiler; bead
+      domain-pascal-dg46): NETBUF_$DEL_PAGES 0xE0EB26 `link #-16` is two
+      longwords, three words and the counter; also SIO_$I_TSTART `#-40`,
+      OS_$BOOT_ERRCHK `#-132`, WIN_$DO_IO `#-32`.  Of 35 SAU2 routines
+      with such an index 21 have the image's `link` so, 13 with a place
+      for it; AST_$COUNT_VALID_PAGES (`link #-16`) is against it.  It
+      does not hold for the units laid out by size class (5 frames to the
+      image's, 10 from it) nor Rev 8.89 (one and two), which keep the
+      place.  `dpc-sema` `place_counts`; a name that steps loops at two
+      depths, or in a nested routine, keeps its place (best effort).
     - A pointer stepped by a loop has no slot: with the word,
       HINT_$LOOKUP_CACHE 0xE49D06 and HINT_$ADD_CACHE (`link #-4`, index
       and counter) and RING_$FIND_PKT_TYPE are met; of 72
@@ -2005,15 +2017,8 @@ module supplies the two run-time routines).
     Verified on ../source's Pascal and implemented, the rest not
     settled; beads domain-pascal-s9g0, -kwu, -nda).**  Which objects the
     code keeps in registers still have a slot?  Register-held *declared*
-    locals do (section 12.5).  So does
-    a `for` index that only counts, read nowhere (survey, bead
-    domain-pascal-dg46): without its slot 9 routines lose the image's
-    `link` and 3 meet it, of the 18 in ../source's SAU2 Pascal that have
-    one (IO_$MAP_CSR `link #-12`, IO_$UNMAP_CSR `#-8`, PEB_$TOUCH `#-20`,
-    OS_$SHUTDOWN `#-612`, ...), and in /com/bind 4 lose it and none meets
-    it.  Two /lib/gprlib routines read the other way (gpr_$$wide_line
-    0xA8C6, gpr_dn600_multiline 0x5BD90; Reported by ../source): not
-    explained.  For the compiler's own objects:
+    locals do (section 12.5), but for an index that nothing reads ("A
+    loop's counter" above).  For the compiler's own objects:
     - *`with` temporaries of element addresses: a 4-byte slot each;
       of pointers: none (Uncertain).*  ../source's Pascal at
       e534fb11, with every local its translators marked as a stand-in
@@ -6228,13 +6233,13 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       module-local 0xE4519C at 0xE458CC..0xE458D2 `moveq #44,D3; muls.w
       D2,D3; addi.w #52,D3`, a signed word (`acl/prim_create_internal.c`
       `out_idx`).
-    - **Odd parts of three bits:** 11, 21, 25, 67 and 145 are multiplied;
-      13 is done bit by bit (×26, one site).  No rule (the bit count, a
-      68000 cycle count) separates them; `dpc` refuses the other odd
-      parts of three bits (19, 35, 37, 41, ...) and 13 (bead
-      domain-pascal-irb4).
+    - **Odd parts of three bits (Verified, SAU2, SAU7 and SAU9; bead
+      domain-pascal-irb4):** a multiply, all but 13, which is done bit by
+      bit (×26, one site, the same in the three images): 11, 19 (×76), 21,
+      25, 35 (×280, 31 SAU7 sites: SMD_$REL_DISPLAY 0x3C481EBC), 67, 69
+      (×276, 31 SAU9 sites), 145.  ×13, ×52, ... are best effort.
     - **Implemented** (`isel.rs`, `by_mul_insn`, `mul_const_first`,
-      `const_first`; `scaled_index`, `mul`): `.w` indices and word
+      `in_place`; `scaled_index`, `mul`): `.w` indices and word
       products of a signed word, with the constant first for a variable
       (a unit variable, a local, a by-address parameter's object or a
       pointer's target, a parameter or register-held value); a
@@ -6247,17 +6252,22 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       (0,A3,D0.w),A4` (`with mt_$scb, units[u]`, `u` the parent's local;
       a `.w` index, so `mulu.w`, as for any variable; a `.l` one of a
       signed local `muls.w`, as for a local of the routine itself, no
-      site).  Refused (no site): an index or factor that is another
-      unit's variable or an array element (no `mul<s>.w` from an
-      absolute or indexed operand anywhere in the sau2 or sau5 image, a
-      scan of every `mul<s>.w <ea>,Dn`), an enclosing routine's by-value
-      parameter; a word or longword product of an unsigned word by such
+      site).  Best effort, loaded into a register first (no site): an
+      index or factor that is another unit's variable or an array element
+      (no `mul<s>.w` from an absolute or indexed operand anywhere in the
+      sau2 or sau5 image, a scan of every `mul<s>.w <ea>,Dn`), an
+      enclosing routine's by-value parameter.  Refused: a word or longword product of an unsigned word by such
       a constant (a `.l` index of one: best effort `mulu.w`, the sign
       rule's mnemonic; db's get_sym 0xB74C, 8.8b).  Golden `nested/uplevel_index_mul`, exec test
-      `uplevel_index_mul`.  Refused (not
-      settled): other computed values (`i + 1`, a mask; the masks above
-      have the constant first, scheduled with the mask's own `moveq`;
-      bead domain-pascal-q322).  Golden `data/index_mul`, exec test
+      `uplevel_index_mul`.
+    - *A computed value* (Verified; bead domain-pascal-q322) is in its
+      register before the constant: a mask, HINT_$GET_HINTS 0xE4998E..
+      0xE4999A `moveq #63,D3; moveq #84,D5; and.w D0,D3; ...; muls.w
+      D3,D5` and 0xE49A5C..0xE49A68, RIP_$NET_LOOKUP 0xE15504; a
+      difference, module-local 0xE458D2.  The same four on SAU7 and SAU9,
+      no other.  `mulu.w #3`, `#10`, `#30`, `#60` in place (0xE2AEAA ..
+      0xE2AF42, 0xE81782) are the hand-written calendar code's.  Golden
+      `data/index_const_part`.  Golden `data/index_mul`, exec test
       `index_mul`, tests `crates/dpc-m68k/tests/expr.rs`
       (`products_with_the_constant_first`).  TPAD_$SET_PUNCH_IMPACT and
       TPAD_$INQ_PUNCH_IMPACT now compile but differ in register choice
@@ -6453,6 +6463,27 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
         index, `muls.w` at 0xE4136A, `mulu.w #228` in suspend_try at
         0xE4121E).  Taking an unsigned type's `clr.l` there too: 81 SAU2
         routines further, 2 nearer.
+      - *A variable with a constant part* is a computed index, `.w` by
+        the array's bounds (Verified; found by ../source; bead
+        domain-pascal-an2n): in `a[j] := a[j + 1]` of an `integer` the
+        source is `lsl.w`, `.w` and the destination `ext.l; lsl.l`, `.l`
+        (ACL_$DELETE_PROJ 0xE47FD2..0xE47FEA; SMD_$ALLOC_HDM 0xE6D9F2..
+        0xE6DA00; DISK_$GROW_QBLK_POOL ×1024, 0xE3BD92 and 0xE3BDA2).
+        SAU2 with ../source's new index types: 11 routines nearer
+        (XNS_IDP_$REGISTER_ADDR by 0.41), 4 further, two of them reading a
+        `univ` character buffer (`buffer[count + 1]` `.l`, TTY_$K_GET
+        0xE1C43C) whose bounds may not fit a word.  Rev 8.89 does not have
+        it: `a[i + 1]` there is `ext.l; lsl.l`, `.l` as `a[i]` is
+        (cc.m68k contains_same_lvalue 0x75E3C `ext.l D4; lsl.l #2,D4; move.l
+        (24,A3,D4.l),-(SP)`).  Golden
+        `data/index_const_part`, exec test `index_forms`.
+      - *A longword of a small type*, `[long] 0..16` (ref 3.15.5 p. 3-61;
+        bead domain-pascal-tjic), is indexed by as a word of that type is:
+        cc.a88k 0x209746 `addq.l #1,0x48110C`, 0x20975E `move.w
+        0x48110E,D0; lsl.w #2,D0; move.l A0,(-4,A1,D0.w)` (Reported by
+        domain-c).  Six cells of cc.a88k are so at all their 69 indices
+        and three of cc.m68k; an `integer32` stays `.l` (EC2_$REGISTER_EC1
+        below).  Exec test `long_subrange`.
       - A word product by a constant takes the type's sign too:
         SMD_$FREE_HDM on SAU5 and SAU6, `(pos.column div 224) * 219` of an
         `integer`, `muls.w #219` (Reported by ../source; bead
@@ -6593,8 +6624,7 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     `pages[j + 1]` so).  Golden `data/index_parts`, exec test
     `index_parts`; `expr/narrow_store` (NETBUF_$ADD_PAGES's `pages[j +
     1]` now with its 1 folded).
-  - **Computed indices (survey Verified for the forms; implemented for
-    longword values and element sizes that are powers of two, bead
+  - **Computed indices (survey Verified for the forms; implemented, bead
     domain-pascal-69fe).**  A computed index (an expression, or a
     variable with a constant part) is taken at the array's index type: a
     longword one into an array whose bounds times the element size fit in
@@ -6618,14 +6648,12 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     the image's, 2 not, one of them TTY_$K_PUT 0xE67C6E (`.l`, where
     ../source declares the buffer `univ array[1..1] of char`, which fits:
     the original's buffer type is not known; the other a loop whose
-    operands pair badly, DIR_$OLD_ADD_LINK_ENTRY).  Not this form: a
-    product, HINT_$GET_HINTS 0xE4998E..0xE4999E and 0xE49A5C..0xE49A6C
-    (`key & 16#3F`, `key` a longword: `and.w` at the word's width, then
-    `muls.w D3,D5` and `.l` into 65 buckets of 84 bytes), so `dpc`
-    narrows only for element sizes that are powers of two (a product of
-    a computed value stays bead domain-pascal-q322's refusal).  Not
-    surveyed: a computed longword index scaled by shifts and adds (×12,
-    ×20; `dpc` leaves it `.l`).  Golden `data/index_parts`, exec test
+    operands pair badly, DIR_$OLD_ADD_LINK_ENTRY).  A product is
+    computed at the word's width too but used as `.l`: HINT_$GET_HINTS
+    0xE4998E..0xE4999E and 0xE49A5C..0xE49A6C (`key & 16#3F`, `key` a
+    longword: `and.w`, then `muls.w D3,D5` and `.l` into 65 buckets of 84
+    bytes).  SAU2: HINT_$GET_HINTS and HINT_$ADD_INTERNAL nearer, none
+    further.  Golden `data/index_parts`, exec test
     `index_parts`.  Where the expression can be computed at the word's
     width with the same low word (`+`, `-`, `*`, `&`, `!` of words and
     constants, section 8 "Narrowing and widening"), it is (implemented;
@@ -13962,16 +13990,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
 
   The one exception is ×26 at 0xE71BBA (odd part 13, done bit by bit:
   `add.w D1,D1; move.w D1,D0; lsl.w #2,D0; add.w D0,D1; add.w D0,D0;
-  add.w D0,D1`), while other odd parts of three bits (11, 21, 25, 67,
-  145: ×44, ×336 and ×84, ×100, ×268, ×580) use a multiply: `dpc` multiplies by
-  those and rejects the other odd parts of three bits other than 2^k ±
-  1, and 13 (bead domain-pascal-irb4).  A 68000 cycle count does not
-  separate the two groups (268 and 336 would be cheaper with shifts).
+  add.w D0,D1`), while the other odd parts of three bits (11, 19, 21, 25,
+  35, 67, 69, 145; section 5.2) use a multiply.  2^k - 1 is a multiply
+  too where the 2^s part takes two shifts: ×7680 (15 × 512) is `mulu.w
+  #7680`, 5 SAU7 sites (0x3C495A06, 0x3C496E68, ...), while ×6144 (3 ×
+  2048) is shifted.
   A constant of 1..127 multiplied with `mul<s>.w` goes into the
   register first (43 of 44 sites, `tools/arithsurvey.py scale`, bead
   domain-pascal-r3yy; the other a zero-extended byte multiplied in
-  place, RIP_$BROADCAST 0xE872F8 `mulu.w #92,D5`; other computed values
-  refused, bead domain-pascal-q322), as `x + c` does for 9..127
+  place, RIP_$BROADCAST 0xE872F8 `mulu.w #92,D5`), as `x + c` does for 9..127
   (above): a word product of a signed word is `muls.w` (module-local
   0xE4519C at 0xE458CC..0xE458D2 `moveq #44,D3; muls.w D2,D3`; one
   site), one of an unsigned word is refused.  `muls.w #c` occurs where the product is a

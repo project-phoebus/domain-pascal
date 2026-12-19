@@ -563,7 +563,7 @@ unlk %fp
 rts
 .globl FORWD_$BELOW
 FORWD_$BELOW:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -613,7 +613,7 @@ bcc.s 8b
 7:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x18,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl FORWD_$UWORD

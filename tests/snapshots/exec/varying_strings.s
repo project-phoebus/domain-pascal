@@ -174,10 +174,9 @@ addq.w #4,%sp
 pea (%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-clr.l %d0
-clr.w %d1
 move.w (%a5),%d0
-move.b (2,%a5,%d0.l),%d1
+clr.w %d1
+move.b (2,%a5,%d0.w),%d1
 ext.l %d1
 move.l %d1,(-4,%fp)
 pea (-4,%fp)

@@ -10,9 +10,8 @@ tst.w %d1
 ble.s 1f
 move.w %d0,%d1
 movea.l #EB_$LONGS,%a0
-ext.l %d1
-lsl.l #2,%d1
-move.l (4,%a0,%d1.l),%d2
+lsl.w #2,%d1
+move.l (4,%a0,%d1.w),%d2
 1:
 move.w %d0,%d1
 movea.l #EB_$LONGS,%a0

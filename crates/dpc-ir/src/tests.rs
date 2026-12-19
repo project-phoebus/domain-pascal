@@ -6394,11 +6394,15 @@ end;
         .unwrap();
         m.functions[0].frame_size
     };
-    assert_eq!(frame("a[1] := 2;"), 4);
-    assert_eq!(frame("for i := 1 to 9 do q(i);"), 6);
-    assert_eq!(frame("for i := 1 to 9 do a[i] := 0;"), 6);
+    // An index nothing reads has no place of its own (NETBUF_$DEL_PAGES
+    // 0xE0EB26 `link #-16`; bead domain-pascal-dg46).
+    assert_eq!(frame("for i := 1 to 9 do q(1); a[1] := j;"), 4);
+    assert_eq!(frame("for i := 1 to 9 do for j := 1 to 9 do q(1);"), 4);
+    assert_eq!(frame("a[1] := i; a[2] := j;"), 4);
+    assert_eq!(frame("for i := 1 to 9 do q(i); a[1] := j;"), 6);
+    assert_eq!(frame("for i := 1 to 9 do a[i] := 0; a[1] := j;"), 6);
     assert_eq!(frame("for i := 1 to a[1] do q(i); for j := 1 to 9 do q(j);"), 6);
-    assert_eq!(frame("for i := 1 to 9 do for j := 1 to 9 do q(j);"), 8);
+    assert_eq!(frame("for i := 1 to 9 do for j := 1 to 9 do begin q(j); q(i); end;"), 8);
 }
 
 #[test]

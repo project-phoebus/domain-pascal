@@ -22,7 +22,7 @@ unlk %fp
 rts
 .globl CHARS
 CHARS:
-link.w %fp,#-0x10
+link.w %fp,#-0xc
 movem.l %d2-%d3/%a2,-(%sp)
 move.l (8,%fp),%d0
 move.w (0xc,%fp),%d1
@@ -37,14 +37,14 @@ move.b (%a2)+,%d3
 clr.w %d0
 move.b %d3,%d0
 ext.l %d0
-move.l %d0,(-0x10,%fp)
-pea (-0x10,%fp)
+move.l %d0,(-0xc,%fp)
+pea (-0xc,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 addq.l #1,%a2
 dbf %d2,2b
 1:
-movem.l (-0x1c,%fp),%d2-%d3/%a2
+movem.l (-0x18,%fp),%d2-%d3/%a2
 unlk %fp
 rts
 .globl CLEAR

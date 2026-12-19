@@ -101,9 +101,8 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w #1,(0x28,%a5)
 move.w (0x28,%a5),%d0
-ext.l %d0
-lsl.l #3,%d0
-lea (0,%fp,%d0.l),%a0
+lsl.w #3,%d0
+lea (0,%fp,%d0.w),%a0
 moveq #0xd,%d0
 move.l %d0,(-0x14,%a0)
 move.w #4,(-0xe,%a0)

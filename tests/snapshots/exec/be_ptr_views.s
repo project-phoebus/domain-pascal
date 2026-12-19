@@ -238,7 +238,9 @@ move.w %d2,%d4
 ext.l %d4
 add.l %d4,%d4
 clr.w (0,%a5,%d4.l)
-clr.w (2,%a5,%d4.l)
+move.w %d2,%d0
+add.w %d0,%d0
+clr.w (2,%a5,%d0.w)
 lea (0,%a5,%d4.l),%a0
 move.l %a0,(-0xc,%fp)
 pea (-0xc,%fp)
@@ -277,9 +279,8 @@ pea (0,%a5,%d0.l)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w %d2,%d0
-ext.l %d0
-add.l %d0,%d0
-pea (2,%a5,%d0.l)
+add.w %d0,%d0
+pea (2,%a5,%d0.w)
 jsr (EXEC_$LOG_W).l
 movem.l (-0x20,%fp),%d2-%d4/%a2/%a5
 unlk %fp

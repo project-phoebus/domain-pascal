@@ -137,15 +137,12 @@ fn record_array_elements() {
 #[test]
 fn unsupported_expressions() {
     let cases: &[(&str, &str)] = &[
-        // Odd part of three bits other than 11, 21, 25, 67, 145: shifts
-        // (x26, odd part 13, 0xE71BBA) or a multiply (bead
-        // domain-pascal-irb4).
-        ("t := w * 13;", "odd parts of three bits"),
-        ("t := w * 38;", "odd parts of three bits"),
+        // Odd part 13 other than x26 (0xE71BBA): no site.
+        ("t := w * 13;", "odd part 13"),
         // The constant first with another unit's variable: no site.
         (
             "t := w * 44;",
-            "another unit's variable or an array element",
+            "another unit's variable, an array element",
         ),
         // M$ARITH with a word argument and a computed operand: the pad is
         // scheduled into the computation (CAL_$WEEKDAY 0xE686B0).
@@ -374,21 +371,14 @@ var
     );
     assert!(
         error("function t: integer;\nbegin\n  t := cfgs[ks[k]].a;\nend;\n")
-            .contains("another unit's variable or an array element")
+            .contains("another unit's variable, an array element")
     );
-    // Refused: a computed value other than a zero-extended byte (a mask
-    // has the constant first, HINT_$GET_HINTS 0xE4998E; bead
-    // domain-pascal-q322), as an index or a factor; a longword product of
-    // an unsigned word (the `.l` indices are all `muls.w`).  (`cfgs[k +
-    // 1]` is `cfgs[k]` with the 1 in the displacement, codegen-patterns
-    // 5.2, "The index's constant part".)
-    for routine in [
-        "function t: integer;\nbegin\n  t := cfgs[k + ks[1]].a;\nend;\n",
-        "function t: integer;\nbegin\n  t := c84s[k & 7].a;\nend;\n",
-        "function t: integer;\nbegin\n  t := (k + 1) * 44;\nend;\n",
-    ] {
-        assert!(error(routine).contains("of a computed value"), "{routine}");
-    }
+    // A computed value: in its register, then the constant (a mask,
+    // HINT_$GET_HINTS 0xE4998E..0xE4999A, 0xE49A68; a difference, 0xE458D2).
+    let mask = body("function t: integer; internal;\nbegin\n  t := (k & 7) * 84;\nend;\n");
+    assert!(mask.contains(&"moveq\t#0x54,%d1".into()) && mask.contains(&"muls.w\t%d0,%d1".into()), "{mask:?}");
+    // Refused: a longword product of an unsigned word (the `.l` indices
+    // are all `muls.w`).
     assert!(
         error("function t: integer32;\nbegin\n  t := pk * 44;\nend;\n")
             .contains("a longword product of a `0..65535` variable")

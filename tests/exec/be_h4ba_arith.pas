@@ -63,7 +63,6 @@
   call: BH_A_$UOUT w:0 w:-32768
   call: BH_A_$UOUT w:32768 w:32767
   warns: best effort (not byte-identical): a multiplication by 13
-  warns: best effort (not byte-identical): a 32-bit multiplication by a constant
   warns: best effort (not byte-identical): a divisor of `div<s>.w` that takes instructions
   warns: best effort (not byte-identical): an unsigned `max`
   warns: best effort (not byte-identical): `!`/`xor` of a variable and a constant

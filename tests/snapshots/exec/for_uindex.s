@@ -200,7 +200,7 @@ unlk %fp
 rts
 .globl FORUI_$B
 FORUI_$B:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %d2/%a2-%a3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
@@ -248,19 +248,19 @@ dbf %d0,8b
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-move.w (%a2),(-0xa,%fp)
-pea (-0xa,%fp)
+move.w (%a2),(-6,%fp)
+pea (-6,%fp)
 bsr.w FORUI_VAR
-movem.l (-0x1c,%fp),%d2/%a2-%a3/%a5
+movem.l (-0x18,%fp),%d2/%a2-%a3/%a5
 unlk %fp
 rts
 FORUI_UP:
 link.w %fp,#-8
 movea.l (%fp),%a0
 clr.l (%a5)
-tst.w (-4,%a0)
+tst.w (-2,%a0)
 beq.s 1f
-move.w (-4,%a0),%d0
+move.w (-2,%a0),%d0
 subq.w #1,%d0
 move.w %d0,%d0
 .balignw 4,0x2048
@@ -275,7 +275,7 @@ rts
 FORUI_IDX:
 link.w %fp,#-4
 movea.l (%fp),%a0
-tst.w (-6,%a0)
+tst.w (-4,%a0)
 beq.s 1f
 addq.l #1,(%a5)
 1:
@@ -287,14 +287,14 @@ link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
-move.w %d2,(-4,%fp)
-pea (-4,%fp)
+move.w %d2,(-2,%fp)
+pea (-2,%fp)
 bsr.w FORUI_TOUCH
 addq.w #4,%sp
 clr.l (%a5)
-tst.w (-4,%fp)
+tst.w (-2,%fp)
 beq.s 1f
-move.w (-4,%fp),%d0
+move.w (-2,%fp),%d0
 subq.w #1,%d0
 move.w %d0,%d0
 .balignw 4,0x2048
@@ -343,11 +343,11 @@ clr.l (%a5)
 move.w %d2,%d3
 beq.s 10f
 subq.w #1,%d3
-move.w #1,(-6,%fp)
+move.w #1,(-4,%fp)
 .balignw 4,0x2048
 11:
 bsr.w FORUI_IDX
-addq.w #1,(-6,%fp)
+addq.w #1,(-4,%fp)
 dbf %d3,11b
 10:
 move.l (%a5),-(%sp)

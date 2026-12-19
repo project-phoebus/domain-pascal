@@ -104,7 +104,7 @@ rts
 .globl ELEMS
 ELEMS:
 link.w %fp,#-8
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #3,%d0
 lea (2,%a5),%a0
@@ -120,7 +120,9 @@ move.w %d0,%d1
 ext.l %d1
 add.l %d1,%d1
 bclr #15,(0x1a,%a5,%d1.l)
-bset #4,(0x1d,%a5,%d1.l)
+move.w %d0,%d2
+add.w %d2,%d2
+bset #4,(0x1d,%a5,%d2.w)
 move.w (0xe,%a5),%d0
 or.w %d0,(0x1a,%a5,%d1.l)
 pea (0x1e,%a5)
@@ -128,7 +130,7 @@ jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (0x20,%a5)
 jsr (EXEC_$LOG_W).l
-movea.l (-0xc,%fp),%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .Lc0:

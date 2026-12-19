@@ -158,9 +158,9 @@ EB_$NEXT:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 movea.l #EB_$WORDS,%a0
-ext.l %d0
-add.l %d0,%d0
-move.w (0,%a0,%d0.l),%d0
+move.w %d0,%d1
+add.w %d1,%d1
+move.w (0,%a0,%d1.w),%d0
 unlk %fp
 rts
 .globl EB_$COND

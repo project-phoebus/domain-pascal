@@ -848,50 +848,26 @@ fn swap_rel(r: Rel) -> Rel {
     }
 }
 
-/// Whether a product of `x` by a constant of 1..=127 done with a multiply
-/// puts the constant in the register (`moveq #c,Dn; mul<s>.w x,Dn`,
-/// [`Selector::mul_const_first`]): `x` a variable.  For a computed value
-/// see [`in_place`].
-fn const_first(x: &Expr) -> bool {
-    matches!(x, Expr::Load { .. })
-}
-
 /// Whether a computed `x` times a constant of 1..=127 done with a
 /// multiply is multiplied in place, `mul<s>.w #c`: a zero-extended byte
 /// (RIP_$BROADCAST 0xE872F8 `clr.w D5; move.b (14,A2),D5; mulu.w #92,D5`,
-/// the one in-place site).  Other computed values are refused
-/// ([`computed_factor`]): the two others, masks, have the constant first
-/// (HINT_$GET_HINTS 0xE4998E..0xE4999A `moveq #63,D3; moveq #84,D5; and.w
-/// D0,D3; movea.l #sym,A1; muls.w D3,D5`; 0xE49A5C..0xE49A68).
+/// the one in-place site).  Every other value, a variable or a computed
+/// one, is multiplied into a register that holds the constant
+/// ([`Selector::mul_const_first`]).
 fn in_place(x: &Expr) -> bool {
     matches!(x, Expr::Convert { value, .. }
         if value.ty().width == Width::Byte && !value.ty().is_signed()
             && matches!(**value, Expr::Load { .. }))
 }
 
-/// The refusal of a computed value other than a zero-extended byte times
-/// a constant `c` of 1..=127 done with a multiply ([`in_place`]).
-fn computed_factor(span: Span, c: i64) -> Diagnostic {
+/// The refusal of a multiplication by `c` whose odd part is 13, other
+/// than ×26 ([`by_mul_insn`]).
+fn odd_part_13(span: Span, c: i64) -> Diagnostic {
     unsupported(
         span,
         format!(
-            "a multiplication by {c} of a computed value (`mul<s>.w #{c}` in place for a \
-             zero-extended byte, RIP_$BROADCAST 0xE872F8; the constant first for a mask, \
-             HINT_$GET_HINTS 0xE4998E; not settled, codegen-patterns 8; bead \
-             domain-pascal-q322) is"
-        ),
-    )
-}
-
-/// The refusal of a multiplication by `c` whose odd part has three bits
-/// and is not one seen with a multiply ([`by_mul_insn`]).
-fn three_bit_odd_part(span: Span, c: i64) -> Diagnostic {
-    unsupported(
-        span,
-        format!(
-            "a multiplication by {c} (shifts and adds or `mul<s>.w`: odd parts of three bits \
-             other than 11, 21, 25, 67 and 145 not settled, ×26 bit by bit at 0xE71BBA; bead \
-             domain-pascal-irb4) is"
+            "a multiplication by {c} (odd part 13: ×26 is done bit by bit at 0xE71BBA, no \
+             other seen) is"
         ),
     )
 }
@@ -27269,7 +27245,7 @@ impl Selector {
             (None, None) => None,
         };
         if let Some((x, c)) = factor {
-            if w == Width::Word && c < 128 && by_mul_insn(c) && const_first(x) {
+            if w == Width::Word && c < 128 && by_mul_insn(c) && !in_place(x) {
                 if !signed || !x.ty().is_signed() {
                     best_effort(
                         self.span,
@@ -27282,9 +27258,6 @@ impl Selector {
                 }
                 return self.mul_const_first(x, c, true, &mut |_| Ok(()));
             }
-            if w == Width::Word && (1..128).contains(&c) && by_mul_insn(c) && !in_place(x) {
-                return Err(computed_factor(self.span, c));
-            }
             if w == Width::Word || by_shifts(c) {
                 let d = self.eval_d(x)?;
                 self.mul_const(d, c, w, signed && x.ty().is_signed())?;
@@ -27294,12 +27267,12 @@ impl Selector {
                 // Best effort (not byte-identical): as a constant done
                 // with a multiply, `mul<s>.w` of two words or M$ARITH
                 // ([`arith_calls`] counts the call the same way).
-                dpc_syntax::diag::best_effort(three_bit_odd_part(self.span, c))?;
+                dpc_syntax::diag::best_effort(odd_part_13(self.span, c))?;
             }
             let b = Expr::Const { value: c, ty };
             if let (Some(xw), Some(_)) = (Self::word_part(x, ty.sign), Self::word_part(&b, ty.sign))
             {
-                if (1..128).contains(&c) && const_first(&xw) {
+                if (1..128).contains(&c) && !in_place(&xw) {
                     // The constant first, as for a `.l` index (20 of 20,
                     // all `muls.w` of signed words: RIP_$NET_LOOKUP
                     // 0xE15504 `moveq #44,D0; muls.w D1,D0`; TPAD_$DATA
@@ -27316,9 +27289,6 @@ impl Selector {
                         )?;
                     }
                     return self.mul_const_first(&xw, c, signed, &mut |_| Ok(()));
-                }
-                if (1..128).contains(&c) && !in_place(&xw) {
-                    return Err(computed_factor(self.span, c));
                 }
                 let d = self.eval_d(&xw)?;
                 self.out.push(Insn::Mul {
@@ -28858,16 +28828,13 @@ impl Selector {
         let s = c.trailing_zeros();
         let m = c >> s;
         let plus = m > 1 && (m - 1).is_power_of_two();
-        let minus = m > 3 && (m + 1).is_power_of_two();
-        if m != 1 && !plus && !minus {
+        if !by_shifts(c as i64) {
             if !by_mul_insn(c as i64) {
-                // An odd part of three bits not seen with a multiply: bit
-                // by bit ([`Self::mul_bits`]), the image's form for ×26
-                // (NETLOG_$LOG_IT 0xE71BBA..0xE71BC4).  Best effort (not
-                // byte-identical) for the others: shifts or `mul<s>.w`
-                // not settled (bead domain-pascal-irb4).
+                // Odd part 13: bit by bit ([`Self::mul_bits`]), the
+                // image's form for ×26 (NETLOG_$LOG_IT 0xE71BBA..
+                // 0xE71BC4).  Best effort for ×13, ×52, ...: no site.
                 if c != 26 {
-                    dpc_syntax::diag::best_effort(three_bit_odd_part(self.span, c as i64))?;
+                    dpc_syntax::diag::best_effort(odd_part_13(self.span, c as i64))?;
                 }
                 return self.mul_bits(d, s, m, w);
             }
@@ -28955,8 +28922,8 @@ impl Selector {
     }
 
     /// `x × c` for a constant `c` in 1..=127 done with a multiply
-    /// ([`by_mul_insn`]), `x` a word variable (the value `v`: memory or a
-    /// held register, not a computed value): the constant first, `moveq
+    /// ([`by_mul_insn`]), `x` any word but a zero-extended byte
+    /// ([`in_place`]): the constant first, `moveq
     /// #c,Dn; mul<s>.w x,Dn`, into a new register (codegen-patterns 5.2, 8;
     /// `tools/arithsurvey.py scale`, bead domain-pascal-r3yy).  `between` is
     /// called after the `moveq` (another unit's array base: RIP_$TABLE
@@ -28972,7 +28939,7 @@ impl Selector {
     /// `moveq #100,D0; mulu.w D2,D0`; a by-value parameter loaded first,
     /// module-local 0xE383B0 at 0xE383C8..0xE383CE `move.w (12,A6),D2;
     /// moveq #100,D0; mulu.w D2,D0`) or a mask (HINT_$GET_HINTS 0xE4998E
-    /// ..0xE4999A, refused: [`in_place`]).  The other multiplies a
+    /// ..0xE4999A).  The other multiplies a
     /// zero-extended byte in place, RIP_$BROADCAST 0xE872F8 `mulu.w #92,D5`
     /// ([`Self::mul_const`]).  Constants of 128 and more: the value
     /// in a register, then `mul<s>.w #c` (261 of 261; no `move.w #c,Dn`
@@ -29006,37 +28973,31 @@ impl Selector {
                 addr: Addr::Enclosing(o),
                 ..
             } if *o < 0 => false,
-            Expr::Load {
-                addr: Addr::Enclosing(_),
-                ..
-            } => {
-                return Err(unsupported(
+            Expr::Load { .. } => {
+                best_effort(
                     self.span,
                     format!(
-                        "a multiplication by {c} of an enclosing routine's by-value parameter \
-                         (`moveq #{c},Dn; mul<s>.w x,Dn` with such an operand: no site, \
-                         codegen-patterns 8) is"
+                        "a multiplication by {c} of another unit's variable, an array element or \
+                         an enclosing routine's by-value parameter (`moveq #{c},Dn; mul<s>.w \
+                         x,Dn` with such an operand: no site, codegen-patterns 8) is"
                     ),
-                ))
+                )?;
+                true
             }
-            _ => {
-                return Err(unsupported(
-                    self.span,
-                    format!(
-                        "a multiplication by {c} of another unit's variable or an array element \
-                         (`moveq #{c},Dn; mul<s>.w x,Dn` with such an operand: no `mul<s>.w` \
-                         from an absolute or indexed operand in the sau2 or sau5 image, \
-                         codegen-patterns 8) is"
-                    ),
-                ))
-            }
+            // A computed value, in its register before the constant is
+            // loaded: a mask (HINT_$GET_HINTS 0xE4998E..0xE4999A `moveq
+            // #63,D3; moveq #84,D5; and.w D0,D3; movea.l #sym,A1; muls.w
+            // D3,D5`, 0xE49A68; RIP_$NET_LOOKUP 0xE15506) or a difference
+            // (module-local 0xE4519C at 0xE458D2 `subq.w #1,D2; ...;
+            // muls.w D2,D3`), the same on SAU7 and SAU9.
+            _ => true,
         };
         let (d, src) = if held {
             // A by-value parameter in a register first (loaded now, or at
             // the entry), then the constant.
             let v = match self.eval(x)? {
-                Val::Mem(ea) => Val::Reg(Reg::D(self.in_tmp(Val::Mem(ea), Width::Word)?)),
-                v => v,
+                v @ Val::Reg(Reg::D(_)) => v,
+                v => Val::Reg(Reg::D(self.in_tmp(v, Width::Word)?)),
             };
             let d = self.alloc_d()?;
             self.out.push(Insn::Moveq {
@@ -35294,14 +35255,11 @@ impl Selector {
         between: &mut dyn FnMut(&mut Self) -> Res<()>,
     ) -> Res<RegNo> {
         let w = index.ty().width;
-        if w == Width::Word && scale < 128 && by_mul_insn(scale as i64) && const_first(index) {
+        if w == Width::Word && scale < 128 && by_mul_insn(scale as i64) && !in_place(index) {
             // `.w` indices: `mulu.w` (21 of 21 such scalings by a constant
             // in a register; `muls.w` feeds `.l` indices only,
             // codegen-patterns 5.2).
             return self.mul_const_first(index, scale as i64, false, between);
-        }
-        if w == Width::Word && scale < 128 && by_mul_insn(scale as i64) && !in_place(index) {
-            return Err(computed_factor(self.span, scale as i64));
         }
         if let (Width::Long, true, Some(xw)) = (
             w,
@@ -35377,7 +35335,7 @@ impl Selector {
     /// ([`Self::mul_const_first`]; TPAD_$DATA 0xE691CA..0xE691D0, RINGLOG_$CNTL
     /// 0xE722A0; 20 of 20 such `.l` products are `muls.w` of signed words);
     /// for an unsigned word that form has no site and is refused, as is
-    /// a computed word ([`computed_factor`]).  It serves any `.l` index that
+    /// a computed word.  It serves any `.l` index that
     /// is a widened word, `a[integer32(w)]` into an array that fits too:
     /// the longword product `integer32(w) * 228` is one `muls.w` already
     /// ([`Self::mul`]), and the index-type rule of codegen-patterns 5.2
@@ -35389,7 +35347,7 @@ impl Selector {
         between: &mut dyn FnMut(&mut Self) -> Res<()>,
     ) -> Res<RegNo> {
         let signed = x.ty().is_signed();
-        if c < 128 && const_first(x) {
+        if c < 128 && !in_place(x) {
             if !signed {
                 // Best effort (not byte-identical): `mulu.w`, the sign
                 // rule's mnemonic for an unsigned word (codegen-patterns
@@ -35409,9 +35367,6 @@ impl Selector {
                 return self.mul_const_first(x, c, false, between);
             }
             return self.mul_const_first(x, c, true, between);
-        }
-        if c < 128 {
-            return Err(computed_factor(self.span, c));
         }
         let mut v = self.eval(x)?;
         if let (

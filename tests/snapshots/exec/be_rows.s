@@ -149,7 +149,9 @@ add.w %d1,%d0
 add.w %d3,%d0
 move.w %d0,(0,%a0,%d5.l)
 lea (-0xc,%a5,%d4.l),%a0
-clr.w (2,%a0,%d5.l)
+move.w %d3,%d0
+add.w %d0,%d0
+clr.w (2,%a0,%d0.w)
 lea (-0xc,%a5,%d4.l),%a0
 pea (0,%a0,%d5.l)
 jsr (EXEC_$LOG_W).l

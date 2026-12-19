@@ -12,7 +12,9 @@ lea (0,%a5,%d2.l),%a0
 move.w %d0,(0x484,%a0)
 lea (0,%a5,%d2.l),%a0
 move.l %d1,(0x564,%a0)
-lea (0,%a5,%d2.l),%a0
+move.w %d0,%d1
+mulu.w #0xe4,%d1
+lea (0,%a5,%d1.w),%a0
 move.w #0x4d,(0x56a,%a0)
 lea (0,%a5,%d2.l),%a0
 addq.l #1,(0x564,%a0)
@@ -66,8 +68,8 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 subq.l #2,%sp
 move.w %d2,%d0
-muls.w #0xe4,%d0
-lea (0,%a5,%d0.l),%a0
+mulu.w #0xe4,%d0
+lea (0,%a5,%d0.w),%a0
 move.w (0x56a,%a0),-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp

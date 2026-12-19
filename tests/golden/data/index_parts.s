@@ -103,11 +103,11 @@ link.w %fp,#-4
 moveq #7,%d0
 movea.l #IP_$R12,%a0
 and.l (8,%fp),%d0
-lsl.l #2,%d0
-move.l %d0,%d1
-add.l %d1,%d1
-add.l %d1,%d0
-move.l (4,%a0,%d0.l),%d0
+lsl.w #2,%d0
+move.w %d0,%d1
+add.w %d1,%d1
+add.w %d1,%d0
+move.l (4,%a0,%d0.w),%d0
 unlk %fp
 rts
 .globl IP_$LV1

@@ -162,7 +162,9 @@ move.w %d2,%d0
 ext.l %d0
 lsl.l #2,%d0
 move.l (%a0),(0x40,%a5,%d0.l)
-move.l (0x44,%a5,%d0.l),(4,%a0)
+move.w %d2,%d0
+lsl.w #2,%d0
+move.l (0x44,%a5,%d0.w),(4,%a0)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts

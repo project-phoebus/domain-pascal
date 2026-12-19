@@ -33,9 +33,8 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d2,%d0
 movea.l #OVL_$ZERO,%a0
-ext.l %d0
-lsl.l #2,%d0
-move.l #0x309,(4,%a0,%d0.l)
+lsl.w #2,%d0
+move.l #0x309,(4,%a0,%d0.w)
 pea (OVL_$ZERO+0xc).l
 jsr (EXEC_$LOG_L).l
 move.l (-4,%fp),%d2
