@@ -172,11 +172,10 @@ ABS_MORE_$FUNC:
 link.w %fp,#-4
 pea (8,%fp)
 jsr (EXEC_$ID_W).l
-move.w %d0,%d1
+tst.w %d0
 bpl.s 1f
-neg.w %d1
+neg.w %d0
 1:
-move.w %d1,%d0
 unlk %fp
 rts
 .balignw 4,0x2048

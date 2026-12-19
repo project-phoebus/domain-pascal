@@ -42,7 +42,6 @@ rts
 .globl TWO_CALLS_$ADD
 TWO_CALLS_$ADD:
 link.w %fp,#-4
-move.l %d2,-(%sp)
 move.l (8,%fp),-(%sp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
@@ -50,19 +49,16 @@ move.w %d0,(-4,%fp)
 move.l (0xc,%fp),-(%sp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d2
-add.w (-4,%fp),%d2
-move.w %d2,(-2,%fp)
+add.w (-4,%fp),%d0
+move.w %d0,(-2,%fp)
 subq.l #2,%sp
-move.w %d2,-(%sp)
+move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
-move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl TWO_CALLS_$SUB
 TWO_CALLS_$SUB:
 link.w %fp,#-8
-move.l %d2,-(%sp)
 move.l (0xc,%fp),-(%sp)
 jsr (EXEC_$ID_L).l
 addq.w #4,%sp
@@ -70,12 +66,10 @@ move.l %d0,(-8,%fp)
 move.l (8,%fp),-(%sp)
 jsr (EXEC_$ID_L).l
 addq.w #4,%sp
-move.l %d0,%d2
-sub.l (-8,%fp),%d2
-move.l %d2,(-4,%fp)
-move.l %d2,-(%sp)
+sub.l (-8,%fp),%d0
+move.l %d0,(-4,%fp)
+move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl TWO_CALLS_$LT
@@ -131,18 +125,16 @@ subq.l #2,%sp
 move.l (8,%fp),-(%sp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d1
-addq.w #1,%d1
-move.w %d1,-(%sp)
+addq.w #1,%d0
+move.w %d0,-(%sp)
 bsr.w WID
 addq.w #4,%sp
 move.w %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d1
-addq.w #1,%d1
-move.w %d1,-(%sp)
+addq.w #1,%d0
+move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 unlk %fp
 rts
@@ -203,11 +195,10 @@ move.w %d0,(-2,%fp)
 move.l (0xc,%fp),-(%sp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d1
-sub.w (-2,%fp),%d1
-move.w %d1,(6,%a5)
+sub.w (-2,%fp),%d0
+move.w %d0,(6,%a5)
 subq.l #2,%sp
-move.w %d1,-(%sp)
+move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 movea.l (-8,%fp),%a5
 unlk %fp
@@ -268,7 +259,7 @@ rts
 .globl TWO_CALLS_$PRODUCT_CALL
 TWO_CALLS_$PRODUCT_CALL:
 link.w %fp,#-8
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 movea.l (0xc,%fp),%a0
 move.l (%a0),(0x18,%a5)
@@ -282,12 +273,11 @@ move.l %d0,(-8,%fp)
 move.l (8,%fp),-(%sp)
 jsr (EXEC_$ID_L).l
 addq.w #4,%sp
-move.l %d0,%d2
-add.l (-8,%fp),%d2
-move.l %d2,(-4,%fp)
-move.l %d2,-(%sp)
+add.l (-8,%fp),%d0
+move.l %d0,(-4,%fp)
+move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x10,%fp),%d2/%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl TWO_CALLS_$LOADAV
@@ -376,23 +366,22 @@ rts
 .globl TWO_CALLS_$BUMPS
 TWO_CALLS_$BUMPS:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+pea (%a5)
 lea (.Ldata).l,%a5
 move.w #1,(%a5)
 bsr.w BUMP
 move.w %d0,(-4,%fp)
 bsr.w BUMP
-move.w %d0,%d2
-add.w (-4,%fp),%d2
-move.w %d2,(-2,%fp)
+add.w (-4,%fp),%d0
+move.w %d0,(-2,%fp)
 subq.l #2,%sp
-move.w %d2,-(%sp)
+move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 subq.l #2,%sp
 move.w (%a5),-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2/%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .globl TWO_CALLS_$BOOLS

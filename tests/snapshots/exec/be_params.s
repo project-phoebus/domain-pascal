@@ -83,9 +83,9 @@ move.w %d0,(-6,%fp)
 pea (-6,%fp)
 bsr.s BP_$M2W3
 addq.w #4,%sp
-move.l %d0,%d2
+addq.l #1,%d0
 move.l (4,%a5),-(%sp)
-addq.l #1,%d2
+move.l %d0,%d2
 jsr (EXEC_$LOG_W).l
 move.l %d2,%d0
 movem.l (-0x10,%fp),%d2/%a5

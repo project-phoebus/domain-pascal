@@ -11,9 +11,8 @@ link.w %fp,#-4
 subq.l #2,%sp
 move.w (R).l,-(%sp)
 jsr (F).l
-move.w %d0,%d1
-addq.w #1,%d1
-move.w %d1,(W).l
+addq.w #1,%d0
+move.w %d0,(W).l
 unlk %fp
 rts
 TEST_RESULT:

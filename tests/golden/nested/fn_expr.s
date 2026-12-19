@@ -15,9 +15,8 @@ subq.l #2,%sp
 move.w #2,-(%sp)
 bsr.s GET
 addq.w #4,%sp
-move.w %d0,%d1
-addq.w #3,%d1
-move.w %d1,(-2,%fp)
+addq.w #3,%d0
+move.w %d0,(-2,%fp)
 subq.l #2,%sp
 move.w #1,-(%sp)
 bsr.s GET

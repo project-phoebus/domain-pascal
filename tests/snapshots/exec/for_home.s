@@ -263,11 +263,10 @@ move.w #0xa,(%a5)
 pea (8,%fp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d1
 move.w (%a5),%d2
-sub.w %d1,%d2
+sub.w %d0,%d2
 blt.s 1f
-move.w %d1,(%a5)
+move.w %d0,(%a5)
 .balignw 4,0x2048
 2:
 subq.l #2,%sp

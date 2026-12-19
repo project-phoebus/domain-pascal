@@ -10107,6 +10107,9 @@ pub struct Selector {
     /// The statements selected again with their calls in another
     /// [`CallMode`], by span ([`select_body_in_unit`]).
     call_modes: Vec<(Span, CallMode)>,
+    /// A function's result read now is copied out of D0 before arithmetic
+    /// ([`Self::eval_copied`]).
+    copy_result: bool,
     /// With `in_args`: the value of a by-address argument's frame
     /// temporary is being stored ([`Self::push`], `Arg::Temp`), where an
     /// M$ARITH call compiled before bead domain-pascal-ej8m and is no best
@@ -10645,6 +10648,7 @@ impl Selector {
             test_as_value: false,
             in_args: false,
             call_modes: Vec::new(),
+            copy_result: false,
             in_temp: false,
             early_temps: Vec::new(),
             called: false,
@@ -12433,7 +12437,7 @@ impl Selector {
                         )?;
                     }
                     let calls = stmts_call(&l.body);
-                    let mut v = self.eval(e)?;
+                    let mut v = self.eval_copied(e)?;
                     // An unsigned bound from 1 (above): `tst.w; beq`, then
                     // the count `to - 1` (flp_format_track 0xE3DC9E).  A
                     // volatile bound is read once (ref 3.15.1, p. 3-56:
@@ -13230,7 +13234,7 @@ impl Selector {
                         })
                     }
                 };
-                let vt = self.eval(&to_d)?;
+                let vt = self.eval_copied(&to_d)?;
                 let c = if from_one {
                     let d = match vt {
                         Val::Mem(ea) => {
@@ -13573,7 +13577,7 @@ impl Selector {
                 true
             }
         };
-        let t = match self.eval(to)? {
+        let t = match self.eval_copied(to)? {
             Val::Reg(Reg::D(d)) => d,
             Val::Tmp(d) if static_ => d,
             v @ Val::Mem(_) if static_ => self.in_tmp(v, Width::Word)?,
@@ -14166,7 +14170,7 @@ impl Selector {
         let zext =
             matches!(selector, Expr::Convert { value, .. } if value.ty().width == Width::Byte);
         let start = self.out.len();
-        let v = self.eval(selector)?;
+        let v = self.eval_copied(selector)?;
         let d = self.in_tmp(v, w)?;
         let moved = self.out.len() > start
             && matches!(self.out.last(), Some(Insn::Move { size: s, dst: Ea::Reg(Reg::D(x)), .. }) if *x == d && *s == size);
@@ -20145,6 +20149,7 @@ impl Selector {
             test_as_value: _,
             in_args: _,
             call_modes: _,
+            copy_result: _,
             in_temp: _,
             early_temps: _,
             called: _,
@@ -25002,7 +25007,10 @@ impl Selector {
             (self.eval(lhs)?, rv)
         } else {
             let lv = self.eval(lhs)?;
-            (lv, self.eval(rhs)?)
+            // A function's result on the right is the source, not the
+            // register computed in: `j := j + f(..)` `add.w D0,D2`
+            // (/lib/swtlib swtu_$mkuniq 0x8AD0).
+            (lv, self.eval_copied(rhs)?)
         };
         let (d, src) = match (&lv, &rv) {
             // A commutative operator: the variable added into the call's
@@ -27517,7 +27525,9 @@ impl Selector {
                          andi.l #0xff` at 0xE00864: which one not settled) is",
                     )?;
                 }
-                let v = self.eval(value)?;
+                // A function's result: the new register, /lib/clib
+                // unix_fio_$get_umask 0xDBD4 `clr.l D1; move.w D0,D1`.
+                let v = self.eval_copied(value)?;
                 let v = match self.take_consumed(&v) {
                     Some(r) => Val::Tmp(r),
                     None => v,
@@ -27607,7 +27617,35 @@ impl Selector {
         if self.call_mode().save {
             return Ok(Val::Tmp(self.save_result()?));
         }
-        Ok(Val::Reg(Reg::D(0)))
+        // Arithmetic on the result is done in D0, as on an M$ARITH entry's
+        // (bead domain-pascal-vzr0): XPD_$RESTART 0xE5B6B4 `addq.l #1,D0;
+        // move.l D0,(-12,A6)`, RIP_$INIT 0xE2FC80, PROC2_$WAIT 0xE4001E; stored after it 263 of 266 such values of the SAU2
+        // kernel, /lib and /com, pushed 9 of 9, moved into a local's
+        // register 104 of 108.  An index is scaled in a copy.
+        Ok(if self.copy_result {
+            Val::Reg(Reg::D(0))
+        } else {
+            Val::Tmp(0)
+        })
+    }
+
+    /// The value of an index, a loop's bound or a `case` selector (or another place that
+    /// leaves D0 as it is).  A function's result is copied out of D0 before it is scaled or counted down: 0xE01BA4
+    /// `move.w D0,D1; lsl.w #2,D1`, 0xE45EB0, 0xE70EBA (6 of 6 indices in
+    /// the kernel; /lib has both forms), AST_$LOOKUP_WITH_HINTS 0xE01C98
+    /// `move.w D0,D1; subq.w #1,D1; bmi`, NAME_$OLD_GET_ENTRY_NONROOT
+    /// 0xE57D2C.  A `case` selector too, whether the copy is compared or
+    /// D0 is: ROUTE_$PROCESS 0xE8748C `move.w D0,D1; cmpi.w #1,D1`,
+    /// MSG_$SARI 0xE59EF6 `move.w D0,D1; beq; cmpi.w #1,D0`.
+    fn eval_copied(&mut self, e: &Expr) -> Res<Val> {
+        let mut x = e;
+        while let Expr::Convert { value, .. } = x {
+            x = value;
+        }
+        let was = std::mem::replace(&mut self.copy_result, matches!(x, Expr::Call { .. }));
+        let v = self.eval(e);
+        self.copy_result = was;
+        v
     }
 
     /// D0 copied into a new data register right after a call (and its
@@ -33348,7 +33386,7 @@ impl Selector {
                 return Ok(self.marith_reg);
             }
         }
-        let mut v = self.eval(index)?;
+        let mut v = self.eval_copied(index)?;
         if let (
             Val::Mem(_),
             Expr::Load {

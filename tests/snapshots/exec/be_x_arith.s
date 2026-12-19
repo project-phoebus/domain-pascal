@@ -140,12 +140,10 @@ BX_ARITH_$UNPOP:
 link.w %fp,#-4
 pea (8,%fp)
 jsr (EXEC_$ID_L).l
-move.l %d0,%d1
-cmpi.l #3,%d1
+cmpi.l #3,%d0
 bge.s 1f
-moveq #3,%d1
+moveq #3,%d0
 1:
-move.l %d1,%d0
 unlk %fp
 rts
 .globl BX_ARITH_$SETL2

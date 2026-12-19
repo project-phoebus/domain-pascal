@@ -13,10 +13,9 @@
     callee-saved register at entry, `movea.l A1,A2' (0xE135A4), and the
     enclosing local is read through it after the call, `add.w (d,A2)'
     (0xE1362E reads `(-0x50,A4)').
-  - The result of a body of one statement is computed in a scratch
-    register and moved to D0 (3, "Result assignment as the last
-    statement", PROC1_$TST_LOCK 0xE148E0); the call's D0 is copied before
-    the arithmetic (3, "Function calls in expressions", 0xE01BA2..0xE01BA4).
+  - The arithmetic is done on the call's result in D0, where the
+    function's own result belongs (3, "Function calls in expressions",
+    XPD_$RESTART 0xE5B6B4).
   - Nested frames: the 4-byte link slot, then the function's result
     variable (`link #-8`: 6 "Frame", 2 "Frame size": the 11 nested
     functions all have `link #-8` or more); `use', a procedure with no

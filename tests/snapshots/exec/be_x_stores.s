@@ -129,10 +129,9 @@ move.l %a0,(0xc,%a5)
 pea (8,%fp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d1
+addq.w #1,%d0
 movea.l (0xc,%a5),%a0
-addq.w #1,%d1
-move.w %d1,(2,%a0)
+move.w %d0,(2,%a0)
 movea.l (0xc,%a5),%a0
 pea (2,%a0)
 jsr (EXEC_$LOG_W).l

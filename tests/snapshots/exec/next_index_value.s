@@ -190,9 +190,9 @@ addq.w #1,%d0
 move.w %d0,-(%sp)
 bsr.w SAME
 addq.w #4,%sp
-move.w %d0,%d2
+add.w (-0x1a,%fp),%d0
 move.w %d7,%d6
-add.w (-0x1a,%fp),%d2
+move.w %d0,%d2
 dbf %d5,23b
 22:
 addq.w #1,%d4

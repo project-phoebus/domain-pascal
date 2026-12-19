@@ -235,8 +235,8 @@ move.w (-0xe,%fp),-(%sp)
 move.b %d0,%d3
 bsr.w NEXT
 addq.w #4,%sp
-btst #0,%d0
-sne %d0
+lsr.b #1,%d0
+scs %d0
 move.b %d0,%d1
 move.b %d3,%d0
 and.b %d1,%d0
@@ -281,8 +281,8 @@ subq.l #2,%sp
 move.w (-0x10,%fp),-(%sp)
 bsr.w NEXT
 addq.w #4,%sp
-btst #0,%d0
-beq.s 10f
+lsr.b #1,%d0
+bcc.s 10f
 move.w #9,(-0x12,%fp)
 bra.s 11f
 10:
@@ -307,8 +307,8 @@ subq.w #1,%d0
 move.w %d0,-(%sp)
 bsr.w NEXT
 addq.w #4,%sp
-btst #0,%d0
-sne %d0
+lsr.b #1,%d0
+scs %d0
 ext.w %d0
 andi.w #1,%d0
 move.w %d0,(-0x18,%fp)

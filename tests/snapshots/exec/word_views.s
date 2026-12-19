@@ -151,9 +151,8 @@ pea (.Lc5,%pc)
 pea (.Lc6,%pc)
 bsr.w LEFT
 addq.w #8,%sp
-moveq #3,%d1
-and.w %d0,%d1
-move.w %d1,(-8,%fp)
+andi.w #3,%d0
+move.w %d0,(-8,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_W).l
 movea.l (-0xc,%fp),%a5

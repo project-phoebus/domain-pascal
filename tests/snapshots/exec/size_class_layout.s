@@ -146,9 +146,8 @@ pea (.Lc1,%pc)
 pea (8,%a5)
 bsr.w SC_$LOCALS
 addq.w #8,%sp
-move.l %d0,%d1
-sub.l (8,%a5),%d1
-move.l %d1,(-8,%fp)
+sub.l (8,%a5),%d0
+move.l %d0,(-8,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_L).l
 movem.l (-0x10,%fp),%d2/%a5

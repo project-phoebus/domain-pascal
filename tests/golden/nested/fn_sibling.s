@@ -6,9 +6,7 @@ movea.l %a1,%a2
 subq.l #2,%sp
 move.w (8,%fp),-(%sp)
 jsr (EXT_$F).l
-move.w %d0,%d1
-add.w (-2,%a2),%d1
-move.w %d1,%d0
+add.w (-2,%a2),%d0
 movea.l (-0xc,%fp),%a2
 unlk %fp
 rts

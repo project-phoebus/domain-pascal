@@ -1,8 +1,8 @@
 { Golden: codegen-patterns 3, 1.1, 5.1, 7.1.
   - a function call in an expression: the call sequence of a procedure
     call, the result read from D0 (0xE04700..0xE04704 `bsr.w; move.l
-    D0,(A3)', no pop before the epilogue); copied before arithmetic
-    (0xE01BA2..0xE01BA4 `addq.w #8,SP; move.w D0,D1'); a boolean result
+    D0,(A3)', no pop before the epilogue); arithmetic on it in D0
+    (XPD_$RESTART 0xE5B6B4 `addq.l #1,D0; move.l D0,..'); a boolean result
     tested with `tst.b D0' after the pop (0xE0082C..0xE00830); the tail
     wrapper `f := g(x)', the call followed by the epilogue (ACL_$IS_SUSER);
   - `k in s' for a constant k and a one-word set: member 8..15 `move.w;

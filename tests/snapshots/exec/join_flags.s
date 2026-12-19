@@ -143,11 +143,10 @@ move.l %d0,-(%sp)
 bsr.w KIND
 addq.w #4,%sp
 move.w %d4,%d5
-move.w %d0,%d1
 addq.w #1,%d5
-muls.w %d5,%d1
-add.w (-0xa,%fp),%d1
-move.w %d1,(-0xa,%fp)
+muls.w %d5,%d0
+add.w (-0xa,%fp),%d0
+move.w %d0,(-0xa,%fp)
 pea (-0xc,%fp)
 move.w (6,%a3),-(%sp)
 move.w (6,%a2),-(%sp)

@@ -3772,8 +3772,8 @@ module supplies the two run-time routines).
   0xE04704 `bsr.w; move.l D0,(A3)` (not popped: a `bra` to a join and the
   epilogue follow, section 1.1); 0xE0082C..0xE00830 `addq.w #8,SP; tst.b
   D0; bmi.s` (popped, a conditional branch follows); 0xE01BA2..0xE01BA4
-  `addq.w #8,SP; move.w D0,D1; lsl.w #2,D1` (the result copied before
-  arithmetic, 12.4 R2).  Survey of compiled code (calls followed by a use
+  `addq.w #8,SP; move.w D0,D1; lsl.w #2,D1` (an index: the result copied
+  before it is scaled, below).  Survey of compiled code (calls followed by a use
   of D0 or A0, ad-hoc script): `move.w D0,...` after the pop ×300, `tst.b
   D0` ×190, `move.l D0,...` ×155; without a pop `move.w D0` ×35, `move.l
   D0` ×31.  **Implemented** (`isel.rs`, `expr_call`; the pop by the rule of
@@ -3781,6 +3781,31 @@ module supplies the two run-time routines).
   call's arguments (the pops are merged, 0xE69FF6, 0xE748E6), two calls in
   one statement.  Results in A0: "Callers of pointer functions" above.  The tail wrapper above
   is the same code (`F := G(args)` with the move to D0 dropped).
+- **Arithmetic on a function's result is done in D0 (Verified;
+  implemented, bead domain-pascal-vzr0).**  XPD_$RESTART 0xE5B6AC..
+  0xE5B6B6 `jsr; addq.w #4,SP; addq.l #1,D0; move.l D0,(-12,A6)`, RIP_$INIT
+  0xE2FC80, PROC2_$WAIT 0xE4001E, 0xE116D0's call `subq.w #1,D0; move.w
+  D0,D2`.  By what becomes of the value (SAU2 kernel, SR10.2 /lib and /com,
+  ad-hoc script, in D0 against in a copy): stored 263 and 3, moved into a
+  register 104 and 4, pushed 9 and 0, branched on 106 and 4.  Copied out of
+  D0 first instead, `move.w D0,D1`:
+  - an index before its scaling: 6 of 6 in the kernel (0xE01BA4,
+    0xE4119E, 0xE45EB0, 0xE70EBA, 0xE712F0, 0xE54C38; the addresses but
+    the first are the calls').  /lib has both (`add.w D0,D0` in swtlib
+    0x1D05C, a copy in trait_type_lib 0x8D84): not settled there;
+  - a `for` loop's bound: AST_$LOOKUP_WITH_HINTS 0xE01C98,
+    NAME_$OLD_GET_ENTRY_NONROOT 0xE57D2C `move.w D0,D1; subq.w #1,D1;
+    bmi`;
+  - a `case` selector: the copy is compared at ROUTE_$PROCESS 0xE8748C
+    `move.w D0,D1; cmpi.w #1,D1` and MSG_$WAITI 0xE59C84, D0 at MSG_$SARI
+    0xE59EF6 `move.w D0,D1; beq; cmpi.w #1,D0` and
+    RING_$PROCESS_RX_PACKET 0xE75656 (why is not settled: `dpc` compares
+    the copy);
+  - a word zero-extended: a new register, `clr.l D1; move.w D0,D1`
+    (/lib/clib unix_fio_$get_umask 0xDBB2), not a mask in D0;
+  - on the right of a commutative operator it is the source: `j := j +
+    f(..)` `add.w D0,D2` (/lib/swtlib swtu_$mkuniq 0x8AD0).
+  Golden `results/result_in_d0`.
 
 ---
 
@@ -12909,10 +12934,9 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
 
 - **Operands (Verified):** a variable is used as a memory operand or
   loaded into a new data register (`move.<s> ea,Dn`); a value held in a
-  register (a parameter loaded at entry, 12.2; a function result in D0,
-  section 3) is never modified: arithmetic works on a copy
-  (BAT_$GET_BAT_STEP 0xE3BB68 `move.w D0,D1`; 0xE01BA4; FIM_$FREE_ASID
-  0xE0AA8A), which takes another register (12.4 R2).  A computed value is
+  register (a parameter loaded at entry, 12.2) is never modified:
+  arithmetic works on a copy (BAT_$GET_BAT_STEP 0xE3BB68 `move.w D0,D1`;
+  FIM_$FREE_ASID 0xE0AA8A; a function's result is, in D0, section 3), which takes another register (12.4 R2).  A computed value is
   modified in place.
 - **`x + c`, `x - c` (Verified counts):**
   - 1..8: `addq`/`subq` on the value in a register (after a load: `addq`

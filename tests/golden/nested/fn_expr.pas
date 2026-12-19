@@ -6,9 +6,9 @@
     `(A6)' is its static link (6, 0xE13616), its caller loads no A1
     (0xE13856).  It makes no call, so the link goes to A0 (6, "Which
     register": A0 in 8 routines without calls).
-  - Its result, D0, in the enclosing routine's arithmetic: popped, copied
-    before the arithmetic, `move.w D0,D1; addq.w #3,D1' (3, 0xE01BA2..
-    0xE01BA4 `addq.w #8,SP; move.w D0,D1; lsl.w #2,D1'), stored to the
+  - Its result, D0, in the enclosing routine's arithmetic: popped, then
+    computed on in place, `addq.w #3,D0' (3, XPD_$RESTART 0xE5B6B2..
+    0xE5B6B6 `addq.w #4,SP; addq.l #1,D0; move.l D0,..'), stored to the
     local the nested function reaches, which stays in the frame (6, "The
     parent's side");
   - and in a comparison: popped, then compared in place, `cmpi.w #3,D0;
