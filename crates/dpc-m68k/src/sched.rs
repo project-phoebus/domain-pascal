@@ -860,10 +860,20 @@ fn schedule_run(
                 // instruction comes between two pushes of an argument list
                 // (12.4 R11, "A7 does not count"; TIME_$WAIT 0xE165C6,
                 // 0xE57A58; bead domain-pascal-tzx7).
+                // A pad after a pad, the calls nested, does wait: SAU9
+                // KBD_$SET_KBD_MODE 0x3C479F7A `subq.l #2,SP; movea.l
+                // (12,A6),A0; subq.l #2,SP; move.b (A0),-(SP)` (bead
+                // domain-pascal-86me).
+                let pad = |k: usize| {
+                    let f = &nodes[k].fx;
+                    f.defs.contains(Reg::A(SP)) && f.loads.is_empty() && f.stores.is_empty()
+                };
                 let stalls = |j: usize| match prev {
                     Some(p) => {
                         let mut w = nodes[p].last_defs.intersection(nodes[j].fx.uses);
-                        w.remove(Reg::A(SP));
+                        if !(pad(p) && pad(j)) {
+                            w.remove(Reg::A(SP));
+                        }
                         !w.is_empty()
                     }
                     None => false,
@@ -1981,6 +1991,16 @@ mod tests {
         };
         assert_eq!(order(&g(2), &[], R11), vec![0, 1, 2, 3]);
         assert_eq!(order(&g(3), &[], R11), vec![0, 2, 1, 3]);
+    }
+
+    /// Between two pads goes what can (SAU9 KBD_$SET_KBD_MODE 0x3C479F7A
+    /// `subq.l #2,SP; movea.l (12,A6),A0; subq.l #2,SP`).
+    #[test]
+    fn a_pad_waits_for_a_pad() {
+        let g = [pad(), pad(), movea(Ea::Disp(12, 6), 0), clr(Size::L, dr(3))];
+        let mut b = g.to_vec();
+        schedule(&mut b, &[], &[], R11);
+        assert_eq!(b, vec![pad(), g[2].clone(), pad(), g[3].clone()]);
     }
 
     /// A constant changes places with the instruction before it when the

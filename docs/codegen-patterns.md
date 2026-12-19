@@ -4440,7 +4440,18 @@ binary disagrees through ../source's own typing: /lib/pmlib
 find_cache_ent 0xE740 `blt` on `n_cache`, which ../source declares
 `0..max_cache` (its count loop is the signed `subq.w; bmi` too), so the
 original's type is likely `integer`.  Only the comparison: such a word
-still widens, divides and meets an `integer` as signed.  A lead:
+still widens, divides and meets an `integer` as signed.  Compared with
+a sum, difference or product computed in 32 bits, it is widened as
+unsigned, an operand of that operation too (Reported by ../source, gap 96;
+implemented, bead domain-pascal-tyuj; golden `expr/nonneg_widened`):
+/lib/gprlib gpr_$$rm_expose_notify_proc 0x21740 `clr.l D3; move.w
+(-3232,A6),D5; move.w D0,D3; ext.l D5; subq.l #1,D5; cmp.l D5,D3; sle
+D3`, a `0..31` variable (the type of the parameter that sets it) against
+an `integer`'s `n_sects - 1`; /lib/dialoglib heap_$get 0xFB5A `clr.l D6;
+move.w (2,A2),D1; move.w D1,D6; cmp.l D4,D6`; /lib/streams pty_$putp
+0x292EA `clr.l D0; clr.l D1; move.w (744,A3),D0; move.w (A4),D1`.
+Against a longword variable, and for a packed field (UID_$GEN 0xE1A068:
+neither form), `dpc` keeps `ext.l`, **Uncertain**.  A lead:
 `abs` of a word (section 8, "abs"), whose values the compiler knows to
 be 0..32767, is compared unsigned with a constant (TPAD_$DATA 0xE69674
 `bls`), zero-extended, and compared with an `integer` as a word, signed
@@ -17865,6 +17876,13 @@ survey).**
   placed; if there is none, the first whose predecessors are placed.
   Only the first *W* instructions not yet placed are candidates (a
   window).
+- *A pad after a pad* (Verified; bead domain-pascal-86me): two calls'
+  pads in a row (a call that is the first argument pushed) do have a
+  stall, which an instruction that can go there fills: SAU9
+  KBD_$SET_KBD_MODE 0x3C479F7A `subq.l #2,SP; movea.l (12,A6),A0; subq.l
+  #2,SP; move.b (A0),-(SP)`; with nothing to put there the two are
+  adjacent (0xE1CE48, SAU9 0x3C41FB56), the only other such sites of the
+  SAU2 and SAU9 images and the Pascal /lib files.
 - *Constants first* (Verified by survey, ad-hoc script; implemented, bead
   domain-pascal-gkyv): when an instruction waits for a constant (`clr`,
   `moveq`, `move #`, `movea.l #`) and nothing later fills the stall, the

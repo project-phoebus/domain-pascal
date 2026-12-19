@@ -2,8 +2,9 @@
   domain-pascal-y7dk; ../source /lib/gprlib gaps 138, 139 and 143): an
   `integer` in memory as the subscript of an array of 16384 words, a
   member of type 0..31 added to and taken out of sets of 0..15 (in memory
-  and held in a register), and a 0..31 variable compared with a 0..65535
-  one.
+  and held in a register), a 0..31 variable compared with a 0..65535
+  one, and words of 0..32767 compared with sums, zero-extended (gap 96,
+  bead domain-pascal-tyuj).
   call: WV_$RUN
   expect:
     77
@@ -13,6 +14,8 @@
     5
     0
     3
+    5
+    12
 }
 module wv;
 %include 'exec.ins.pas';
@@ -22,6 +25,7 @@ type
   set_t = set of 0..15;
   plane_t = 0..31;
   word_t = 0..65535;
+  size_t = 0..32767;
   view_t = record case integer of 0: (s: set_t); 1: (w: integer); end;
 var
   coords: coords_t;
@@ -65,6 +69,18 @@ begin
   above := n;
 end;
 
+function sums(in a, b: size_t; in n: integer): integer;
+var
+  r: integer;
+begin
+  r := 0;
+  if a <> b + 1 then r := r + 1;
+  if a <= n - 1 then r := r + 2;
+  if b + a > n then r := r + 4;
+  if n - 1 < a then r := r + 8;
+  sums := r;
+end;
+
 procedure wv_$run;
 var
   a, b: set_t;
@@ -86,4 +102,6 @@ begin
   exec_$log_w(above(3));
   exec_$log_w(above(40000));
   exec_$log_w(left([0, 1, 12], -1) & 3);
+  exec_$log_w(sums(32767, 32767, 32767) & 5);
+  exec_$log_w(sums(5, 4, -32768) & 13);
 end;
