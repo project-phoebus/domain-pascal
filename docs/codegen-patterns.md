@@ -6416,7 +6416,15 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       two.  The limit, 32767 and not 65535, is the one that is safe in a
       sign-extended `.w`; no site tells (**Uncertain**).
       Found with ../source (evidence/domain_os/index-types, shift_forms.py).
-      Measured on SAU2: see the entry's bead.
+      Measured on SAU2 with ../source's `0433dcc0d`: 267 routines fall
+      as declared (241.72 to 234.70 in sum); choosing for each routine's
+      own index names among `integer`, `0..65535` and a small range, and
+      PROC1_$CURRENT as a small range, gives 242.17, 231 of them back
+      whole.  The rest index by module variables, which the search left
+      alone (DISK_$RTN_QBLKS_INTERNAL 0xE3C066 `move.w (2802,A5),D0;
+      ext.l D0; add.l D0,D0`, declared unsigned).  Rev 8.89 follows it
+      too: cc.m68k and cc.a88k, 0.6507 to 0.6601 over 5038 routines, 1690
+      nearer and 446 further.
       - *Through a pointer or from the enclosing frame* the array's bounds
         decide, not the type: of some 430 such words loaded and used as
         `.w` none is sign-extended, and an `integer` of the enclosing
