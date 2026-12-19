@@ -1,0 +1,1 @@
+tests/exec/const_run.pas -I tests/exec

@@ -10008,6 +10008,27 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   is not known.  A value just stored from a register counts as in it
   (next entry; /lib/streams get_dir_index).  Exec test
   `const_compared_stored`.
+- **One constant compared several times (Verified by survey; implemented;
+  bead domain-pascal-f7tw):** neighbouring comparisons of a jumping
+  condition, of objects in memory at one width with one constant, take it
+  from a data register, loaded before the first: XNS_$IS_LOCAL_ADDR
+  0xE17858 `move.w #-1,D1; clr.b D0; cmp.w (8,A0),D1; bne.s; cmp.w
+  (4,A0),D1; bne.s; cmp.w (6,A0),D1; bne.s`; six from one register,
+  0xE18860; bytes, 0xE4DA2E `moveq #46,D1; movea.l (14,A6),A1; cmp.b
+  (A1),D1; bne.s; cmp.b (1,A1),D1`; ordered, 0xE51B98 `move.w #255,D0;
+  cmp.w (A0),D0; bcs.s; cmp.w (A4),D0; bcc.s`; also 0xE0C114, 0xE17E94,
+  0xE184C8, 0xE18BAC, 0xE1D2A8, 0xE58D7A, 0xE69CE2, 0xE69CFC, 0xE69E9C.  A
+  word -1 is `move.w #-1` at all six sites, not `moveq`; 2, 16 and a
+  byte's 46 are `moveq`.  Of SAU2's chains with only branches and pointer
+  loads between, two repeat `cmpi`: 0xE408B2 (one object twice), and
+  0xE4D1CC, where `moveq #46,D0` (0xE4D1C4) is loaded and the index's
+  `move.w (A2),D0` then takes its register.  Another comparison between
+  ends the run (0xE49E8C, 0xE49E9A).  Implemented in `isel.rs`
+  (`plan_const_runs`, `run_const`), for plain objects (no index), where
+  the first comparison has run whenever a later one does; not for a
+  program's plain `and`/`or` chains (no site looked for).  The place of
+  the constant against a `clr Dn` before it has no rule (17 to 17 in SAU2).
+  Golden `expr/const_run`, exec test `const_run`.
 - **A tested longword read again (Verified by survey; implemented; bead
   domain-pascal-vzjn):** a longword of the frame tested against 0 and read
   again by the block the branch falls into, as the source of a store or the

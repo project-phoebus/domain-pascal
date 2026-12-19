@@ -480,9 +480,10 @@ addq.w #4,%sp
 move.w #0xaa,(6,%a5)
 cmpi.w #1,(%a5)
 bne.s 7f
-cmpi.w #1,(4,%a5)
+moveq #1,%d0
+cmp.w (4,%a5),%d0
 beq.s 9f
-cmpi.w #1,(8,%a5)
+cmp.w (8,%a5),%d0
 bne.s 10f
 9:
 move.w #0xab,(6,%a5)
@@ -497,9 +498,10 @@ addq.w #4,%sp
 move.w #0xaf,(6,%a5)
 cmpi.w #1,(%a5)
 bne.s 11f
-cmpi.w #1,(4,%a5)
+moveq #1,%d0
+cmp.w (4,%a5),%d0
 bne.s 13f
-cmpi.w #1,(8,%a5)
+cmp.w (8,%a5),%d0
 bne.s 13f
 move.w #0xb0,(6,%a5)
 bra.s 13f
