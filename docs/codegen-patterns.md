@@ -1973,6 +1973,15 @@ module supplies the two run-time routines).
       inner (0xE4ECCC `clr.w (-0x7a,A6)`, 0xE4ECD6 `move.w
       #31,(-0x7c,A6)`), SMD_$COPY_FONT_TO_MD_HDM and
       DIR_$COPY_NAME_CROSS_PAGE two loops on one word each.
+    - *dpc* counts there where the registers run out and the counter is
+      the value that gives its up (`spill.rs` `crowded_local`, its `dbf`
+      weighed as three references; `isel.rs` `count_in_frame`; best
+      effort; bead domain-pascal-mc2p; exec test `counter_in_frame`).
+      SAU2: MST_$FORK, VTOC_$FREE_INDIRECT and PMAP_$FILL_WRITE_QBLKS
+      nearer the image, DIR_$DO_OP_FIX_DIR further by 0.002; DOMAIN C
+      6.9: 16 routines nearer, 3 further.  The other routines of the
+      image that count in the frame compile without running out
+      (DIR_$ALLOC_SPLIT_PAGE, AST_$GET_SEG_MAP, AREA_$COPY): not settled.
     - *Room for it*: of the 403 routines with a `link` and a counted loop
       one has none, 0xE6B074 (`link #0`, the VFMT segment start no `bsr`
       calls); a word for every `dbf` would be refuted by 17
@@ -12429,11 +12438,19 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     base may then move before the loop (above).  `dpc`
     (`stepped_arrays`, `scaled_indices`) uses it for rows, arrays of or
     through the enclosing frame, arrays through a pointer the body
-    changes, and elements that are indexed again (`a[i][j]` by `i`); the
-    step is the element size whatever the index's width
-    (DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1` ... `addi.l
-    #150,D1`).  Against the image: 38 routines nearer, 14 further; with
-    the `.l` indices 6 nearer, none further.
+    changes, and elements that are indexed again (`a[i][j]` by `i`).
+    Against the image: 38 routines nearer, 14 further; with the `.l`
+    indices 6 nearer, none further.
+  - **The scaled index's width (Verified; bead domain-pascal-ikj8)** is
+    that of the index where the element is reached (5.2): a longword for
+    an `integer` (DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1` ...
+    `addi.l #150,D1`), a word for an index with a constant part or of a
+    small range.  DISK_$GROW_QBLK_POOL steps one of each in one loop,
+    0xE3BDC4 `moveq #64,D1`, `(0,A1,D1.l)`, `addi.l #64,D1` and 0xE3BDC8
+    `moveq #64,D0`, `(0,A1,D0.w)`, `addi.w #64,D0`; DOMAIN C 6.9
+    (cc.m68k) 0xD70E8 `moveq #4,D2`, `(0,A3,D2.w)`, `addq.w #4,D2`.  A
+    register per element size and width (exec test `index_forms`, golden
+    `loops/scaled_index_widths`).
   - *A row of another array* (`a[j][i]`, `j` left alone by the loop):
     ACL_$ADD_PROJ 0xE47EE2..0xE47F3E forms the row's address once (`movea.l
     #block+60000,A1; lsl.w #6,D0; lea (0,A1,D0.w),A1`) and steps a scaled
@@ -14514,7 +14531,24 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     `expr/narrow_store`; exec test `narrow_store`; `dpc-ir`
     `narrowing_store`.
   - *Narrowing a computed value:* computed at the narrow width when every
-    part allows it (above, `dpc-ir` `narrow`); otherwise computed at its
+    part allows it (above, `dpc-ir` `narrow`); so is a longword expression
+    of variables and constants used as a word, from the variables' low
+    words (**Verified**; `narrow_low`, bead domain-pascal-1uj8; golden and
+    exec test `narrow_low`): XNS_IDP_$OS_SEND 0xE18302 `add.w (54,A3),D1`
+    after `add.l D2,D1`, RING_$SEND_OS 0xE77D5C, DISK_IO 0xE3D8EA `and.w
+    (42,A3),D0`; products and shifts Reported by domain-c (DOMAIN C 6.9,
+    cc.a88k 0x25C114 `lsl.w #2` for `n * 4`, 0x25C1AC `muls.w`, no
+    M$ARITH call).  Not with a right shift, nor with a mask that no
+    `moveq` loads (0xE4F25E `andi.l #1023`; /lib/gprlib gpr_dn600_clear
+    `andi.l #255; addi.l #16#F100`): all of it stays a longword.  SAU2 19
+    routines nearer, 4 further (two with a target that reads as a
+    declared longword, DIR_$READ_CANNED_ROOT 0xE4E042 and
+    AST_$INVALIDATE_NO_WAIT 0xE06502; one written with `min`,
+    MAC_OS_$COPY_BUFFER_DATA 0xE0B546; one a pointer difference,
+    DIR_$COMPACT_PAGE_ENTRIES 0xE4F362), /lib and /com 13 and 2, DOMAIN C
+    6.9 32 and 20 (there too longword sums pushed as words, 0x25C282
+    `addi.l #44,D3; move.w D3,-(SP)`, maybe longword variables).
+    Otherwise computed at its
     own width and the low bytes used (`narrowed` survey, word stores and
     pushes of a register a longword instruction formed: `lsr.l` 29,
     `asr.l` 14, `sub.l` 10, `addq.l` 5, ...): DBUF_$GET_BLOCK

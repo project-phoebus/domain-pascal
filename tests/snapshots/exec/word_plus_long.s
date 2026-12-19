@@ -32,15 +32,11 @@ rts
 .globl EXPR
 EXPR:
 link.w %fp,#0
-movea.l (8,%fp),%a0
-move.w (%a0),%d0
 movea.l (0xc,%fp),%a0
-ext.l %d0
-move.l (%a0),%d1
+move.w (2,%a0),%d0
 movea.l (8,%fp),%a0
-subq.l #1,%d1
-add.l %d1,%d0
-move.w %d0,(%a0)
+subq.w #1,%d0
+add.w %d0,(%a0)
 unlk %fp
 rts
 .globl WP_$RUN

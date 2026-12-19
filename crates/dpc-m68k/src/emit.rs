@@ -1718,6 +1718,7 @@ mod tests {
             0,
         );
         dpc_ir::Function {
+            counters_below: 0,
             symbol: symbol.into(),
             global: true,
             code_section: section.into(),

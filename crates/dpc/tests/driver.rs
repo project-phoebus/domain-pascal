@@ -8054,8 +8054,8 @@ fn pic_calls_that_write_callee_saved_registers() {
 
 /// More values live across the interpreter's calls than D6 and D7 hold: a
 /// local is worked on in its own frame place, with no slot below the
-/// variables, and the loops' counts keep their registers (/lib/gprlib
-/// spline gpr_$spline_cubic_x 0x77B2A; gap 167, bead domain-pascal-7glq).  An integer
+/// variables (/lib/gprlib spline gpr_$spline_cubic_x 0x77B2A, where the
+/// loops' counts keep their registers; gap 167, bead domain-pascal-7glq).  An integer
 /// expression of constants for a single is computed as one (gdm_debug
 /// 0x46AB6 `sflt16_v; smul_i`, gap 172), and of two products added the
 /// right one is first (spline 0x7665C, gap 176).
@@ -8067,9 +8067,19 @@ fn crowded_locals_at_home() {
                k := idx;\n      idx := idx - 1;\n      if idx < 0 then idx := 39;\n      \
                v := v / a[k];\n      a[idx] := v;\n      a[j] := v;\n    end;\n  r := v;\nend;\n";
     let asm = compile_default("cl.pas", src, &[]).1.unwrap();
+    // The outer loop's pass counter, named least, in its word of the frame
+    // (codegen-patterns 2, "A loop's counter"; DIR_$ALLOC_SPLIT_PAGE
+    // 0xE4ECD6; bead domain-pascal-mc2p).
     assert!(asm.contains("\tlink.w\t%fp,#-0xb4\n"), "{asm}");
-    assert!(asm.contains("\tsubq.w\t#1,(-0x"), "{asm}");
-    assert!(asm.contains("\tmove.w\t#0x27,(-0x"), "{asm}");
+    assert!(asm.contains("\tsubq.w\t#1,(-0xac,%fp)\n\tbcc"), "{asm}");
+    assert!(asm.contains("\tmoveq\t#0x27,%d6"), "{asm}");
+    assert!(asm.contains("\tdbf\t%d7,"), "{asm}");
+    // No outer counter: a local.
+    let src = src
+        .replace("for j := 1 to n do\n", "j := 1;\n  while j <= n do begin\n")
+        .replace("end;\n  r := v;", "end;\n    j := j + 1;\n  end;\n  r := v;");
+    let asm = compile_default("cw.pas", &src, &[]).1.unwrap();
+    assert!(asm.contains("\taddq.w\t#1,(-0x"), "{asm}");
     assert!(asm.contains("\tdbf\t%d7,"), "{asm}");
     let src = "module lo;\nprocedure s(in n: integer; out r: real);\nbegin\n  r := n * 0.5;\nend;\n\
                procedure t(in x, y: real; out r: real);\nbegin\n  r := y * y + x * x;\nend;\n";
@@ -8750,14 +8760,16 @@ fn scaled_index_registers() {
                big_t = array [1..40] of array [1..10] of e_t;\nbig_p = ^big_t;\nlist_t = array [1..8] of ix_t;\n\
                var t: array [0..9] of array [1..8] of e_t;\n\
                map: extern array [512..4095] of page_t;\n\
-               procedure rows(j: ix_t); options(val_param);\nvar i: ix_t;\nbegin\n\
+               procedure rows(j: ix_t); options(val_param);\nvar i: integer;\nbegin\n\
                for i := 1 to 8 do t[j][i].a := 0;\nend;\n\
                procedure nest(p: big_p; n: integer32); options(val_param);\n\
-               var i, j: ix_t;\nbegin\nfor i := 1 to 40 do for j := 1 to 10 do p^[i][j].b := n;\n\
+               var i, j: integer;\nbegin\nfor i := 1 to 40 do for j := 1 to 10 do p^[i][j].b := n;\n\
                end;\n\
                procedure encl;\nvar x: array [1..4] of integer32;\n\
-               procedure inner;\nvar i: ix_t;\nbegin\nfor i := 1 to 4 do x[i] := x[i] + 1;\nend;\n\
+               procedure inner;\nvar i: integer;\nbegin\nfor i := 1 to 4 do x[i] := x[i] + 1;\nend;\n\
                begin\ninner; inner;\nend;\n\
+               procedure small(j: ix_t); options(val_param);\nvar i: ix_t;\nbegin\n\
+               for i := 1 to 8 do t[j][i].a := 0;\nend;\n\
                procedure pages(var ps: list_t; var sum: integer32);\n\
                var i: ix_t;\nbegin\nfor i := 1 to 8 do sum := sum + map[ps[i]].n;\nend;\n";
     let asm = compile_default("si.pas", src, &[]).1.unwrap();
@@ -8778,6 +8790,11 @@ fn scaled_index_registers() {
     let inner = of("INNER");
     assert!(inner.contains("\tmoveq\t#4,%d"), "{inner}");
     assert!(inner.contains("\taddq.l\t#4,%d"), "{inner}");
+    // A small range's index is a word, and so is its step (cc.m68k 0xD70E8
+    // `moveq #4,D2`, `(0,A3,D2.w)`; bead domain-pascal-ikj8).
+    let small = of("SMALL");
+    assert!(small.contains("\taddq.w\t#8,%d"), "{small}");
+    assert!(!small.contains("\taddq.l\t#8,%d"), "{small}");
     // An index the loop computes, read once: the base stays in the loop
     // (MMAP_$ALLOC_PAGES_FROM_WSL 0xE0D722).
     let pages = of("PAGES");

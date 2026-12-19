@@ -300,6 +300,11 @@ pub struct Function {
     /// A nested routine has its top-level routine's, whose base it
     /// inherits.
     pub data_section: String,
+    /// The frame offset below which the pass counters of the counted loops
+    /// lie ([`counter_slots`](crate::lower)): the outermost loop's word is
+    /// right below, each inner loop's the next one down (codegen-patterns
+    /// 2, "A loop's counter").
+    pub counters_below: i32,
     /// Bytes of frame used below the frame pointer, raw (not rounded):
     /// `dpc_sema::Routine::frame_size`, then the words of the counted
     /// loops' counters (codegen-patterns 2, "A loop's counter"), the
