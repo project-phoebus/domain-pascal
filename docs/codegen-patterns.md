@@ -10798,6 +10798,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   images of DOMAIN C 6.9 keep 510 without a call apart and 54 with one;
   fetch_uc cc.m68k 0xEA276; the exceptions at `crossjump.rs`
   `merge_tails`; bead domain-pascal-qlz1).
+- **Rev 8.89: a call's pop takes in the next call's pad (Reported by
+  domain-c; Verified by survey of its images, `tools/popad.py`;
+  implemented; bead domain-pascal-djlu):** `addq.w #8,SP; subq.l #2,SP` is
+  `addq.l #6,SP`, 12 is `lea (10,SP),SP`, 4 is `addq.l #2,SP`:
+  `lst_$prtlit`, cc.a88k 0x24F97C.  Where nothing stands between the two,
+  cc.m68k folds 724 and leaves 2 apart (0x4BACC, 0xBDEC4), cc.a88k 4700 and
+  1 (0x4BD4C); where the pad is a branch's target, or an instruction comes
+  first, they stay apart.  After the tail merging (`crossjump.rs`
+  `fold_pads`).  The kernel's compiler never folds.
 - **Constants for reaching definitions (Verified at the SAU3 sites;
   implemented as a per-unit option, bead domain-pascal-pvy8).**  Ref
   6.4.24 (p. 6-28) lists for `-opt 2` "Substitutes constants for

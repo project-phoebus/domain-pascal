@@ -8917,3 +8917,25 @@ end;
         assert_eq!(asm.matches("\tjsr\t").count(), 1, "{asm}");
     }
 }
+
+/// Rev 8.89 folds the next call's pad into a call's pop, unless the pad is a
+/// branch's target (Reported by domain-c, bead domain-pascal-djlu: cc.a88k
+/// 0x24F97C); other revisions do not.
+#[test]
+fn rev_8_89_folds_the_pad_into_the_pop() {
+    let src = "module foldpad;\n\
+        procedure e2(a: integer; b: integer32); options(val_param, extern);\n\
+        procedure e3(a: integer; b, c: integer32); options(val_param, extern);\n\
+        procedure p(x: integer; y: integer32); options(val_param);\n\
+        begin\n\
+          e2(x, y); e3(5, y, y); e2(5, y);\n\
+          if x = 1 then e2(x, y);\n\
+          e2(1, y);\n\
+        end;\n";
+    let count = |opts: &[&str]| {
+        let asm = compile_default("foldpad.pas", src, opts).1.unwrap();
+        ["addq.l\t#6,%sp", "lea\t(0xa,%sp),%sp", "addq.w\t#8,%sp", "subq.l\t#2,%sp"].map(|t| asm.matches(t).count())
+    };
+    assert_eq!(count(&["--compiler-revision=8.89"]), [1, 1, 2, 3]);
+    assert_eq!(count(&[]), [0, 0, 3, 5]);
+}

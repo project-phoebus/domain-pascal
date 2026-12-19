@@ -46,7 +46,7 @@
 
 use std::collections::HashMap;
 
-use crate::insn::{Cond, Ea, Insn};
+use crate::insn::{Cond, Ea, Insn, Reg, Size};
 
 /// Merge the identical tails of `out`'s joins (the module doc).
 ///
@@ -80,6 +80,45 @@ pub fn merge_tails(out: &mut Vec<Insn>, last: bool, back: bool, calls: bool) {
         drop_bra_to_next(out);
     }
     fix_directions(out);
+}
+
+/// Rev 8.89: the pop after a call takes in the 2-byte pad of the next call
+/// that follows it at once, `addq.l #6,SP` for `addq.w #8,SP; subq.l #2,SP`,
+/// `lea (10,SP),SP` for 12 (Reported by domain-c, bead domain-pascal-djlu;
+/// `tools/popad.py`): 724 pops in cc.m68k and 4700 in cc.a88k, e.g.
+/// lst_$prtlit 0x24F97C, against 2 and 1 left apart (0x4BACC, 0xBDEC4;
+/// 0x4BD4C).  Not where the pad is a branch's target or anything comes
+/// between.
+pub fn fold_pads(out: &mut Vec<Insn>) {
+    let sp = Ea::Reg(Reg::A(7));
+    let mut i = 0;
+    while i + 1 < out.len() {
+        let pad = matches!(&out[i + 1], Insn::Subq { size: Size::L, value: 2, dst } if *dst == sp);
+        let pop = match &out[i] {
+            Insn::Addq { value, dst, .. } if *dst == sp => i32::from(*value),
+            Insn::Lea {
+                src: Ea::Disp(d, 7),
+                dst: 7,
+            } => i32::from(*d),
+            _ => 0,
+        };
+        if pad && pop > 2 {
+            out[i] = if pop - 2 <= 8 {
+                Insn::Addq {
+                    size: Size::L,
+                    value: (pop - 2) as _,
+                    dst: sp.clone(),
+                }
+            } else {
+                Insn::Lea {
+                    src: Ea::Disp((pop - 2) as _, 7),
+                    dst: 7,
+                }
+            };
+            out.remove(i + 1);
+        }
+        i += 1;
+    }
 }
 
 /// Position-independent (`--pic`): the unit's A5 passed in A0 to a routine
