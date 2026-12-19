@@ -10780,6 +10780,8 @@ struct Cse {
     key: CseKey,
     /// The variable it reads, and the variable's size.
     leaf: (Addr, u32),
+    /// The register the variable is held in, when it is a local in one.
+    var: Option<Reg>,
     /// Its number ([`Selector::cse_next`]).
     id: u32,
     /// The data register holding the value.
@@ -20872,6 +20874,27 @@ impl Selector {
         }
     }
 
+    /// The register of the local `addr`, when it is one held in a data
+    /// register.
+    fn held_reg(&self, addr: &Addr) -> Option<Reg> {
+        match addr {
+            Addr::Frame(o) if *o < 0 && !self.is_uplevel(*o) => {
+                self.pinned(*o).filter(|r| matches!(r, Reg::D(_)))
+            }
+            _ => None,
+        }
+    }
+
+    /// [`Self::cse_leaf`], or a local held in a data register.
+    fn scaled_leaf(&self, e: &Expr) -> Option<(Addr, u32)> {
+        self.cse_leaf(e).or_else(|| match e {
+            Expr::Load { addr, ty } if self.held_reg(addr).is_some() => {
+                Some((addr.clone(), ty.bytes()))
+            }
+            _ => None,
+        })
+    }
+
     /// A computation `key` of the plain variable `leaf`, reusable
     /// (codegen-patterns 12.4 R7): `compute` makes it into a new data
     /// register.
@@ -20935,8 +20958,10 @@ impl Selector {
         }
         let d = compute(self)?;
         if !self.in_loop() {
+            let var = self.held_reg(&leaf.0);
             self.cse.push(Cse {
                 key,
+                var,
                 leaf,
                 id,
                 reg: d,
@@ -21013,6 +21038,20 @@ impl Selector {
         });
         if from_before {
             return false;
+        }
+        if c.var != self.held_reg(&c.leaf.0) {
+            return false;
+        }
+        // A variable in a register: only an instruction writes it.
+        if let Some(var) = c.var {
+            return region.iter().all(|i| {
+                let defs = crate::regs::access(i).defs;
+                !matches!(
+                    i,
+                    Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Words(_) | Insn::NosaveWrites | Insn::Encoded { .. }
+                ) && !defs.contains(&var)
+                    && !(self.cse_regs.contains(&c.reg) && defs.contains(&Reg::D(c.reg)))
+            });
         }
         let escaped = !self.escaped.is_empty();
         // A store statement since the computation that may write the
@@ -26155,7 +26194,7 @@ impl Selector {
         if x.ty() != ty || !(ty.width == Width::Word || by_shifts(c)) {
             return None;
         }
-        Some((x, c, self.cse_leaf(x)?))
+        Some((x, c, self.scaled_leaf(x)?))
     }
 
     /// Two word values multiplied with `muls.w`/`mulu.w`: the left one (or
@@ -33679,7 +33718,7 @@ impl Selector {
                 };
                 once(self)?;
                 d
-            } else if let Some(leaf) = self.cse_leaf(index) {
+            } else if let Some(leaf) = self.scaled_leaf(index) {
                 // A scaled index is a reusable computation (codegen-patterns
                 // 12.4 R7: FIM_$ACKNOWLEDGE's `PROC1_$AS_ID * 12`,
                 // 0xE0A972..0xE0A97E, indexes FIM_$QUIT_EC at 0xE0A994 and
