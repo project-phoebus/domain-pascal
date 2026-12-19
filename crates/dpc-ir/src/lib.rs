@@ -614,6 +614,11 @@ pub struct BodyStatic {
 /// temporaries' (`WITH_TEMP_BASE`) and the result temporaries'.
 pub const BODY_STATIC_BASE: i32 = -0x5000_0000;
 
+/// The first pseudo frame offset a backend gives a scaled `for` index that
+/// it steps in a register (4 bytes apart, upward): outside any frame,
+/// above the `with` temporaries' (`WITH_TEMP_BASE`).
+pub const SCALED_INDEX_BASE: i32 = -0x3000_0000;
+
 /// A parameter passed by value: where its value is in the frame and its
 /// IR type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

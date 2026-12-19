@@ -13894,7 +13894,7 @@ impl Selector {
                     dst,
                 },
             });
-            let at = i32::MIN / 2 + 4 * self.scaled_indices as i32;
+            let at = dpc_ir::SCALED_INDEX_BASE + 4 * self.scaled_indices as i32;
             self.scaled_indices += 1;
             self.pinned.push((at, Reg::D(d)));
             out.push((scale, at, d));
