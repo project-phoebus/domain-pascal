@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execution tests on aarch64_be-apollo-domainos, under the SAU 31 PROM.
 
-    exectest_be.py [-v] [--keep] [tests/exec/NAME.pas ...]
+    exectest_be.py [-v] [--as dasm|clang|both] [tests/exec/NAME.pas ...]
 
 The tests of tests/exec/ and tests/exec-a64/ (tests/exec/README.md),
 compiled with `dpc --target=aarch64_be-apollo-domainos', assembled and
@@ -23,6 +23,12 @@ the sau31-prom tree ($SAU31_PROM, default ../../project-phoebus/sau31-prom
 from this repository), read only: the PROM and sysboot are built from its
 sources into tmp/exectest_be/prom with its own Makefile (B= our
 directory).
+
+dpc's output is assembled with domain-assembler's dasm, as the SAU 31
+kernel's is ($DASM, default ../../project-phoebus/domain-assembler's
+release build), or with clang where there is none or with `--as clang'.
+`--as both' assembles with each and fails a test whose two objects
+differ in a section's bytes, its relocations or its symbols.
 
 tests/exec/aarch64_be.txt lists the tests that do not apply, are known
 to fail, or whose output differs by design (`skip'/`xfail'/`expect'
@@ -58,6 +64,9 @@ SAU31 = os.environ.get('SAU31_PROM') or os.path.normpath(
     os.path.join(ROOT, '..', '..', 'project-phoebus', 'sau31-prom'))
 LLVM = os.environ.get('LLVM', '/opt/homebrew/opt/llvm/bin')
 CC = os.path.join(LLVM, 'clang')
+DASM = os.environ.get('DASM') or os.path.normpath(os.path.join(
+    ROOT, '..', '..', 'project-phoebus', 'domain-assembler', 'target', 'release', 'dasm'))
+READELF = os.path.join(LLVM, 'llvm-readelf')
 OBJCOPY = os.path.join(LLVM, 'llvm-objcopy')
 LD = shutil.which('ld.lld') or os.path.join(LLVM, 'ld.lld')
 HERE = os.path.join(exectest.ROOT, 'tools', 'sau31')
@@ -123,7 +132,33 @@ def build_rt():
     return objs
 
 
-def build_test(spec, rt):
+def contents(obj):
+    """What an object holds, for comparing two assemblers' output."""
+    p = exectest.run([READELF, '-S', '-r', '-s', '-W', obj])
+    names = re.findall(r'^ *\[ *\d+\] (\.\S+) +PROGBITS', p.stdout, re.M)
+    if p.returncode:
+        raise SystemExit('exectest_be: %s: %s' % (obj, p.stderr))
+    hexes = [exectest.run([READELF, '-x', n, obj]).stdout for n in sorted(set(names))]
+    # The tables' own offsets and sizes follow the string table's order.
+    rest = p.stdout.split('Relocation section', 1)[-1]
+    return hexes, sorted(re.findall(r'^[0-9a-f]{8,} .*$', rest, re.M)), sorted(
+        re.sub(r'^ *\d+: ', '', l) for l in re.findall(r'^ *\d+: [0-9a-f]{16}.*$', rest, re.M))
+
+
+def assemble(how, asm, obj):
+    """Assemble dpc's output: why not, or None."""
+    for tool in ['dasm', 'clang'] if how == 'both' else [how]:
+        out = obj if tool == how or tool == 'dasm' else obj + '.clang'
+        p = exectest.run([DASM, '--target=' + TRIPLE, asm, '-o', out] if tool == 'dasm' else
+                         [CC, '--target=aarch64_be-none-elf', '-c', '-o', out, asm])
+        if p.returncode:
+            return '%s failed:\n%s%s' % (tool, p.stdout, p.stderr)
+    if how == 'both' and contents(obj) != contents(obj + '.clang'):
+        return 'dasm and clang give different objects: %s' % obj
+    return None
+
+
+def build_test(spec, rt, how):
     """Compile, assemble and link one test: (path of its binary, None) or
     (None, why not)."""
     work = os.path.join(WORK, spec.name)
@@ -137,9 +172,9 @@ def build_test(spec, rt):
                          spec.dpc_opts + ['-o', asm, src])
         if p.returncode:
             return None, 'dpc failed:\n' + p.stderr
-        p = exectest.run([CC, '--target=aarch64_be-none-elf', '-c', '-o', obj, asm])
-        if p.returncode:
-            return None, 'as failed:\n' + p.stderr
+        err = assemble(how, asm, obj)
+        if err:
+            return None, err
         objs.append(obj)
     drv = os.path.join(work, 'driver.c')
     with open(drv, 'w') as f:
@@ -276,10 +311,16 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('tests', nargs='*')
     ap.add_argument('-v', '--verbose', action='store_true')
+    ap.add_argument('--as', dest='assembler', choices=['dasm', 'clang', 'both'],
+                    help='what assembles dpc\'s output (default dasm if it is there)')
     a = ap.parse_args(argv)
-    for tool in [CC, LD, OBJCOPY]:
-        if not os.path.exists(tool):
-            print('exectest_be: skipped: no %s (Homebrew llvm and lld)' % tool)
+    tool = a.assembler or ('dasm' if os.path.exists(DASM) else 'clang')
+    if tool != 'clang' and not os.path.exists(DASM):
+        print('exectest_be: no %s' % DASM)
+        return 1
+    for need in [CC, LD, OBJCOPY]:
+        if not os.path.exists(need):
+            print('exectest_be: skipped: no %s (Homebrew llvm and lld)' % need)
             return 0
     if not shutil.which('qemu-system-aarch64') or not shutil.which('fdtput'):
         print('exectest_be: skipped: no qemu-system-aarch64 or fdtput')
@@ -313,7 +354,7 @@ def main(argv=None):
         if spec.input:
             results[spec.name] = ([], 'reads input: not supported under the PROM')
             continue
-        binf, err = build_test(spec, rt)
+        binf, err = build_test(spec, rt, tool)
         if err:
             results[spec.name] = ([], err)
         else:
@@ -367,7 +408,7 @@ def main(argv=None):
                 if err:
                     print('      ' + err)
     print('exectest_be: %(pass)d passed, %(fail)d failed, %(xfail)d xfail, '
-          '%(skip)d skipped' % counts)
+          '%(skip)d skipped' % counts + ' (assembled with %s)' % ('dasm and clang' if tool == 'both' else tool))
     print('exectest_be: QEMU log %s' % os.path.relpath(os.path.join(WORK, 'qemu.log'), ROOT))
     return 1 if counts['fail'] else 0
 
