@@ -15796,8 +15796,12 @@ impl Selector {
                             // `=` site, 0xE044C6, is a local assigned and
                             // then compared, its load read again by the
                             // next compare; form A has 181 `=`/`<>`).
+                            // A parameter compared just before, its value
+                            // still in a data register (`(which = -1) or
+                            // (which = i)`, /com/db IO_$PRINT_DCT 0x1D56C):
+                            // `cmp.<s> Dn,Dr`.
                             let src = self.operand(addr)?;
-                            if matches!(src, Ea::Reg(_)) {
+                            if matches!(src, Ea::Reg(Reg::A(_))) {
                                 return Err(unsupported(
                                     self.span,
                                     "comparing a variable with one held in a register when the \

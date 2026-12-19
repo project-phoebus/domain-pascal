@@ -8351,6 +8351,31 @@ fn enumeration_beyond_a_longword_set_loaded_once() {
     assert!(!err.contains("warning"), "{err}");
 }
 
+/// A parameter compared twice, loaded once, the second time with a local
+/// held in a register: `move.w (A2),D0; cmpi.w #-1,D0; beq.s; cmp.w D0,D3;
+/// bne` (/com/db IO_$PRINT_DCT 0x1D636..0x1D640; ../source com/db/io.pas
+/// was refused).
+#[test]
+fn value_compared_twice_against_a_held_local() {
+    let src = "module io;
+procedure q(i: integer); extern;
+procedure p(which: integer);
+var i: integer; b: integer32;
+begin
+  i := 1; b := 10;
+  while b <> 0 do begin
+    if (which = -1) or (which = i) then q(which);
+    i := i + 1; b := b - 1
+  end
+end;
+";
+    let (_, asm, err) = compile_default("io.pas", src, &["--program-forms"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let at = asm.find("\tcmpi.w\t#-1,%d0\n\tbeq.s\t").unwrap_or_else(|| panic!("{asm}"));
+    let next = asm[at..].lines().nth(2).unwrap();
+    assert!(next.starts_with("\tcmp.w\t%d0,%d"), "{asm}");
+}
+
 /// A longword parameter passed on for an integer by reference: an `in`
 /// one in place (/com/edsd put_sd_info 0x909C `movea.l (12,A6),A0; pea
 /// (2,A0)`), a value one, held in a register from the entry, through a

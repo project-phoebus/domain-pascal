@@ -9398,7 +9398,9 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `data/ptr_compare`.
 - **A variable in memory against a register-held one, and two held
   values (Verified at the sites; survey; implemented, bead
-  domain-pascal-5xnz).**  A held value is a parameter loaded at entry or
+  domain-pascal-5xnz).**  A value compared just before and still in D0 counts as
+  the variable: /com/db IO_$PRINT_DCT 0x1D636 `move.w (A2),D0; cmpi.w
+  #-1,D0; beq.s; cmp.w D0,D3; bne` (bead domain-pascal-9jt4).  A held value is a parameter loaded at entry or
   a local kept in a register (12.2, 12.5).  `tools/cmpsurvey.py summary`
   (kind `held`) takes every `cmp.<s> X,Dn` (X memory or a data
   register) followed by a conditional branch or `s<cc>` in compiled code
