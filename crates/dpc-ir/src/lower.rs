@@ -4818,6 +4818,15 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// Under `--with-pointer-slots`, the pointer variables whose `with v^`
+    /// body is being lowered and the address of the temporary that holds
+    /// their value ([`Cx::with_stmt`]): the body never changes `v`
+    /// ([`Cx::with_stable`]), and a reference to it reads the temporary.
+    static WITH_POINTERS: std::cell::RefCell<Vec<(VarId, Addr)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// Whether offset `o` of the routine's own data block ([`Addr::Static`])
 /// lies among the unit's large statics (`dpc_sema::Program::large_statics`;
 /// [`crate::Function::large_statics_from`]).
@@ -4865,11 +4874,12 @@ fn try_with_binding(w: dpc_sema::WithId) -> Option<(SExpr, Addr)> {
 
 /// Pops the bindings a `with` statement pushed ([`WITHS`]), however its
 /// lowering ends.
-struct WithScope(usize);
+struct WithScope(usize, usize);
 
 impl Drop for WithScope {
     fn drop(&mut self) {
         WITHS.with(|ws| ws.borrow_mut().truncate(self.0));
+        WITH_POINTERS.with(|ws| ws.borrow_mut().truncate(self.1));
     }
 }
 
@@ -6466,7 +6476,10 @@ impl Cx<'_> {
         out: &mut Vec<Stmt>,
     ) -> Res<()> {
         let p = self.p;
-        let _scope = WithScope(WITHS.with(|ws| ws.borrow().len()));
+        let _scope = WithScope(
+            WITHS.with(|ws| ws.borrow().len()),
+            WITH_POINTERS.with(|ws| ws.borrow().len()),
+        );
         for (wid, rec) in items {
             // `with g(...) do` over a call's record result through a hidden
             // address (Reported by ../source: db's asm, `with
@@ -6502,7 +6515,13 @@ impl Cx<'_> {
                 self.with_elem_temps.set(self.with_elem_temps.get() + 1);
             }
             let a = addr_of(p, rec)?;
-            let bound = if self.with_static(&a) || self.with_stable(rec, body) {
+            // Under the option the temporary is its own object, as its slot
+            // says: the pointer variable, then only copied, is held in a
+            // data register (TTY_$K_FLUSH_OUTPUT 0xE1C10A `move.l A0,D0;
+            // tst.l (A2); bne; movea.l D0,A2`, `link #-12`: the pointer, a
+            // word, the temporary; bead domain-pascal-w5vq).
+            let own = p.with_pointer_slots && matches!(rec.kind, ExprKind::Deref(_));
+            let bound = if self.with_static(&a) || (!own && self.with_stable(rec, body)) {
                 a
             } else {
                 if volatile_access(p, rec).is_some() {
@@ -6638,6 +6657,14 @@ impl Cx<'_> {
                     },
                     span: rec.span,
                 });
+                if own && self.with_stable(rec, body) {
+                    if let ExprKind::Deref(ptr) = &rec.kind {
+                        if let ExprKind::Var { var, uplevel: 0 } = ptr.kind {
+                            WITH_POINTERS
+                                .with(|ws| ws.borrow_mut().push((var, Addr::Frame(tmp))));
+                        }
+                    }
+                }
                 Addr::Indirect {
                     base: Box::new(Expr::Load {
                         addr: Addr::Frame(tmp),
@@ -12419,6 +12446,15 @@ fn refuse_unknown_result(p: &Program, c: &SCall, span: Span) -> Res<()> {
 fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
     if let Some(v) = &e.value {
         return const_of(v, scalar_of(p, e)?, e.span);
+    }
+    if let ExprKind::Var { var, uplevel: 0 } = e.kind {
+        let tmp = WITH_POINTERS.with(|ws| {
+            let ws = ws.borrow();
+            ws.iter().rev().find(|(v, _)| *v == var).map(|(_, a)| a.clone())
+        });
+        if let Some(addr) = tmp {
+            return Ok(Expr::Load { addr, ty: ptr_ty() });
+        }
     }
     // A field of a function's record result that is the whole result (a
     // `status_$t`'s `all`): the result in its register, read as the field

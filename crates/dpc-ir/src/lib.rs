@@ -462,7 +462,7 @@ pub struct Function {
     /// for each that holds an array element's address, as the original
     /// did (codegen-patterns 2, "Frame size"; bead domain-pascal-s9g0);
     /// a pointer's gets none (HINT_$ADD_NET 0xE49C76; Uncertain, bead
-    /// domain-pascal-njy0).
+    /// domain-pascal-njy0) but under `--with-pointer-slots`.
     pub with_temps: Vec<i32>,
     /// The labels of this routine that a routine nested in it jumps to (a
     /// non-local `goto`, ref "Goto", p. 4-97), and the frame slot where

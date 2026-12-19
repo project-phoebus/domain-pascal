@@ -6272,6 +6272,99 @@ end;
     assert!(!asm.contains("(-4,%fp)"), "{asm}");
 }
 
+/// `with p^` under `--with-pointer-slots` copies the pointer to a
+/// temporary of its own, which every reference to it in the body then
+/// uses (codegen-patterns 5.2, "`with`"; bead domain-pascal-w5vq): the
+/// pointer variable is parked in D0, which stays its own to the end of
+/// the `with`.  TTY_$K_FLUSH_OUTPUT 0xE1C0E6, TTY_$K_SET_INPUT_FLAG
+/// 0xE67656 and SR10.2 /lib/dblib xpstk_$get_pc 0x12166, each with the
+/// image's frame and no made-up local.
+#[test]
+fn with_pointer_temporary() {
+    let src = "module wp;
+type
+  st_t = integer32;
+  flag_t = 0..31;
+  flags_t = set of flag_t;
+  d_t = record a: integer32; b: boolean; flags: flags_t; end;
+  dp_t = ^d_t;
+function get(line: integer; out st: st_t): dp_t; options(extern, val_param);
+procedure flush(var d: d_t); options(extern);
+function lock(var l: integer): integer; options(extern);
+var (l$)
+  spin: extern integer;
+define k_flush, k_set, get_pc, arp;
+procedure k_flush(in line: integer; out st: st_t);
+var
+  tty: dp_t;
+  token: integer;
+begin
+  tty := get(line, st);
+  if st <> 0 then return;
+  with tty^ do begin
+    token := lock(spin);
+    flush(tty^);
+    if token = 1 then b := true;
+  end;
+end;
+procedure k_set(in line: integer; in flag: flag_t; in value: boolean;
+                out st: st_t);
+var
+  tty: dp_t;
+begin
+  tty := get(line, st);
+  if st <> 0 then return;
+  with tty^ do
+    if value then flags := flags + [flag] else flags := flags - [flag];
+end;
+procedure get_pc(in f: dp_t; out x: integer32; out v: boolean; out st: st_t);
+  options(val_param);
+begin
+  st := 0;
+  with f^ do begin
+    x := a;
+    v := b;
+  end;
+end;
+procedure arp(u: dp_t; hdr: integer32); options(val_param);
+begin
+  with dp_t(hdr)^ do
+    if u^.b then a := 1 else a := 2;
+end;
+";
+    let (_, asm, err) = compile_default("with_ptr_temp", src, &["--with-pointer-slots"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let routine = |n: &str| {
+        let t = &asm[asm.find(&format!("\n{n}:")).unwrap()..];
+        t[..t.find("\trts").unwrap()].to_string()
+    };
+    let t = routine("K_FLUSH");
+    assert!(t.contains("link.w\t%fp,#-0xc\n"), "{t}");
+    assert!(
+        t.contains("move.l\t%a0,%d0\n\ttst.l\t(%a2)\n\tbne.s\t1f\n\tmovea.l\t%d0,%a2\n"),
+        "{t}"
+    );
+    assert!(t.contains("pea\t(%a2)\n\tjsr\t(FLUSH).l"), "{t}");
+    let t = routine("K_SET");
+    assert!(t.contains("link.w\t%fp,#-8\n"), "{t}");
+    assert!(
+        t.contains("movea.l\t(0x10,%fp),%a1\n\tmovea.l\t%d0,%a0\n\ttst.b\t(%a1)\n"),
+        "{t}"
+    );
+    assert!(t.contains("clr.l\t%d1\n") && t.contains("bset\t%d2,%d1\n"), "{t}");
+    let t = routine("GET_PC");
+    assert!(t.contains("link.w\t%fp,#-4\n"), "{t}");
+    assert!(
+        t.contains("movea.l\t(0x14,%fp),%a0\n\tclr.l\t(%a0)\n\tmovea.l\t(8,%fp),%a0\n"),
+        "{t}"
+    );
+    // An integer parameter taken as a pointer: SAU9 ethernet_arp_input
+    // 0x3C481790.
+    let t = routine("ARP");
+    assert!(t.contains("move.l\t(0xc,%fp),%d0\n"), "{t}");
+    assert!(t.contains("movea.l\t%d0,%a1\n"), "{t}");
+}
+
 /// `f := nil` as a pointer function's only assignment, not its last
 /// statement: the result's frame slot cleared and reloaded into A0 at the
 /// end (Reported by ../source: SR10.2 /lib/swtlib aclm_$init 0x1569A

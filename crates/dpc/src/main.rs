@@ -168,7 +168,9 @@
 //! PROC1_$INIT `link #-4` for `with pcbs[1]^`), and ../source's
 //! libraries split by library (swtlib, kslib, ftnlib, awslib with it;
 //! dialoglib, dblib not), so a per-build property (bead
-//! domain-pascal-njy0).
+//! domain-pascal-njy0).  The pointer is then copied to a temporary of its
+//! own that the body's references use (TTY_$K_FLUSH_OUTPUT 0xE1C0E6; bead
+//! domain-pascal-w5vq).
 //!
 //! `--program-forms` (a per-unit build setting; 2026-11-26): a module's
 //! routines take the code forms of a program's routines (the forms
