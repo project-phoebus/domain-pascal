@@ -19312,7 +19312,7 @@ impl Selector {
         // module-local 0xE13136 `moveq #1,D0; movea.l (-116,A6),A1`,
         // WIN_$DO_IO 0xE19958, NETBUF_$INIT 0xE2F658, NETWORK_$INIT
         // 0xE2F7C2).
-        let moveq = !device && self.const_form == ConstForm::Moveq && moveq_const(value);
+        let moveq = self.const_form == ConstForm::Moveq && moveq_const(value);
         let both = self.addr_needs_reg(addr) && (moveq || self.value_needs_reg(value));
         let mut select = false;
         let mut abs = false;
@@ -23448,7 +23448,9 @@ impl Selector {
             return Ok(ConstForm::Moveq);
         };
         if !moveq_const(value) || addr.unwrap_volatile().1.is_some_and(|a| a.device) {
-            // A `device` longword keeps `move.l #n` ([`Self::store`]).
+            // A `device` longword: the plain form, `moveq` and a store
+            // (/lib/gprlib gdm_$$dn580_validate 0x30AF2), not shared with
+            // other stores.
             return Ok(ConstForm::Moveq);
         }
         let Expr::Const { value: n, .. } = value else {

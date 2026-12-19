@@ -470,14 +470,15 @@ end;
         asm.contains("\tmove.l\t#1,(8,%a5)\n\tclr.w\t(0xc,%a5)\n"),
         "{asm}"
     );
-    // A device record: `move.l #n`, whatever is next to it.
+    // A device record: `moveq` too (COLOR7_$DISPLAY_LOGO 0x3C484900).
     let asm = compile_with(
         "small_long_device",
         &src("  dv.l := 1;\n  dv.w := 1;\n  e := e + 1;"),
         &[],
     )
     .unwrap();
-    assert!(asm.contains("\tmove.l\t#1,"), "{asm}");
+    assert!(asm.contains("\tmoveq\t#1,%d0\n\tmove.l\t%d0,("), "{asm}");
+    assert!(!asm.contains("\tmove.l\t#1,"), "{asm}");
 }
 
 #[test]

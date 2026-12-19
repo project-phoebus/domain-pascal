@@ -18709,7 +18709,13 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
       WIN_$DO_IO 0xE19958, NETBUF_$INIT 0xE2F658), the element's address
       first when longer (RIP_$NET_LOOKUP 0xE155A2); into an element of
       another unit's array, refused (bead domain-pascal-lnzy's rule; no
-      `moveq` site).  A `device` longword keeps `move.l #n` (no site).
+      `moveq` site).  A `device` longword has the `moveq` too
+      (/lib/gprlib gdm_$$dn580_validate 0x30AF2 `moveq #32,D0; move.l
+      D0,(12292,A1)`, 6 sites, Reported by ../source; SAU7
+      COLOR7_$IOINIT 0x3C43F20E `moveq #-1,D5`, COLOR7_$DISPLAY_LOGO
+      0x3C484900 `moveq #1,D0` for two stores, COLOR7_$LITES 0x3C48D380;
+      SAU6 ethernet/setup.pas 0x78086EC6 `moveq #-1,D1`;
+      bead domain-pascal-8rsx); its 0 is `move.l #0` (0x30E02).
     Word and byte constants are not affected: `move.w #n` 639 and `move.b
     #n` 300 times, and no `moveq` read by word or byte stores alone in
     straight-line code.  Nor pushes: `pea (n).w` 100 times (section 1.5),

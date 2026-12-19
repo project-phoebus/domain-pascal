@@ -14,8 +14,8 @@
   := 0', a longword above); the `moveq' below the previous statement's
   word, EC2_$INIT_S 0xE309C6..0xE309CE `move.w #1,(3740,A1); moveq
   #1,D0; move.l D0,(3736,A1)'.  Word constants stay `move.w #n' (639
-  sites).  A `device' longword keeps `move.l #n' (no site).  The frame
-  and the registers beyond those named are dpc's rules (codegen-patterns
+  sites).  A `device' longword has the `moveq' too (/lib/gprlib
+  0x30AF2; SAU7 COLOR7_$IOINIT 0x3C43F20E).  The frame and the registers beyond those named are dpc's rules (codegen-patterns
   12), not compared with those routines. }
 module smallk;
 type
