@@ -84,7 +84,7 @@ rts
 .globl SET_WDIRUS
 SET_WDIRUS:
 link.w %fp,#0
-movem.l %a2-%a3/%a5,-(%sp)
+movem.l %a2-%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 movea.l (0xc,%fp),%a1
@@ -93,21 +93,18 @@ lea (%a0),%a3
 lsl.w #3,%d0
 lea (0,%a5,%d0.w),%a2
 moveq #1,%d0
-lea (0x4b4,%a2),%a2
-cmpm.l (%a2)+,(%a3)+
+lea (0x4b4,%a2),%a4
+cmpm.l (%a4)+,(%a3)+
 bne.s 1f
-cmpm.l (%a2)+,(%a3)+
+cmpm.l (%a4)+,(%a3)+
 bne.s 1f
 clr.l (%a1)
 bra.s 3f
 1:
-move.w (CUR).l,%d0
-lsl.w #3,%d0
-lea (0,%a5,%d0.w),%a2
 move.l (%a0),(0x4b4,%a2)
 move.l (4,%a0),(%a1)
 3:
-movem.l (-0xc,%fp),%a2-%a3/%a5
+movem.l (-0x10,%fp),%a2-%a5
 unlk %fp
 rts
 .globl FM_WRITE

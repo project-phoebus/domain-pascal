@@ -3546,6 +3546,36 @@ fn select_body_once(
             best_effort(*span, ONCE_LEA_SCHEDULED)?;
         }
     }
+    for (lea, count, _) in &elem_count_pairs {
+        // R11 puts the count above the `lea` where the index lives on (its
+        // count in another register): the image has it right after
+        // (VTOC_$MOUNT 0xE38616..0xE3861A).
+        let Some(l) = out.iter().position(|i| i == lea) else {
+            continue;
+        };
+        let run = out[..l]
+            .iter()
+            .rposition(|i| {
+                matches!(
+                    i,
+                    Insn::Label(_) | Insn::Branch { .. } | Insn::Dbf { .. } | Insn::Scc { .. }
+                )
+            })
+            .map_or(0, |k| k + 1);
+        let (Some(c), Insn::Moveq { dst, .. }) =
+            (out[run..l].iter().position(|i| i == count), count)
+        else {
+            continue;
+        };
+        let (c, d) = (run + c, Reg::D(*dst));
+        let free = out[c + 1..=l].iter().all(|i| {
+            let a = crate::regs::access(i);
+            !a.uses.contains(&d) && !a.defs.contains(&d)
+        });
+        if free {
+            out[c..=l].rotate_left(1);
+        }
+    }
     for (lea, count, span) in &elem_count_pairs {
         // The `lea`, then the count later in the same straight-line run.
         let after = out.iter().enumerate().any(|(i, x)| {
@@ -19257,11 +19287,19 @@ impl Selector {
                     _ => None,
                 }) == Some(true) =>
             {
+                // A row's address held for a later element goes into
+                // another register (0xE58938..0xE58946 `lea
+                // (0,A5,D0.l),A1; lea (2384,A1),A2; ...; lea (992,A1),A2`).
+                let dst = if self.cse_elems.contains(&am) {
+                    self.alloc_a()?
+                } else {
+                    am
+                };
                 self.out.push(Insn::Lea {
                     src: Ea::Disp(d, am),
-                    dst: am,
+                    dst,
                 });
-                Ok(am)
+                Ok(dst)
             }
             // An element of an array beyond 32K into the unit's data,
             // whose address the index already formed with `adda.l #d,Am`
