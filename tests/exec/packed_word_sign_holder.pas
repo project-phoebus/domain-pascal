@@ -1,11 +1,10 @@
 { Execution test: records that only inherit a field's `[aligned(0)]'
   (ref 3.15.6.2 pp. 3-67..3-68) through a pointer and a var parameter
-  (bead domain-pascal-epjn review).  One of 4 bytes or more is word
-  aligned (ref 3.10.5.6), so its word field and its copy compile (d5b's
+  (bead domain-pascal-epjn review).  A record is word aligned all the same
+  (ref 3.10.5.6 p. 3-27), so its word field and its copy compile (d5b's
   `q^.x', `h.x; gh := h') and a boolean at an even offset of it is the
-  word's sign, `tst.w' (codegen-patterns 5.3).  A 2-byte one may lie at an
-  odd offset of a record holding it (dpc's layout of a byte-aligned field
-  that crosses one word boundary), so its boolean stays `tst.b'.
+  word's sign, `tst.w' (codegen-patterns 5.3), also for one of 2 bytes as
+  a field after a char (bead domain-pascal-5xfu).
 
   call: PACKED_WORD_SIGN_HOLDER_$RUN
   expect:

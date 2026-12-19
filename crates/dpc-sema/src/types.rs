@@ -664,7 +664,13 @@ impl TypeTable {
                     }
                 }
                 if !r.packed {
-                    a.align = self.record_spec(r);
+                    // Never less than a word: "Domain Pascal always
+                    // allocates a record on at least a word boundary"
+                    // (ref 3.10.5.6 p. 3-27), and the largest of its
+                    // fields' specifications can only raise that.
+                    // `aligned(0)` written on the record itself does lower
+                    // it ([`Self::attributed`]).  Not seen in the images.
+                    a.align = self.record_spec(r).map(|s| s.max(2));
                 }
                 a
             }

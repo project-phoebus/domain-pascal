@@ -8163,12 +8163,12 @@ same `bset #c mod 8` on the member's byte).
   read with `and.w (A0)` and trapped at an odd address; `dpc-ir` test
   `word_unit_fields_of_byte_aligned_packed_records_are_refused`).  A
   record that only inherits a field's `aligned(0)` (3.15.6.2) is word
-  aligned (3.10.5.6) when it is 4 bytes or more; a 2-byte one is of
-  unknown parity, since `layout_fields` leaves a byte-aligned 2-byte field
-  at an odd offset (exec test `packed_word_sign_holder`).  No ../source
-  module changes status by it.  The entry copy of a value parameter of
-  such a record type (an `aligned(0)` of its own, or a 2-byte one that
-  inherits it) is refused like a scalar's (bead domain-pascal-cr4a: it
+  aligned: "Domain Pascal always allocates a record on at least a word
+  boundary" (3.10.5.6 p. 3-27), also as a field and at 2 bytes (exec test
+  `packed_word_sign_holder`; before bead domain-pascal-5xfu a 2-byte one
+  went to an odd offset).  From the reference, not seen in an image: no
+  ../source module has such a field.  The entry copy of a value parameter
+  of a record type with an `aligned(0)` of its own is refused like a scalar's (bead domain-pascal-cr4a: it
   was `move.w (A0),(-2,A6)` from an odd argument; no byte copy of a
   parameter at entry is seen in compiled code; `dpc-ir` test
   `byte_aligned_record_value_parameters_are_refused`).

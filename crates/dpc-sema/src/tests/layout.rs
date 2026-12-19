@@ -594,3 +594,24 @@ fn oversized_types_are_errors_not_overflows() {
         "too large",
     );
 }
+
+/// A record whose field is `aligned(0)` is itself word aligned: "Domain
+/// Pascal always allocates a record on at least a word boundary" (ref
+/// 3.10.5.6 p. 3-27).  `aligned(0)` on the record's own type puts it at
+/// the next byte (bead domain-pascal-5xfu).
+#[test]
+fn record_of_a_byte_aligned_field_is_word_aligned() {
+    let p = module(
+        "type
+           ab_t = [aligned(0)] integer;
+           w_t = record f: ab_t end;
+           x_t = [aligned(0)] w_t;
+           c_t = record c: char; w: w_t end;
+           y_t = record c: char; w: x_t end;
+           d_t = record c: char; f: ab_t end;",
+    );
+    assert_eq!(offset(&p, "c_t", "w"), 2);
+    assert_eq!(size(&p, "c_t"), 4);
+    assert_eq!(offset(&p, "y_t", "w"), 1);
+    assert_eq!(offset(&p, "d_t", "f"), 1);
+}

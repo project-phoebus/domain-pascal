@@ -8354,6 +8354,20 @@ fn enumeration_beyond_a_longword_set_loaded_once() {
     assert!(!err.contains("warning"), "{err}");
 }
 
+/// Initialization data of an `extern` variable: "the data is ignored until
+/// the variable is defined in a file" (ref 7.2.2.1 p. 7-5); with a `define`
+/// before the `var` part it initializes (Method 3, 7.2.3 p. 7-6).
+#[test]
+fn initialized_extern_needs_a_define() {
+    let var = "var x: extern integer := 1234;\nprocedure a; begin x := 1 end;\n";
+    let (_, asm, err) = compile_default("m.pas", &format!("module m;\n{var}"), &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(!asm.contains("0x04,0xd2"), "{asm}");
+    let (_, asm, err) = compile_default("m.pas", &format!("module m;\ndefine x;\n{var}"), &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert!(asm.contains("X:\n\t.byte\t0x04,0xd2\n"), "{asm}");
+}
+
 /// A parameter compared twice, loaded once, the second time with a local
 /// held in a register: `move.w (A2),D0; cmpi.w #-1,D0; beq.s; cmp.w D0,D3;
 /// bne` (/com/db IO_$PRINT_DCT 0x1D636..0x1D640; ../source com/db/io.pas

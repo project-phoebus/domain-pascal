@@ -14868,12 +14868,12 @@ fn even(p: &Program, e: &SExpr) -> Option<bool> {
 
 /// Whether an object of type `ty` whose place only its type tells (a
 /// pointer's target, an argument passed by address, another unit's object)
-/// is at an even address ([`even`]): its alignment is 2 or more, it has no
-/// `aligned(0)` of its own, and it does not inherit one at 2 bytes.
+/// is at an even address ([`even`]): its alignment is 2 or more and it has
+/// no `aligned(0)` of its own (a record does not inherit one, ref 3.10.5.6
+/// p. 3-27).
 fn type_is_even(p: &Program, ty: TypeId) -> bool {
     let t = p.types.get(ty);
-    let inherited_odd = t.attrs.align == Some(1) && t.size < 4;
-    t.align >= 2 && t.align_attr != Some(1) && !inherited_odd
+    t.align >= 2 && t.align_attr != Some(1)
 }
 
 /// Whether `e` or an array or record it is an element or a field of

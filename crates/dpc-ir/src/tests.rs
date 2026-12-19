@@ -5822,11 +5822,9 @@ var
         "{types}procedure p(var r: aw_t); begin i := r.a end;"
     ))
     .unwrap();
-    // A record that only inherits a field's `aligned(0)` (ref 3.15.6.2) is
-    // word aligned when it is 4 bytes or more (ref 3.10.5.6; the review's
-    // d5b): its word field and its copy through a pointer or a var
-    // parameter are accepted.  A 2-byte one may lie at an odd offset
-    // (`layout_fields`), so its word-unit field through a pointer is not.
+    // A record with an `aligned(0)` field is word aligned all the same (ref
+    // 3.10.5.6 p. 3-27; the review's d5b), at 2 bytes too: its word field
+    // and its copy through a pointer or a var parameter are accepted.
     let holders = "module m;
 type
   pb_t = packed record a: boolean; b: 0..127 end;
@@ -5843,10 +5841,8 @@ var g: integer; gh: holder_t;
 procedure t2(var h: holder_t); begin g := h.x; gh := h end;"
     ))
     .unwrap();
-    let e = errs(&format!(
-        "{holders}procedure t3(q: wp); options(val_param); begin g := q^.f.b end;"
-    ));
-    assert!(e[0].contains("byte-aligned object"), "{e:?}");
+    let t3 = "procedure t3(q: wp); options(val_param); begin g := q^.f.b end;";
+    lower_src(&format!("{holders}{t3}")).unwrap();
 }
 
 /// A parameter whose type carries an alignment attribute (owner ruling,
@@ -5912,7 +5908,6 @@ var ok: boolean; g: integer; g32: integer32;
 ";
     for body in [
         "procedure p(r: ab_t); begin ok := r.a end;",
-        "procedure p(r: w_t); begin ok := r.f.a end;",
         "procedure p(a: buid); begin g32 := a.lo end;",
     ] {
         let e = errs(&format!("{types}{body}"));
@@ -5920,6 +5915,11 @@ var ok: boolean; g: integer; g32: integer32;
     }
     lower_src(&format!(
         "{types}procedure p(h: holder_t); begin g := h.x end;"
+    ))
+    .unwrap();
+    // A record is word aligned whatever its fields say (ref 3.10.5.6).
+    lower_src(&format!(
+        "{types}procedure p(r: w_t); begin ok := r.f.a end;"
     ))
     .unwrap();
 }
