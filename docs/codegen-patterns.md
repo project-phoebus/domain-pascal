@@ -12429,11 +12429,19 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     base may then move before the loop (above).  `dpc`
     (`stepped_arrays`, `scaled_indices`) uses it for rows, arrays of or
     through the enclosing frame, arrays through a pointer the body
-    changes, and elements that are indexed again (`a[i][j]` by `i`); the
-    step is the element size whatever the index's width
-    (DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1` ... `addi.l
-    #150,D1`).  Against the image: 38 routines nearer, 14 further; with
-    the `.l` indices 6 nearer, none further.
+    changes, and elements that are indexed again (`a[i][j]` by `i`).
+    Against the image: 38 routines nearer, 14 further; with the `.l`
+    indices 6 nearer, none further.
+  - **The scaled index's width (Verified; bead domain-pascal-ikj8)** is
+    that of the index where the element is reached (5.2): a longword for
+    an `integer` (DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1` ...
+    `addi.l #150,D1`), a word for an index with a constant part or of a
+    small range.  DISK_$GROW_QBLK_POOL steps one of each in one loop,
+    0xE3BDC4 `moveq #64,D1`, `(0,A1,D1.l)`, `addi.l #64,D1` and 0xE3BDC8
+    `moveq #64,D0`, `(0,A1,D0.w)`, `addi.w #64,D0`; DOMAIN C 6.9
+    (cc.m68k) 0xD70E8 `moveq #4,D2`, `(0,A3,D2.w)`, `addq.w #4,D2`.  A
+    register per element size and width (exec test `index_forms`, golden
+    `loops/scaled_index_widths`).
   - *A row of another array* (`a[j][i]`, `j` left alone by the loop):
     ACL_$ADD_PROJ 0xE47EE2..0xE47F3E forms the row's address once (`movea.l
     #block+60000,A1; lsl.w #6,D0; lea (0,A1,D0.w),A1`) and steps a scaled

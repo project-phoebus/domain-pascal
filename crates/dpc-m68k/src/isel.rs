@@ -8349,6 +8349,9 @@ fn stepped_arrays(
     uplevel: &[(i32, u32)],
 ) -> Result<Result<LoopArrays, &'static str>, &'static str> {
     let mut out: Vec<SteppedArray> = Vec::new();
+    // The widths each is indexed at: `a[i] := a[i + 1]` of an `integer`
+    // has two (`dpc-ir`'s `.l` and `.w` indices).
+    let mut widths: Vec<(SteppedArray, Width)> = Vec::new();
     // The elements that are themselves indexed (a row `a[i]` of `a[i][j]`).
     let mut rows: Vec<(Addr, u32)> = Vec::new();
     let mut indexed = None;
@@ -8409,6 +8412,10 @@ fn stepped_arrays(
             form: StepForm::New,
             bias: 0,
         };
+        let width = index.ty().width;
+        if !widths.contains(&(a.clone(), width)) {
+            widths.push((a.clone(), width));
+        }
         if !out.contains(&a) {
             out.push(a);
         }
@@ -8450,8 +8457,12 @@ fn stepped_arrays(
         };
         if !scaled {
             arrays.stepped.push(a);
-        } else if !arrays.scaled.contains(&a.scale) {
-            arrays.scaled.push(a.scale);
+        } else {
+            for (_, w) in widths.iter().filter(|(x, _)| *x == a) {
+                if !arrays.scaled.contains(&(a.scale, *w)) {
+                    arrays.scaled.push((a.scale, *w));
+                }
+            }
         }
     }
     Ok(Ok(arrays))
@@ -8463,9 +8474,9 @@ fn stepped_arrays(
 struct LoopArrays {
     /// Those reached through a pointer stepped by the element size.
     stepped: Vec<SteppedArray>,
-    /// The element sizes of the others, each with a scaled index register
-    /// stepped by it ([`Selector::scaled_indices`]).
-    scaled: Vec<u32>,
+    /// The element sizes of the others and their index's width, each with a
+    /// scaled index register stepped by it ([`Selector::scaled_indices`]).
+    scaled: Vec<(u32, Width)>,
 }
 
 /// Whether `a` is an element at the `for` index at frame offset `off`
@@ -8475,9 +8486,16 @@ fn row_at_index(a: &Addr, off: i32) -> bool {
 }
 
 /// `body` with every element at the `for` index at frame offset `off`, of
-/// `scale` bytes and not of one of the `stepped` arrays, at the longword
-/// variable at `to`, which holds the index times `scale`.
-fn with_scaled_index(body: &mut [Stmt], stepped: &[SteppedArray], off: i32, scale: u32, to: i32) {
+/// `scale` bytes, indexed at `width` and not of one of the `stepped`
+/// arrays, at the variable of that width at `to`, which holds the index
+/// times `scale`.
+fn with_scaled_index(
+    body: &mut [Stmt],
+    stepped: &[SteppedArray],
+    off: i32,
+    (scale, width): (u32, Width),
+    to: i32,
+) {
     addrs_mut(body, &mut |a| {
         if let Addr::Index {
             base,
@@ -8487,13 +8505,14 @@ fn with_scaled_index(body: &mut [Stmt], stepped: &[SteppedArray], off: i32, scal
         } = a
         {
             if *s == scale
+                && index.ty().width == width
                 && is_index(index, off)
                 && !stepped.iter().any(|x| x.scale == scale && x.base == **base)
             {
                 *s = 1;
                 **index = Expr::Load {
                     addr: Addr::Frame(to),
-                    ty: Scalar::signed(Width::Long),
+                    ty: Scalar::signed(width),
                 };
             }
         }
@@ -13549,8 +13568,8 @@ impl Selector {
         let held = self.form_loop_values()?;
         let scaled = self.scaled_indices(&scaled, init, &mut setup)?;
         let (arrays, mut body) = self.step_plan(f, l, arrays, init)?;
-        for &(scale, at, _) in &scaled {
-            with_scaled_index(&mut body, &arrays, off, scale, at);
+        for &(key, at, _) in &scaled {
+            with_scaled_index(&mut body, &arrays, off, key, at);
         }
         let ptrs = self.stepped_pointers(&arrays, init, &setup)?;
         let depth = self.stepped.len();
@@ -13641,22 +13660,22 @@ impl Selector {
                 self.for_regs.retain(|&(o, _)| o != off);
             }
         }
-        for &(scale, at, d) in scaled.iter().rev() {
-            let dst = Ea::Reg(Reg::D(d));
+        for &((scale, width), at, d) in scaled.iter().rev() {
+            let (size, dst) = (size_of(width), Ea::Reg(Reg::D(d)));
             self.out.push(match (scale, l.down) {
                 (1..=8, false) => Insn::Addq {
-                    size: Size::L,
+                    size,
                     value: scale as u8,
                     dst,
                 },
                 (1..=8, true) => Insn::Subq {
-                    size: Size::L,
+                    size,
                     value: scale as u8,
                     dst,
                 },
                 _ => Insn::AluImm {
                     op: if l.down { AluOp::Sub } else { AluOp::Add },
-                    size: Size::L,
+                    size,
                     imm: scale as i64,
                     dst,
                 },
@@ -14013,40 +14032,42 @@ impl Selector {
     }
 
     /// The scaled index registers of a `for` loop from `init`, one for each
-    /// element size of `scales`: the size, the frame offset standing for the
-    /// longword variable it holds (below every frame), the register
+    /// element size and index width of `scales`: these, the frame offset
+    /// standing for the variable it holds (below every frame), the register;
+    /// a word for a word index (bead domain-pascal-ikj8)
     /// (codegen-patterns 7.4, "A scaled index register"; bead
     /// domain-pascal-ga54).  Set up after the count and the index
     /// (ACL_$ADD_PROJ 0xE47EF4 `moveq #7,D0; moveq #1,D1; moveq #8,D2`,
-    /// AREA_$GET_ASTE 0xE09C20 `moveq #31,D0; clr.l D2`,
+    /// AREA_$GET_ASTE 0xE09C16 `moveq #31,D0; ...; clr.l D2`,
     /// DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1`).
     fn scaled_indices(
         &mut self,
-        scales: &[u32],
+        scales: &[(u32, Width)],
         init: i64,
         setup: &mut Vec<usize>,
-    ) -> Res<Vec<(u32, i32, RegNo)>> {
+    ) -> Res<Vec<((u32, Width), i32, RegNo)>> {
         let mut out = Vec::new();
-        for &scale in scales {
+        for &(scale, width) in scales {
+            let size = size_of(width);
             let d = self.alloc_d()?;
             let dst = Ea::Reg(Reg::D(d));
             setup.push(self.out.len());
             self.out.push(match init * scale as i64 {
-                0 => Insn::Clr { size: Size::L, dst },
+                0 => Insn::Clr { size, dst },
                 v @ -128..=127 => Insn::Moveq {
                     value: v as i8,
                     dst: d,
                 },
                 v => Insn::Move {
-                    size: Size::L,
-                    src: Ea::Imm(imm(v, Width::Long)),
+                    size,
+                    src: Ea::Imm(imm(v, width)),
                     dst,
                 },
             });
             let at = dpc_ir::SCALED_INDEX_BASE + 4 * self.scaled_indices as i32;
             self.scaled_indices += 1;
             self.pinned.push((at, Reg::D(d)));
-            out.push((scale, at, d));
+            out.push(((scale, width), at, d));
         }
         Ok(out)
     }
@@ -40534,7 +40555,8 @@ mod tests {
         .contains("at displacement 0"));
         // The pointer assigned in the body: loaded each time, the index a
         // scaled one (NETBUF_$GET_HDR 0xE0EE8C `moveq #4,D1; ...; movea.l
-        // (A0),A1; lea (0,A1,D1.l),A3`).
+        // (A0),A1; lea (0,A1,D1.l),A3`, here a word for
+        // a word index (cc.m68k 0xD70E8 `moveq #4,D2`).
         let changing = select(&proc_(
             4,
             vec![for_loop(
@@ -40551,7 +40573,7 @@ mod tests {
         assert!(
             changing
                 .iter()
-                .any(|i| matches!(i, Insn::Addq { size: Size::L, value: 2, dst: Ea::Reg(Reg::D(_)) })),
+                .any(|i| matches!(i, Insn::Addq { size: Size::W, value: 2, dst: Ea::Reg(Reg::D(_)) })),
             "{changing:?}"
         );
         // `next` as the last statement: a branch to the next instruction.
