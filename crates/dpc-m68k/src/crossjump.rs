@@ -85,7 +85,7 @@ pub fn merge_tails(out: &mut Vec<Insn>, last: bool, back: bool, calls: bool) {
 /// Rev 8.89: the pop after a call takes in the 2-byte pad of the next call
 /// that follows it at once, `addq.l #6,SP` for `addq.w #8,SP; subq.l #2,SP`,
 /// `lea (10,SP),SP` for 12 (Reported by domain-c, bead domain-pascal-djlu;
-/// `tools/popad.py`): 724 pops in cc.m68k and 4700 in cc.a88k, e.g.
+/// `tools/popad.py`): 1083 pops in cc.m68k and 4729 in cc.a88k, e.g.
 /// lst_$prtlit 0x24F97C, against 2 and 1 left apart (0x4BACC, 0xBDEC4;
 /// 0x4BD4C).  Not where the pad is a branch's target or anything comes
 /// between.

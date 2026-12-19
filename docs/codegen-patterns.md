@@ -10803,7 +10803,7 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   implemented; bead domain-pascal-djlu):** `addq.w #8,SP; subq.l #2,SP` is
   `addq.l #6,SP`, 12 is `lea (10,SP),SP`, 4 is `addq.l #2,SP`:
   `lst_$prtlit`, cc.a88k 0x24F97C.  Where nothing stands between the two,
-  cc.m68k folds 724 and leaves 2 apart (0x4BACC, 0xBDEC4), cc.a88k 4700 and
+  cc.m68k folds 1083 and leaves 2 apart (0x4BACC, 0xBDEC4), cc.a88k 4729 and
   1 (0x4BD4C); where the pad is a branch's target, or an instruction comes
   first, they stay apart.  After the tail merging (`crossjump.rs`
   `fold_pads`).  The kernel's compiler never folds.

@@ -15,19 +15,24 @@ D = os.path.expanduser('~/src/project-phoebus/domain-c/ctape/install/ri.apollo.c
 
 
 def dis(p):
+    """The instructions of every code section of a COFF image."""
     b = open(D + p, 'rb').read()
-    opt = struct.unpack('>H', b[16:18])[0]
-    _, v, sz, ptr = struct.unpack('>4I', b[28 + opt:44 + opt])
-    with tempfile.NamedTemporaryFile() as t:
-        t.write(b[ptr:ptr + sz])
-        t.flush()
-        o = subprocess.run(['m68k-elf-objdump', '-D', '-b', 'binary', '-m', 'm68k:68020', '--no-show-raw-insn',
-                            '--adjust-vma=%#x' % v, t.name], capture_output=True, text=True).stdout
+    n, opt = struct.unpack('>H', b[2:4])[0], struct.unpack('>H', b[16:18])[0]
     out = []
-    for l in o.splitlines():
-        m = re.match(r'\s*([0-9a-f]+):\t(.*)$', l)
-        if m:
-            out.append((int(m[1], 16), ' '.join(m[2].split('\t')).split(' ;')[0].strip()))
+    for k in range(n):
+        h = b[20 + opt + 40 * k:60 + opt + 40 * k]
+        _, v, sz, ptr = struct.unpack('>4I', h[8:24])
+        if not ptr or not struct.unpack('>I', h[36:40])[0] & 0x20:
+            continue
+        with tempfile.NamedTemporaryFile() as t:
+            t.write(b[ptr:ptr + sz])
+            t.flush()
+            o = subprocess.run(['m68k-elf-objdump', '-D', '-b', 'binary', '-m', 'm68k:68020', '--no-show-raw-insn',
+                                '--adjust-vma=%#x' % v, t.name], capture_output=True, text=True).stdout
+        for l in o.splitlines():
+            m = re.match(r'\s*([0-9a-f]+):\t(.*)$', l)
+            if m:
+                out.append((int(m[1], 16), ' '.join(m[2].split('\t')).split(' ;')[0].strip()))
     return out
 
 
