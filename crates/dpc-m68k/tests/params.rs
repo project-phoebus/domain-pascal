@@ -132,16 +132,27 @@ end;",
     );
 }
 
+/// A scalar value parameter the routine never uses is not copied; its place
+/// in the frame stays (SMD_$READ_CRSR_BITMAP 0xE6FD16 `link #-8`, (8,A6)
+/// never read).
+#[test]
+fn unused_scalar_is_not_copied() {
+    let lines = routine("procedure t(w: integer);\nbegin\n  ext_$w(1);\nend;");
+    assert!(lines.iter().any(|l| l == "link.w %fp,#-4"), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("8,%fp")), "{lines:?}");
+}
+
 #[test]
 fn refused_copies() {
     let cases = [
-        // Never used: whether the original copied it is not visible.
+        // Larger than a scalar and never used: whether the original copied
+        // it is not visible.
         (
-            "procedure t(w: integer);
+            "procedure t(u: uid_$t);
 begin
   ext_$w(1);
 end;",
-            "a value parameter passed by address that the routine never uses",
+            "passed by address that the routine never uses",
         ),
         // An empty procedure is a bare `rts`; with a copy it would need a
         // frame.

@@ -8167,6 +8167,48 @@ fn compared_twice_loaded_once() {
     }
 }
 
+/// Where the registers run out: a `for` index in its frame place has the
+/// guard of one in a register, its bound's constant folded in (/lib/ftnlib
+/// pas_$append 0x15DB6 `subq.w #3; bmi.w`; bead domain-pascal-k6dj); an
+/// address taken once, in a loop, is read from its slot there (0x15DEA).
+#[test]
+fn frame_index_guard_and_single_addresses() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/exec/for_frame_index.pas");
+    let src = std::fs::read_to_string(path)
+        .unwrap()
+        .replace("%include 'exec.ins.pas';", "procedure exec_$log_l(v: integer32); val_param; extern;");
+    let asm = compile_default("ff.pas", &src, &[]).1.unwrap();
+    let sum = &asm[asm.find("\nSUM:").unwrap()..asm.find("\nPICK:").unwrap()];
+    assert!(sum.contains("\tsubq.w\t#3,%d6\n\tbmi.s\t1f\n\tmove.w\t#2,(-6,%fp)\n"), "{sum}");
+    let pick = &asm[asm.find("\nPICK:").unwrap()..];
+    let head = &pick[..pick.find("bmi").unwrap()];
+    for slot in ["0xa", "0xe", "0x12", "0x16"] {
+        assert!(!head.contains(&format!("({slot},%fp)")), "{pick}");
+        assert!(pick.contains(&format!("({slot},%fp)")), "{pick}");
+    }
+}
+
+/// By-value parameters give their registers up before a local with more
+/// references, the last ones first, and are read from their slots
+/// (NETLOG_$LOG_IT 0xE71B4A..0xE71B56 the first four in D3 to D6, 0xE71BFC,
+/// 0xE71C02 the last two from (22,A6) and (24,A6), the flag in D7; bead
+/// domain-pascal-57oj).
+#[test]
+fn crowded_parameters_in_their_slots() {
+    let src = "module cp;\nvar t: static array[0..19] of integer := [* of 0];\n\
+               procedure q(var a: integer); extern;\n\
+               procedure p(k, a, b, c, d, e, f: integer); options(val_param);\n\
+               var n: boolean;\nbegin\n  n := false;\n  q(t[0]);\n  \
+               if t[1] = 39 then n := true;\n  if t[2] = 3 then n := true;\n  \
+               t[1] := k;\n  t[3] := a;\n  t[5] := b;\n  t[7] := c;\n  \
+               t[9] := d;\n  t[11] := e;\n  t[13] := f;\n  q(t[1]);\n  \
+               if n then q(t[2]);\nend;\n";
+    let asm = compile_default("cp.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tclr.b\t%d"), "{asm}");
+    assert!(asm.contains("\tmove.w\t(0x14,%fp),(0x1a,%a5)\n"), "{asm}");
+    assert!(asm.contains("\tmove.w\t(8,%fp),%d"), "{asm}");
+}
+
 /// A longword parameter passed on for an integer by reference: an `in`
 /// one in place (/com/edsd put_sd_info 0x909C `movea.l (12,A6),A0; pea
 /// (2,A0)`), a value one, held in a register from the entry, through a

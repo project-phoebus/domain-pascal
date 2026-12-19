@@ -32,7 +32,6 @@
   warns: best effort (not byte-identical): assigning to a by-value parameter loaded at entry none of whose assignments
   warns: best effort (not byte-identical): `addr` of a parameter passed by address stored
   warns: best effort (not byte-identical): a value parameter passed by address to a nested routine
-  warns: best effort (not byte-identical): a value parameter passed by address that the routine never uses
   warns: best effort (not byte-identical): a copy of an array of 6 char
   warns: best effort (not byte-identical): a copy of an array of 3 char
   warns: best effort (not byte-identical): adding or subtracting a negative constant

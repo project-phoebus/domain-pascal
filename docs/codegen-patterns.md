@@ -319,8 +319,11 @@ Survey (`tools/framesurvey.py copies`: every compiled routine of
   0xE751B4..0xE751BC).  A parameter read through its slot without a copy
   (SMD_$SET_TP_CURSOR's first, 0xE6E98C; DIR_$GET_ENTRYU's name and
   length, passed on with `move.l (d,A6),-(SP)`) is taken to be `in`.
-  Whether an *unused* value parameter is copied cannot be seen (an empty
-  procedure is a bare `rts`, section 2).
+  An *unused* one of 1, 2 or 4 bytes is not copied (Verified at one
+  site, the parameter's mode from Apollo's own insert, Reported by
+  ../source: SMD_$READ_CRSR_BITMAP 0xE6FD16, `link #-8`, `unit` at (8,A6)
+  never read; implemented, its place in the frame kept).  Larger ones:
+  not seen (an empty procedure is a bare `rts`, section 2).
 - **Held in a register instead (rule Verified by survey on ../source's
   Pascal; implemented; bead domain-pascal-gfnj):** 189 by-address slots
   are dereferenced into a data register before the first branch or call
@@ -12602,7 +12605,10 @@ subq.w #1,D0; bmi; move.w D0,D2; move.w #1,(-2,A2)`, `move.w (-2,A2),D0`
 in the body, `addq.w #1,(-2,A2); dbf D2` at 0xE7220A), PCHIST_$CNTL's
 nested 0xE5CD0C (`addq.w #1,(-24,A2)` at 0xE5CD4E), RINGLOG_$CNTL itself
 at 0xE72296..0xE722B0 (`clr.w (-2,A6)`, `addq.w #1,(-2,A6)`, the count in
-D0).  **Best effort (not byte-identical)**: the guard as above (`subq.w #1,Dc; blt` into
+D0).  The bound's
+constant is folded into the guard as for an index in a register (Reported
+by ../source: /lib/ftnlib pas_$append 0x15DB6 `subq.w #3; bmi.w`, `for k :=
+2 to nargs - 1`; bead domain-pascal-k6dj).  **Best effort (not byte-identical)**: the guard as above (`subq.w #1,Dc; bmi` into
 the count's own register for the image's `subq.w #1,D0; bmi; move.w
 D0,D2`); a run-time `from`
 is kept in a register while `to` is evaluated (a bound may read the
@@ -17859,8 +17865,21 @@ variables is bead domain-pascal-ei42's question, not settled.  `dpc`
   /lib and /com: 72 routines nearer the image and 23 further for the
   locals, 14 and 8 for the indices; with references not weighted, or the
   fewest references, as many but less near;
+- a by-value parameter nothing writes competes with them on the same
+  measure, the later one on a tie, and is read from its slot at each use
+  (Verified: NETLOG_$LOG_IT 0xE71B38 holds its third to sixth parameters
+  in D3-D6 and its flag in D7, 0xE71BFC `move.w (22,A6),(-4,A0)`, 0xE71C02
+  the last two from their slots; MMAP_$GET_IMPURE 0xE0D5EA tests and
+  compares both its by-value ones in their slots, 0xE0D616 `tst.b
+  (14,A6)`, 0xE0D640 `cmp.w (16,A6),D3`, its two counters in D3 and D4;
+  /lib/gprlib intersect 0x379FE `sub.w (8,A6),D3`, 0x37A02, the
+  differences in D3 and D4;
+  bead domain-pascal-57oj).  Over the SAU2 kernel the references to each
+  parameter slot come nearer the image's in 18 routines and go further in
+  5 of the 28 that change;
 - a parameter in its register is loaded from its slot again, by value or
-  by address, where nothing writes the slot (37 nearer, 2 further).
+  by address, where nothing writes the slot (37 nearer, 2 further); its
+  one load at entry then goes.
 
 Until it is settled, a body that does not colour even without its constraints of form and
 without its holds through calls is coloured with values spilled

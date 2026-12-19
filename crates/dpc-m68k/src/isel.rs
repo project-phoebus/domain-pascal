@@ -1267,7 +1267,8 @@ fn select_body_in_unit(
             Err(e) if e.message == format!("{DROP_DATA} not supported yet") => {
                 best_effort(
                     f.span,
-                    "a data local kept in its frame slot where the registers run out (the \
+                    "a data local or by-value parameter kept in its frame slot where the \
+                     registers run out (the \
                      image's choice of which is not found, codegen-patterns 12.4 \"Spilling\") is",
                 )?;
                 continue;
@@ -2384,6 +2385,7 @@ fn select_body_once(
     // and the stores after each of its instructions, spliced in when the
     // body is put together below, and the frame bytes they take.
     let mut spills: Option<(Vec<Vec<Insn>>, Vec<Vec<Insn>>)> = None;
+    let mut spill_dead: Vec<usize> = Vec::new();
     let mut spill_bytes = 0;
     let first_try = allocate_apart(
         &mut s.out,
@@ -2546,7 +2548,16 @@ fn select_body_once(
                     let mut at: Vec<(i32, Reg)> =
                         s.webs.iter().map(|&(o, d)| (o, Reg::D(d))).collect();
                     at.extend(s.pinned.iter().copied());
-                    at.retain(|(o, _)| data.iter().any(|(l, _)| l == o));
+                    // A by-value parameter nothing writes competes as a
+                    // local does, and is read from its slot where it loses
+                    // (NETLOG_$LOG_IT 0xE71BFC `move.w (22,A6),(-4,A0)`,
+                    // 0xE71C02, its flag in D7; [`Selector::entry_loads`];
+                    // bead domain-pascal-57oj).
+                    let params = unwritten_params(f);
+                    at.retain(|(o, r)| {
+                        data.iter().any(|(l, _)| l == o)
+                            || matches!(r, Reg::D(_)) && params.contains(o)
+                    });
                     // A `for` index: the loop keeps it in memory there
                     // ([`indices_at_home`]).
                     at.extend(
@@ -2579,6 +2590,7 @@ fn select_body_once(
                     s.out = sp.insns;
                     spill_bytes = sp.bytes;
                     spills = Some((sp.before, sp.after));
+                    spill_dead = sp.dead;
                     sp.saves
                 }
             };
@@ -2997,6 +3009,7 @@ fn select_body_once(
                     || matches!(i, Insn::Movea { src: Ea::Reg(Reg::A(a)), dst, .. } if a == dst)))
                 && !matches!(i, Insn::Label(l) if !used.contains(l))
                 && !dropped.contains(&k)
+                && !spill_dead.contains(&k)
         })
         .collect();
     // The units in the kept instructions' indices.  In a spilled body,
@@ -12805,7 +12818,7 @@ impl Selector {
             s.jump(
                 if !dsigned {
                     Cond::Cs
-                } else if k == Some(1) {
+                } else if k == Some(1) || dw == Width::Word && k.is_some_and(|k| k >= 0) && !l.down {
                     Cond::Mi
                 } else {
                     Cond::Lt
@@ -12880,7 +12893,27 @@ impl Selector {
                 // when `downto` computes the count in it, or when `to`
                 // calls (its operand read after the call otherwise).
                 let from_d = widen_to(l.from.clone(), dom);
-                let to_d = widen_to(l.to.clone(), dom);
+                // `to` of the form `e - c` from a constant: `c` is folded
+                // into the guard, as [`Self::for_`] does (Reported by
+                // ../source: /lib/ftnlib pas_$append 0x15DB6 `subq.w #3;
+                // bmi.w`, `for k := 2 to nargs - 1`; bead
+                // domain-pascal-k6dj).
+                let (to, ka) = match (&l.to, ka) {
+                    (
+                        Expr::Binary {
+                            op: BinOp::Sub,
+                            lhs,
+                            rhs,
+                            ..
+                        },
+                        Some(a),
+                    ) if !l.down && dw == Width::Word && dsigned && a >= 0 => match konst(rhs) {
+                        Some(c) if c >= 1 && a + c <= 0x7fff => (&**lhs, Some(a + c)),
+                        _ => (&l.to, ka),
+                    },
+                    _ => (&l.to, ka),
+                };
+                let to_d = widen_to(to.clone(), dom);
                 let vf = match ka {
                     Some(_) => None,
                     None => {
@@ -16370,6 +16403,9 @@ impl Selector {
         // type-transferred variable").
         let partial = partly_read_params(f);
         params.retain(|(o, _)| !partial.contains(o));
+        // One that gave its register up where they run out is read from its
+        // slot at each use ([`crate::spill::crowded_local`]).
+        DROPPED_DATA.with(|d| params.retain(|(o, _)| !d.borrow().contains(o)));
         for (offset, ty) in params {
             let mine: Vec<ParamUse> = uses
                 .iter()
@@ -16401,6 +16437,20 @@ impl Selector {
                 }
             }
             if mine.is_empty() || (ty.is_none() && mine.len() < 2) {
+                continue;
+            }
+            // One whose address is taken as a value at one place, in a loop
+            // (which counts twice), is read from its slot there (Reported
+            // by ../source: /lib/ftnlib pas_$append 0x15DEA..0x15E1A
+            // `movea.l (16,A6),A3` and eight more, `sp := addr(s1)` in the
+            // arms of a `case`; bead domain-pascal-k6dj).
+            if ty.is_none() && mine.iter().all(|&u| matches!(u, ParamUse::Data | ParamUse::Stored)) && {
+                let mut n = 0;
+                walk(&f.body, &mut |x| {
+                    n += usize::from(matches!(x, Node::Addr(Addr::Frame(o)) if *o == offset))
+                });
+                n == 1
+            } {
                 continue;
             }
             // A pointer that is also data is kept in a D register and
@@ -16531,9 +16581,11 @@ impl Selector {
     ///   ([`Self::copy`]; XPD_$SET_PTRACE_OPTS 0xE5AFB0..0xE5AFBE, 14
     ///   bytes; OS_$INIT 0xE33808, a `dbf` loop).
     ///
-    /// Refused: other sizes (not seen); a copy the routine never refers
-    /// to, nor any nested routine (whether the original copied it is not
-    /// visible: an empty procedure is a bare `rts`, codegen-patterns 2);
+    /// One of 1, 2 or 4 bytes that neither the routine nor a nested one
+    /// refers to is not copied (SMD_$READ_CRSR_BITMAP 0xE6FD16).
+    ///
+    /// Refused: other sizes (not seen); a larger copy the routine never
+    /// refers to (whether the original copied it is not visible);
     /// a block copy not from A0 into A1 (checked after allocation, in
     /// [`select_body_with`]: the only form seen); copies in a nested
     /// routine (none catalogued).
@@ -16592,11 +16644,18 @@ impl Selector {
                 || f.uplevel_refs
                     .iter()
                     .any(|&(o, n)| o < hi && lo < o + n as i32);
+            if !used && matches!(pc.bytes, 1 | 2 | 4) {
+                // Not copied, its place in the frame kept
+                // (SMD_$READ_CRSR_BITMAP 0xE6FD16 `link #-8`, no reference
+                // to `unit`, (8,A6)).
+                continue;
+            }
             if !used {
                 best_effort(
                     pc.span,
-                    "a value parameter passed by address that the routine never uses (whether \
-                     the original copied it is not visible, codegen-patterns 1.2) is",
+                    "a value parameter of more than 4 bytes passed by address that the routine \
+                     never uses (whether the original copied it is not visible, \
+                     codegen-patterns 1.2) is",
                 )?;
             }
             self.stmt_start = self.out.len();
