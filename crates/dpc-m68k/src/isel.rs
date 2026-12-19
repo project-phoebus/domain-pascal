@@ -546,9 +546,8 @@ fn frame_refs(body: &[Stmt], off: i32) -> usize {
 
 /// The best-effort form of [`CallMode::save`] ([`Selector::save_result`]).
 const SAVED_RESULT: &str = "a call whose result is still needed at a later call of its statement \
-     (the result copied out of D0 or A0 into a register of its own; PACCT_$CLOCK_TO_COMP \
-     0xE5AA6C keeps one in a frame temporary, the right operand first: the rule not known, \
-     codegen-patterns 1.1, bead domain-pascal-ej8m) is";
+     (the result copied out of D0 or A0 into a register of its own, where the statement is not \
+     one operator on two results: codegen-patterns 1.1, \"Two calls in one statement\") is";
 
 /// The best-effort form of an M$ARITH call among another call's arguments
 /// ([`Selector::marith`]).
@@ -568,11 +567,11 @@ struct CallMode {
     /// own right after the call (and its pop), so that a later call of
     /// the statement does not overwrite it; the allocator gives one live
     /// across a call a callee-saved register (codegen-patterns 12.4 R3).
-    /// Best effort (not byte-identical): PACCT_$CLOCK_TO_COMP
-    /// 0xE5AA3A..0xE5AA86 evaluates the right operand of `+` first and
-    /// keeps its M$ARITH result in a frame temporary (`move.l
-    /// D0,(-0x18,A6)` ... `add.l (-0x18,A6),D0`), which `dpc` does not
-    /// model (one site; the rule for the order is not known).
+    /// Best effort (not byte-identical): the image keeps one that an
+    /// operator combines with the later result in a frame temporary
+    /// ([`kept_results`], tried first); this is for the other shapes (a
+    /// comparison of two results, a `while` condition, an operand of
+    /// `min` or of a product).
     save: bool,
 }
 
@@ -1244,6 +1243,206 @@ fn indices_at_home(f: &Function) -> Option<Function> {
     any.then_some(g)
 }
 
+/// `f` with the statements at `spans` rewritten so that an operator whose
+/// two operands both call has the first one's value in a frame temporary:
+/// `t := <first>` before the statement, then `<second> op t`.  `None` when
+/// no statement has such an operator.
+///
+/// The image's form at 116 sites of the SAU2 kernel, /lib and /com
+/// (`or.b` 72, `add.l` 32, `sub.l` 7, `and.b` 4, `cmp.l` 1; codegen-
+/// patterns 1.1, "Two calls in one statement"; bead domain-pascal-r9sq):
+/// AST_$REMOVE_CORRUPTED_PAGE 0xE07298..0xE072AA `addq.w #4,SP; move.b
+/// D0,(-18,A6); ...; jsr PROC1_$TST_LOCK; addq.w #4,SP; or.b (-18,A6),D0`,
+/// XNS_ERROR_$SEND 0xE17AAC, SMD_$BLT_U 0xE6FB2A, PACCT_$CLOCK_TO_COMP
+/// 0xE5AA86 `add.l (-24,A6),D0`; /lib/gprlib signed_area 0x6FF8A `sub.l
+/// (-12,A6),D0`.
+///
+/// Which is first: the right operand of `-` (codegen-patterns 8,
+/// "Differences"), and of another operator where it makes more calls
+/// (PACCT_$CLOCK_TO_COMP, its one site); otherwise the left.  A slot is
+/// used again once its value has been read (/lib/gprlib 0x20368..0x2038C,
+/// a sum of three squares in one slot).
+fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
+    struct Keep {
+        cpu: Cpu,
+        size: u32,
+        free: Vec<(i32, u32)>,
+        out: Vec<StmtKind>,
+    }
+    impl Keep {
+        /// The calls evaluating `e` makes: functions, and M$ARITH where
+        /// the machine has no instruction.
+        fn calls(&self, e: &Expr) -> usize {
+            let mut n = 0;
+            walk_expr(e, &mut |x| match x {
+                Node::Expr(Expr::Call { .. }) => n += 1,
+                Node::Expr(Expr::Binary { op, lhs, rhs, ty })
+                    if self.cpu == Cpu::M68010
+                        && !matches!(op, BinOp::Min | BinOp::Max)
+                        && arith_calls(*op, lhs, rhs, *ty, false) =>
+                {
+                    n += 1
+                }
+                _ => {}
+            });
+            n
+        }
+        /// `e` stored in a slot: the load that reads it.  `read`: the
+        /// slots `e` itself reads, free once it is stored.
+        fn store(&mut self, e: Expr, read: Vec<(i32, u32)>) -> (Expr, (i32, u32)) {
+            let ty = e.ty();
+            let bytes = ty.width.bytes().max(2);
+            self.free.extend(read);
+            let slot = match self.free.iter().position(|s| s.1 == bytes) {
+                Some(i) => self.free.remove(i),
+                None => {
+                    self.size = self.size.next_multiple_of(bytes) + bytes;
+                    (-(self.size as i32), bytes)
+                }
+            };
+            let addr = Addr::Frame(slot.0);
+            self.out.push(StmtKind::Store {
+                addr: addr.clone(),
+                value: e,
+            });
+            (Expr::Load { addr, ty }, slot)
+        }
+        /// The slots `e` reads after the rewriting.
+        fn expr(&mut self, e: &mut Expr) -> Vec<(i32, u32)> {
+            match e {
+                Expr::Convert { value: x, .. } | Expr::Unary { operand: x, .. } => self.expr(x),
+                Expr::Test(c) => self.cond(c),
+                Expr::Binary { op, lhs, rhs, .. } => {
+                    let (l, r) = (self.calls(lhs), self.calls(rhs));
+                    let takes = matches!(
+                        op,
+                        BinOp::Add | BinOp::Sub | BinOp::And | BinOp::Or | BinOp::Xor
+                    );
+                    if l == 0 || r == 0 {
+                        let mut s = self.expr(lhs);
+                        s.extend(self.expr(rhs));
+                        return s;
+                    }
+                    if !takes {
+                        return Vec::new();
+                    }
+                    if *op != BinOp::Sub && r <= l {
+                        std::mem::swap(lhs, rhs);
+                    }
+                    let read = self.expr(rhs);
+                    let first = std::mem::replace(
+                        &mut **rhs,
+                        Expr::Const {
+                            value: 0,
+                            ty: Scalar::BOOLEAN,
+                        },
+                    );
+                    let (load, slot) = self.store(first, read);
+                    **rhs = load;
+                    let mut s = self.expr(lhs);
+                    s.push(slot);
+                    s
+                }
+                _ => Vec::new(),
+            }
+        }
+        fn cond(&mut self, c: &mut IrCond) -> Vec<(i32, u32)> {
+            match c {
+                IrCond::Test(e) | IrCond::Odd(e) => self.expr(e),
+                IrCond::Not(c) => self.cond(c),
+                IrCond::Compare { lhs, rhs, .. } => {
+                    if self.calls(lhs) > 0 && self.calls(rhs) > 0 {
+                        return Vec::new();
+                    }
+                    let mut s = self.expr(lhs);
+                    s.extend(self.expr(rhs));
+                    s
+                }
+                IrCond::And(a, b) | IrCond::Or(a, b) => {
+                    let value = |c: &IrCond| Expr::Test(Box::new(c.clone()));
+                    if self.calls(&value(a)) == 0 || self.calls(&value(b)) == 0 {
+                        let mut s = self.cond(a);
+                        s.extend(self.cond(b));
+                        return s;
+                    }
+                    let read = self.cond(a);
+                    let first = match &**a {
+                        IrCond::Test(e) => e.clone(),
+                        a => value(a),
+                    };
+                    let (load, slot) = self.store(first, read);
+                    **a = IrCond::Test(load);
+                    std::mem::swap(a, b);
+                    let mut s = self.cond(a);
+                    s.push(slot);
+                    s
+                }
+                // The right operand is not always evaluated.
+                IrCond::AndThen(a, _) | IrCond::OrElse(a, _) => self.cond(a),
+                _ => Vec::new(),
+            }
+        }
+        fn body(&mut self, body: &mut Vec<Stmt>, spans: &[Span], any: &mut bool) {
+            for mut st in std::mem::take(body) {
+                let here = spans.contains(&st.span);
+                match &mut st.kind {
+                    StmtKind::SetResult(e)
+                    | StmtKind::Store { value: e, .. }
+                    | StmtKind::StoreBits { value: e, .. }
+                        if here =>
+                    {
+                        self.expr(e);
+                    }
+                    StmtKind::If { cond, then_, else_ } => {
+                        if here {
+                            self.cond(cond);
+                        }
+                        let mut own = std::mem::take(&mut self.out);
+                        self.free.clear();
+                        self.body(then_, spans, any);
+                        self.body(else_, spans, any);
+                        self.out.append(&mut own);
+                    }
+                    StmtKind::Case {
+                        arms, otherwise, ..
+                    } => {
+                        for arm in arms {
+                            self.body(&mut arm.body, spans, any);
+                        }
+                        if let Some(b) = otherwise {
+                            self.body(b, spans, any);
+                        }
+                    }
+                    StmtKind::For(l) => self.body(&mut l.body, spans, any),
+                    StmtKind::While { body, .. } | StmtKind::Repeat { body, .. } => {
+                        self.body(body, spans, any)
+                    }
+                    _ => {}
+                }
+                *any |= !self.out.is_empty();
+                let span = st.span;
+                body.extend(self.out.drain(..).map(|kind| Stmt { kind, span }));
+                body.push(st);
+                self.free.clear();
+            }
+        }
+    }
+    if spans.is_empty() {
+        return None;
+    }
+    let mut g = f.clone();
+    let mut k = Keep {
+        cpu,
+        size: g.frame_size,
+        free: Vec::new(),
+        out: Vec::new(),
+    };
+    let mut any = false;
+    k.body(&mut g.body, spans, &mut any);
+    g.frame_size = k.size;
+    any.then_some(g)
+}
+
 /// [`select_body_scheduled`] for a routine of a unit with overlay sections
 /// `overlays` ([`select_in_unit`]).
 fn select_body_in_unit(
@@ -1257,13 +1456,28 @@ fn select_body_in_unit(
     // its calls popped and their results saved ([`CallMode`]); the other
     // statements keep the form they had.
     let mut modes: Vec<(Span, CallMode)> = Vec::new();
+    // First, though, with the result an operator combines with a later
+    // call's kept in the frame ([`kept_results`]), where that applies.
+    let mut kept: Vec<Span> = Vec::new();
+    let plain = f;
     DROPPED_PTRS.with(|d| d.borrow_mut().clear());
     DROPPED_DATA.with(|d| d.borrow_mut().clear());
     NO_DROP.with(|n| n.set(false));
     loop {
+        let in_frame = kept_results(plain, &kept, cpu);
+        let f = in_frame.as_ref().unwrap_or(plain);
         let homed = indices_at_home(f);
         let f = homed.as_ref().unwrap_or(f);
         let err = match select_body_moded(f, sched, overlays, &modes, cpu) {
+            // The slots are below the locals' area, as a spill's are
+            // ([`wrap`]).
+            Ok(mut body) => {
+                let size = crate::M68k::link_size;
+                if body.spill > 0 || size(f.frame_size) > size(plain.frame_size) {
+                    body.spill += size(f.frame_size) - size(plain.frame_size);
+                }
+                return Ok(body);
+            }
             Err(e) if e.message == format!("{DROP_DATA} not supported yet") => {
                 best_effort(
                     f.span,
@@ -1287,11 +1501,22 @@ fn select_body_in_unit(
                 continue;
             }
             Err(e) => e,
-            ok => return ok,
         };
         let Some(span) = err.span else {
             return Err(err);
         };
+        // Refused in this form as well: its results in registers.
+        if let Some(i) = kept.iter().position(|s| *s == span) {
+            kept.remove(i);
+            modes.push((
+                span,
+                CallMode {
+                    pop: true,
+                    save: true,
+                },
+            ));
+            continue;
+        }
         let want = if err.message == format!("{TWO_CALLS} not supported yet") {
             CallMode {
                 pop: true,
@@ -1300,6 +1525,12 @@ fn select_body_in_unit(
         } else {
             return Err(err);
         };
+        if modes.iter().all(|(s, _)| *s != span)
+            && kept_results(plain, &[span], cpu).is_some()
+        {
+            kept.push(span);
+            continue;
+        }
         match modes.iter_mut().find(|(s, _)| *s == span) {
             Some((_, m)) if (m.pop || !want.pop) && (m.save || !want.save) => return Err(err),
             Some((_, m)) => {
@@ -9876,6 +10107,9 @@ pub struct Selector {
     /// The statements selected again with their calls in another
     /// [`CallMode`], by span ([`select_body_in_unit`]).
     call_modes: Vec<(Span, CallMode)>,
+    /// A function's result read now is copied out of D0 before arithmetic
+    /// ([`Self::eval_copied`]).
+    copy_result: bool,
     /// With `in_args`: the value of a by-address argument's frame
     /// temporary is being stored ([`Self::push`], `Arg::Temp`), where an
     /// M$ARITH call compiled before bead domain-pascal-ej8m and is no best
@@ -10414,6 +10648,7 @@ impl Selector {
             test_as_value: false,
             in_args: false,
             call_modes: Vec::new(),
+            copy_result: false,
             in_temp: false,
             early_temps: Vec::new(),
             called: false,
@@ -12202,7 +12437,7 @@ impl Selector {
                         )?;
                     }
                     let calls = stmts_call(&l.body);
-                    let mut v = self.eval(e)?;
+                    let mut v = self.eval_copied(e)?;
                     // An unsigned bound from 1 (above): `tst.w; beq`, then
                     // the count `to - 1` (flp_format_track 0xE3DC9E).  A
                     // volatile bound is read once (ref 3.15.1, p. 3-56:
@@ -12999,7 +13234,7 @@ impl Selector {
                         })
                     }
                 };
-                let vt = self.eval(&to_d)?;
+                let vt = self.eval_copied(&to_d)?;
                 let c = if from_one {
                     let d = match vt {
                         Val::Mem(ea) => {
@@ -13342,7 +13577,7 @@ impl Selector {
                 true
             }
         };
-        let t = match self.eval(to)? {
+        let t = match self.eval_copied(to)? {
             Val::Reg(Reg::D(d)) => d,
             Val::Tmp(d) if static_ => d,
             v @ Val::Mem(_) if static_ => self.in_tmp(v, Width::Word)?,
@@ -13935,7 +14170,7 @@ impl Selector {
         let zext =
             matches!(selector, Expr::Convert { value, .. } if value.ty().width == Width::Byte);
         let start = self.out.len();
-        let v = self.eval(selector)?;
+        let v = self.eval_copied(selector)?;
         let d = self.in_tmp(v, w)?;
         let moved = self.out.len() > start
             && matches!(self.out.last(), Some(Insn::Move { size: s, dst: Ea::Reg(Reg::D(x)), .. }) if *x == d && *s == size);
@@ -19914,6 +20149,7 @@ impl Selector {
             test_as_value: _,
             in_args: _,
             call_modes: _,
+            copy_result: _,
             in_temp: _,
             early_temps: _,
             called: _,
@@ -24741,19 +24977,47 @@ impl Selector {
         };
         let call_first = expr_calls(rhs) && word_call && !fn_call && plain(lhs)
             && self.cpu == Cpu::M68010;
-        let (lv, rv) = if call_first {
+        // A difference with a computed right operand: that one first, the
+        // left one, a variable or computed, after it.  Of the `sub.<s>
+        // Dm,Dn` of the SAU2 kernel, /lib and /com whose source is
+        // computed in the straight-line run before, 279 start the source
+        // and 13 the destination: 0xE010B6 `move.w (1134,A5),D0; move.w
+        // D0,D1; addq.w #1,D0; add.w D2,D1; sub.w D0,D1`, 0xE30C6A,
+        // 0xE44BD6; two products 20 to 0, /lib/gprlib tri_decomp 0x70B30
+        // (gap 87, bead domain-pascal-y8pe).  Not where one calls a
+        // function (the order not seen).
+        let mut left_fn_call = false;
+        walk_expr(lhs, &mut |n| {
+            if matches!(n, Node::Call(_) | Node::Expr(Expr::Call { .. })) {
+                left_fn_call = true;
+            }
+        });
+        let right_first = alu == AluOp::Sub
+            && !plain(rhs)
+            && !matches!(rhs, Expr::Const { .. })
+            && !fn_call
+            && !left_fn_call
+            // Two M$ARITH results: signed_area 0x6FF44 `jsr; move.l
+            // D0,(-12,A6)`, the right product, then the left one's `jsr;
+            // sub.l (-12,A6),D0`, 0x70B44, 0x70C2A.  One alone, the order
+            // above.
+            && expr_calls(rhs) == expr_calls(lhs);
+        let (lv, rv) = if call_first || right_first {
             let rv = self.eval(rhs)?;
             (self.eval(lhs)?, rv)
         } else {
             let lv = self.eval(lhs)?;
-            (lv, self.eval(rhs)?)
+            // A function's result on the right is the source, not the
+            // register computed in: `j := j + f(..)` `add.w D0,D2`
+            // (/lib/swtlib swtu_$mkuniq 0x8AD0).
+            (lv, self.eval_copied(rhs)?)
         };
         let (d, src) = match (&lv, &rv) {
             // A commutative operator: the variable added into the call's
             // result (PMAP_$PURIFIER_L 0xE1407E..0xE14084 `clr.l D4; move.w
             // (1932,A5),D4; add.l D4,D0`).
             (_, Val::Tmp(r)) if call_first && op.commutative() => (*r, lv.clone()),
-            _ if call_first => (self.in_tmp(lv.clone(), w)?, rv.clone()),
+            _ if call_first || right_first => (self.in_tmp(lv.clone(), w)?, rv.clone()),
             (Val::Tmp(_), _) | (_, Val::Imm(_)) => (self.in_tmp(lv.clone(), w)?, rv),
             (_, Val::Tmp(r)) if op.commutative() => (*r, lv),
             // A variable and a held computed value (codegen-patterns 12.4
@@ -24765,7 +25029,7 @@ impl Selector {
                 (self.in_tmp(rv.clone(), w)?, lv)
             }
             // Best effort (bead domain-pascal-5kgg): the variable copied
-            // after the computed value, as below.
+            // after the computed value, a call's result among them.
             (_, Val::Tmp(_)) => {
                 best_effort(
                     self.span,
@@ -27261,7 +27525,9 @@ impl Selector {
                          andi.l #0xff` at 0xE00864: which one not settled) is",
                     )?;
                 }
-                let v = self.eval(value)?;
+                // A function's result: the new register, /lib/clib
+                // unix_fio_$get_umask 0xDBD4 `clr.l D1; move.w D0,D1`.
+                let v = self.eval_copied(value)?;
                 let v = match self.take_consumed(&v) {
                     Some(r) => Val::Tmp(r),
                     None => v,
@@ -27351,7 +27617,35 @@ impl Selector {
         if self.call_mode().save {
             return Ok(Val::Tmp(self.save_result()?));
         }
-        Ok(Val::Reg(Reg::D(0)))
+        // Arithmetic on the result is done in D0, as on an M$ARITH entry's
+        // (bead domain-pascal-vzr0): XPD_$RESTART 0xE5B6B4 `addq.l #1,D0;
+        // move.l D0,(-12,A6)`, RIP_$INIT 0xE2FC80, PROC2_$WAIT 0xE4001E; stored after it 263 of 266 such values of the SAU2
+        // kernel, /lib and /com, pushed 9 of 9, moved into a local's
+        // register 104 of 108.  An index is scaled in a copy.
+        Ok(if self.copy_result {
+            Val::Reg(Reg::D(0))
+        } else {
+            Val::Tmp(0)
+        })
+    }
+
+    /// The value of an index, a loop's bound or a `case` selector (or another place that
+    /// leaves D0 as it is).  A function's result is copied out of D0 before it is scaled or counted down: 0xE01BA4
+    /// `move.w D0,D1; lsl.w #2,D1`, 0xE45EB0, 0xE70EBA (6 of 6 indices in
+    /// the kernel; /lib has both forms), AST_$LOOKUP_WITH_HINTS 0xE01C98
+    /// `move.w D0,D1; subq.w #1,D1; bmi`, NAME_$OLD_GET_ENTRY_NONROOT
+    /// 0xE57D2C.  A `case` selector too, whether the copy is compared or
+    /// D0 is: ROUTE_$PROCESS 0xE8748C `move.w D0,D1; cmpi.w #1,D1`,
+    /// MSG_$SARI 0xE59EF6 `move.w D0,D1; beq; cmpi.w #1,D0`.
+    fn eval_copied(&mut self, e: &Expr) -> Res<Val> {
+        let mut x = e;
+        while let Expr::Convert { value, .. } = x {
+            x = value;
+        }
+        let was = std::mem::replace(&mut self.copy_result, matches!(x, Expr::Call { .. }));
+        let v = self.eval(e);
+        self.copy_result = was;
+        v
     }
 
     /// D0 copied into a new data register right after a call (and its
@@ -27972,12 +28266,17 @@ impl Selector {
             IrCond::Or(a, b) => (AluOp::Or, a, b),
             _ => unreachable!("logic_value of a plain and/or"),
         };
+        if cond_calls(a) && cond_calls(b) && !self.call_mode().save {
+            // Both call: the first result in a frame temporary
+            // ([`kept_results`]), whose statement has no call in `b`.
+            return Err(unsupported(self.span, TWO_CALLS));
+        }
         if cond_has_call(b) {
             // The right operand calls: compiled code forms such an operand
             // only after a left one that is jumping code ([`Self::branch`];
-            // the TPAD sites of codegen-patterns 7.1), never combined with
-            // `and.b`/`or.b` (`tools/cmpsurvey.py callcmp`).  As a value,
-            // or under `not`: not seen.
+            // the TPAD sites of codegen-patterns 7.1), or combines two
+            // calls' results (above).  Any other as a value, or under
+            // `not`: not seen.
             best_effort(
                 self.span,
                 "a plain `and`/`or` with a call in its right operand outside a condition, or \
@@ -33087,7 +33386,7 @@ impl Selector {
                 return Ok(self.marith_reg);
             }
         }
-        let mut v = self.eval(index)?;
+        let mut v = self.eval_copied(index)?;
         if let (
             Val::Mem(_),
             Expr::Load {

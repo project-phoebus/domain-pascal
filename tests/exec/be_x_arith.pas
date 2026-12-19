@@ -1,5 +1,6 @@
 { Execution test (bead domain-pascal-5kgg): best-effort arithmetic
-  (codegen-patterns 8): a constant or a variable minus a computed value,
+  (codegen-patterns 8): a constant minus a computed value, a variable minus
+  one (its order settled since, bead domain-pascal-y8pe: no warning),
   unsigned `mod' by a power of two (`divu.w'/M$ARITH, not a mask), a
   constant of 9..127 added to a held value, an M$ARITH product of two
   computed operands (no calls), a word `mod' a longword (M$OIS$LLL), a
@@ -21,7 +22,6 @@
   call: BX_ARITH_$CSTORE2
   call: BX_ARITH_$NEG w:9
   warns: best effort (not byte-identical): a constant minus a computed value
-  warns: best effort (not byte-identical): a variable minus a computed value
   warns: best effort (not byte-identical): an unsigned `mod` by a power of two
   warns: best effort (not byte-identical): an unsigned `div`/`mod` by a power of two
   warns: best effort (not byte-identical): adding a constant of 9..127 to a value held in a register

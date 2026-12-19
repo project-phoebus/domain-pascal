@@ -61,18 +61,18 @@ rts
 .globl SQR_$IN
 SQR_$IN:
 link.w %fp,#-4
-move.w (8,%fp),%d0
-ext.l %d0
-move.w (0xa,%fp),%d1
+move.w (0xa,%fp),%d0
 bpl.s 1f
-addq.w #1,%d1
+addq.w #1,%d0
 1:
-asr.w #1,%d1
+asr.w #1,%d0
+move.w (8,%fp),%d1
+ext.l %d0
 ext.l %d1
-sub.l %d1,%d0
-move.l %d0,%d1
-move.l %d1,-(%sp)
-move.l %d1,-(%sp)
+sub.l %d0,%d1
+move.l %d1,%d0
+move.l %d0,-(%sp)
+move.l %d0,-(%sp)
 jsr (M$MIS$LLL).l
 unlk %fp
 rts

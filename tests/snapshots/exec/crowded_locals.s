@@ -90,9 +90,9 @@ jsr (FPP_$ESLV).l
 move.w (%a2),%d1
 ext.l %d1
 add.l %d1,%d1
-add.l %d0,%d1
-addq.l #4,%d1
-move.l %d1,(-0x48,%fp)
+add.l %d1,%d0
+addq.l #4,%d0
+move.l %d0,(-0x48,%fp)
 pea (-0x48,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp

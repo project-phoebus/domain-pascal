@@ -55,10 +55,9 @@ clr.w -(%sp)
 movea.l %a2,%a1
 bsr.w INNER
 movea.l (0xa,%a3),%a0
-move.l %d0,%d1
-add.l (%a0),%d1
+add.l (%a0),%d0
 movea.l (0xa,%a3),%a0
-move.l %d1,(%a0)
+move.l %d0,(%a0)
 movem.l (-0x14,%fp),%a2-%a3
 unlk %fp
 rts

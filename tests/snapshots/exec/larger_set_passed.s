@@ -66,9 +66,8 @@ addq.w #4,%sp
 pea (4,%a3)
 bsr.w BITS
 addq.w #4,%sp
-move.l %d0,%d1
-subq.l #1,%d1
-move.l %d1,(-8,%fp)
+subq.l #1,%d0
+move.l %d0,(-8,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_L).l
 movem.l (-0x10,%fp),%a2-%a3

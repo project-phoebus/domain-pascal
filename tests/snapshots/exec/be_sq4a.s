@@ -343,11 +343,11 @@ eori.l #0x55,%d0
 move.l %d0,(%a5)
 moveq #0x55,%d1
 moveq #0x55,%d3
-add.l %d2,%d1
-and.l %d2,%d3
-add.l %d3,%d3
-sub.l %d3,%d1
-cmp.l %d1,%d0
+and.l %d2,%d1
+add.l %d2,%d3
+add.l %d1,%d1
+sub.l %d1,%d3
+cmp.l %d3,%d0
 seq %d3
 move.b %d3,(-0x1a,%fp)
 pea (-0x1a,%fp)

@@ -196,7 +196,7 @@ COMPUTER INC.").
   call among the arguments is popped at once too.  No such site is
   catalogued.
 
-#### Two calls in one statement (implemented, best effort; bead domain-pascal-ej8m)
+#### Two calls in one statement (Verified; implemented, beads domain-pascal-ej8m, domain-pascal-r9sq)
 
 - A call whose result is consumed before the next call needs nothing
   more:
@@ -206,22 +206,35 @@ COMPUTER INC.").
     under `or else`.  Each is popped (`lea (0x10,SP),SP`), then tested
     (`tst.b D0; bpl.s`).  SMD_$BORROW_DISPLAY 0xE6F59E is the same, with
     `addq.w #4,SP`.
-- Where an earlier result is still needed when the next call is made
-  (`f(x) + g(y)`, `f(x) < g(y)`, two M$ARITH products added), `dpc`
-  selects the statement again:
-  - every call of the statement is popped;
-  - each result is copied out of D0 (or A0) right after the call,
-    `move.l D0,Dn`.  The allocator gives a copy that is live across a
-    later call a callee-saved register (12.4 R3).
-- This form is not the image's.  PACCT_$CLOCK_TO_COMP 0xE5AA3A..0xE5AA8A
-  (`lshft(h div k, 16) + (lshft(h mod k, 16) + l) div k`) evaluates the
-  right operand first.  It keeps that M$ARITH result in a frame temporary
-  (`move.l D0,(-0x18,A6)` at 0xE5AA6C), then makes the left call and adds
-  (`add.l (-0x18,A6),D0` at 0xE5AA86).  That is one site, and the rule for
-  the order is not known.  The reference fixes the order only for `and
-  then` / `or else` (C.3.3, p. C-6).
-- Tests: `tests/exec/two_calls.pas`; `crates/dpc-m68k/tests/expr.rs`
-  `two_calls_in_one_statement`.
+- **An operator on two results keeps the first in a frame temporary**
+  and applies it to the second in D0: `move.<s> D0,(-n,A6); ...; jsr;
+  <op>.<s> (-n,A6),D0`.
+  - 116 sites in the SAU2 kernel, /lib and /com (ad-hoc script, not
+    kept): `or.b` 72, `add.l` 32, `sub.l` 7, `and.b` 4, `cmp.l` 1.
+    AST_$REMOVE_CORRUPTED_PAGE 0xE072AA `or.b (-18,A6),D0`,
+    XNS_ERROR_$SEND 0xE17AAC, SMD_$BLT_U 0xE6FB2A `and.b (-4,A6),D0`,
+    PACCT_$CLOCK_TO_COMP 0xE5AA86 `add.l (-24,A6),D0`; SR10.2
+    /lib/gprlib signed_area 0x6FF8A `sub.l (-12,A6),D0`.
+  - In a register at /lib/tfp 0x133F4 (`move.b D0,D3`) and perhaps
+    /lib/streams 0x22C26, 0x22E5A and /com/db 0x225AC (a variable's
+    register, or the result's: the source is not known).
+  - The slot is below the locals: 4-aligned for a longword (40 of 40), a
+    word for a byte.  It is used again once read: /lib/gprlib
+    0x20368..0x2038C, `add.l (-1060,A6),D0; move.l D0,(-1060,A6)`, a sum
+    of three squares.
+  - Which is first: the right operand of `-` (section 8, "Differences");
+    otherwise the left, but the right where it makes more calls
+    (**Uncertain**, one site: PACCT_$CLOCK_TO_COMP, `lshft(h div k, 16) +
+    (lshft(h mod k, 16) + l) div k`).  The reference fixes the order only
+    for `and then` / `or else` (C.3.3, p. C-6).
+  - `dpc`: isel `kept_results` rewrites the statement.
+- Other shapes (a comparison of two results, a `while` condition, an
+  operand of `min` or of a product) are best effort: every call popped,
+  each result copied out of D0 (or A0) right after it, `move.l D0,Dn`, a
+  callee-saved register across a later call (12.4 R3).  MST_$INIT
+  0xE30CD2 `cmp.l (-32,A6),D0` (`min` of two products) is not produced.
+- Tests: golden `calls/kept_result`; `tests/exec/two_calls.pas`;
+  `crates/dpc-m68k/tests/expr.rs` `two_calls_in_one_statement`.
 
 ### 1.2 By reference vs. by value: the routine's options decide (Verified + reference)
 
@@ -3759,8 +3772,8 @@ module supplies the two run-time routines).
   0xE04704 `bsr.w; move.l D0,(A3)` (not popped: a `bra` to a join and the
   epilogue follow, section 1.1); 0xE0082C..0xE00830 `addq.w #8,SP; tst.b
   D0; bmi.s` (popped, a conditional branch follows); 0xE01BA2..0xE01BA4
-  `addq.w #8,SP; move.w D0,D1; lsl.w #2,D1` (the result copied before
-  arithmetic, 12.4 R2).  Survey of compiled code (calls followed by a use
+  `addq.w #8,SP; move.w D0,D1; lsl.w #2,D1` (an index: the result copied
+  before it is scaled, below).  Survey of compiled code (calls followed by a use
   of D0 or A0, ad-hoc script): `move.w D0,...` after the pop ×300, `tst.b
   D0` ×190, `move.l D0,...` ×155; without a pop `move.w D0` ×35, `move.l
   D0` ×31.  **Implemented** (`isel.rs`, `expr_call`; the pop by the rule of
@@ -3768,6 +3781,31 @@ module supplies the two run-time routines).
   call's arguments (the pops are merged, 0xE69FF6, 0xE748E6), two calls in
   one statement.  Results in A0: "Callers of pointer functions" above.  The tail wrapper above
   is the same code (`F := G(args)` with the move to D0 dropped).
+- **Arithmetic on a function's result is done in D0 (Verified;
+  implemented, bead domain-pascal-vzr0).**  XPD_$RESTART 0xE5B6AC..
+  0xE5B6B6 `jsr; addq.w #4,SP; addq.l #1,D0; move.l D0,(-12,A6)`, RIP_$INIT
+  0xE2FC80, PROC2_$WAIT 0xE4001E, 0xE116D0's call `subq.w #1,D0; move.w
+  D0,D2`.  By what becomes of the value (SAU2 kernel, SR10.2 /lib and /com,
+  ad-hoc script, in D0 against in a copy): stored 263 and 3, moved into a
+  register 104 and 4, pushed 9 and 0, branched on 106 and 4.  Copied out of
+  D0 first instead, `move.w D0,D1`:
+  - an index before its scaling: 6 of 6 in the kernel (0xE01BA4,
+    0xE4119E, 0xE45EB0, 0xE70EBA, 0xE712F0, 0xE54C38; the addresses but
+    the first are the calls').  /lib has both (`add.w D0,D0` in swtlib
+    0x1D05C, a copy in trait_type_lib 0x8D84): not settled there;
+  - a `for` loop's bound: AST_$LOOKUP_WITH_HINTS 0xE01C98,
+    NAME_$OLD_GET_ENTRY_NONROOT 0xE57D2C `move.w D0,D1; subq.w #1,D1;
+    bmi`;
+  - a `case` selector: the copy is compared at ROUTE_$PROCESS 0xE8748C
+    `move.w D0,D1; cmpi.w #1,D1` and MSG_$WAITI 0xE59C84, D0 at MSG_$SARI
+    0xE59EF6 `move.w D0,D1; beq; cmpi.w #1,D0` and
+    RING_$PROCESS_RX_PACKET 0xE75656 (why is not settled: `dpc` compares
+    the copy);
+  - a word zero-extended: a new register, `clr.l D1; move.w D0,D1`
+    (/lib/clib unix_fio_$get_umask 0xDBB2), not a mask in D0;
+  - on the right of a commutative operator it is the source: `j := j +
+    f(..)` `add.w D0,D2` (/lib/swtlib swtu_$mkuniq 0x8AD0).
+  Golden `results/result_in_d0`.
 
 ---
 
@@ -7295,6 +7333,19 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     the image; TTY_$K_RESET 4 bytes short, TTY_$K_DRAIN_OUTPUT 4 bytes
     short and TTY_$K_SIMULATE_TERMINAL_INPUT 4 too many, TTY_$K_SET_FLAG
     and TTY_$K_INQ_FLAGS without the copy (no parking in the image);
+  - **not for a value parameter with no mode, passed by value, whose
+    value the routine uses nowhere else** (bead domain-pascal-meqe): no
+    temporary and no slot, the `with`'s register loaded from the argument
+    slot.  SR10.2 /lib/gprlib gsr_wide_arc linepts 0x37768 `link #-8` (the
+    4 bytes of an `internal` routine, a boolean), `movea.l (8,A6),A0`,
+    arcpts 0x37806 and init_line; its address passed (`pea (8,A6)`) is not
+    a use of its value, /lib/streams get_byte_pos 0x1D4A6, get_seek_key
+    0x1D584, get_count 0x1B448.  Nine frames exact by this, none lost, in
+    gprlib and streams.  A parameter used elsewhere too is held, and the
+    temporary a copy of it: /lib/awslib rm move_children 0xC066, `link
+    #-8`, `movea.l A2,A0`.  An `in` parameter has the temporary: /lib/dblib
+    xpstk_$get_pc 0x12166 `link #-4` (three routines, one unit:
+    **Uncertain**);
   - the variable's data register stays its own as far as the temporary's
     last use before a call: the scratch values of TTY_$K_SET_INPUT_FLAG
     0xE6768E are in D1 and D2 with D0 otherwise free; SR10.2 /lib/gprlib
@@ -12896,10 +12947,9 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
 
 - **Operands (Verified):** a variable is used as a memory operand or
   loaded into a new data register (`move.<s> ea,Dn`); a value held in a
-  register (a parameter loaded at entry, 12.2; a function result in D0,
-  section 3) is never modified: arithmetic works on a copy
-  (BAT_$GET_BAT_STEP 0xE3BB68 `move.w D0,D1`; 0xE01BA4; FIM_$FREE_ASID
-  0xE0AA8A), which takes another register (12.4 R2).  A computed value is
+  register (a parameter loaded at entry, 12.2) is never modified:
+  arithmetic works on a copy (BAT_$GET_BAT_STEP 0xE3BB68 `move.w D0,D1`;
+  FIM_$FREE_ASID 0xE0AA8A; a function's result is, in D0, section 3), which takes another register (12.4 R2).  A computed value is
   modified in place.
 - **`x + c`, `x - c` (Verified counts):**
   - 1..8: `addq`/`subq` on the value in a register (after a load: `addq`
@@ -14102,6 +14152,25 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     selector's `const_into` masks the immediate since this bead); a
     packed field or element keeps its low bits.  Golden
     `params/subrange_var_args`.
+- **Differences: a computed right operand first (Verified; implemented;
+  bead domain-pascal-y8pe).**  `x - y` with `y` computed (anything but a
+  variable, a widened one or a constant) evaluates `y` first, then `x`,
+  then `sub.<s> Dy,Dx`: 0xE02BFE..0xE02C04 `move.w D2,D1; move.w D3,D0;
+  addq.w #1,D1; sub.w D1,D0`; both computed, SMD_$BLT 0xE6EDB6
+  `move.w (16,A2),D0; move.w (24,A2),D1; lsr.w #4,D0; lsr.w #4,D1; sub.w
+  D0,D1`, NETBUF_$DEL_PAGES 0xE0EB5E, DIR_$DO_OP_DROP_DIR 0xE528EC,
+  AREA_$TOUCH 0xE09604.  Of the `sub.<s> Dm,Dn` of the SAU2 kernel, /lib
+  and /com whose source is computed in the straight-line run before, 279
+  start the source first and 13 the destination (ad-hoc script, not
+  kept); of two products, 20 and none (/lib/gprlib 0x70B30, gap 87).
+  Two M$ARITH products as well: SR10.2 /lib/gprlib signed_area 0x6FF44
+  `jsr; move.l D0,(-12,A6)` for the right one, `jsr; sub.l (-12,A6),D0`;
+  circle's find_center_integer 0x54268, all three differences (`dpc`
+  holds the first in a register, not in the frame).  Not where an operand
+  calls a function (not seen), nor where one operand alone calls M$ARITH
+  (above).  A sum keeps its left operand first in most (/lib/gprlib
+  0x482AC, two products: 32 of 42); a comparison starts the left (7.1).
+  Golden `expr/sub_order`.
 - **No libgcc-style helpers.** M$ARITH is the whole integer runtime seen so
   far.
 - **Floating point:** not used in the kernel as far as is known.  The

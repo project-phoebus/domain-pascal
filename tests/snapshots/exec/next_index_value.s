@@ -7,7 +7,7 @@ unlk %fp
 rts
 .globl WORK
 WORK:
-link.w %fp,#-0x18
+link.w %fp,#-0x1c
 movem.l %d2-%d7/%a2-%a3,-(%sp)
 movea.l (8,%fp),%a2
 movea.l (0xc,%fp),%a3
@@ -181,18 +181,18 @@ addq.w #1,%d7
 move.w %d7,-(%sp)
 bsr.w SAME
 addq.w #4,%sp
-move.l %d0,%d6
+move.w %d2,%d1
+add.w %d0,%d1
+move.w %d1,(-0x1a,%fp)
 subq.l #2,%sp
-add.w %d2,%d6
 move.w %d4,%d0
 addq.w #1,%d0
 move.w %d0,-(%sp)
 bsr.w SAME
 addq.w #4,%sp
-move.l %d0,%d1
-add.w %d1,%d6
-move.w %d6,%d2
+add.w (-0x1a,%fp),%d0
 move.w %d7,%d6
+move.w %d0,%d2
 dbf %d5,23b
 22:
 addq.w #1,%d4
@@ -254,7 +254,7 @@ ext.l %d0
 move.l %d0,(-0x18,%fp)
 pea (-0x18,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x38,%fp),%d2-%d7/%a2-%a3
+movem.l (-0x3c,%fp),%d2-%d7/%a2-%a3
 unlk %fp
 rts
 .globl NX_$RUN
