@@ -18190,6 +18190,7 @@ impl Selector {
                         _ => {
                             self.out.push(mv(Size::L, Ea::PostInc(a), 0));
                             self.out.push(mv(Size::L, Ea::PostInc(a), 4));
+                            self.last_move_plain();
                         }
                     }
                     if self.out.len() - start > 1 {
@@ -18501,7 +18502,8 @@ impl Selector {
         if longs - 1 > 0x7fff {
             return Err(unsupported(self.span, "a block copy this large is"));
         }
-        let use_ = if bytes <= 18 {
+        let passes = self.copy_passes(longs, bytes <= 18);
+        let use_ = if passes.is_none() {
             BlockUse::Unrolled
         } else {
             BlockUse::Loop
@@ -18513,13 +18515,25 @@ impl Selector {
             dst: Ea::PostInc(to),
         };
         let start = self.out.len();
-        if bytes <= 18 {
+        let Some(per) = passes else {
             for _ in 0..longs {
                 self.out.push(mv(Size::L));
             }
-        } else {
+            if bytes % 4 >= 2 {
+                self.out.push(mv(Size::W));
+            }
+            if bytes % 2 == 1 {
+                self.out.push(mv(Size::B));
+            }
+            self.last_move_plain();
+            // An unrolled copy is never interleaved with other code
+            // (codegen-patterns 12.4 R10: 0xE04ADA..0xE04AE2).
+            self.units.push((start, self.out.len()));
+            return Ok(());
+        };
+        {
             let count = self.alloc_d()?;
-            let n = longs - 1;
+            let n = longs / per - 1;
             self.out.push(if n <= 127 {
                 Insn::Moveq {
                     value: n as i8,
@@ -18536,12 +18550,18 @@ impl Selector {
             let head = self.new_label();
             self.out.push(Insn::Align4);
             self.place(head);
-            self.out.push(mv(Size::L));
+            for _ in 0..per {
+                self.out.push(mv(Size::L));
+            }
             self.out.push(Insn::Dbf {
                 reg: count,
                 label: head,
                 until: None,
             });
+        }
+        let tail = self.out.len();
+        for _ in 0..longs % per {
+            self.out.push(mv(Size::L));
         }
         if bytes % 4 >= 2 {
             self.out.push(mv(Size::W));
@@ -18549,12 +18569,51 @@ impl Selector {
         if bytes % 2 == 1 {
             self.out.push(mv(Size::B));
         }
-        if bytes <= 18 {
-            // An unrolled copy is never interleaved with other code
-            // (codegen-patterns 12.4 R10: 0xE04ADA..0xE04AE2).
-            self.units.push((start, self.out.len()));
+        if self.out.len() > tail {
+            self.last_move_plain();
         }
         Ok(())
+    }
+
+    /// How many moves a pass of a block copy's loop makes, for `n` moves
+    /// in all, or `None` when they are all written out.  One; in Rev 8.89
+    /// 4 when `n` is a multiple of 4, else 3 when of 3, else 2 (one left
+    /// over, after the loop), and a loop only from 4 passes on (bead
+    /// domain-pascal-i9vu; the DOMAIN C 6.9 compiler, cc.m68k: 40 bytes 5
+    /// passes of 2, 62 5 of 3 and a word 0x47208, 64 4 of 4 0xC4534, 326
+    /// 27 of 3 0xB635E, 4110 513 of 2, a longword and a word 0x5B0EE; 48
+    /// bytes and 50 written out, 0x799B4; bytes alike, 32 8 of 4 0x887D2).
+    fn copy_passes(&self, n: u32, unrolled: bool) -> Option<u32> {
+        if !self.rev_8_89 {
+            return (!unrolled).then_some(1);
+        }
+        let per = if n % 4 == 0 {
+            4
+        } else if n % 3 == 0 {
+            3
+        } else {
+            2
+        };
+        (n / per >= 4).then_some(per)
+    }
+
+    /// Rev 8.89: the last move of a copy between variables does not
+    /// post-increment (bead domain-pascal-i9vu; the DOMAIN C 6.9 compiler,
+    /// cc.m68k 0x45404 `move.l (A0)+,(d,An); move.l (A0),(d+4,An)`, 440 of
+    /// 440 two-longword copies there and in cc.a88k, SAU2 none of 840;
+    /// 0x4592E `... move.l (A0),(A1)`, 0x4FF52 `... move.w (A0),(A1)`).
+    /// String constants keep theirs (0x5AB4C).
+    fn last_move_plain(&mut self) {
+        if !self.rev_8_89 {
+            return;
+        }
+        if let Some(Insn::Move { src, dst, .. }) = self.out.last_mut() {
+            for e in [src, dst] {
+                if let Ea::PostInc(a) = *e {
+                    *e = Ea::Ind(a);
+                }
+            }
+        }
     }
 
     /// `d := s` for an unpacked one-dimensional array of `char`
@@ -18864,18 +18923,19 @@ impl Selector {
             src: Ea::PostInc(from),
             dst: Ea::PostInc(to),
         };
-        if bytes == 4 {
+        let Some(per) = self.copy_passes(bytes, bytes == 4) else {
             let start = self.out.len();
-            for _ in 0..4 {
+            for _ in 0..bytes {
                 self.out.push(mv.clone());
             }
+            self.last_move_plain();
             // Never interleaved with other code, as an unrolled longword
             // copy (CAL_$WRITE_TIMEZONE 0xE3E694..0xE3E69A).
             self.units.push((start, self.out.len()));
             return Ok(());
-        }
+        };
         let count = self.alloc_d()?;
-        let n = bytes - 1;
+        let n = bytes / per - 1;
         self.out.push(if n <= 127 {
             Insn::Moveq {
                 value: n as i8,
@@ -18891,12 +18951,20 @@ impl Selector {
         let head = self.new_label();
         self.out.push(Insn::Align4);
         self.place(head);
-        self.out.push(mv);
+        for _ in 0..per {
+            self.out.push(mv.clone());
+        }
         self.out.push(Insn::Dbf {
             reg: count,
             label: head,
             until: None,
         });
+        if bytes % per != 0 {
+            for _ in 0..bytes % per {
+                self.out.push(mv.clone());
+            }
+            self.last_move_plain();
+        }
         Ok(())
     }
 
@@ -19117,6 +19185,7 @@ impl Selector {
                 dst: d,
             });
         }
+        self.last_move_plain();
         self.units.push((start, self.out.len()));
         Ok(())
     }
@@ -19341,6 +19410,7 @@ impl Selector {
                 dst: d,
             });
         }
+        self.last_move_plain();
         self.units
             .push((if unit { start } else { moves }, self.out.len()));
         self.elem8_row = row.map(|(b, i, sc)| (b, i, sc, self.out.len()));

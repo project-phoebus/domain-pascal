@@ -8961,3 +8961,38 @@ fn rev_8_89_stores_field_constants_through_a_register() {
         assert!(asm.contains("\tandi.b\t#0xf8,(%a0)\n\tori.b\t#3,(1,%a0)\n"), "{asm}");
     }
 }
+
+/// Rev 8.89's block copies (bead domain-pascal-i9vu; cc.m68k 0x45404,
+/// 0x4FF52, 0x94900, 0x646E4, 0xC4534): the last move of a copy between
+/// variables keeps no `+`, a loop does several moves a pass and starts at
+/// four passes.
+#[test]
+fn rev_8_89_block_copies() {
+    let copy = |words: u32, opts: &[&str]| {
+        let src = format!(
+            "module blkcopy;\ntype r = record a: array[1..{words}] of integer; end; rp = ^r;\n\
+             procedure p(x, y: rp); options(val_param);\nbegin x^ := y^; end;\n"
+        );
+        let asm = compile_default(&format!("blkcopy{words}.pas"), &src, opts).1.unwrap();
+        let t: Vec<String> = asm
+            .lines()
+            .filter(|l| l.contains("(%a0)") || l.contains("moveq") || l.contains("dbf"))
+            .map(|l| l.trim().replace('\t', " "))
+            .collect();
+        t
+    };
+    let new = ["--compiler-revision=8.89"];
+    let l = "move.l (%a0)+,(%a1)+";
+    assert_eq!(copy(4, &new), ["move.l (%a0)+,(%a1)", "move.l (%a0),(4,%a1)"]);
+    assert_eq!(copy(4, &[]), ["move.l (%a0)+,(%a1)", "move.l (%a0)+,(4,%a1)"]);
+    assert_eq!(copy(5, &new), [l, l, "move.w (%a0),(%a1)"]);
+    assert_eq!(copy(24, &new).len(), 12);
+    assert_eq!(copy(20, &new), ["moveq #4,%d0", l, l, "dbf %d0,1b"]);
+    assert_eq!(
+        copy(23, &new),
+        ["moveq #4,%d0", l, l, "dbf %d0,1b", l, "move.w (%a0),(%a1)"]
+    );
+    assert_eq!(copy(31, &new), ["moveq #4,%d0", l, l, l, "dbf %d0,1b", "move.w (%a0),(%a1)"]);
+    assert_eq!(copy(32, &new), ["moveq #3,%d0", l, l, l, l, "dbf %d0,1b"]);
+    assert_eq!(copy(20, &[]), ["moveq #9,%d0", l, "dbf %d0,1b"]);
+}

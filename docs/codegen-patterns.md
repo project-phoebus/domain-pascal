@@ -10821,6 +10821,25 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   images of DOMAIN C 6.9 keep 510 without a call apart and 54 with one;
   fetch_uc cc.m68k 0xEA276; the exceptions at `crossjump.rs`
   `merge_tails`; bead domain-pascal-qlz1).
+- **Rev 8.89's block copies (Verified by survey of cc.m68k and cc.a88k;
+  implemented; bead domain-pascal-i9vu):** against 5.2's forms, which
+  SAU2 always has,
+  - the **last move** of a copy between variables has no `+` on either
+    side: `move.l (A0)+,(d,An); move.l (A0),(d+4,An)` (cc.m68k 0x45404;
+    440 of 440, SAU2 none of 840), `move.l (A0)+,(A1)+; ...; move.l
+    (A0),(A1)` (0x4592E), `... move.w (A0),(A1)` (0x4FF52).  String
+    constants keep theirs (0x5AB4C);
+  - a **loop** makes several moves a pass: of L longwords, 4 when L is a
+    multiple of 4, else 3 when of 3, else 2, the one left over after the
+    loop (13 sizes from 40 to 4110 bytes: 40 bytes 5 passes of 2; 46 5 of
+    2, `move.l (A0)+,(A1)+; move.w (A0),(A1)`, 0x646E4; 62 5 of 3 and a
+    word, 0x47208; 64 4 of 4, 0xC4534; 326 27 of 3, 0xB635E; 4110 513 of
+    2, 0x5B0EE);
+  - a loop only from **four passes** on: 48 and 50 bytes are written out
+    (0x799B4), 40 a loop;
+  - arrays of char alike, in bytes (32 bytes 8 passes of 4, 0x887D2; 4
+    written out, 0x86F08).
+  Driver test `rev_8_89_block_copies`.
 - **Rev 8.89: a constant into a packed field goes through a register
   (Verified by survey; implemented; bead domain-pascal-3o9e):** `clr.l D0;
   ori.b #72,D0; andi.b #7,(36,A0); or.b D0,(36,A0)`, cc.m68k 0x111E8A, for
