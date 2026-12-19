@@ -10,7 +10,7 @@ rts
 .globl FAR_STATICS_$RUN
 FAR_STATICS_$RUN:
 link.w %fp,#-4
-movem.l %a2/%a5,-(%sp)
+movem.l %d2/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
 move.b #0x61,(.Ldata+0x9c3f).l
@@ -44,7 +44,9 @@ lea (0,%a5,%d0.w),%a0
 adda.l #0x9c43,%a0
 cmpi.b #0x61,(%a0)
 bne.s 1f
+move.w (.Ldata+0x9c40).l,%d1
 moveq #0x2c,%d0
+muls.w #0,%d1
 mulu.w (%a2),%d0
 lea (0,%a5,%d0.w),%a0
 moveq #0x2c,%d0
@@ -53,21 +55,19 @@ mulu.w (%a2),%d0
 lea (0,%a5,%d0.w),%a1
 move.l (%a0),%d0
 adda.l #0x9c44,%a1
-moveq #0x2c,%d1
+moveq #0x2c,%d2
 add.l (%a1),%d0
-mulu.w (%a2),%d1
-lea (0,%a5,%d1.w),%a0
+mulu.w (%a2),%d2
+lea (0,%a5,%d2.w),%a0
 adda.l #0x9c1c,%a0
-move.w (.Ldata+0x9c40).l,%d1
 add.l (%a0),%d0
-muls.w #0,%d1
 addi.l #0x11d7,%d0
 sub.l %d1,%d0
 bra.s 2f
 1:
 moveq #-1,%d0
 2:
-movem.l (-0xc,%fp),%a2/%a5
+movem.l (-0x10,%fp),%d2/%a2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

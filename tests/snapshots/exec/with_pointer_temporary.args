@@ -1,0 +1,1 @@
+tests/exec/with_pointer_temporary.pas -I tests/exec --with-pointer-slots

@@ -78,16 +78,16 @@ DEL_PAGES:
 link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
-move.w (8,%fp),%d0
-move.w (%a5),%d1
+move.w (%a5),%d0
+move.w (8,%fp),%d1
 ext.l %d0
 ext.l %d1
-subi.l #0xb0,%d1
-sub.l %d1,%d0
+subi.l #0xb0,%d0
+sub.l %d0,%d1
 bpl.s 1f
-clr.l %d0
+clr.l %d1
 1:
-move.w %d0,(0x18,%a5)
+move.w %d1,(0x18,%a5)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

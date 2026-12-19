@@ -14102,6 +14102,25 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     selector's `const_into` masks the immediate since this bead); a
     packed field or element keeps its low bits.  Golden
     `params/subrange_var_args`.
+- **Differences: a computed right operand first (Verified; implemented;
+  bead domain-pascal-y8pe).**  `x - y` with `y` computed (anything but a
+  variable, a widened one or a constant) evaluates `y` first, then `x`,
+  then `sub.<s> Dy,Dx`: 0xE02BFE..0xE02C04 `move.w D2,D1; move.w D3,D0;
+  addq.w #1,D1; sub.w D1,D0`; both computed, SMD_$BLT 0xE6EDB6
+  `move.w (16,A2),D0; move.w (24,A2),D1; lsr.w #4,D0; lsr.w #4,D1; sub.w
+  D0,D1`, NETBUF_$DEL_PAGES 0xE0EB5E, DIR_$DO_OP_DROP_DIR 0xE528EC,
+  AREA_$TOUCH 0xE09604.  Of the `sub.<s> Dm,Dn` of the SAU2 kernel, /lib
+  and /com whose source is computed in the straight-line run before, 279
+  start the source first and 13 the destination (ad-hoc script, not
+  kept); of two products, 20 and none (/lib/gprlib 0x70B30, gap 87).
+  Two M$ARITH products as well: SR10.2 /lib/gprlib signed_area 0x6FF44
+  `jsr; move.l D0,(-12,A6)` for the right one, `jsr; sub.l (-12,A6),D0`;
+  circle's find_center_integer 0x54268, all three differences (`dpc`
+  holds the first in a register, not in the frame).  Not where an operand
+  calls a function (not seen), nor where one operand alone calls M$ARITH
+  (above).  A sum keeps its left operand first in most (/lib/gprlib
+  0x482AC, two products: 32 of 42); a comparison starts the left (7.1).
+  Golden `expr/sub_order`.
 - **No libgcc-style helpers.** M$ARITH is the whole integer runtime seen so
   far.
 - **Floating point:** not used in the kernel as far as is known.  The

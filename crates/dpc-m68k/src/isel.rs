@@ -24741,7 +24741,32 @@ impl Selector {
         };
         let call_first = expr_calls(rhs) && word_call && !fn_call && plain(lhs)
             && self.cpu == Cpu::M68010;
-        let (lv, rv) = if call_first {
+        // A difference with a computed right operand: that one first, the
+        // left one, a variable or computed, after it.  Of the `sub.<s>
+        // Dm,Dn` of the SAU2 kernel, /lib and /com whose source is
+        // computed in the straight-line run before, 279 start the source
+        // and 13 the destination: 0xE010B6 `move.w (1134,A5),D0; move.w
+        // D0,D1; addq.w #1,D0; add.w D2,D1; sub.w D0,D1`, 0xE30C6A,
+        // 0xE44BD6; two products 20 to 0, /lib/gprlib tri_decomp 0x70B30
+        // (gap 87, bead domain-pascal-y8pe).  Not where one calls a
+        // function (the order not seen).
+        let mut left_fn_call = false;
+        walk_expr(lhs, &mut |n| {
+            if matches!(n, Node::Call(_) | Node::Expr(Expr::Call { .. })) {
+                left_fn_call = true;
+            }
+        });
+        let right_first = alu == AluOp::Sub
+            && !plain(rhs)
+            && !matches!(rhs, Expr::Const { .. })
+            && !fn_call
+            && !left_fn_call
+            // Two M$ARITH results: signed_area 0x6FF44 `jsr; move.l
+            // D0,(-12,A6)`, the right product, then the left one's `jsr;
+            // sub.l (-12,A6),D0`, 0x70B44, 0x70C2A.  One alone, the order
+            // above.
+            && expr_calls(rhs) == expr_calls(lhs);
+        let (lv, rv) = if call_first || right_first {
             let rv = self.eval(rhs)?;
             (self.eval(lhs)?, rv)
         } else {
@@ -24753,7 +24778,7 @@ impl Selector {
             // result (PMAP_$PURIFIER_L 0xE1407E..0xE14084 `clr.l D4; move.w
             // (1932,A5),D4; add.l D4,D0`).
             (_, Val::Tmp(r)) if call_first && op.commutative() => (*r, lv.clone()),
-            _ if call_first => (self.in_tmp(lv.clone(), w)?, rv.clone()),
+            _ if call_first || right_first => (self.in_tmp(lv.clone(), w)?, rv.clone()),
             (Val::Tmp(_), _) | (_, Val::Imm(_)) => (self.in_tmp(lv.clone(), w)?, rv),
             (_, Val::Tmp(r)) if op.commutative() => (*r, lv),
             // A variable and a held computed value (codegen-patterns 12.4
@@ -24765,7 +24790,7 @@ impl Selector {
                 (self.in_tmp(rv.clone(), w)?, lv)
             }
             // Best effort (bead domain-pascal-5kgg): the variable copied
-            // after the computed value, as below.
+            // after the computed value, a call's result among them.
             (_, Val::Tmp(_)) => {
                 best_effort(
                     self.span,
