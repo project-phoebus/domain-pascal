@@ -29,8 +29,8 @@ addq.w #4,%sp
 move.w (0xc,%a5),%d0
 add.w %d0,%d0
 move.w (-2,%a5,%d0.w),%d0
-btst #7,%d0
-beq.s 3f
+tst.b %d0
+bpl.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 6f

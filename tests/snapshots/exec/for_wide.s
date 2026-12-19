@@ -575,7 +575,6 @@ move.l (0xa,%fp),%d3
 clr.l (%a5)
 move.w %d2,%d0
 subq.w #1,%d0
-tst.w %d0
 bmi.s 1f
 .balignw 4,0x2048
 2:

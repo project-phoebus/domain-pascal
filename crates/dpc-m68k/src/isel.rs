@@ -462,6 +462,71 @@ fn chain_variable(c: &IrCond) -> Option<(Addr, Scalar)> {
     var
 }
 
+/// The variable `c`'s first term compares with a constant other than 0
+/// and its second, reached by falling through from it, compares again, with
+/// anything: loaded once before both, whatever terms follow.  In the SAU2
+/// kernel a `cmpi` whose branch falls into another compare of the same
+/// object has it in a register 106 times, in memory 7
+/// (codegen-patterns 7.1, "Compared twice"): DISK_$READ 0xE3CF64 `move.w
+/// (144,A0),D1; cmpi.w #3,D1; beq; cmpi.w #1,D1; bne`, a third term about
+/// something else; MMAP_$SET_WS_INDEX 0xE0D222 `move.w (A2),D0; cmpi.w
+/// #5,D0; bcs; cmp.w (2594,A5),D0; bls` (bead domain-pascal-9kqn).
+fn leading_pair(c: &IrCond) -> Option<(Addr, Scalar)> {
+    let (IrCond::AndThen(a, b) | IrCond::OrElse(a, b)) = c else {
+        return None;
+    };
+    let mut second = &**b;
+    while let IrCond::AndThen(x, _) | IrCond::OrElse(x, _) = second {
+        second = x;
+    }
+    // The variable, also as `ord` gives it, the same word read signed.
+    fn variable(e: &Expr) -> Option<(&Addr, &Scalar)> {
+        match e {
+            Expr::Load { addr, ty } => Some((addr, ty)),
+            Expr::Convert { value, ty, .. } => {
+                variable(value).filter(|(_, t)| t.width == ty.width && !t.pointer && !ty.pointer)
+            }
+            _ => None,
+        }
+    }
+    let (
+        IrCond::Compare { lhs: first, rhs: Expr::Const { value, .. }, .. },
+        IrCond::Compare { lhs: again, rhs: Expr::Const { .. } | Expr::Load { .. }, .. },
+    ) = (&**a, second)
+    else {
+        return None;
+    };
+    let ((addr, ty), (a2, t2)) = (variable(first)?, variable(again)?);
+    // Read signed by one and unsigned by the other, `ord` of an enumeration
+    // (/lib/streams sio_set_flag 0x2EA60 `cmpi.w #31,D0; bhi; cmp.w
+    // (470,A5),D0; blt`), the same load.
+    let same = addr == a2 && ty.width == t2.width && *value != 0;
+    (same && !ty.pointer && !matches!(addr, Addr::Volatile { .. }) && !cond_has_call(c))
+        .then(|| (addr.clone(), *ty))
+}
+
+/// `(x op y) op z` as `x op (y op z)`, the same jumps, when `y` and `z` are
+/// a [`leading_pair`].
+/// Not for a variable `held` in a register, which needs no load.
+fn regrouped(c: &IrCond, held: &dyn Fn(&Addr) -> bool) -> Option<IrCond> {
+    let (a, b, or) = match c {
+        IrCond::AndThen(a, b) => (a, b, false),
+        IrCond::OrElse(a, b) => (a, b, true),
+        _ => return None,
+    };
+    let join = |x: Box<IrCond>, y: Box<IrCond>| match or {
+        true => IrCond::OrElse(x, y),
+        false => IrCond::AndThen(x, y),
+    };
+    let (x, y) = match (&**a, or) {
+        (IrCond::AndThen(x, y), false) | (IrCond::OrElse(x, y), true) => (x, y),
+        _ => return None,
+    };
+    let tail = join(y.clone(), b.clone());
+    leading_pair(&tail).filter(|(a, _)| !held(a))?;
+    Some(join(x.clone(), Box::new(tail)))
+}
+
 /// The reads of the frame slot at `off` in `body`.
 fn frame_refs(body: &[Stmt], off: i32) -> usize {
     let mut n = 0;
@@ -1202,7 +1267,8 @@ fn select_body_in_unit(
             Err(e) if e.message == format!("{DROP_DATA} not supported yet") => {
                 best_effort(
                     f.span,
-                    "a data local kept in its frame slot where the registers run out (the \
+                    "a data local or by-value parameter kept in its frame slot where the \
+                     registers run out (the \
                      image's choice of which is not found, codegen-patterns 12.4 \"Spilling\") is",
                 )?;
                 continue;
@@ -2319,6 +2385,7 @@ fn select_body_once(
     // and the stores after each of its instructions, spliced in when the
     // body is put together below, and the frame bytes they take.
     let mut spills: Option<(Vec<Vec<Insn>>, Vec<Vec<Insn>>)> = None;
+    let mut spill_dead: Vec<usize> = Vec::new();
     let mut spill_bytes = 0;
     let first_try = allocate_apart(
         &mut s.out,
@@ -2481,7 +2548,16 @@ fn select_body_once(
                     let mut at: Vec<(i32, Reg)> =
                         s.webs.iter().map(|&(o, d)| (o, Reg::D(d))).collect();
                     at.extend(s.pinned.iter().copied());
-                    at.retain(|(o, _)| data.iter().any(|(l, _)| l == o));
+                    // A by-value parameter nothing writes competes as a
+                    // local does, and is read from its slot where it loses
+                    // (NETLOG_$LOG_IT 0xE71BFC `move.w (22,A6),(-4,A0)`,
+                    // 0xE71C02, its flag in D7; [`Selector::entry_loads`];
+                    // bead domain-pascal-57oj).
+                    let params = unwritten_params(f);
+                    at.retain(|(o, r)| {
+                        data.iter().any(|(l, _)| l == o)
+                            || matches!(r, Reg::D(_)) && params.contains(o)
+                    });
                     // A `for` index: the loop keeps it in memory there
                     // ([`indices_at_home`]).
                     at.extend(
@@ -2514,6 +2590,7 @@ fn select_body_once(
                     s.out = sp.insns;
                     spill_bytes = sp.bytes;
                     spills = Some((sp.before, sp.after));
+                    spill_dead = sp.dead;
                     sp.saves
                 }
             };
@@ -2932,6 +3009,7 @@ fn select_body_once(
                     || matches!(i, Insn::Movea { src: Ea::Reg(Reg::A(a)), dst, .. } if a == dst)))
                 && !matches!(i, Insn::Label(l) if !used.contains(l))
                 && !dropped.contains(&k)
+                && !spill_dead.contains(&k)
         })
         .collect();
     // The units in the kept instructions' indices.  In a spilled body,
@@ -12740,7 +12818,7 @@ impl Selector {
             s.jump(
                 if !dsigned {
                     Cond::Cs
-                } else if k == Some(1) {
+                } else if k == Some(1) || dw == Width::Word && k.is_some_and(|k| k >= 0) && !l.down {
                     Cond::Mi
                 } else {
                     Cond::Lt
@@ -12815,7 +12893,27 @@ impl Selector {
                 // when `downto` computes the count in it, or when `to`
                 // calls (its operand read after the call otherwise).
                 let from_d = widen_to(l.from.clone(), dom);
-                let to_d = widen_to(l.to.clone(), dom);
+                // `to` of the form `e - c` from a constant: `c` is folded
+                // into the guard, as [`Self::for_`] does (Reported by
+                // ../source: /lib/ftnlib pas_$append 0x15DB6 `subq.w #3;
+                // bmi.w`, `for k := 2 to nargs - 1`; bead
+                // domain-pascal-k6dj).
+                let (to, ka) = match (&l.to, ka) {
+                    (
+                        Expr::Binary {
+                            op: BinOp::Sub,
+                            lhs,
+                            rhs,
+                            ..
+                        },
+                        Some(a),
+                    ) if !l.down && dw == Width::Word && dsigned && a >= 0 => match konst(rhs) {
+                        Some(c) if c >= 1 && a + c <= 0x7fff => (&**lhs, Some(a + c)),
+                        _ => (&l.to, ka),
+                    },
+                    _ => (&l.to, ka),
+                };
+                let to_d = widen_to(to.clone(), dom);
                 let vf = match ka {
                     Some(_) => None,
                     None => {
@@ -14426,11 +14524,11 @@ impl Selector {
             // AST_$PURIFY 0xE05B14, PROC2_$GET_INFO 0xE408B2).
             IrCond::AndThen(..) | IrCond::OrElse(..)
                 if self.chain_var.is_none()
-                    && chain_variable(c).is_some_and(
+                    && chain_variable(c).or_else(|| leading_pair(c)).is_some_and(
                         |(a, _)| !matches!(a, Addr::Frame(o) if self.pinned(o).is_some()),
                     ) =>
             {
-                let (addr, ty) = chain_variable(c).unwrap();
+                let (addr, ty) = chain_variable(c).or_else(|| leading_pair(c)).unwrap();
                 let w = ty.width;
                 let src = self.ea_of(&addr)?;
                 let d = self.alloc_d()?;
@@ -14445,6 +14543,11 @@ impl Selector {
                 self.chain_var = None;
                 self.chain_load = None;
                 r
+            }
+            IrCond::AndThen(..) | IrCond::OrElse(..)
+                if self.chain_var.is_none() && self.regrouped(c).is_some() =>
+            {
+                self.branch(&self.regrouped(c).unwrap(), when, l)
             }
             IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
                 // `and then` short-circuits on false, `or else` on true.
@@ -14839,6 +14942,11 @@ impl Selector {
             });
             Ok((count, false))
         }
+    }
+
+    /// [`regrouped`], a variable held in a register left out.
+    fn regrouped(&self, c: &IrCond) -> Option<IrCond> {
+        regrouped(c, &|a| matches!(a, Addr::Frame(o) if self.pinned(*o).is_some()))
     }
 
     /// The effective address of the scalar at `addr` as an operand, without
@@ -15688,8 +15796,12 @@ impl Selector {
                             // `=` site, 0xE044C6, is a local assigned and
                             // then compared, its load read again by the
                             // next compare; form A has 181 `=`/`<>`).
+                            // A parameter compared just before, its value
+                            // still in a data register (`(which = -1) or
+                            // (which = i)`, /com/db IO_$PRINT_DCT 0x1D56C):
+                            // `cmp.<s> Dn,Dr`.
                             let src = self.operand(addr)?;
-                            if matches!(src, Ea::Reg(_)) {
+                            if matches!(src, Ea::Reg(Reg::A(_))) {
                                 return Err(unsupported(
                                     self.span,
                                     "comparing a variable with one held in a register when the \
@@ -16295,6 +16407,9 @@ impl Selector {
         // type-transferred variable").
         let partial = partly_read_params(f);
         params.retain(|(o, _)| !partial.contains(o));
+        // One that gave its register up where they run out is read from its
+        // slot at each use ([`crate::spill::crowded_local`]).
+        DROPPED_DATA.with(|d| params.retain(|(o, _)| !d.borrow().contains(o)));
         for (offset, ty) in params {
             let mine: Vec<ParamUse> = uses
                 .iter()
@@ -16326,6 +16441,20 @@ impl Selector {
                 }
             }
             if mine.is_empty() || (ty.is_none() && mine.len() < 2) {
+                continue;
+            }
+            // One whose address is taken as a value at one place, in a loop
+            // (which counts twice), is read from its slot there (Reported
+            // by ../source: /lib/ftnlib pas_$append 0x15DEA..0x15E1A
+            // `movea.l (16,A6),A3` and eight more, `sp := addr(s1)` in the
+            // arms of a `case`; bead domain-pascal-k6dj).
+            if ty.is_none() && mine.iter().all(|&u| matches!(u, ParamUse::Data | ParamUse::Stored)) && {
+                let mut n = 0;
+                walk(&f.body, &mut |x| {
+                    n += usize::from(matches!(x, Node::Addr(Addr::Frame(o)) if *o == offset))
+                });
+                n == 1
+            } {
                 continue;
             }
             // A pointer that is also data is kept in a D register and
@@ -16456,9 +16585,11 @@ impl Selector {
     ///   ([`Self::copy`]; XPD_$SET_PTRACE_OPTS 0xE5AFB0..0xE5AFBE, 14
     ///   bytes; OS_$INIT 0xE33808, a `dbf` loop).
     ///
-    /// Refused: other sizes (not seen); a copy the routine never refers
-    /// to, nor any nested routine (whether the original copied it is not
-    /// visible: an empty procedure is a bare `rts`, codegen-patterns 2);
+    /// One of 1, 2 or 4 bytes that neither the routine nor a nested one
+    /// refers to is not copied (SMD_$READ_CRSR_BITMAP 0xE6FD16).
+    ///
+    /// Refused: other sizes (not seen); a larger copy the routine never
+    /// refers to (whether the original copied it is not visible);
     /// a block copy not from A0 into A1 (checked after allocation, in
     /// [`select_body_with`]: the only form seen); copies in a nested
     /// routine (none catalogued).
@@ -16517,11 +16648,18 @@ impl Selector {
                 || f.uplevel_refs
                     .iter()
                     .any(|&(o, n)| o < hi && lo < o + n as i32);
+            if !used && matches!(pc.bytes, 1 | 2 | 4) {
+                // Not copied, its place in the frame kept
+                // (SMD_$READ_CRSR_BITMAP 0xE6FD16 `link #-8`, no reference
+                // to `unit`, (8,A6)).
+                continue;
+            }
             if !used {
                 best_effort(
                     pc.span,
-                    "a value parameter passed by address that the routine never uses (whether \
-                     the original copied it is not visible, codegen-patterns 1.2) is",
+                    "a value parameter of more than 4 bytes passed by address that the routine \
+                     never uses (whether the original copied it is not visible, \
+                     codegen-patterns 1.2) is",
                 )?;
             }
             self.stmt_start = self.out.len();
@@ -18422,6 +18560,24 @@ impl Selector {
                 && !expr_reads_addr(rhs, &me) =>
             {
                 self.min_max(*op, lhs, rhs, *bty, Some(web))?;
+                return Ok(());
+            }
+            // `x := -x`: in x's register (Reported by ../source: /lib/gprlib
+            // intersect 0x37A10 `neg.w D3`, 0x37A1C `neg.w D4`, `if dx < 0
+            // then dx := -dx`; bead domain-pascal-j17a).
+            Expr::Unary {
+                op: UnOp::Neg,
+                operand,
+                ty: uty,
+            } if matches!(&**operand, Expr::Load { addr, ty } if *addr == me && ty == uty)
+                && matches!(w, Width::Word | Width::Long)
+                && !uty.pointer =>
+            {
+                self.out.push(Insn::Unary {
+                    op: UnaryOp::Neg,
+                    size,
+                    dst,
+                });
                 return Ok(());
             }
             // A plain `and`/`or`: formed in a register of its own and moved
@@ -29694,13 +29850,13 @@ impl Selector {
     ///   (REM_NAME_SERVER_LOCAL 0xE4A412..0xE4A41A `move.w (22,A0),D0; btst
     ///   #13,D0; sne D0`).
     ///
-    /// Member 7, 15 or 31 tested in a register is refused (member 15 of a
-    /// word set or of a longword's low word, 31 of a longword, 7 of a set
-    /// read whole: volatile, indexed or held): compiled code has no `btst
-    /// #7`, `#15` or `#31` on any operand (916 `btst #k` sites), so the
-    /// original tested such a bit some other way, not catalogued for sets
-    /// (a lead for 7: 0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3;
-    /// bpl` on the WIN_ controller's status word).  The whole-value
+    /// Member 7 of a set in a register is its byte's sign, `tst.b Dn`
+    /// (/lib/gprlib 0x48F80, gap 183; 0xE19106..0xE1910C `move.w (6,A0),D3;
+    /// tst.b D3; bpl`).  Member 15 of a word set or of a longword's low
+    /// word, and 31 of a longword, are best effort: compiled code has no
+    /// `btst #7`, `#15` or `#31` on any operand (916 `btst #k` sites), so
+    /// the original tested such a bit some other way, not catalogued for
+    /// sets.  The whole-value
     /// tests of k < 8 in memory that the image also has (0xE013BA `move.w
     /// (190,A2),D0; btst #4,D0`; tty_$i_put_chars 0xE1B0E6) are read as
     /// integer bit tests (`&` of one bit, `odd`), not as `in`
@@ -29779,7 +29935,7 @@ impl Selector {
                     });
                     return Ok((None, Cond::Mi));
                 }
-                if matches!(k, 7 | 15 | 31) {
+                if matches!(k, 15 | 31) {
                     // Best effort: `btst #k` like any other member.
                     dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
                 }
@@ -29796,6 +29952,17 @@ impl Selector {
             // `btst #1,D1; sne D0`, `proc1_flag_suspended in f` with `f`
             // held in D1, ../source proc1/suspend.pas; bead
             // domain-pascal-61fd).
+            // Member 7 of a held set: its byte's sign, as in memory
+            // (Reported by ../source: /lib/gprlib gsr_$$draw_edges_on_fills
+            // 0x48F80, 0x4922A `tst.b D3; bpl`, gap 183, bead
+            // domain-pascal-nxs6).
+            Val::Reg(Reg::D(r)) if w != Width::Byte && k == 7 => {
+                self.out.push(Insn::Tst {
+                    size: Size::B,
+                    dst: Ea::Reg(Reg::D(r)),
+                });
+                return Ok((None, Cond::Mi));
+            }
             Val::Reg(Reg::D(r)) if w != Width::Byte && !matches!(k, 7 | 15 | 31) => {
                 self.out.push(Insn::BtstImm {
                     bit: k as u8,
@@ -29803,7 +29970,7 @@ impl Selector {
                 });
                 return Ok((None, Cond::Ne));
             }
-            // A held one-byte set, or member 7, 15 or 31 of a held set, as
+            // A held one-byte set, or member 15 or 31 of a held set, as
             // a value: best effort (bead domain-pascal-5kgg), `btst #k` on
             // the register as above.
             Val::Reg(Reg::D(r)) => {
@@ -29829,6 +29996,15 @@ impl Selector {
         if w == Width::Byte {
             dpc_syntax::diag::best_effort(Self::byte_set_whole(self.span))?;
         }
+        if k == 7 && w != Width::Byte {
+            // Its byte's sign: gap 183, above; 0xE19106 `move.w (6,A0),D3;
+            // tst.b D3; bpl`, the WIN_ controller's status word.
+            self.out.push(Insn::Tst {
+                size: Size::B,
+                dst: Ea::Reg(Reg::D(r)),
+            });
+            return Ok((Some(r), Cond::Mi));
+        }
         if matches!(k, 7 | 15 | 31) {
             dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
         }
@@ -29850,8 +30026,8 @@ impl Selector {
         )
     }
 
-    /// The refusal of [`Self::set_bit_test`] for bit 7, 15 or 31 of a
-    /// set tested in a register.
+    /// The refusal of [`Self::set_bit_test`] for bit 15 or 31 of a set
+    /// tested in a register (7 of a one-byte one).
     fn sign_member(span: Span) -> Diagnostic {
         unsupported(
             span,
@@ -29861,18 +30037,14 @@ impl Selector {
     }
 
     /// `in` with a run-time element on a one-word set (codegen-patterns
-    /// 5.1, "`x in c`"; `tools/setsurvey.py summary`, kind `vtest`): only a
-    /// constant that `moveq` loads, which is then the same as a longword's
-    /// (36 of the 51 constant sets tested with `btst Dk,Dn` in compiled code
-    /// are `moveq` loads, e.g. TTY_$K_SET_DELAY 0xE67A1A `moveq #0x1f,D1`),
-    /// with an element whose load needs no address computed for it.
-    /// Refused:
-    /// - a constant `moveq` cannot load: `move.w #c` with an `integer`
-    ///   element in ../source's reading (FILE_$PRIV_LOCK 0xE5F110..0xE5F11A
-    ///   `move.w (16,A6),D0; move.w #0xfff,D1; btst D0,D1`, bits 16..31 of
-    ///   D1 left as they were) or `move.l #c` (the 10 DISK_ `#0x7fe` sites,
-    ///   `0..65535` elements, which lowering widens): whether the element's
-    ///   type decides it is not settled;
+    /// 5.1, "`x in c`"; `tools/setsurvey.py summary`, kind `vtest`): a
+    /// constant that `moveq` loads is the same as a longword's (36 of the 51
+    /// constant sets tested with `btst Dk,Dn` in compiled code, e.g.
+    /// TTY_$K_SET_DELAY 0xE67A1A `moveq #0x1f,D1`); another is `move.w #c`
+    /// (FILE_$PRIV_LOCK 0xE5F110..0xE5F11A `move.w (16,A6),D0; move.w
+    /// #0xfff,D1; btst D0,D1`), the element being within 0..15 (lowering
+    /// makes the set a longword otherwise, `move.l #c`; bead
+    /// domain-pascal-wdgb).  Not settled:
     /// - an element of an array (an index scaled, `mulu`/`muls`): at all 6
     ///   such sites the constant is loaded before the element (MAC_$OPEN
     ///   0xE0B8FA..0xE0B8FE `mulu.w D0,D1; moveq #3,D3; move.w
@@ -29885,30 +30057,14 @@ impl Selector {
     ///   reaches beyond the word is guarded ([`Self::guarded_member`]).
     fn word_set_const(&mut self, elem: &Expr, set: &Expr) -> Res<()> {
         match set {
-            Expr::Const { value, .. } => {
+            Expr::Const { .. } => {
                 if elem_indexed(elem) {
                     // Best effort (bead domain-pascal-5kgg).
                     dpc_syntax::diag::best_effort(Self::indexed_member(self.span))?;
                 }
-                const MOVEQ: &str = "`in` with a run-time element on a one-word constant set \
-                                     that `moveq` cannot load (`move.w #c` with an `integer` \
-                                     element at FILE_$PRIV_LOCK 0xE5F114, `move.l #c` with \
-                                     `0..65535` ones in DISK_: not settled, codegen-patterns \
-                                     5.1) is";
-                if (0..128).contains(&(*value & 0xffff))
-                    || (self.rev_8 && (0..=0xffff).contains(value))
-                {
-                    // `moveq`, or under the 8.x compiler `move.w #c`
-                    // ([`Self::set_member_reg`]; gprlib gap 53, bead
-                    // domain-pascal-jjb1).
-                    Ok(())
-                } else if (0..=0xffff).contains(value) {
-                    // Best effort: `move.l #c` ([`Self::set_member_reg`]'s
-                    // load), bits 16..31 clear.
-                    best_effort(self.span, MOVEQ)
-                } else {
-                    Err(unsupported(self.span, MOVEQ))
-                }
+                // `moveq` or `move.w #c`: lowering makes the set a longword
+                // where the element reaches beyond 0..15.
+                Ok(())
             }
             // A variable ([`Self::set_member_reg`]): FILE_$CHANGE_LOCK_D
             // 0xE5EABE `move.w (A4),D0; move.w (712,A5),D1; btst D0,D1`.
@@ -30213,17 +30369,11 @@ impl Selector {
             }
             Expr::Const { value, .. } => {
                 let bit = bit_of(self, elem)?;
-                // A one-word set with a word element under the 8.x
-                // compiler: a mask `moveq` cannot load is `move.w #c`
-                // (Reported by ../source: /lib/gprlib gpr_inq_disp 0x6F3F8,
-                // 0x6F404, 0x1E210, 0x1E8E4 `move.w #208,D1`; gprlib gap
-                // 53, bead domain-pascal-jjb1).  The kernel's is `move.l
-                // #c` whatever the element (DISK_ `#0x7fe` through a
-                // pointer, 0xE04B3A `#0x3fff` up-level, 0xE052D4 `#0x8c0`
-                // and 0xE70280 `#0x220` in the frame, 0xE6F6C8 `#0xa86`)
-                // but FILE_$PRIV_LOCK 0xE5F114 `move.w #0xfff`, unexplained
-                // ([`Self::word_set_const`] warns).
-                let w = if word_set && self.rev_8 && elem.ty().width == Width::Word {
+                // A one-word set (its element within 0..15): a mask `moveq`
+                // cannot load is `move.w #c` (FILE_$PRIV_LOCK 0xE5F114
+                // `move.w #0xfff`; /lib/gprlib gpr_inq_disp 0x6F3F8, 0x6F404,
+                // gprlib gap 53; beads domain-pascal-jjb1, -wdgb).
+                let w = if word_set && elem.ty().width == Width::Word {
                     Width::Word
                 } else {
                     Width::Long

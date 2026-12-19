@@ -7519,12 +7519,13 @@ end;
     assert!(asm.contains("move.w\t#1,(-8,%fp)") || asm.contains("move.w\t#1,(-0x8,%fp)"), "{asm}");
 }
 
-/// ../source gprlib gap 53 (bead domain-pascal-jjb1): under the 8.x
-/// compiler a one-word constant set `moveq` cannot load is `move.w #c`
-/// (gpr_inq_disp 0x6F3F8 `move.w #2563,D1; btst D0,D1`); the kernel's
-/// compiler `move.l #c` (0xE052D4 `move.l #2240,D0; btst D1,D0`).
+/// ../source gprlib gap 53 (bead domain-pascal-jjb1): a one-word constant
+/// set `moveq` cannot load is `move.w #c` (gpr_inq_disp 0x6F3F8 `move.w
+/// #2563,D1; btst D0,D1`), with or without a compiler revision (the
+/// kernel's `move.l #2240` at 0xE052D4 has an element beyond 0..15,
+/// `constant_set_width_by_the_element`; bead domain-pascal-wdgb).
 #[test]
-fn word_set_mask_move_w_under_8_x() {
+fn word_set_mask_move_w() {
     let src = "module g53;
 type k_t = (k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, k15);
 function f(k: k_t): integer; options(val_param);
@@ -7537,7 +7538,7 @@ end;
     assert!(asm.contains("move.w\t#0xd0,"), "{asm}");
     assert!(!err.contains("best effort"), "{err}");
     let (_, asm, _) = compile_default("g53", src, &[]);
-    assert!(asm.unwrap().contains("move.l\t#0xd0,"));
+    assert!(asm.unwrap().contains("move.w\t#0xd0,"));
 }
 
 /// ../source gprlib gap 60 (bead domain-pascal-cwls): under the 8.7
@@ -8145,6 +8146,234 @@ fn univ_constant_cells() {
     let cells: Vec<&str> = asm.lines().filter_map(|l| l.trim().strip_prefix("pea\t(.Lc")).collect();
     assert_eq!(cells.len(), 4, "{asm}");
     assert!(cells[0] == cells[2] && cells[1] == cells[3] && cells[0] != cells[1], "{asm}");
+}
+
+/// A variable compared with a constant and by the next term of the
+/// condition again: loaded once (MMAP_$SET_WS_INDEX 0xE0D222, DISK_$READ
+/// 0xE3CF64, /lib/streams sio_set_flag 0x2EA60; bead domain-pascal-9kqn).
+#[test]
+fn compared_twice_loaded_once() {
+    let src = "module ct;\ntype e = (f0, f1, f2);\nprocedure r; extern;\n\
+               procedure a(in f: integer; in n: integer);\nbegin\n  \
+               if (f < 5) or else (f > n) then r;\nend;\n\
+               procedure b(in f: integer; in n: integer);\nbegin\n  \
+               if (f <> 3) and then ((f <> 1) or else (n <> 2)) then r;\nend;\n\
+               procedure c(in f: e; in n: integer);\nbegin\n  \
+               if (ord(f) > 31) or else (ord(f) >= n) then r;\nend;\n";
+    let asm = compile_default("ct.pas", src, &[]).1.unwrap();
+    for (k, second) in [("#5", "cmp.w\t(%a1),%d0"), ("#3", "cmpi.w\t#1,%d0"), ("#0x1f", "cmp.w\t(%a1),%d0")] {
+        let i = asm.find(&format!("\tmove.w\t(%a0),%d0\n\tcmpi.w\t{k},%d0\n")).unwrap_or_else(|| panic!("{k}: {asm}"));
+        let next = asm[i..].lines().skip(2).find(|l| l.contains("cmp")).unwrap();
+        assert_eq!(next.trim(), second, "{asm}");
+    }
+}
+
+/// Where the registers run out: a `for` index in its frame place has the
+/// guard of one in a register, its bound's constant folded in (/lib/ftnlib
+/// pas_$append 0x15DB6 `subq.w #3; bmi.w`; bead domain-pascal-k6dj); an
+/// address taken once, in a loop, is read from its slot there (0x15DEA).
+#[test]
+fn frame_index_guard_and_single_addresses() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/exec/for_frame_index.pas");
+    let src = std::fs::read_to_string(path)
+        .unwrap()
+        .replace("%include 'exec.ins.pas';", "procedure exec_$log_l(v: integer32); val_param; extern;");
+    let asm = compile_default("ff.pas", &src, &[]).1.unwrap();
+    let sum = &asm[asm.find("\nSUM:").unwrap()..asm.find("\nPICK:").unwrap()];
+    assert!(sum.contains("\tsubq.w\t#3,%d6\n\tbmi.s\t1f\n\tmove.w\t#2,(-6,%fp)\n"), "{sum}");
+    let pick = &asm[asm.find("\nPICK:").unwrap()..];
+    let head = &pick[..pick.find("bmi").unwrap()];
+    for slot in ["0xa", "0xe", "0x12", "0x16"] {
+        assert!(!head.contains(&format!("({slot},%fp)")), "{pick}");
+        assert!(pick.contains(&format!("({slot},%fp)")), "{pick}");
+    }
+}
+
+/// By-value parameters give their registers up before a local with more
+/// references, the last ones first, and are read from their slots
+/// (NETLOG_$LOG_IT 0xE71B4A..0xE71B56 the first four in D3 to D6, 0xE71BFC,
+/// 0xE71C02 the last two from (22,A6) and (24,A6), the flag in D7; bead
+/// domain-pascal-57oj).
+#[test]
+fn crowded_parameters_in_their_slots() {
+    let src = "module cp;\nvar t: static array[0..19] of integer := [* of 0];\n\
+               procedure q(var a: integer); extern;\n\
+               procedure p(k, a, b, c, d, e, f: integer); options(val_param);\n\
+               var n: boolean;\nbegin\n  n := false;\n  q(t[0]);\n  \
+               if t[1] = 39 then n := true;\n  if t[2] = 3 then n := true;\n  \
+               t[1] := k;\n  t[3] := a;\n  t[5] := b;\n  t[7] := c;\n  \
+               t[9] := d;\n  t[11] := e;\n  t[13] := f;\n  q(t[1]);\n  \
+               if n then q(t[2]);\nend;\n";
+    let asm = compile_default("cp.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tclr.b\t%d"), "{asm}");
+    assert!(asm.contains("\tmove.w\t(0x14,%fp),(0x1a,%a5)\n"), "{asm}");
+    assert!(asm.contains("\tmove.w\t(8,%fp),%d"), "{asm}");
+}
+
+/// `x := -x` on a local in a register: in place (/lib/gprlib intersect
+/// 0x37A10 `neg.w D3`; bead domain-pascal-j17a).
+#[test]
+fn held_local_negated_in_place() {
+    let src = "module ng;\nprocedure q(i: integer); options(val_param); extern;\n\
+               procedure a(n, m: integer); options(val_param);\nvar x: integer;\nbegin\n  \
+               x := n - m;\n  if x < 0 then x := -x;\n  q(x);\n  q(x);\nend;\n";
+    let asm = compile_default("ng.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tbpl.s\t1f\n\tneg.w\t%d2\n1:\n"), "{asm}");
+}
+
+/// A masked element of a longword set: a word or byte within the set's
+/// members is tested bare, a longword is checked, in words (Reported by
+/// domain-c, DOMAIN C 6.9's cc.a88k bv_$test 0x224D26, the routine at
+/// 0x26FF5E, lir_main_$entry 0x249772; bead domain-pascal-r15z).
+#[test]
+fn masked_set_elements() {
+    let src = "module me;\ntype w16 = 0..65535;\n  r = record a: w16; l: integer32; \
+               s: set of 0..31 end;\n  k = packed record u, v: 0..255 end;\n\
+               procedure q; extern;\n\
+               procedure a(in x: r); begin if (x.a & 31) in x.s then q; end;\n\
+               procedure b(in x: r); begin if (x.l & 31) in x.s then q; end;\n\
+               procedure c(in x: k); begin if (x.v & 15) in [5, 6, 13] then q; end;\n\
+               procedure d(in x: r); begin if (x.a & 63) in x.s then q; end;\n";
+    let asm = compile_default("me.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    let part = |a: &str, b: &str| {
+        let i = asm.find(&format!("\n{a}:\n")).unwrap();
+        let n = asm[i..].find(b).unwrap_or(asm.len() - i);
+        asm[i..i + n].to_string()
+    };
+    let a = part("A", "\nB:");
+    assert!(a.contains("\tmoveq\t#0x1f,%d0\n\tand.w\t(%a0),%d0\n\tmove.l\t"), "{a}");
+    assert!(!a.contains("cmp"), "{a}");
+    let b = part("B", "\nC:");
+    assert!(b.contains("\tand.w\t(4,%a0),%d0\n\tcmp.w\t%d0,%d1\n\tbcs.s\t1f\n"), "{b}");
+    let c = part("C", "\nD:");
+    assert!(
+        c.contains("\tand.b\t(1,%a0),%d0\n\tmove.w\t#0x2060,%d1\n\tbtst\t%d0,%d1\n"),
+        "{c}"
+    );
+    // A mask beyond the set's members keeps the check.
+    let d = part("D", "\tjsr");
+    assert!(d.contains("\tbcs.s\t"), "{d}");
+}
+
+/// A constant set that `moveq` does not load: a word for an element within
+/// 0..15 (an enumeration of 16 members, gpr_$display_config_t), a longword
+/// for any other (Reported by domain-c, cc.m68k 0xD3D42, 0xD3CC4, 0xDA620;
+/// bead domain-pascal-wdgb).
+#[test]
+fn constant_set_width_by_the_element() {
+    let consts = |c: &str, n: usize| (0..n).map(|k| format!("{c}{k}")).collect::<Vec<_>>().join(", ");
+    let src = format!(
+        "module cw;\ntype p = ({});\n  r = ({});\n  s = ({});\nprocedure q; extern;\n\
+         procedure a(in i: p); begin if i in [p1, p9] then q; end;\n\
+         procedure b(in i: r); begin if i in [r1, r9] then q; end;\n\
+         procedure c(in i: s); begin if i in [s1, s9] then q; end;\n\
+         procedure d(in i: integer); begin if (i & 15) in [1, 9] then q; end;\n\
+         procedure e(in i: integer); begin if (i & 31) in [1, 9] then q; end;\n",
+        consts("p", 12),
+        consts("r", 16),
+        consts("s", 18)
+    );
+    for revision in [&[][..], &["--compiler-revision=8.7"][..]] {
+        let asm = compile_default("cw.pas", &src, revision).1.unwrap();
+        let sizes: Vec<&str> = asm
+            .lines()
+            .filter(|l| l.contains("#0x202,"))
+            .map(|l| l.trim().split('\t').next().unwrap())
+            .collect();
+        assert_eq!(sizes, ["move.w", "move.w", "move.l", "move.w", "move.l"], "{asm}");
+    }
+}
+
+/// A `[byte] 0..31` field of a packed record holds its byte; as a set
+/// element it is widened to a word by Rev 8.89 (Reported by domain-c, its
+/// gap 52, cc.a88k 0x2534E6 `clr.w D0; move.b (18,A2),D0; btst D0,D1`, no
+/// range check), to a longword by the others (/lib/swtlib fu 0x293BE; bead
+/// domain-pascal-w7kr).
+#[test]
+fn byte_field_of_a_packed_record_as_element() {
+    let src = "module g52;
+type d_t = packed record class: [byte] 0..31; f7, f6, f5, f4, f3, f2, f1, f0: boolean end;
+procedure p(var d: d_t);
+begin if d.class in [1..15] then d.f7 := true end;
+";
+    for (revision, clr) in [
+        (&["--compiler-revision=8.89"][..], "clr.w"),
+        (&["--compiler-revision=8.7.127"][..], "clr.l"),
+        (&[][..], "clr.l"),
+    ] {
+        let (_, asm, err) = compile_default("g52.pas", src, revision);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        let want = format!(
+            "\t{clr}\t%d0\n\tmove.b\t(%a0),%d0\n\tmove.l\t#0xfffe,%d1\n\tbtst\t%d0,%d1\n"
+        );
+        assert!(asm.contains(&want), "{asm}");
+    }
+}
+
+/// A one-byte integer in memory against a constant: in place under Rev 8.89
+/// (DOMAIN C 6.9, Reported by domain-c, its gap 53), widened to a word by
+/// the kernel's compiler (REM_FILE_$SERVER 0xE63722) and 8.7(127); against
+/// 0 widened by all (bead domain-pascal-j1uy).
+#[test]
+fn byte_compared_in_place_under_8_89() {
+    let src = "module bc;
+type r = record a, b: [byte] 0..31 end; pr = ^r;
+procedure q; extern;
+procedure a(in x: pr); begin if x^.b > 3 then q end;
+procedure b(in x: pr); begin if x^.b = 0 then q end;
+";
+    let asm = |opts: &[&str]| compile_default("bc.pas", src, opts).1.unwrap();
+    let new = asm(&["--compiler-revision=8.89"]);
+    assert!(new.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{new}");
+    assert!(new.contains("\tmove.b\t(1,%a0),%d0\n\ttst.w\t%d0\n"), "{new}");
+    for old in [asm(&[]), asm(&["--compiler-revision=8.7.127"])] {
+        assert!(old.contains("\tmove.b\t(1,%a0),%d0\n\tcmpi.w\t#3,%d0\n"), "{old}");
+        assert!(!old.contains("cmpi.b"), "{old}");
+    }
+}
+
+/// An enumeration of more than 32 members in a constant set of its first
+/// 32: loaded once, guarded (Reported by domain-c, its gap 55, cc.m68k
+/// 0xD744E; bead domain-pascal-nzrh).
+#[test]
+fn enumeration_beyond_a_longword_set_loaded_once() {
+    let names = (0..38).map(|k| format!("a{k}")).collect::<Vec<_>>().join(", ");
+    let src = format!(
+        "module g55;\ntype e_t = ({names}); s_t = record n: integer; op: e_t end;\n\
+         procedure q; extern;\n\
+         procedure a(in s: s_t); begin if s.op in [a27..a30] then q end;\n"
+    );
+    let (_, asm, err) = compile_default("g55.pas", &src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert_eq!(asm.matches("(2,%a0)").count(), 1, "{asm}");
+    assert!(asm.contains("\tcmp.w\t%d0,%d1\n\tbcs.s\t"), "{asm}");
+    assert!(asm.contains("\tmove.l\t#0x78000000,%d1\n\tbtst\t%d0,%d1\n\tbls.s\t"), "{asm}");
+    assert!(!err.contains("warning"), "{err}");
+}
+
+/// A parameter compared twice, loaded once, the second time with a local
+/// held in a register: `move.w (A2),D0; cmpi.w #-1,D0; beq.s; cmp.w D0,D3;
+/// bne` (/com/db IO_$PRINT_DCT 0x1D636..0x1D640; ../source com/db/io.pas
+/// was refused).
+#[test]
+fn value_compared_twice_against_a_held_local() {
+    let src = "module io;
+procedure q(i: integer); extern;
+procedure p(which: integer);
+var i: integer; b: integer32;
+begin
+  i := 1; b := 10;
+  while b <> 0 do begin
+    if (which = -1) or (which = i) then q(which);
+    i := i + 1; b := b - 1
+  end
+end;
+";
+    let (_, asm, err) = compile_default("io.pas", src, &["--program-forms"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let at = asm.find("\tcmpi.w\t#-1,%d0\n\tbeq.s\t").unwrap_or_else(|| panic!("{asm}"));
+    let next = asm[at..].lines().nth(2).unwrap();
+    assert!(next.starts_with("\tcmp.w\t%d0,%d"), "{asm}");
 }
 
 /// A longword parameter passed on for an integer by reference: an `in`

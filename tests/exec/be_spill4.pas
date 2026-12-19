@@ -10,7 +10,7 @@
   call: RV3_$CASESEL l:1 l:2 l:3 l:4 l:5 l:6 l:7 l:8 w:2
   call: RV3_$CASESEL l:1 l:2 l:3 l:4 l:5 l:6 l:7 l:8 w:9
   call: RV3_$ANDTHEN l:1 l:2 l:3 l:4 l:5 l:6 l:7 l:8
-  warns: best effort (not byte-identical): more values live at once than there are registers
+  warns: best effort (not byte-identical): a data local or by-value parameter kept in its frame slot
   expect:
     36
     38

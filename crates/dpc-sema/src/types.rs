@@ -1361,12 +1361,31 @@ impl TypeTable {
     /// - Records (packed or not) and varying strings are structured:
     ///   their size, word aligned.
     ///
-    /// A size attribute (ref 3.15.5) that gives other bits than these is
-    /// refused: which one a packed record takes is not stated (`[byte]
-    /// 0..15`, `[byte] boolean`).
+    /// A size attribute of whole bytes that gives more bits than these
+    /// decides for an integer subrange, a boolean and a set: "If you use a
+    /// size attribute to specify a size larger than the minimum for a data
+    /// type, then the compiler uses all of the bits in the larger object to
+    /// represent the value" (ref 3.15.5, p. 3-61).  Reported by domain-c
+    /// (its gap 52, DOMAIN C 6.9): `alias_$desc_t`'s `class: [byte] 0..31`
+    /// at +18, cc.m68k 0x07452E `andi.w #0x00F7,(18,A3)` clears all eight
+    /// bits and a flag of the byte beside it (bead domain-pascal-w7kr).
+    /// Any other size attribute that disagrees is refused.
     pub fn packed_field_bits(&self, ty: TypeId) -> Result<(u32, PackAlign), String> {
         let (n, al) = self.packed_field_bits_by_kind(ty)?;
-        if self.get(ty).attrs.size_bits.is_some_and(|b| b != n) {
+        let given = self.get(ty).attrs.size_bits;
+        if let Some(b) = given.filter(|&b| b > n && matches!(b, 8 | 16 | 32)) {
+            let larger = match self.kind(ty) {
+                TypeKind::Boolean | TypeKind::Set { .. } => true,
+                TypeKind::Subrange { base, .. } => {
+                    matches!(self.kind(*base), TypeKind::Integer16 | TypeKind::Integer32)
+                }
+                _ => false,
+            };
+            if larger {
+                return Ok((b, al));
+            }
+        }
+        if given.is_some_and(|b| b != n) {
             return Err(
                 "a packed record field whose size attribute gives other bits than ref 3.10.7 \
                  Table 3-3 does (which one decides is not stated, 3.15.5)"
@@ -1482,6 +1501,17 @@ impl TypeTable {
             // 361, bead domain-pascal-nvqu).  Whether a bit-aligned field
             // after a 32-bit one starts at bit 32 or 31 is not visible:
             // Uncertain.
+            if pos % 8 != 0 && n % 8 == 0 && self.get(f.ty).attrs.size_bits == Some(n) {
+                let natural = self.packed_field_bits_by_kind(f.ty).map_err(|e| (i, e))?.0;
+                if natural != n {
+                    return Err((
+                        i,
+                        "a packed record field with a size attribute of whole bytes that does \
+                         not start on a byte boundary (its alignment is not stated, ref 3.15.5)"
+                            .into(),
+                    ));
+                }
+            }
             let n = if n == 31
                 && pos % 16 == 0
                 && matches!(self.kind(f.ty), TypeKind::Subrange { lo, .. } if *lo >= 0)

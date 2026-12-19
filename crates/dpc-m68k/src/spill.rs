@@ -72,6 +72,9 @@ pub struct Spilled {
     pub before: Vec<Vec<Insn>>,
     /// The stores (and `tst`s) after each instruction.
     pub after: Vec<Vec<Insn>>,
+    /// The body's own instructions that nothing needs any more: the one
+    /// load of a parameter that is loaded from its slot at each use.
+    pub dead: Vec<usize>,
     /// The callee-saved registers the colouring uses.
     pub saves: RegSet,
     /// The frame bytes the spill slots take below `base`.
@@ -100,6 +103,7 @@ pub fn allocate_spilling(
     let mut next = Fresh::new(body);
     let mut temps: BTreeSet<RegKey> = BTreeSet::new();
     let mut slots: u32 = 0;
+    let mut dead: Vec<usize> = Vec::new();
     loop {
         let mut insns: Vec<Insn> = code.iter().map(|(_, i)| i.clone()).collect();
         let failed = match allocate_blame(&mut insns, exit, &[], &[], None, &[], coalesce, &[]) {
@@ -122,6 +126,7 @@ pub fn allocate_spilling(
                         .collect(),
                     before,
                     after,
+                    dead,
                     saves,
                     bytes: 4 * slots,
                 });
@@ -138,6 +143,16 @@ pub fn allocate_spilling(
             .filter(|&o| o <= 0x7fff)
             .ok_or("a spill slot beyond `link.w`'s reach")?;
         let off = -(off as i32);
+        if matches!(form, Form::Remat(_)) {
+            // Not where a branch reads the flags the load sets.
+            let (_, cc_out) = cc_live(&plain);
+            dead.extend(code.iter().zip(cc_out).filter_map(|((tag, i), cc)| {
+                match tag {
+                    Tag::Orig(k) if !cc && access(i).defs.contains(&v) => Some(*k),
+                    _ => None,
+                }
+            }));
+        }
         code = spill(&code, v, &form, off, &mut next, &mut temps)
             .ok_or("more values live at once than there are registers (no new virtual register)")?;
         if form == Form::Slot {
@@ -159,7 +174,10 @@ pub fn allocate_spilling(
 /// the innermost loop's values in registers (gap 167, bead
 /// domain-pascal-7glq).  Over the units of /lib and /com: 72 routines
 /// nearer the image, 23 further; with unweighted references, or the fewest
-/// references, as many but less near.
+/// references, as many but less near.  A parameter's load at entry counts
+/// (SMD_$LOC_EVENT alone changes without it in the SAU2 kernel, away from
+/// the image: its local stays in the frame there).  On a tie the later one
+/// (NETLOG_$LOG_IT 0xE71BFC, 0xE71C02: the last two of six parameters).
 pub fn crowded_local(
     body: &[Insn],
     exit: &[Reg],
@@ -201,7 +219,7 @@ pub fn crowded_local(
                 continue;
             }
             let c = cost(r);
-            if best.is_none_or(|(_, b)| c.0 * b.1 > b.0 * c.1) {
+            if best.is_none_or(|(_, b)| c.0 * b.1 >= b.0 * c.1) {
                 best = Some((r, c));
             }
         }

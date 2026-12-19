@@ -319,8 +319,11 @@ Survey (`tools/framesurvey.py copies`: every compiled routine of
   0xE751B4..0xE751BC).  A parameter read through its slot without a copy
   (SMD_$SET_TP_CURSOR's first, 0xE6E98C; DIR_$GET_ENTRYU's name and
   length, passed on with `move.l (d,A6),-(SP)`) is taken to be `in`.
-  Whether an *unused* value parameter is copied cannot be seen (an empty
-  procedure is a bare `rts`, section 2).
+  An *unused* one of 1, 2 or 4 bytes is not copied (Verified at one
+  site, the parameter's mode from Apollo's own insert, Reported by
+  ../source: SMD_$READ_CRSR_BITMAP 0xE6FD16, `link #-8`, `unit` at (8,A6)
+  never read; implemented, its place in the frame kept).  Larger ones:
+  not seen (an empty procedure is a bare `rts`, section 2).
 - **Held in a register instead (rule Verified by survey on ../source's
   Pascal; implemented; bead domain-pascal-gfnj):** 189 by-address slots
   are dereferenced into a data register before the first branch or call
@@ -4462,10 +4465,16 @@ this pair.
   - The rule taken: checked when the element's type has values beyond the
     set's *declared* members (0..31 for a constant set), as `integer` and
     `0..65535` have; tested as it is when the type lies within them (an
-    enumeration, a subrange such as `0..10`).  A masked element is an
-    integer like any computed one (Reported by domain-c: cc.m68k 0xDE078,
-    0xDE122 `moveq #31,D4; moveq #31,D5; and.w D0,D4; cmp.w D4,D5;
-    bcs.s`).  The number compared with is the storage's last bit.  PBU_'s
+    enumeration, a subrange such as `0..10`).  A masked element `x & c`,
+    c within the members, is checked only when x is a longword, and then
+    as a word whatever x's type (Reported by domain-c, DOMAIN C 6.9, Rev
+    8.89; implemented, bead domain-pascal-r15z): a longword, 49 sites,
+    cc.a88k lir_main_$entry 0x249772 `and.w D3,D4; cmp.w D4,D5; bcs`,
+    cc.m68k 0xDE078, 0xDE122 `moveq #31,D4; moveq #31,D5; and.w D0,D4;
+    cmp.w D4,D5; bcs.s`; a word, 18 sites, none checked, bv_$test
+    0x224D26 `moveq #31,D1; and.w (4,A1),D1; btst D1,D0; sne`; a byte,
+    353 `and.b`, none checked, at 0x26FF5E `moveq #15,D0; move.w
+    #8288,D3; and.b (10,A1),D0; btst D0,D3; sne D0`.  The number compared with is the storage's last bit.  PBU_'s
     `unit in owners` (the survey Reported by ../source, checked here at the
     two sites): a `set of 0..7` on SAU3 and SAU4 is checked, against 15
     (SAU4 0xF862688..0xF862696 `clr.w D1; moveq #15,D3; move.b set,D1;
@@ -4851,39 +4860,58 @@ model run against the bit model of Figure 3-6).
     leaves bits 16..31 of D1 as they were (a `cmpi.w #20,D0; bhi` follows;
     ../source `file/priv_lock.c` notes the undefined bits); its set's
     type is not known; its element `lock_mode` is an `integer` in
-    ../source's reading.  **Open question (bead domain-pascal-wdgb):**
-    whether a one-word constant that `moveq` cannot load is `move.w #c`
-    or `move.l #c` is not settled in the kernel.  In /lib/gprlib (8.7
-    compilers) it is `move.w #c` (Reported by ../source, gprlib gap 53,
-    bead domain-pascal-jjb1: gpr_inq_disp 0x6F3F8 `move.w #2563,D1;
-    btst D0,D1`; in the binary 63 `move.w #c` against 3 `move.l #c`
-    before a register `btst`: smd_$return_display_u 0x1C2AA `move.l
-    #3840,D1` on a 16-value `smd_$display_type_t`, and 0x3B7AA,
-    0x3C03A `move.l #4192,D2`, Uncertain: perhaps the other of the
-    library's two compilers); dpc gives `move.w #c` under
-    `--compiler-revision=8.*`, `move.l #c` otherwise.  The 4 non-DISK_ `move.l #c` sites do
-    not show an integer constructor widened: the AST elements are
-    attribute types 0..0x1B (`ast/set_attribute_internal.c`
-    ATTR_TYPE_COUNT), a set of which is a longword by its type, and the
-    SMD display types' Pascal type is not known.  One reading fits all 15
-    sites: the constant's width follows the element's host type (a
-    `0..65535` element, host `integer32`: `move.l`, the 10 DISK_ sites;
-    an `integer` one: `move.w`, FILE_$PRIV_LOCK).  It rests on one
-    `move.w` site, so `dpc` refuses both forms for other elements.
+    ../source's reading.  **Which of the two
+    (bead domain-pascal-wdgb; implemented for every compiler revision):**
+    the range of the element, by its type or its mask.  Within 0..15 the
+    constant is a word, `move.w #c`; reaching beyond, a longword, `move.l
+    #c` (Reported by domain-c, DOMAIN C 6.9, Rev 8.89: elements masked to
+    five bits `move.l`, 277 of 277 sites, cc.m68k 0xDA620 `moveq #62,D4;
+    move.l #10240,D0; and.b (72,A2),D4; lsr.w #1,D4; btst D4,D0`; to four
+    bits `move.w`, 15 of 15, 0xD3D42 `#280`; an enumeration of 12 members
+    `move.w`, 0xD3CC4 `#410`).  It fits the AST sites (attribute types
+    0..0x1B, `ast/set_attribute_internal.c` ATTR_TYPE_COUNT, `move.l`),
+    FILE_$PRIV_LOCK's lock mode, and /lib/gprlib's 63 `move.w #c`
+    (gpr_inq_disp 0x6F3F8 `move.w #2563,D1; btst D0,D1`, gprlib gap 53,
+    bead domain-pascal-jjb1).  **Uncertain:**
+    - `smd_$display_type_t`, 16 members in Apollo's customer
+      smdu.ins.pas, takes the longword at all three of its sites
+      (SMD_$BORROW_DISPLAY 0xE6F6C8, SMD_$DISPLAY_LOGO 0xE70280,
+      /lib/gprlib smd_$return_display_u 0x1C2AA `move.l #3840,D1`), where
+      `gpr_$display_config_t`, of 16 too, takes the word: inferred,
+      Apollo's internal list had more members;
+    - the DISK_ volume index lies within 0..15 (a wider type would guard
+      its tests of word set variables, which the image does not), yet it is
+      widened and its constant a longword.  `dpc` does so for every
+      variable of an unsigned subrange, so FILE_$PRIV_LOCK's `0..15` gets
+      `clr.l; move.l #0xfff`: not settled;
+    - /lib/gprlib 0x3B7AA, 0x3C03A `move.l #4192,D2`, the types not looked
+      at.
   - no constant set is guarded in the kernel (51 of 51; /com and /lib
     have guarded ones, above: the kernel's elements are taken to be of
     subranges and enumerations): an element of 32 and more is tested modulo 32
     (../source's note on DISK_$FORMAT_WHOLE: `vol_idx` 33..42 pass
     0xE3D2B8), and of 16..31 against the constant's zero bits.
-  - a char or `[byte]` element, or a 4-byte one, on a one-word constant
-    (no kernel site): **best effort** (bead domain-pascal-338r; refused
-    under `--strict`), the constant a longword, `move.l #c,Dn; btst
-    Dk,Dn`, as the DOMAIN C compiler's alias_ptr_node (Pascal Rev 8.89;
-    reported by domain-c, not checked here: cc.m68k 0x073BC8 `clr.w D0;
-    move.l #0xC000,D1; move.b (18,A3),D0; btst D0,D1`); an element of 32
-    and more tested modulo 32, as above (exec test
-    `in_word_const_byte`).  A boolean element stays refused (true is
-    0xFF, which `btst` takes as bit 31).
+  - a char or `[byte]` element (no kernel site) on a constant set is
+    widened by clearing, to a size that depends on the compiler (bead
+    domain-pascal-w7kr; exec tests `in_word_const_byte`,
+    `packed_byte_field`):
+    - 8.7, a **longword**: /lib/swtlib fu 0x293BE..0x293CE `clr.l D4; moveq
+      #31,D5; move.b (-2551,A6),D4; cmp.l D4,D5; bcs; moveq #55,D6; btst
+      D4,D6`, /lib/tfp 0x1788C (both sites of /lib); as the kernel's DISK_
+      words (`clr.l; move.w`);
+    - 8.89, a **word** (`--compiler-revision=8.89`), then tested as any
+      word element: 245 of the 247 sites in the DOMAIN C 6.9 images, two
+      `clr.l` (cc.a88k 0x21F92A, 0x253B9E), by a linear disassembly;
+      cc.m68k alias_ptr_node 0x073BC8 `clr.w D0; move.l #0xC000,D1; move.b
+      (18,A3),D0; btst D0,D1`; cc.a88k 0x2534E6, a packed `[byte] 0..31`
+      field, no range check; the constant `move.w #624` at 0xB2478 and
+      0xB2C98.
+    A boolean element stays refused (true is 0xFF, which `btst` takes as
+    bit 31).
+  - a 4-byte element on a one-word constant (no kernel site): **best
+    effort** (bead domain-pascal-338r; refused under `--strict`), the
+    constant a longword, `move.l #c,Dn; btst Dk,Dn`; an element of 32 and
+    more tested modulo 32, as above.
   - the element (since bead domain-pascal-h7ex dpc takes the ten
     zero-extended ones to be of an unsigned subrange within the set,
     `0..10`, not `0..65535`, which is checked; only with a constant that
@@ -4988,12 +5016,15 @@ model run against the bit model of Figure 3-6).
   binder.pas namechk, pas 7.3234, six tests, tables 32 bytes apart).
   A constant set of
   a set type larger than a longword whose members all lie in 0..31 (an
-  enumeration of 38 values against `[e1..e2, e14, ...]`): **best
-  effort** (bead domain-pascal-338r, domain-c's gap 48; no kernel site),
-  the element checked against 31 (`cmpi.w #0x1f; bhi`), then `move.l
-  #mask,Dn; btst Dk,Dn`.  Reported, not checked here: the DOMAIN C
-  compiler's print_top_node (cc.m68k 0x083462), a range check against 31,
-  then `move.l #0x05F84006,D1; btst` (exec test `in_long_const_enum`).
+  enumeration of 38 values against `[e1..e2, e14, ...]`; no kernel site) is
+  a longword, the element loaded once and guarded as above (Reported by
+  domain-c, DOMAIN C 6.9: opt_livevar assign_elim, cc.m68k 0xD744E `move.w
+  (76,A3),D1; moveq #31,D2; cmp.w D1,D2; bcs.s; move.l #2013265920,D2; btst
+  D1,D2`, also 0xDD0F2, 0xD671A, 0xE2FF0, 0xD39D2, 0x760B4; print_top_node
+  0x083462; add_node 0xA2FA0 and kfold widen it to a longword, `clr.l D2;
+  move.w (8,A1),D2; ...; cmp.l D2,D3`: not reproduced; beads
+  domain-pascal-nzrh, -338r; exec tests `in_long_const_enum`,
+  `enum_low_set`).
   `in` on a set *expression* of more than a longword (`k in s + [..]`, the DOMAIN C
   compiler's c_syntax.pas, reported) with an element that can be read
   twice: **best effort** (bead domain-pascal-338r; no site), tested as
@@ -5246,13 +5277,19 @@ model run against the bit model of Figure 3-6).
     `expr/calls_sets`, `stores/bool_stores`): the rule above for a set at
     `(An)`, `(d,An)` or an absolute address; the whole set for an
     indexed operand, a volatile set (not catalogued) and a set held in a
-    register.  Refused: member 7, 15 or 31 tested in a register (member
-    15 of a word or of a longword's low word, 31 of a longword, 7 of a
-    set read whole: volatile, indexed or held), since no `btst #7`,
-    `#15` or `#31` exists on any operand among the 916 `btst #k` of
-    compiled code (a lead for 7: 0xE19106..0xE1910C `move.w (6,A0),D3;
-    tst.b D3; bpl` on the WIN_ controller's status word, the type not
-    known); a loaded
+    register.  Member 7 of a set in a register, held or read whole, is
+    its byte's sign, `tst.b Dn; bmi`/`bpl`, `smi` as a value (Verified,
+    ../source's reading of the types: AST_$GET_ATTRIBUTES 0xE04828 `tst.b
+    D2; smi D0`, 0xE049D2 `tst.b D2; bpl`; SIO2681_$INQ_LINE 0xE72628 `tst.b
+    D0; bpl`; TTY_$I_RCV 0xE1BC8C `tst.b D4; bpl`; RING_$SENDP 0xE75CF8
+    `tst.b D7; bpl`; bead domain-pascal-nxs6; Reported by ../source:
+    /lib/gprlib gsr_$$draw_edges_on_fills 0x48F80, 0x4922A `tst.b D3;
+    bpl`, `7 in gsr_op_bits_t(flags)`, gap 183; in the kernel
+    0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3; bpl` on the WIN_
+    controller's status word, the type not known).  Best effort, `btst
+    #k`: member 15 of a word or of a longword's low word and 31 of a
+    longword tested in a register, since no `btst #7`, `#15` or `#31`
+    exists on any operand among the 916 `btst #k` of compiled code; a loaded
     part reused for several tests (PROC1_$SUSPEND, TTY_$I_RCV 0xE1BBC2
     `move.w (22,A2),D1` for members 9, 3 and 4) is not reproduced: `dpc`
     tests each member in memory (bead domain-pascal-ozaq).
@@ -7656,6 +7693,12 @@ and Table 3-3 read in the PDF, the OCR scrambles the table):
   elements one bit per element, else its size, bit aligned; arrays,
   records and pointers their ordinary size, word aligned ("Structured
   types, except for sets, are aligned on word boundaries", p. 3-35).
+  A size attribute of whole bytes with more bits than these gives an
+  integer subrange, a boolean or a set all of its bits (ref 3.15.5 p.
+  3-61): `alias_$desc_t`'s `class: [byte] 0..31` (Reported by domain-c,
+  cc.m68k 0x07452E `andi.w #0x00F7,(18,A3)`; bead domain-pascal-w7kr);
+  one that would not start on a byte boundary is refused (its alignment
+  is not stated).
   The list under Table 3-3 (p. 3-37) annotates `Class : 'A'..'Z'` "8
   bits (word aligned)" against the table's "byte aligned"; in the
   example both put it at bit 48, so it does not decide.  The table is
@@ -8694,8 +8737,12 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   slot: /lib/gprlib blt 0x685E8 `link #-12; ...; movea.l (A6),A0; movea.l
   (A0),A2` (Reported by ../source, soft in bw_plane_blt and four more; gap
   181, bead domain-pascal-ni2n), and the level-3 0xE4F034 above.  The
-  aarch64 backend walks the slots at each use.  0xE4DFFE keeps its frames
-  in its own frame, why is not known.  The outer routines keep the objects reached in memory (`uplevel_refs`).  A
+  aarch64 backend walks the slots at each use.  A routine
+  short of address registers keeps the nearer frame in a slot of its own
+  and the outer one in a register: DIR_$ALLOC_SPLIT_PAGE 0xE4EB48 `move.l
+  (A6),(-128,A6); movea.l (-128,A6),A0; move.l (-4,A0),(-4,A6); movea.l
+  (-4,A6),A2`; 0xE4DFFE the same, (-420,A6) and A3.
+  The outer routines keep the objects reached in memory (`uplevel_refs`).  A
   routine calling a sibling of one of its enclosing routines, k levels
   out, that takes its link (`LinkArg::Outer`) passes that routine's
   frame: SAU7 FIM_FP's sp_tiny_result 0x3C46DDCC (nested in
@@ -9351,7 +9398,9 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `data/ptr_compare`.
 - **A variable in memory against a register-held one, and two held
   values (Verified at the sites; survey; implemented, bead
-  domain-pascal-5xnz).**  A held value is a parameter loaded at entry or
+  domain-pascal-5xnz).**  A value compared just before and still in D0 counts as
+  the variable: /com/db IO_$PRINT_DCT 0x1D636 `move.w (A2),D0; cmpi.w
+  #-1,D0; beq.s; cmp.w D0,D3; bne` (bead domain-pascal-9jt4).  A held value is a parameter loaded at entry or
   a local kept in a register (12.2, 12.5).  `tools/cmpsurvey.py summary`
   (kind `held`) takes every `cmp.<s> X,Dn` (X memory or a data
   register) followed by a conditional branch or `s<cc>` in compiled code
@@ -9651,6 +9700,25 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   constant of another length than the array's, ordering records and
   other arrays; other sizes are best effort.  Conformance unit `pacct_on.pas` (byte-identical); golden
   `control/compares_mixed`.
+- **A one-byte integer in memory against a constant (bead
+  domain-pascal-j1uy):** `clr.w Dn; move.b M,Dn; cmpi.w #k,Dn`, or in place
+  `cmpi.b #k,M`.  It depends on the compiler.
+  - The kernel: widened at 101 sites, at most of them with Dn not used
+    again (REM_FILE_$SERVER 0xE63722, AST_$UPDATE 0xE01B0A); in place at 46,
+    most of them chars.  Numbers in place: the MMAP entry's bytes, all 7
+    sites (MMAP_$AVAIL 0xE0CC84 `cmpi.b #69,(-8188,A2)`), PKT_$PING_SERVER
+    0xE12E08.  What marks those fields is **not settled**: ../source
+    declares them as the widened ones, `[byte] 0..255`.
+  - /lib/gprlib (8.7): widened 21, in place 3 (the packed device bytes of
+    0x64ED4, 0x64EDC).
+  - DOMAIN C 6.9 (8.89; a linear disassembly, some data among the sites): in
+    place 2654 in cc.a88k, widened 57, 24 of these with Dn used again
+    (0x4F430 `cmpi.w #43,D0; beq.s; cmpi.w #45,D0`); against 0 both forms
+    (`clr.w; move.b; tst.w` 24 and 28 in the two images), not settled.
+  - **Implemented** (`dpc-ir` `byte_in_place`): in place under
+    `--compiler-revision=8.89` for a constant other than 0, widened
+    otherwise.  A byte compared twice in a chain is loaded once, but as a
+    byte (best effort: the image's is the word).
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not
   shown to be booleans), 134 other `cmpi.b` and 16 `cmp.b`, which chars
@@ -9888,6 +9956,24 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   ../source with `routine_compare.py`: SAU2 67 routines up and 4 down
   (filler artefacts and ASKNODE_$WHO_REMOTE), SAU9 75 up and 2 down.
   Golden `control/or_chain_var`.
+- **Compared twice (Verified by survey; implemented, `leading_pair`, bead
+  domain-pascal-9kqn).**  The same without a whole chain: a term that
+  compares a variable in memory with a constant other than 0, followed, on
+  falling through its branch, by another compare of it, with a constant, 0
+  or a variable, loads it once before both, whatever the other terms are.
+  Over SAU2's compiled code the second compare finds it in a register 106
+  times (chains and `case` included) and in memory 7 (AST_$PURIFY,
+  PROC2_$GET_INFO and TERM_$SET_REAL_LINE_DISCIPLINE 0xE1AB78 among them,
+  the terms not of one condition or at a join): DISK_$READ 0xE3CF64 `move.w
+  (144,A0),D1; cmpi.w #3,D1; beq.s; cmpi.w #1,D1; bne.s`; MMAP_$SET_WS_INDEX
+  0xE0D222 `move.w (A2),D0; cmpi.w #5,D0; bcs.s; cmp.w (2594,A5),D0; bls.s`;
+  RIP_$SERVER's `move.w 0xE26F1A,D1; cmpi.w #2,D1; blt.s; cmpi.w #1,D1`;
+  /lib/streams sio_set_flag 0x2EA60 (Reported by ../source), where the
+  image also keeps the value for the statements after the `if`, which `dpc`
+  loads again.  A first `tst` goes both ways (12 held, 17 in memory): not
+  covered.  Not yet: `in_range(x) or else (x > c)` (TTY_$K_SET_FUNC_CHAR
+  0xE674D2), and compares of different statements (FILE_$SET_PROT_INT,
+  REM_FILE_$SEND_REQUEST).  Exec test `compared_twice`.
 - **A computed value against 0 (Verified by survey; implemented; bead
   domain-pascal-qlzu):** `tools/cmpsurvey.py opflags` takes every
   conditional branch and `s<cc>` in compiled code (SMD_UTILS
@@ -12574,7 +12660,10 @@ subq.w #1,D0; bmi; move.w D0,D2; move.w #1,(-2,A2)`, `move.w (-2,A2),D0`
 in the body, `addq.w #1,(-2,A2); dbf D2` at 0xE7220A), PCHIST_$CNTL's
 nested 0xE5CD0C (`addq.w #1,(-24,A2)` at 0xE5CD4E), RINGLOG_$CNTL itself
 at 0xE72296..0xE722B0 (`clr.w (-2,A6)`, `addq.w #1,(-2,A6)`, the count in
-D0).  **Best effort (not byte-identical)**: the guard as above (`subq.w #1,Dc; blt` into
+D0).  The bound's
+constant is folded into the guard as for an index in a register (Reported
+by ../source: /lib/ftnlib pas_$append 0x15DB6 `subq.w #3; bmi.w`, `for k :=
+2 to nargs - 1`; bead domain-pascal-k6dj).  **Best effort (not byte-identical)**: the guard as above (`subq.w #1,Dc; bmi` into
 the count's own register for the image's `subq.w #1,D0; bmi; move.w
 D0,D2`); a run-time `from`
 is kept in a register while `to` is evaluated (a bound may read the
@@ -13021,7 +13110,8 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   place (Reported by ../source: /lib/gprlib circle_support arcpts,
   negate, init_arc; gprlib gap 70, bead domain-pascal-fta8; the kernel's
   compiled code has neither form: its one `neg.l (2,A0)`, 0xE817A0, is
-  OS_CAL_ASM).  `x := ~x` there, and `b := not b` of a boolean, is
+  OS_CAL_ASM); of one in a register too (/lib/gprlib intersect 0x37A10
+  `neg.w D3`, 0x37A1C; bead domain-pascal-j17a).  `x := ~x` in memory, and `b := not b` of a boolean, is
   `not.<s>` in place (Verified: 0xE3D0E8 `not.l (40,A0)`; no load, `not`
   and store of one object in the image; Reported: /lib/gprlib
   invert_bw_vdcs 0x68DB8, ten longwords, gpr_$$invert 0x110C4 `not.w
@@ -17831,8 +17921,21 @@ variables is bead domain-pascal-ei42's question, not settled.  `dpc`
   /lib and /com: 72 routines nearer the image and 23 further for the
   locals, 14 and 8 for the indices; with references not weighted, or the
   fewest references, as many but less near;
+- a by-value parameter nothing writes competes with them on the same
+  measure, the later one on a tie, and is read from its slot at each use
+  (Verified: NETLOG_$LOG_IT 0xE71B38 holds its third to sixth parameters
+  in D3-D6 and its flag in D7, 0xE71BFC `move.w (22,A6),(-4,A0)`, 0xE71C02
+  the last two from their slots; MMAP_$GET_IMPURE 0xE0D5EA tests and
+  compares both its by-value ones in their slots, 0xE0D616 `tst.b
+  (14,A6)`, 0xE0D640 `cmp.w (16,A6),D3`, its two counters in D3 and D4;
+  /lib/gprlib intersect 0x379FE `sub.w (8,A6),D3`, 0x37A02, the
+  differences in D3 and D4;
+  bead domain-pascal-57oj).  Over the SAU2 kernel the references to each
+  parameter slot come nearer the image's in 18 routines and go further in
+  5 of the 28 that change;
 - a parameter in its register is loaded from its slot again, by value or
-  by address, where nothing writes the slot (37 nearer, 2 further).
+  by address, where nothing writes the slot (37 nearer, 2 further); its
+  one load at entry then goes.
 
 Until it is settled, a body that does not colour even without its constraints of form and
 without its holds through calls is coloured with values spilled

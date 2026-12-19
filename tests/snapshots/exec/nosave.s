@@ -3,11 +3,9 @@
 NOSAVE_$REPRO:
 link.w %fp,#0
 movem.l %d2-%d7/%a2-%a4,-(%sp)
-move.w (8,%fp),%d0
 jsr (EXEC_$NOSAVE).l
 jsr (EXEC_$NOSAVE).l
-move.w (8,%fp),%d0
-cmpi.w #3,%d0
+cmpi.w #3,(8,%fp)
 ble.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -20,8 +18,7 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 2:
 jsr (EXEC_$NOSAVE).l
-move.w (8,%fp),%d0
-cmpi.w #3,%d0
+cmpi.w #3,(8,%fp)
 ble.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -34,8 +31,6 @@ rts
 NOSAVE_$BYADDR:
 link.w %fp,#0
 movem.l %d2-%d7/%a2-%a4,-(%sp)
-movea.l (8,%fp),%a0
-movea.l (0xc,%fp),%a0
 jsr (EXEC_$NOSAVE).l
 movea.l (8,%fp),%a0
 move.w (%a0),%d0
@@ -127,16 +122,14 @@ rts
 NOSAVE_$RESULT:
 link.w %fp,#-8
 movem.l %d2-%d7/%a2-%a4,-(%sp)
-move.l (0xc,%fp),%d0
 pea (8,%fp)
 jsr (EXEC_$NOSAVE_ID_L).l
 addq.w #4,%sp
-move.l %d0,(-4,%fp)
-move.l %d0,-(%sp)
+move.l %d0,%d2
+move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-4,%fp),%d0
-move.l (0xc,%fp),%d1
-add.l %d1,%d0
+move.l %d2,%d0
+add.l (0xc,%fp),%d0
 movem.l (-0x2c,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
@@ -144,30 +137,23 @@ rts
 NOSAVE_$MIXED:
 link.w %fp,#-4
 movem.l %d2-%d7/%a2-%a4,-(%sp)
-move.w (8,%fp),%d0
-move.l (0xa,%fp),%d0
 subq.l #2,%sp
-move.w (8,%fp),%d0
-move.w %d0,-(%sp)
-move.l (0xa,%fp),%d0
-move.l %d0,-(%sp)
+move.w (8,%fp),-(%sp)
+move.l (0xa,%fp),-(%sp)
 jsr (M$MIS$LLW).l
 addq.w #8,%sp
 move.l %d0,(-4,%fp)
 jsr (EXEC_$CLOBBER).l
 subq.l #2,%sp
-move.w (8,%fp),%d0
-move.w %d0,-(%sp)
+move.w (8,%fp),-(%sp)
 jsr (EXEC_$NOSAVE_W).l
 addq.w #4,%sp
-move.l (0xa,%fp),%d0
-move.l %d0,-(%sp)
+move.l (0xa,%fp),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 jsr (EXEC_$CLOBBER).l
 subq.l #2,%sp
-move.w (8,%fp),%d0
-move.w %d0,-(%sp)
+move.w (8,%fp),-(%sp)
 jsr (EXEC_$NOSAVE_W).l
 addq.w #4,%sp
 move.l (-4,%fp),-(%sp)

@@ -373,9 +373,6 @@ CL_$PARAMS:
 link.w %fp,#-0x1c
 movem.l %d2-%d7,-(%sp)
 move.w (8,%fp),%d6
-move.l (0xa,%fp),%d0
-move.b (0xe,%fp),%d0
-move.l (0x10,%fp),%d0
 move.l #0x40000000,(-4,%fp)
 move.w #0xc,(-6,%fp)
 clr.w (-0xa,%fp)
@@ -392,8 +389,7 @@ jsr (FPP_$ESLV).l
 move.l (-0x18,%fp),(-4,%fp)
 addq.w #3,(-0xa,%fp)
 clr.w %d0
-move.b (0xe,%fp),%d1
-move.b %d1,%d0
+move.b (0xe,%fp),%d0
 add.w (-0xc,%fp),%d0
 move.w %d0,(-0xc,%fp)
 move.l (0xa,%fp),%d0
@@ -428,8 +424,7 @@ pea (0xa,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.l %d0
-move.b (0xe,%fp),%d1
-move.b %d1,%d0
+move.b (0xe,%fp),%d0
 move.l %d0,(-0x1c,%fp)
 pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l

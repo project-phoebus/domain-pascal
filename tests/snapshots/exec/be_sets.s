@@ -33,8 +33,8 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.w (6,%a5)
-btst #7,%d0
-beq.s 1f
+tst.b %d0
+bpl.s 1f
 move.w #1,(6,%a5)
 1:
 btst #5,%d0
