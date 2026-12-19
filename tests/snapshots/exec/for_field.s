@@ -1,7 +1,7 @@
 .text
 .globl FOR_FIELD
 FOR_FIELD:
-link.w %fp,#0
+link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.w (2,%a5)
@@ -28,7 +28,7 @@ dbf %d0,5b
 subq.l #2,%sp
 move.w (2,%a5),-(%sp)
 jsr (EXEC_$MARK).l
-movea.l (-4,%fp),%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .balignw 4,0x2048

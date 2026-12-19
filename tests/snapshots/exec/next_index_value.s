@@ -7,7 +7,7 @@ unlk %fp
 rts
 .globl WORK
 WORK:
-link.w %fp,#-0x1c
+link.w %fp,#-0x20
 movem.l %d2-%d7/%a2-%a3,-(%sp)
 movea.l (8,%fp),%a2
 movea.l (0xc,%fp),%a3
@@ -31,8 +31,8 @@ dbf %d3,2b
 1:
 move.w %d2,%d0
 ext.l %d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w %d2
@@ -66,8 +66,8 @@ dbf %d4,5b
 4:
 move.w %d2,%d0
 ext.l %d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.l (-0x10,%fp)
@@ -127,8 +127,8 @@ dbf %d3,13b
 12:
 move.w %d2,%d0
 ext.l %d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w %d2
@@ -156,8 +156,8 @@ dbf %d3,16b
 move.w %d2,%d0
 ext.l %d0
 addq.l #2,%d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w %d2
@@ -183,14 +183,14 @@ bsr.w SAME
 addq.w #4,%sp
 move.w %d2,%d1
 add.w %d0,%d1
-move.w %d1,(-0x1a,%fp)
+move.w %d1,(-0x1e,%fp)
 subq.l #2,%sp
 move.w %d4,%d0
 addq.w #1,%d0
 move.w %d0,-(%sp)
 bsr.w SAME
 addq.w #4,%sp
-add.w (-0x1a,%fp),%d0
+add.w (-0x1e,%fp),%d0
 move.w %d7,%d6
 move.w %d0,%d2
 dbf %d5,23b
@@ -200,8 +200,8 @@ dbf %d3,20b
 move.w %d2,%d0
 ext.l %d0
 subi.l #9,%d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 moveq #9,%d4
@@ -222,14 +222,14 @@ dbf %d4,26b
 25:
 move.w %d2,%d0
 ext.l %d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d3,%d0
 ext.l %d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w %d2
@@ -251,10 +251,10 @@ dbf %d3,29b
 28:
 move.w %d2,%d0
 ext.l %d0
-move.l %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.l %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x3c,%fp),%d2-%d7/%a2-%a3
+movem.l (-0x40,%fp),%d2-%d7/%a2-%a3
 unlk %fp
 rts
 .globl NX_$RUN

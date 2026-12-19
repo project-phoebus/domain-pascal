@@ -56,7 +56,7 @@ movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
 rts
 TOTAL:
-link.w %fp,#-0x14
+link.w %fp,#-0x18
 movem.l %d2-%d3/%a2,-(%sp)
 clr.l %d1
 moveq #0xf,%d2
@@ -80,7 +80,7 @@ add.l (0x54,%a1),%d0
 move.l (0x58,%a1),%d1
 add.l %d1,%d1
 add.l %d1,%d0
-move.l %d0,(-0x14,%fp)
+move.l %d0,(-0x18,%fp)
 move.l (0x904,%a2),%d0
 move.w %d3,%d1
 subi.l #0x64,%d0
@@ -90,7 +90,7 @@ move.l %d1,-(%sp)
 move.l %d0,-(%sp)
 jsr (M$MIS$LLL).l
 addq.w #8,%sp
-add.l (-0x14,%fp),%d0
+add.l (-0x18,%fp),%d0
 move.w (0x882,%a2),%d1
 ext.l %d1
 addq.w #1,%d3
@@ -100,7 +100,7 @@ move.l %d0,%d1
 lea (0x88,%a1),%a1
 dbf %d2,2b
 move.l %d1,%d0
-movem.l (-0x20,%fp),%d2-%d3/%a2
+movem.l (-0x24,%fp),%d2-%d3/%a2
 unlk %fp
 rts
 BUMP:
@@ -152,7 +152,7 @@ unlk %fp
 rts
 .globl ERX_$LOOP
 ERX_$LOOP:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d5/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -212,7 +212,7 @@ addq.l #5,(0x84,%a0)
 bsr.w TOTAL
 move.l %d0,-(%sp)
 bsr.w MARK
-movem.l (-0x18,%fp),%d2-%d5/%a5
+movem.l (-0x1c,%fp),%d2-%d5/%a5
 unlk %fp
 rts
 .globl ERX_$CALLS
@@ -517,7 +517,7 @@ unlk %fp
 rts
 .globl ERX_$NEST
 ERX_$NEST:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d6/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -665,12 +665,12 @@ addq.w #1,(-2,%fp)
 dbf %d1,8b
 move.l %d2,-(%sp)
 bsr.w MARK
-movem.l (-0x20,%fp),%d2-%d6/%a5
+movem.l (-0x24,%fp),%d2-%d6/%a5
 unlk %fp
 rts
 .globl ERX_$BLOCKS
 ERX_$BLOCKS:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d4/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -751,7 +751,7 @@ add.l %d0,(0x84,%a0)
 bsr.w TOTAL
 move.l %d0,-(%sp)
 bsr.w MARK
-movem.l (-0x18,%fp),%d2-%d4/%a2/%a5
+movem.l (-0x1c,%fp),%d2-%d4/%a2/%a5
 unlk %fp
 rts
 THROUGH:

@@ -135,7 +135,7 @@ rts
 .short 0x0018
 .globl IXF_$ROWS
 IXF_$ROWS:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 bsr.w IXF_$INIT
@@ -156,14 +156,14 @@ dbf %d1,2b
 pea (.Lc2,%pc)
 pea (0x40,%a5)
 jsr (EXEC_$LOG_MEM).l
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .Lc2:
 .short 0x0020
 .globl IXF_$PTRCHG_IN
 IXF_$PTRCHG_IN:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 lea (%a5),%a0
@@ -181,7 +181,7 @@ lea (0x14,%a5),%a0
 addq.w #1,%d1
 addq.l #2,%d2
 dbf %d0,2b
-movem.l (-0x18,%fp),%d2-%d4/%a5
+movem.l (-0x1c,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl IXF_$PTRCHG
@@ -205,7 +205,7 @@ rts
 .short 0x0006
 .globl IXF_$WIDE_IN
 IXF_$WIDE_IN:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d3/%a2,-(%sp)
 movea.l (8,%fp),%a0
 move.l #0x3e8,%d0
@@ -231,7 +231,7 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 subq.l #4,%a2
 dbf %d2,5b
-movem.l (-0x14,%fp),%d2-%d3/%a2
+movem.l (-0x18,%fp),%d2-%d3/%a2
 unlk %fp
 rts
 .globl IXF_$WIDE
@@ -274,7 +274,7 @@ unlk %fp
 rts
 .globl IXF_$EXITAFTER
 IXF_$EXITAFTER:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 bsr.w IXF_$INIT
@@ -290,7 +290,7 @@ addq.w #1,%d0
 addq.l #2,%a0
 dbf %d1,2b
 1:
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl IXF_$TWO
@@ -366,7 +366,7 @@ unlk %fp
 rts
 .globl IXF_$FILLFRAME
 IXF_$FILLFRAME:
-link.w %fp,#-0x18
+link.w %fp,#-0x1c
 move.l %d2,-(%sp)
 moveq #1,%d0
 bra.s 2f
@@ -390,7 +390,7 @@ dbf %d0,4b
 pea (.Lc0,%pc)
 pea (-0x18,%fp)
 jsr (EXEC_$LOG_MEM).l
-move.l (-0x1c,%fp),%d2
+move.l (-0x20,%fp),%d2
 unlk %fp
 rts
 .globl IXF_$FILLPTR

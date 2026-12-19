@@ -1,7 +1,7 @@
 .text
 .globl REALS_IN
 REALS_IN:
-link.w %fp,#-0x48
+link.w %fp,#-0x4c
 movem.l %d2-%d7/%a2,-(%sp)
 movea.l (8,%fp),%a2
 movea.l (0xc,%fp),%a0
@@ -33,7 +33,7 @@ subq.w #1,(-0x32,%fp)
 bpl.s 7f
 move.w #9,(-0x32,%fp)
 7:
-pea (-0x44,%fp)
+pea (-0x48,%fp)
 move.w %d7,%d0
 ext.l %d0
 lsl.l #2,%d0
@@ -41,16 +41,16 @@ move.l (-0x28,%fp,%d0.l),-(%sp)
 move.l (-0x2c,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
-move.l (-0x44,%fp),(-0x30,%fp)
-pea (-0x44,%fp)
+move.l (-0x48,%fp),(-0x30,%fp)
+pea (-0x48,%fp)
 move.l (-0x30,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0008,0x3f80,0x0000,0xff3e
 move.w (-0x32,%fp),%d0
 ext.l %d0
 lsl.l #2,%d0
-move.l (-0x44,%fp),(-0x28,%fp,%d0.l)
-pea (-0x44,%fp)
+move.l (-0x48,%fp),(-0x28,%fp,%d0.l)
+pea (-0x48,%fp)
 move.w %d7,%d0
 ext.l %d0
 lsl.l #2,%d0
@@ -58,7 +58,7 @@ move.l (-0x28,%fp,%d0.l),-(%sp)
 move.l (-0x30,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0030,0xff3e
-move.l (-0x44,%fp),(-0x2c,%fp)
+move.l (-0x48,%fp),(-0x2c,%fp)
 move.w (-0x38,%fp),%d0
 add.w (-0x36,%fp),%d0
 add.w %d7,%d0
@@ -78,14 +78,14 @@ dbf %d6,5b
 4:
 move.w (-0x38,%fp),%d0
 ext.l %d0
-move.l %d0,(-0x48,%fp)
-pea (-0x48,%fp)
+move.l %d0,(-0x4c,%fp)
+pea (-0x4c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w (-0x32,%fp),%d0
 ext.l %d0
-move.l %d0,(-0x48,%fp)
-pea (-0x48,%fp)
+move.l %d0,(-0x4c,%fp)
+pea (-0x4c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.l (-0x2c,%fp),-(%sp)
@@ -96,16 +96,16 @@ ext.l %d1
 add.l %d1,%d1
 add.l %d1,%d0
 addq.l #4,%d0
-move.l %d0,(-0x48,%fp)
-pea (-0x48,%fp)
+move.l %d0,(-0x4c,%fp)
+pea (-0x4c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 tst.b (-0x3e,%fp)
 bpl.s 10f
 clr.l %d0
 move.b (-0x40,%fp),%d0
-move.l %d0,(-0x48,%fp)
-pea (-0x48,%fp)
+move.l %d0,(-0x4c,%fp)
+pea (-0x4c,%fp)
 bra.s 12f
 10:
 pea (.Lc0,%pc)
@@ -115,10 +115,10 @@ addq.w #4,%sp
 11:
 move.l (-0x3c,%fp),%d0
 subq.l #2,%d0
-move.l %d0,(-0x48,%fp)
-pea (-0x48,%fp)
+move.l %d0,(-0x4c,%fp)
+pea (-0x4c,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x64,%fp),%d2-%d7/%a2
+movem.l (-0x68,%fp),%d2-%d7/%a2
 unlk %fp
 rts
 .balignw 4,0x2048
@@ -139,7 +139,7 @@ rts
 .short 0x3f80,0x0000
 .globl IN_LOOPS
 IN_LOOPS:
-link.w %fp,#-0x40
+link.w %fp,#-0x44
 movem.l %d2-%d7/%a2,-(%sp)
 movea.l (8,%fp),%a2
 movea.l (0xc,%fp),%a0
@@ -160,7 +160,7 @@ moveq #7,%d6
 move.w #1,(-0x26,%fp)
 .balignw 4,0x2048
 5:
-pea (-0x3c,%fp)
+pea (-0x40,%fp)
 move.w (-0x26,%fp),%d0
 ext.l %d0
 lsl.l #2,%d0
@@ -168,7 +168,7 @@ move.l (-0x24,%fp,%d0.l),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
-move.l (-0x3c,%fp),(-0x24,%fp)
+move.l (-0x40,%fp),(-0x24,%fp)
 move.w (-0x26,%fp),%d0
 add.w %d0,(-0x32,%fp)
 addq.w #1,(-0x34,%fp)
@@ -176,20 +176,20 @@ addq.w #1,(-0x26,%fp)
 dbf %d6,5b
 move.w (-0x32,%fp),%d0
 ext.l %d0
-move.l %d0,(-0x40,%fp)
-pea (-0x40,%fp)
+move.l %d0,(-0x44,%fp)
+pea (-0x44,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 moveq #0x19,%d6
 move.b #0x41,(-0x2c,%fp)
 .balignw 4,0x2048
 8:
-pea (-0x3c,%fp)
+pea (-0x40,%fp)
 move.l (-0x20,%fp),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
-move.l (-0x3c,%fp),(-0x24,%fp)
+move.l (-0x40,%fp),(-0x24,%fp)
 clr.w %d7
 move.b (-0x2c,%fp),%d7
 move.l (-0x24,%fp),-(%sp)
@@ -202,8 +202,8 @@ dbf %d6,8b
 7:
 move.w %d7,%d0
 ext.l %d0
-move.l %d0,(-0x40,%fp)
-pea (-0x40,%fp)
+move.l %d0,(-0x44,%fp)
+pea (-0x44,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w (-0x32,%fp)
@@ -223,7 +223,7 @@ blt.s 14f
 move.w %d0,(-0x28,%fp)
 .balignw 4,0x2048
 15:
-pea (-0x3c,%fp)
+pea (-0x40,%fp)
 move.w (-0x28,%fp),%d0
 ext.l %d0
 lsl.l #2,%d0
@@ -231,7 +231,7 @@ move.l (-0x24,%fp,%d0.l),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
-move.l (-0x3c,%fp),(-0x24,%fp)
+move.l (-0x40,%fp),(-0x24,%fp)
 addq.w #1,(-0x32,%fp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
@@ -248,8 +248,8 @@ dbf %d6,12b
 10:
 move.w (-0x32,%fp),%d0
 ext.l %d0
-move.l %d0,(-0x40,%fp)
-pea (-0x40,%fp)
+move.l %d0,(-0x44,%fp)
+pea (-0x44,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w (-0x34,%fp)
@@ -257,7 +257,7 @@ moveq #7,%d6
 move.w #1,(-0x26,%fp)
 .balignw 4,0x2048
 19:
-pea (-0x3c,%fp)
+pea (-0x40,%fp)
 move.w (-0x26,%fp),%d0
 ext.l %d0
 lsl.l #2,%d0
@@ -265,7 +265,7 @@ move.l (-0x24,%fp,%d0.l),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
-move.l (-0x3c,%fp),(-0x24,%fp)
+move.l (-0x40,%fp),(-0x24,%fp)
 cmpi.w #3,(-0x26,%fp)
 beq.s 18f
 move.w (-0x26,%fp),%d0
@@ -275,8 +275,8 @@ dbf %d6,19b
 18:
 move.w (-0x34,%fp),%d0
 ext.l %d0
-move.l %d0,(-0x40,%fp)
-pea (-0x40,%fp)
+move.l %d0,(-0x44,%fp)
+pea (-0x44,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.l (-0x38,%fp)
@@ -297,12 +297,12 @@ bmi.s 25f
 moveq #1,%d7
 .balignw 4,0x2048
 26:
-pea (-0x3c,%fp)
+pea (-0x40,%fp)
 move.l (-0x1c,%fp),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
-move.l (-0x3c,%fp),(-0x24,%fp)
+move.l (-0x40,%fp),(-0x24,%fp)
 move.l (-0x38,%fp),%d0
 add.l %d7,%d0
 add.l %d7,%d0
@@ -326,12 +326,12 @@ moveq #2,%d6
 move.l #0x8234,%d7
 .balignw 4,0x2048
 29:
-pea (-0x3c,%fp)
+pea (-0x40,%fp)
 move.l (-0x1c,%fp),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
-move.l (-0x3c,%fp),(-0x24,%fp)
+move.l (-0x40,%fp),(-0x24,%fp)
 move.l (-0x38,%fp),%d0
 add.l %d7,%d0
 add.l %d7,%d0
@@ -347,13 +347,13 @@ move.w %d0,(-0x34,%fp)
 addq.l #1,%d7
 dbf %d6,29b
 ext.l %d0
-move.l %d0,(-0x40,%fp)
-pea (-0x40,%fp)
+move.l %d0,(-0x44,%fp)
+pea (-0x44,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (-0x38,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x5c,%fp),%d2-%d7/%a2
+movem.l (-0x60,%fp),%d2-%d7/%a2
 unlk %fp
 rts
 .balignw 4,0x2048
@@ -371,7 +371,7 @@ rts
 .short 0x0003
 .globl CL_$PARAMS
 CL_$PARAMS:
-link.w %fp,#-0x1c
+link.w %fp,#-0x20
 movem.l %d2-%d7,-(%sp)
 move.w (8,%fp),%d6
 move.l #0x40000000,(-4,%fp)
@@ -383,11 +383,11 @@ clr.l (-0x14,%fp)
 moveq #3,%d7
 .balignw 4,0x2048
 2:
-pea (-0x18,%fp)
+pea (-0x1c,%fp)
 move.l (-4,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x002c,0x4000,0x0000,0xff3e
-move.l (-0x18,%fp),(-4,%fp)
+move.l (-0x1c,%fp),(-4,%fp)
 addq.w #3,(-0xa,%fp)
 clr.w %d0
 move.b (0xe,%fp),%d0
@@ -410,14 +410,14 @@ addq.w #7,%d0
 5:
 asr.w #3,%d0
 ext.l %d0
-move.l %d0,(-0x1c,%fp)
-pea (-0x1c,%fp)
+move.l %d0,(-0x20,%fp)
+pea (-0x20,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d6,%d0
 ext.l %d0
-move.l %d0,(-0x1c,%fp)
-pea (-0x1c,%fp)
+move.l %d0,(-0x20,%fp)
+pea (-0x20,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (0xa,%fp)
@@ -425,8 +425,8 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.l %d0
 move.b (0xe,%fp),%d0
-move.l %d0,(-0x1c,%fp)
-pea (-0x1c,%fp)
+move.l %d0,(-0x20,%fp)
+pea (-0x20,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (0x10,%fp)
@@ -434,8 +434,8 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w (-0xa,%fp),%d0
 ext.l %d0
-move.l %d0,(-0x1c,%fp)
-pea (-0x1c,%fp)
+move.l %d0,(-0x20,%fp)
+pea (-0x20,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (-0x10,%fp)
@@ -443,13 +443,13 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w (-0xc,%fp),%d0
 ext.l %d0
-move.l %d0,(-0x1c,%fp)
-pea (-0x1c,%fp)
+move.l %d0,(-0x20,%fp)
+pea (-0x20,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (-0x14,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x34,%fp),%d2-%d7
+movem.l (-0x38,%fp),%d2-%d7
 unlk %fp
 rts
 .balignw 4,0x2048

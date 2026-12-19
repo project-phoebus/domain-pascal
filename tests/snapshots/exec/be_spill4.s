@@ -137,7 +137,7 @@ unlk %fp
 rts
 .globl RV3_$DBF
 RV3_$DBF:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d7,-(%sp)
 move.l (8,%fp),%d2
 move.l (0xc,%fp),%d3
@@ -185,7 +185,7 @@ add.l (0x20,%fp),%d0
 add.l %d4,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x20,%fp),%d2-%d7
+movem.l (-0x24,%fp),%d2-%d7
 unlk %fp
 rts
 .globl RV3_$CASESEL

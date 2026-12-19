@@ -8067,7 +8067,7 @@ fn crowded_locals_at_home() {
                k := idx;\n      idx := idx - 1;\n      if idx < 0 then idx := 39;\n      \
                v := v / a[k];\n      a[idx] := v;\n      a[j] := v;\n    end;\n  r := v;\nend;\n";
     let asm = compile_default("cl.pas", src, &[]).1.unwrap();
-    assert!(asm.contains("\tlink.w\t%fp,#-0xb0\n"), "{asm}");
+    assert!(asm.contains("\tlink.w\t%fp,#-0xb4\n"), "{asm}");
     assert!(asm.contains("\tsubq.w\t#1,(-0x"), "{asm}");
     assert!(asm.contains("\tmove.w\t#0x27,(-0x"), "{asm}");
     assert!(asm.contains("\tdbf\t%d7,"), "{asm}");

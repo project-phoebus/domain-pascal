@@ -1913,8 +1913,8 @@ fn calls_and_fill() {
     assert_eq!(zp.symbol, "ZERO_PAGE");
     assert!(!zp.global);
     // The 4-byte slot of a routine that is not a global symbol, then `i`
-    // (codegen-patterns 2, "Frame size").
-    assert_eq!(zp.frame_size, 6);
+    // (codegen-patterns 2, "Frame size"), then the loop's counter.
+    assert_eq!(zp.frame_size, 8);
     let kinds: Vec<&StmtKind> = zp.body.iter().map(|s| &s.kind).collect();
     assert_eq!(
         kinds,
@@ -6374,6 +6374,33 @@ fn with_statements() {
 /// NETLOG_$LOG_IT 0xE71B38 `link #-24` with 18 bytes of locals,
 /// TERM_$SET_REAL_LINE_DISCIPLINE two.  A pointer's temporary keeps none
 /// (HINT_$ADD_NET 0xE49C76 `link #0`; Uncertain, bead domain-pascal-njy0).
+/// The pass counter of a counted loop has a word below the locals,
+/// shared by loops that follow each other, one each for nested loops
+/// (codegen-patterns 2, "A loop's counter"; OSINFO_$GET_SEG_TABLE,
+/// DIR_$ALLOC_SPLIT_PAGE 0xE4ECCC; bead domain-pascal-2aso).
+#[test]
+fn loop_counters_keep_frame_words() {
+    let frame = |body: &str| {
+        let m = lower_src(&format!(
+            "module w;
+var a: array[1..9] of integer; procedure q(in x: integer); extern;
+procedure t;
+var i, j: integer;
+begin
+{body}
+end;
+"
+        ))
+        .unwrap();
+        m.functions[0].frame_size
+    };
+    assert_eq!(frame("a[1] := 2;"), 4);
+    assert_eq!(frame("for i := 1 to 9 do q(i);"), 6);
+    assert_eq!(frame("for i := 1 to 9 do a[i] := 0;"), 6);
+    assert_eq!(frame("for i := 1 to a[1] do q(i); for j := 1 to 9 do q(j);"), 6);
+    assert_eq!(frame("for i := 1 to 9 do for j := 1 to 9 do q(j);"), 8);
+}
+
 #[test]
 fn with_temporaries_keep_frame_slots() {
     use crate::lower::with_slots;

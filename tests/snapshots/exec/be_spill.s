@@ -179,7 +179,7 @@ unlk %fp
 rts
 .globl BE_SPILL_$LOOP
 BE_SPILL_$LOOP:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d7,-(%sp)
 move.l (0x1c,%fp),%d3
 move.l (0x20,%fp),%d2
@@ -216,7 +216,7 @@ dbf %d6,2b
 move.l %d5,%d0
 add.l (8,%fp),%d0
 sub.l %d4,%d0
-movem.l (-0x24,%fp),%d2-%d7
+movem.l (-0x28,%fp),%d2-%d7
 unlk %fp
 rts
 .globl BE_SPILL_$BOTH

@@ -350,6 +350,23 @@ def _ops(t):
     return nestsurvey.operands(t)
 
 
+def counted_loops(insns):
+    """Whether INSNS have a counted loop: a `dbf' whose body is more than
+    the moves or compares of a block (codegen-patterns 2, "A loop's
+    counter")."""
+    at = {a: i for i, (a, _n, _t) in enumerate(insns)}
+    for i, (_a, _n, t) in enumerate(insns):
+        m = re.match(r'dbf %d\d,(?:0x)?([0-9a-f]+)', t)
+        j = at.get(int(m.group(1), 16)) if m else None
+        if j is None:
+            continue
+        body = [x for _a, _n, x in insns[j:i]]
+        if any(not re.match(r'(move[lwb]|cmpm[lwb]) %a\d@\+,%a\d@\+|moveal %a0,%a0|bne', x)
+               for x in body):
+            return True
+    return False
+
+
 def hidden_features(r, functions=(), nested=()):
     """The frame facts of routine R (a tools/nestsurvey.py routine)."""
     link = r.link
@@ -364,6 +381,8 @@ def hidden_features(r, functions=(), nested=()):
         'nested': r.r0 in nested,
         'elem': elem_leas(r.insns),
         'dbf': dbf_loops(r.insns),
+        'counted': counted_loops(r.insns),
+        'name': r.name or '0x%X' % r.r0,
         'slots': slot_reads(r.insns),
         'saved': saved_regs(r.insns),
         'stepped': stepped_regs(r.insns),
@@ -382,6 +401,7 @@ HYPOTHESES = (
     ('elem1: 4 when some element address is formed', lambda f: 4 * (f['elem'] > 0)),
     ('dbf: 4 per dbf loop', lambda f: 4 * f['dbf']),
     ('dbf2: 2 per dbf loop', lambda f: 2 * f['dbf']),
+    ('count: 2 when there is a counted loop', lambda f: 2 * f['counted']),
     ('slots: a copy per by-address slot read in place',
      lambda f: sum(max(SIZE[k], 2) for k in f['slots'].values())),
     ('slots4: 4 per by-address slot read in place', lambda f: 4 * len(f['slots'])),

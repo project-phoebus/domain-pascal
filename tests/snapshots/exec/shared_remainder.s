@@ -1,7 +1,7 @@
 .text
 .globl COUNT_OR
 COUNT_OR:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d4,-(%sp)
 move.l (8,%fp),%d1
 move.l (0xc,%fp),%d0
@@ -32,12 +32,12 @@ subq.l #1,%d1
 bcc.s 2b
 1:
 move.w %d2,%d0
-movem.l (-0x14,%fp),%d2-%d4
+movem.l (-0x18,%fp),%d2-%d4
 unlk %fp
 rts
 .globl COUNT_AND
 COUNT_AND:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d4,-(%sp)
 move.l (8,%fp),%d1
 move.l (0xc,%fp),%d0
@@ -69,12 +69,12 @@ subq.l #1,%d1
 bcc.s 2b
 1:
 move.w %d2,%d0
-movem.l (-0x14,%fp),%d2-%d4
+movem.l (-0x18,%fp),%d2-%d4
 unlk %fp
 rts
 .globl COUNT_NOT
 COUNT_NOT:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d6,-(%sp)
 move.l (8,%fp),%d2
 move.l (0xc,%fp),%d0
@@ -93,7 +93,7 @@ jsr (M$OIS$WLW).l
 addq.w #8,%sp
 cmpi.w #1,%d0
 seq %d0
-move.b %d0,(-0xc,%fp)
+move.b %d0,(-0xe,%fp)
 subq.l #2,%sp
 move.w %d1,-(%sp)
 move.l %d4,-(%sp)
@@ -102,7 +102,7 @@ addq.w #8,%sp
 cmpi.w #2,%d0
 seq %d0
 subq.l #2,%sp
-or.b (-0xc,%fp),%d0
+or.b (-0xe,%fp),%d0
 move.w %d1,-(%sp)
 move.b %d0,%d5
 move.l %d4,-(%sp)
@@ -137,7 +137,7 @@ subq.l #1,%d2
 bcc.s 2b
 1:
 move.w %d3,%d0
-movem.l (-0x20,%fp),%d2-%d6
+movem.l (-0x24,%fp),%d2-%d6
 unlk %fp
 rts
 .globl SR_$RUN

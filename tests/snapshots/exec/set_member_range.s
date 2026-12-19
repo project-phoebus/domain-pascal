@@ -117,8 +117,8 @@ lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 moveq #0xa,%d0
 sub.w %d3,%d0
-move.w %d0,(-0x12,%fp)
-pea (-0x12,%fp)
+move.w %d0,(-0x14,%fp)
+pea (-0x14,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -144,7 +144,7 @@ rts
 .short 0x2000
 .globl OTHERS
 OTHERS:
-link.w %fp,#-0x18
+link.w %fp,#-0x1c
 movem.l %d2-%d4/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w (-4,%fp)
@@ -261,8 +261,8 @@ dbf %d0,11b
 move.w #1,-(%sp)
 move.w (-4,%fp),%d0
 subq.w #4,%d0
-move.w %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.w %d0,(-0x1a,%fp)
+pea (-0x1a,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -312,8 +312,8 @@ move.b %d4,%d0
 ext.w %d0
 andi.w #1,%d0
 andi.w #1,%d0
-move.w %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.w %d0,(-0x1a,%fp)
+pea (-0x1a,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -343,8 +343,8 @@ move.b %d4,%d0
 ext.w %d0
 andi.w #1,%d0
 andi.w #1,%d0
-move.w %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.w %d0,(-0x1a,%fp)
+pea (-0x1a,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -354,7 +354,7 @@ addq.l #2,%a2
 dbf %d2,21b
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x2c,%fp),%d2-%d4/%a2/%a5
+movem.l (-0x30,%fp),%d2-%d4/%a2/%a5
 unlk %fp
 rts
 .globl BYTES
@@ -429,8 +429,8 @@ lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 move.w (-6,%fp),%d0
 addq.w #1,%d0
-move.w %d0,(-0x16,%fp)
-pea (-0x16,%fp)
+move.w %d0,(-0x18,%fp)
+pea (-0x18,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -444,8 +444,8 @@ lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 move.w %d2,%d0
 subq.w #1,%d0
-move.w %d0,(-0x16,%fp)
-pea (-0x16,%fp)
+move.w %d0,(-0x18,%fp)
+pea (-0x18,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -459,8 +459,8 @@ lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 move.w %d3,%d0
 addq.w #2,%d0
-move.w %d0,(-0x16,%fp)
-pea (-0x16,%fp)
+move.w %d0,(-0x18,%fp)
+pea (-0x18,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -560,7 +560,7 @@ unlk %fp
 rts
 .globl ELEMENTS
 ELEMENTS:
-link.w %fp,#-0x1c
+link.w %fp,#-0x20
 movem.l %d2-%d3,-(%sp)
 clr.w (-0x10,%fp)
 move.w #1,(-0xe,%fp)
@@ -615,8 +615,8 @@ lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 move.w %d2,%d0
 addq.w #1,%d0
-move.w %d0,(-0x1c,%fp)
-pea (-0x1c,%fp)
+move.w %d0,(-0x1e,%fp)
+pea (-0x1e,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -635,7 +635,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x24,%fp),%d2-%d3
+movem.l (-0x28,%fp),%d2-%d3
 unlk %fp
 rts
 .globl SET_MEMBER_RANGE_$RUN

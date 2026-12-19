@@ -1,7 +1,7 @@
 .text
 .globl MIX
 MIX:
-link.w %fp,#-0x1c
+link.w %fp,#-0x20
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.l (8,%fp),%d0
 move.w #0x7fff,%d2
@@ -13,9 +13,9 @@ move.b %d2,(-0xa,%fp)
 move.l %d0,(-0x14,%fp)
 move.l %d1,(-0x18,%fp)
 move.w (0x10,%fp),%d0
-move.l %d0,(-0x1c,%fp)
+move.l %d0,(-0x20,%fp)
 subq.w #1,%d0
-movem.l %d0,(-0x1c,%fp)
+movem.l %d0,(-0x20,%fp)
 bmi.w 1f
 move.w #1,(-6,%fp)
 .balignw 4,0x2048
@@ -68,7 +68,7 @@ move.l (-0x18,%fp),%d0
 add.l %d0,(-0x14,%fp)
 8:
 addq.w #1,(-6,%fp)
-subq.w #1,(-0x1a,%fp)
+subq.w #1,(-0x1e,%fp)
 bcc.w 2b
 1:
 tst.b (-0xa,%fp)
@@ -80,7 +80,7 @@ bra.s 10f
 move.l (-0x14,%fp),%d0
 add.l (-0x18,%fp),%d0
 10:
-movem.l (-0x40,%fp),%d2-%d7/%a2-%a4
+movem.l (-0x44,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .globl SF_$RUN

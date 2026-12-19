@@ -90,7 +90,7 @@ unlk %fp
 rts
 .globl UI_$RUN
 UI_$RUN:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 moveq #3,%d0
@@ -163,8 +163,8 @@ addq.w #4,%sp
 pea (.Lc2,%pc)
 bsr.w GET_BIG
 addq.w #4,%sp
-move.w %d0,(-4,%fp)
-pea (-4,%fp)
+move.w %d0,(-6,%fp)
+pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (UI_$BIG+0x11f7c).l
@@ -176,13 +176,13 @@ addq.w #4,%sp
 pea (.Lc4,%pc)
 bsr.w GET_BIG
 addq.w #4,%sp
-move.w %d0,(-4,%fp)
-pea (-4,%fp)
+move.w %d0,(-6,%fp)
+pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (UI_$BIG+0x11f52).l
 jsr (EXEC_$LOG_W).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .Lc0:

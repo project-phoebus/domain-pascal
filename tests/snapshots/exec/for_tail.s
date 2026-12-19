@@ -45,7 +45,7 @@ unlk %fp
 rts
 .globl FORTL_$FROW
 FORTL_$FROW:
-link.w %fp,#-0x34
+link.w %fp,#-0x38
 movem.l %d2-%d4,-(%sp)
 move.w (8,%fp),%d1
 moveq #2,%d0
@@ -84,7 +84,7 @@ dbf %d2,6b
 pea (.Lc0,%pc)
 pea (-0x30,%fp)
 jsr (EXEC_$LOG_MEM).l
-movem.l (-0x40,%fp),%d2-%d4
+movem.l (-0x44,%fp),%d2-%d4
 unlk %fp
 rts
 .Lc0:
@@ -199,7 +199,7 @@ unlk %fp
 rts
 .globl FORTL_$DOWNBIG
 FORTL_$DOWNBIG:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4,-(%sp)
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
@@ -223,12 +223,12 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.l %d3,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x18,%fp),%d2-%d4
+movem.l (-0x1c,%fp),%d2-%d4
 unlk %fp
 rts
 .globl FORTL_$PTR
 FORTL_$PTR:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -278,12 +278,12 @@ pea (.Lc1,%pc)
 pea (0x34,%a5)
 jsr (EXEC_$LOG_MEM).l
 8:
-movem.l (-0x20,%fp),%d2-%d4/%a2/%a5
+movem.l (-0x24,%fp),%d2-%d4/%a2/%a5
 unlk %fp
 rts
 .globl FORTL_$PTRBIG
 FORTL_$PTRBIG:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -309,7 +309,7 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.l %d3,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x20,%fp),%d2-%d4/%a5
+movem.l (-0x24,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl FORTL_$FROM13
@@ -376,7 +376,7 @@ unlk %fp
 rts
 .globl FORTL_$FROMNEG
 FORTL_$FROMNEG:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4,-(%sp)
 move.w (8,%fp),%d0
 clr.l %d2
@@ -400,12 +400,12 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.l %d3,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x18,%fp),%d2-%d4
+movem.l (-0x1c,%fp),%d2-%d4
 unlk %fp
 rts
 .globl FORTL_$FROM100
 FORTL_$FROM100:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4,-(%sp)
 move.w (8,%fp),%d0
 clr.l %d2
@@ -429,12 +429,12 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.l %d3,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x18,%fp),%d2-%d4
+movem.l (-0x1c,%fp),%d2-%d4
 unlk %fp
 rts
 .globl FORTL_$FROMFOLD
 FORTL_$FROMFOLD:
-link.w %fp,#-8
+link.w %fp,#-0xc
 move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 clr.l %d2
@@ -448,12 +448,12 @@ dbf %d0,2b
 1:
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-0xc,%fp),%d2
+move.l (-0x10,%fp),%d2
 unlk %fp
 rts
 .globl FORTL_$WIDE
 FORTL_$WIDE:
-link.w %fp,#-8
+link.w %fp,#-0xc
 move.l %d2,-(%sp)
 move.l (8,%fp),%d0
 clr.l %d2
@@ -489,12 +489,12 @@ bcc.s 6b
 5:
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-0xc,%fp),%d2
+move.l (-0x10,%fp),%d2
 unlk %fp
 rts
 .globl FORTL_$REHOME
 FORTL_$REHOME:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d2
 moveq #2,%d3
@@ -520,7 +520,7 @@ dbf %d2,5b
 subq.l #2,%sp
 move.w (-2,%fp),-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2-%d3
+movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
 rts
 FORTL_BUMP:
@@ -618,7 +618,7 @@ unlk %fp
 rts
 .globl FORTL_$AFTER
 FORTL_$AFTER:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d5/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -673,12 +673,12 @@ move.w %d2,-(%sp)
 11:
 jsr (EXEC_$MARK).l
 8:
-movem.l (-0x18,%fp),%d2-%d5/%a5
+movem.l (-0x1c,%fp),%d2-%d5/%a5
 unlk %fp
 rts
 .globl FORTL_$AFTERSKIP
 FORTL_$AFTERSKIP:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -700,12 +700,12 @@ move.w %d0,(0x34,%a5)
 subq.l #2,%sp
 move.w #0x63,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .globl FORTL_$AFTERL
 FORTL_$AFTERL:
-link.w %fp,#-4
+link.w %fp,#-8
 move.l %d2,-(%sp)
 move.l (8,%fp),%d0
 move.l #0x1116e,%d2
@@ -724,7 +724,7 @@ bcc.s 2b
 1:
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-move.l (-8,%fp),%d2
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl FORTL_$UNDEF

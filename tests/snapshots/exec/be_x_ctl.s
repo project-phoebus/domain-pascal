@@ -216,7 +216,7 @@ unlk %fp
 rts
 .globl BX_CTL_$RUN
 BX_CTL_$RUN:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -235,7 +235,7 @@ dbf %d0,2b
 1:
 pea (%a5)
 jsr (EXEC_$LOG_W).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .globl BX_CTL_$TWICE

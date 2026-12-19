@@ -1,6 +1,6 @@
 .text
 FILL:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d7,-(%sp)
 moveq #9,%d0
 clr.w %d1
@@ -28,12 +28,12 @@ dbf %d3,5b
 addq.w #1,%d1
 addi.l #0x40,%d2
 dbf %d0,2b
-movem.l (-0x20,%fp),%d2-%d7
+movem.l (-0x24,%fp),%d2-%d7
 unlk %fp
 rts
 .globl ROWS
 ROWS:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -52,12 +52,12 @@ addq.l #8,%d2
 dbf %d0,2b
 moveq #0x1a,%d0
 add.l %d1,%d0
-movem.l (-0x18,%fp),%d2-%d3/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl NEST
 NEST:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d6/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -100,7 +100,7 @@ addi.l #0x40,%d2
 dbf %d0,8b
 moveq #0x32,%d0
 add.l %d1,%d0
-movem.l (-0x24,%fp),%d2-%d6/%a5
+movem.l (-0x28,%fp),%d2-%d6/%a5
 unlk %fp
 rts
 INNER:
@@ -147,7 +147,7 @@ unlk %fp
 rts
 .globl LIST
 LIST:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -195,12 +195,12 @@ movea.l (%a0),%a0
 addq.l #4,%d2
 dbf %d1,7b
 addi.l #0x2b1,%d0
-movem.l (-0x20,%fp),%d2-%d4/%a5
+movem.l (-0x24,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl DOWN
 DOWN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -221,12 +221,12 @@ move.l %d3,%d1
 dbf %d0,2b
 moveq #0xa,%d0
 add.l %d1,%d0
-movem.l (-0x18,%fp),%d2-%d3/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl BIG
 BIG:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l %a5,%a0
@@ -248,12 +248,12 @@ lea (0x96,%a0),%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,5b
-movem.l (-0x14,%fp),%d2/%a5
+movem.l (-0x18,%fp),%d2/%a5
 unlk %fp
 rts
 .globl EMPTY
 EMPTY:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -274,12 +274,12 @@ add.l (-8,%a0,%d2.l),%d0
 addq.l #8,%d2
 dbf %d1,2b
 1:
-movem.l (-0x18,%fp),%d2-%d3/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl CHANGED
 CHANGED:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -299,7 +299,7 @@ addq.l #8,%d3
 dbf %d0,2b
 moveq #0x75,%d0
 add.l %d1,%d0
-movem.l (-0x1c,%fp),%d2-%d4/%a5
+movem.l (-0x20,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

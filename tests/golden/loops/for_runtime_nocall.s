@@ -1,6 +1,6 @@
 .text
 FLRN_$FIND:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 move.l %d2,-(%sp)
 move.l (8,%fp),%d0
 move.w (0x10,%fp),%d1
@@ -27,11 +27,11 @@ dbf %d1,2b
 1:
 moveq #-1,%d0
 5:
-move.l (-0x10,%fp),%d2
+move.l (-0x14,%fp),%d2
 unlk %fp
 rts
 FLRN_$FIND1:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3,-(%sp)
 move.l (8,%fp),%d0
 move.l (0xc,%fp),%d1
@@ -59,7 +59,7 @@ dbf %d2,2b
 1:
 clr.w %d0
 5:
-movem.l (-0x14,%fp),%d2-%d3
+movem.l (-0x18,%fp),%d2-%d3
 unlk %fp
 rts
 FLRN_$FILL:

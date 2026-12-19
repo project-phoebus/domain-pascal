@@ -39,7 +39,7 @@ unlk %fp
 rts
 .globl ELEMENT
 ELEMENT:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d0
@@ -60,10 +60,10 @@ addq.l #4,%a0
 dbf %d1,2b
 move.w %d2,%d0
 ext.l %d0
-move.l %d0,(-8,%fp)
-pea (-8,%fp)
+move.l %d0,(-0xc,%fp)
+pea (-0xc,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x18,%fp),%d2-%d4/%a5
+movem.l (-0x1c,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl PARAM

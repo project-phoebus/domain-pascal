@@ -497,7 +497,7 @@ unlk %fp
 rts
 .globl FORUI_$ARR
 FORUI_$ARR:
-link.w %fp,#-0x1c
+link.w %fp,#-0x20
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -556,7 +556,7 @@ addq.l #2,%a0
 dbf %d0,9b
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x2c,%fp),%d2-%d4/%a5
+movem.l (-0x30,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

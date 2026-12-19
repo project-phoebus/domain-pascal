@@ -1,7 +1,7 @@
 .text
 .globl WSI_$INIT
 WSI_$INIT:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d6/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w #5,(%a5)
@@ -43,12 +43,12 @@ addq.w #1,%d1
 addi.l #0x94,%d2
 dbf %d0,5b
 move.w #0xcd,(0x1ea,%a5)
-movem.l (-0x1c,%fp),%d2-%d6/%a5
+movem.l (-0x20,%fp),%d2-%d6/%a5
 unlk %fp
 rts
 .globl FIND
 FIND:
-link.w %fp,#-0x14
+link.w %fp,#-0x18
 movem.l %d2-%d5/%a2-%a3,-(%sp)
 movea.l (8,%fp),%a0
 move.w (0xc,%fp),%d0
@@ -121,7 +121,7 @@ dbf %d1,7b
 6:
 moveq #-1,%d0
 5:
-movem.l (-0x2c,%fp),%d2-%d5/%a2-%a3
+movem.l (-0x30,%fp),%d2-%d5/%a2-%a3
 unlk %fp
 rts
 .globl WSI_$FIND

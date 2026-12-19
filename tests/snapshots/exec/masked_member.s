@@ -134,7 +134,7 @@ unlk %fp
 rts
 .globl MM_$RUN
 MM_$RUN:
-link.w %fp,#-0x14
+link.w %fp,#-0x18
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 pea (.Lc0,%pc)
@@ -291,7 +291,7 @@ move.b %d0,-(%sp)
 bsr.w BIT
 addq.w #4,%sp
 bsr.w DONE
-movem.l (-0x20,%fp),%d2-%d3/%a5
+movem.l (-0x24,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

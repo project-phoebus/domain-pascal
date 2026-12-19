@@ -42,8 +42,8 @@
   over two 1-based arrays; `unknown', a stand-in for the 4 bytes of the
   worker's untouched 16-byte frame that the frame-size model of
   codegen-patterns 2 ("Frame size") leaves unexplained: the 4-byte slot
-  of a routine that is not a global symbol, `src' (4) and `i' (2) make
-  10, rounded to 12. }
+  of a routine that is not a global symbol, `src' (4), `i' (2) and the
+  loop's counter (2) make 12. }
 module log_;
 const
   log_buffer_size = 16#400;
@@ -64,8 +64,8 @@ procedure read_internal(var buffer: log_$buf_t; offset: pinteger;
   internal;
 var
   src: log_$buf_ptr_t;
-  i: integer;
   unknown: integer32;
+  i: integer;
 begin
   if logfile_ptr = nil then begin
     actual_len := 0;

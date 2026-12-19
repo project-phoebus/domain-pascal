@@ -1,7 +1,7 @@
 .text
 .globl LARGE_OVERLAYS_$RUN
 LARGE_OVERLAYS_$RUN:
-link.w %fp,#-4
+link.w %fp,#-8
 move.w (8,%fp),%d0
 movea.l #LOV_$DATA,%a0
 move.w %d0,%d1

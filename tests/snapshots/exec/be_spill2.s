@@ -591,7 +591,7 @@ unlk %fp
 rts
 .globl RV_$VARS
 RV_$VARS:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.l (8,%fp),%d2
 move.l (0xc,%fp),%d3
@@ -639,7 +639,7 @@ dbf %d6,2b
 1:
 move.l (%a4),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x2c,%fp),%d2-%d7/%a2-%a4
+movem.l (-0x30,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .balignw 4,0x2048

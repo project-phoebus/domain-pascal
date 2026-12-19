@@ -51,7 +51,7 @@ unlk %fp
 rts
 .globl LEFT
 LEFT:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d3,-(%sp)
 movea.l (8,%fp),%a0
 movea.l (0xc,%fp),%a1
@@ -71,7 +71,7 @@ and.l %d3,%d0
 dbf %d1,2b
 1:
 move.w %d0,(-6,%fp)
-movem.l (-0x10,%fp),%d2-%d3
+movem.l (-0x14,%fp),%d2-%d3
 unlk %fp
 rts
 .globl ABOVE

@@ -1,7 +1,7 @@
 .text
 .globl INDEX_STRING_CONST
 INDEX_STRING_CONST:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #2,%d0
@@ -27,7 +27,7 @@ dbf %d2,5b
 subq.l #2,%sp
 move.w #0x63,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2-%d3/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

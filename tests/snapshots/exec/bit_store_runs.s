@@ -9,7 +9,7 @@ unlk %fp
 rts
 .globl SLASHES
 SLASHES:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 move.l %d2,-(%sp)
 movea.l (0xc,%fp),%a0
 movea.l (8,%fp),%a1
@@ -30,7 +30,7 @@ addq.l #1,%a0
 dbf %d0,2b
 1:
 move.w %d1,%d0
-move.l (-0x10,%fp),%d2
+move.l (-0x14,%fp),%d2
 unlk %fp
 rts
 .globl BSR_$RUN

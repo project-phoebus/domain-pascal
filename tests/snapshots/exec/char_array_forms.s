@@ -18,7 +18,7 @@ unlk %fp
 rts
 .globl SHOW
 SHOW:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d3,-(%sp)
 movea.l (8,%fp),%a0
 move.l (%a0),(-4,%fp)
@@ -43,7 +43,7 @@ dbf %d2,2b
 1:
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x10,%fp),%d2-%d3
+movem.l (-0x14,%fp),%d2-%d3
 unlk %fp
 rts
 .globl CHAR_ARRAY_FORMS_$RUN

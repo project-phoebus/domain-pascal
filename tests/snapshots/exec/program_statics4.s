@@ -1,7 +1,7 @@
 .text
 .globl PROGRAM_STATICS4
 PROGRAM_STATICS4:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #2,%d2
@@ -15,8 +15,8 @@ addq.w #4,%sp
 move.l %d0,%d3
 moveq #0xa,%d0
 add.l (%a5),%d0
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+move.l %d0,(-8,%fp)
+pea (-8,%fp)
 jsr (PS4_$GET).l
 addq.w #4,%sp
 move.l %d0,%d1
@@ -48,7 +48,7 @@ addq.w #4,%sp
 4:
 addq.l #1,(%a5)
 dbf %d2,2b
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

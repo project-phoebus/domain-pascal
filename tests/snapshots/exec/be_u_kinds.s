@@ -880,7 +880,7 @@ unlk %fp
 rts
 .globl BU_$FORRT
 BU_$FORRT:
-link.w %fp,#-0x20
+link.w %fp,#-0x24
 movem.l %d2-%d5,-(%sp)
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
@@ -964,12 +964,12 @@ add.l %d0,%d4
 dbf %d3,14b
 13:
 move.l %d4,%d0
-movem.l (-0x30,%fp),%d2-%d5
+movem.l (-0x34,%fp),%d2-%d5
 unlk %fp
 rts
 .globl BU_$FORU
 BU_$FORU:
-link.w %fp,#-0x20
+link.w %fp,#-0x24
 movem.l %d2-%d4,-(%sp)
 move.w (8,%fp),%d0
 moveq #9,%d1
@@ -1002,7 +1002,7 @@ add.l %d2,%d1
 dbf %d0,5b
 4:
 move.l %d1,%d0
-movem.l (-0x2c,%fp),%d2-%d4
+movem.l (-0x30,%fp),%d2-%d4
 unlk %fp
 rts
 .globl BU_$LBYTE

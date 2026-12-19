@@ -1,7 +1,7 @@
 .text
 .globl PACKED_BOOLS_ALL_$ALL
 PACKED_BOOLS_ALL_$ALL:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d6/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w (0x50,%a5)
@@ -313,7 +313,7 @@ addq.w #1,%d1
 dbf %d0,57b
 pea (0x50,%a5)
 jsr (EXEC_$LOG_W).l
-movem.l (-0x20,%fp),%d2-%d6/%a5
+movem.l (-0x24,%fp),%d2-%d6/%a5
 unlk %fp
 rts
 .globl PACKED_BOOLS_ALL_$BIGT
@@ -339,7 +339,7 @@ unlk %fp
 rts
 .globl PACKED_BOOLS_ALL_$BIG
 PACKED_BOOLS_ALL_$BIG:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d5/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -376,10 +376,10 @@ addq.w #8,%sp
 pea (8,%fp)
 bsr.w PACKED_BOOLS_ALL_$BIGT
 addq.w #4,%sp
-move.b %d0,(-4,%fp)
-pea (-4,%fp)
+move.b %d0,(-6,%fp)
+pea (-6,%fp)
 jsr (EXEC_$LOG_BOOL).l
-movem.l (-0x18,%fp),%d2-%d5/%a5
+movem.l (-0x1c,%fp),%d2-%d5/%a5
 unlk %fp
 rts
 .Lc0:
@@ -407,7 +407,7 @@ unlk %fp
 rts
 .globl PACKED_BOOLS_ALL_$LO8
 PACKED_BOOLS_ALL_$LO8:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d5/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -444,10 +444,10 @@ addq.w #8,%sp
 pea (8,%fp)
 bsr.w PACKED_BOOLS_ALL_$LO8T
 addq.w #4,%sp
-move.b %d0,(-4,%fp)
-pea (-4,%fp)
+move.b %d0,(-6,%fp)
+pea (-6,%fp)
 jsr (EXEC_$LOG_BOOL).l
-movem.l (-0x18,%fp),%d2-%d5/%a5
+movem.l (-0x1c,%fp),%d2-%d5/%a5
 unlk %fp
 rts
 .globl PACKED_BOOLS_ALL_$INITS
