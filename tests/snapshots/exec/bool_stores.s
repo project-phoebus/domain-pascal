@@ -129,9 +129,10 @@ movem.l %a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
 move.w #1,(2,%a5)
-cmpi.w #4,(%a2)
+move.w (%a2),%d0
+cmpi.w #4,%d0
 bhi.s 2f
-cmpi.w #2,(%a2)
+cmpi.w #2,%d0
 bls.s 1f
 2:
 clr.w (2,%a5)

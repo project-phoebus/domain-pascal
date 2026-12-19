@@ -910,3 +910,19 @@ end;
     let tests: Vec<&String> = lines.iter().filter(|l| l.starts_with("tst")).collect();
     assert_eq!(tests, ["tst.b\t(%a0)", "tst.b\t(1,%a0)"], "{lines:?}");
 }
+
+/// A set field at the top of a packed longword computed with constant
+/// terms: the low word's `andi.w` and `ori.w`, then the shift with no mask
+/// of the field's bits (cc.m68k def_blk_skeleton 0x489BC..0x489F8; bead
+/// domain-pascal-18um).
+#[test]
+fn top_set_field_with_constant_terms() {
+    let asm = lax_body(
+        "type head_t = packed record s: set of 0..20; r: 0..2047 end;
+procedure t(var h: head_t); begin h.s := h.s - [11] + [10] end;",
+        "packed field",
+    );
+    let has = |l: &str| asm.iter().any(|x| x.replace('\t', " ") == l);
+    assert!(has("andi.w #-0x801,%d0") && has("ori.w #0x400,%d0"), "{asm:?}");
+    assert!(!asm.iter().any(|x| x.contains("#-0x800,%d0")), "{asm:?}");
+}

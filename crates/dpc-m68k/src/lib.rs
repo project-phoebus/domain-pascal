@@ -117,6 +117,12 @@ impl Target for M68k {
         4
     }
 
+    /// An `integer` index's bounds are words: cc.m68k 0x7F9C4, the kernel's
+    /// 0xE02C00 (codegen-patterns 7.4; bead domain-pascal-741l).
+    fn exact_for_bounds(&self) -> bool {
+        false
+    }
+
     /// 16-bit values are pushed as 2 bytes; 8-bit values occupy the high
     /// byte of a 2-byte slot (CLAUDE.md 3.3; ../source/docs/pascal-abi.md).
     fn arg_slot_size(&self) -> u32 {

@@ -1,7 +1,7 @@
 { Execution test: `for' indices beyond the loop body's own reads
   (ref "For", pp. 4-89..4-90; codegen-patterns 7.4; bead domain-pascal-h1io).
-  - A longword bound read as its low word (as an assignment narrows,
-    reference-clarifications Q41): a value parameter's 65538 counts 2.
+  - A longword value parameter as the bound (above a word: for_long_low on
+    the m68k, exec-a64/for_exact elsewhere).
   - The index passed by address (`exec_$log_w' takes `in v' by address,
     ref 5.2): its register stored to its slot before each call.
   - The index read after its loop: after `exit' the value at the exit (ref
@@ -21,7 +21,6 @@
   call: FORIX_$SETUP l:2
   call: FORIX_$UPTO l:0
   call: FORIX_$UPTO l:3
-  call: FORIX_$UPTO l:65538
   call: FORIX_$ALL
   call: FORIX_$FIND l:30
   call: FORIX_$FIND l:100
@@ -32,8 +31,6 @@
     1
     2
     3
-    1
-    2
     1
     2
     mark 3

@@ -7242,21 +7242,29 @@ impl Cx<'_> {
         let is_to = |e: &SExpr| std::ptr::eq(e, to);
         let bound = |e: &SExpr| -> Res<Expr> {
             match &e.value {
+                // Not the original's target: every integer bound at its own
+                // value, whatever the index's type, so that a bound
+                // outside it is compared as it is (ISO 7185 6.8.3.9;
+                // reference-clarifications 47, the owner's answer).
+                Some(c) if p.exact_for_bounds && p.types.is_integer(e.ty) && ty.bytes() < 4 => {
+                    const_of(c, Scalar::signed(Width::Long), e.span)
+                }
                 Some(c) => const_of(c, ty, e.span),
+                None if p.exact_for_bounds && p.types.is_integer(e.ty) => value_of(p, e),
                 // An index other than a signed word held in a register: an
                 // integer bound wider than the index is kept at its own
                 // width, the target computing the guard and the count there
                 // so that a bound outside the index's type gives an empty
                 // range rather than a wrapped one (ref p. 4-90; ISO 7185
-                // 6.8.3.9; reference-clarifications question 47).
+                // 6.8.3.9; reference-clarifications 47).
                 // In a program, the `to` bound of an unsigned word index
                 // counting up from 0: its low word, as an assignment reads
                 // it, the count a word `dbf` with no guard (Reported by
                 // ../source: SR10.2 /com/lst 0x9124, `for nest := 0 to
                 // max_lev` of a `pinteger` index and a `linteger` bound,
                 // `move.w (0x56de,A5),D7; clr.w (0x5712,A5); ...; addq.w
-                // #1,(0x5712,A5); dbf D7`).  Question 47 is not answered:
-                // elsewhere the bound stays wide (below).
+                // #1,(0x5712,A5); dbf D7`).  Elsewhere the
+                // bound stays wide (below; reference-clarifications 47).
                 None if p.is_program
                     && width == Width::Word
                     && !ty.is_signed()

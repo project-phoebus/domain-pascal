@@ -5556,7 +5556,13 @@ forms are the set forms of the word sets above):
   0xE68164 `andi.l #-2049,D2`, twelve longword sites in the routine
   (Verified; not the `andi.w` of section 8, which a longword *value* ANDed
   with such a constant takes; bead domain-pascal-0k7h).  A word set held
-  in a register: no site, `dpc` does the same (`andi.w`).
+  in a register: no site, `dpc` does the same (`andi.w`).  Members added
+  likewise, `ori` (Verified in cc.m68k: 0xEC76C `ori.l #0x1000000,D2`,
+  0x486BE, 0x614B2; the kernel never copies a register, `ori`s the copy
+  and moves it back; bead domain-pascal-061i).  In a computed longword
+  *value* a constant of 16 bits from 128 up is `ori.w` (cc.m68k 0x489C8;
+  section 8, 0xE431AA; bead domain-pascal-18um).  Golden
+  `sets/const_terms`.
 - **Narrowed from a word:** a word set assigned to a byte set is its low
   byte, a function result `move.b D0,<ea>` (acl_$convert_image 0xE44F56,
   acl_$expand_default_acl 0xE45A50, ../source `acl_$rights_t(
@@ -8059,6 +8065,12 @@ set: 0xE1C6BE `bclr #0,(0x75,A2)`; TTY's flags); the forms coincide for
 a constant member (5.1, "Set operators": `dpc` gives `s := s + [c]` the
 same `bset #c mod 8` on the member's byte).
 
+A field at the top of its unit is not masked after its shift, which leaves
+only its own bits: cc.m68k 0x489E8..0x489F8.  SAU2 has no `andi` of all
+the bits a shift leaves before the `or`, against 107 shifts with no `andi`
+(fields at the top or not: 0xE00876, 0xE025F2) and 13 masked to fewer bits
+(0xE0FBD6; bead domain-pascal-18um).
+
 - **Boolean field of a device record, test (Verified; implemented,
   bead domain-pascal-9bxu):** read through the word that holds it and
   tested in a register, high byte and low: sau8 COLOR5_$IOINIT
@@ -10239,6 +10251,16 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `cache.rs` (`load_tested`): D0 or D1, where one is free.  Which of the two
   the image takes (D1 at 0xE4A542) is the allocator's order, not settled.
   Golden `stores/tested_longword`.
+- **A value in memory compared with two constants (Verified by survey;
+  implemented, bead domain-pascal-es1u):** where the first compare's
+  branch falls through to a second compare of the same object, it is
+  loaded once: NAME_$OLD_DELETE_ENTRYU 0xE56B44 `move.w (-200,A6),D0;
+  cmpi.w #1,D0; beq.s; cmpi.w #3,D0; bne.s`, 0xE14336 a chain of three.
+  SAU2: 88 such pairs loaded, 77 of them into D0 or D1, 2 compared in
+  memory (0xE031BC, 0xE6668E; cause unknown).  A label between the
+  compares leaves both in memory (0xE05B14, 0xE408B2).  Implemented in
+  `cache.rs` (`load_compared`), where D0 or D1 is free.  Goldens
+  `stores/tested_longword`, `control/in_range`.
 - **A test right after a store (Verified by survey for the frame;
   implemented there; bead domain-pascal-dgb):** `tools/resultsurvey.py
   storetest` takes every store of a register into memory (`move.<s>
@@ -13050,7 +13072,7 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   nest := 0 to max_lev`, `pinteger` and `linteger`: `move.w
   (0x56de,A5),D7; clr.w (0x5712,A5); ...; addq.w #1,(0x5712,A5); dbf
   D7`; Reported by ../source).  Elsewhere a wider bound stays wide
-  (reference-clarifications question 47, unanswered).
+  (reference-clarifications question 47).
 - **The `to - from` guard in a program:** `sub.w; bmi`, with a `tst.w`
   of the count between in the early-1988 build (help append_hlp 0x8236,
   linked 1988-04-06) and none in the later ones (/usr/apollo/bin/emt,
@@ -13122,6 +13144,7 @@ the image has the unsigned guard.
   `for i := last_node + 2 to il_126`).  A bound computed from unsigned
   words is taken as a word: `n - 1` of n = 0 is -1 and runs no pass.  A
   bound above 16#7FFF lies outside the index's type.
+  Only on the m68k (`Target::exact_for_bounds`; docs/aarch64.md).
 - **An unsigned word index: unsigned.**
   - From 1: flp_format_track 0xE3DC9E..0xE3DCA8 `tst.w (0x20,A0); beq.b;
     move.w (0x20,A0),D0; subq.w #1,D0`.  dpc: `tst.w` of the bound's

@@ -180,6 +180,15 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   word bound unsigned, ref 4.3.3 and reference-clarifications question
   32) and count their passes, as the m68k's `dbf` does; the index is
   stepped after each pass and is one past `to` after a normal end.
+  Every integer bound, constant or not, is compared at its own value,
+  whatever the index's type (ISO 7185 6.8.3.9; owner, 2026-12-19:
+  reference-clarifications, "For bounds outside the index's type";
+  `Target::exact_for_bounds`, bead domain-pascal-741l): a longword bound
+  of an `integer` index whole, a word sum, difference or negation formed
+  in more than 16 bits (`bound64`).  The m68k takes words there, as the
+  original compiler does (codegen-patterns 7.4).  The index keeps its
+  width, so in a pass beyond its type it holds the low bits.  Exec test
+  `exec-a64/for_exact`.
 - **Copies** go forward a longword at a time, like `move.l (An)+,(Am)+`,
   so an overlapping copy gives what it gives on the m68k.  A string
   constant assigned to an array of char is blank-padded (ref p. 4-204).

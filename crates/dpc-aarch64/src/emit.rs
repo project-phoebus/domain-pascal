@@ -3140,12 +3140,11 @@ impl<'a> FnGen<'a> {
     /// `to`, at its own width.
     /// A `for` bound as a 64-bit integer: its value extended by its own
     /// sign, a bound converted to the index's type only by sign keeping
-    /// its own, and a word sum or difference with an unsigned word operand
-    /// computed on the operands so extended (ref 4.3.1, p. 4-5: operands
-    /// smaller than 32 bits computed with 32 bits of precision; 4.3.3, pp.
-    /// 4-6..4-7, an unsigned subrange's values non-negative; reference-
-    /// clarifications question 32; tests/exec/for_ubound.pas, `1 to n -
-    /// 1` with n a `0..65535`).
+    /// its own, and a word or byte sum, difference or negation computed on
+    /// the operands so extended, so that it keeps a value outside the word
+    /// (ref 4.3.1, p. 4-5: operands smaller than 32 bits computed with 32
+    /// bits of precision "when necessary to achieve correct arithmetic";
+    /// reference-clarifications 47; tests/exec-a64/for_exact.pas).
     fn bound64(&mut self, e: &Expr) -> Res<R> {
         fn peel(e: &Expr) -> &Expr {
             match e {
@@ -3153,8 +3152,6 @@ impl<'a> FnGen<'a> {
                 e => e,
             }
         }
-        let unsigned_word =
-            |x: &Expr| nbytes(peel(x).ty()) <= 2 && peel(x).ty().sign == Sign::Unsigned;
         let e = peel(e);
         match e {
             Expr::Binary {
@@ -3162,13 +3159,22 @@ impl<'a> FnGen<'a> {
                 lhs,
                 rhs,
                 ty,
-            } if nbytes(*ty) <= 2 && (unsigned_word(lhs) || unsigned_word(rhs)) => {
+            } if nbytes(*ty) <= 2 && !ty.pointer => {
                 let l = self.bound64(lhs)?;
                 let r = self.bound64(rhs)?;
                 let m = if *op == BinOp::Add { "add" } else { "sub" };
                 self.e(format!("{m}\t{0}, {0}, {1}", l.x(), r.x()));
                 self.pop(r);
                 Ok(l)
+            }
+            Expr::Unary {
+                op: UnOp::Neg,
+                operand,
+                ty,
+            } if nbytes(*ty) <= 2 && !ty.pointer => {
+                let r = self.bound64(operand)?;
+                self.e(format!("neg\t{0}, {0}", r.x()));
+                Ok(r)
             }
             _ => {
                 let r = self.expr(e)?;
