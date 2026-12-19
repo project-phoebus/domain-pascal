@@ -24,7 +24,8 @@ addq.w #4,%sp
 bclr #7,(%a5)
 bset #6,(%a5)
 subq.l #2,%sp
-btst #6,(%a5)
+move.w (%a5),%d0
+btst #14,%d0
 sne %d0
 ext.w %d0
 andi.w #1,%d0

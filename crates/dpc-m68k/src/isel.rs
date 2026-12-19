@@ -31762,7 +31762,12 @@ impl Selector {
                     if field.width == 1
                         && field.unit == Width::Byte
                         && value.ty() == Scalar::BOOLEAN
-                        && (a, *f) == (addr, field)
+                        && a == addr
+                        // The test may read the byte as its word's upper
+                        // half (codegen-patterns 5.3).
+                        && f.width == 1
+                        && (*f == field
+                            || f.unit == Width::Word && f.shift == field.shift + 8)
                         && matches!(addr, Addr::Indirect { .. } | Addr::Frame(_) | Addr::Static(_))
                     {
                         let dst = self.ea_of(addr)?;

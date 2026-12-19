@@ -22,7 +22,8 @@ move.b %d2,%d0
 or.b (2,%a2),%d0
 not.b %d0
 move.b %d0,(2,%a5)
-btst #0,(4,%a5)
+move.w (4,%a5),%d0
+btst #8,%d0
 seq %d0
 move.b %d0,(%a5)
 cmpi.w #3,%d3

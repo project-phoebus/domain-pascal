@@ -8139,17 +8139,23 @@ same `bset #c mod 8` on the member's byte).
     and the device registers (VME_$INT 0xE0AB42, COLOR_$LOAD_CRSR
     0xE73006) are read so too; no compiled `btst #k` on an even absolute
     address exists in either image except sau2's device registers at
-    0xFFA000/0xFFA040 (module-local code at 0xE75462..0xE754A8).  Through
-    an address register the high byte's bits stay a `btst` of the byte
-    (MST_$TOUCH 0xE0DFE8 `btst #3,(-0x3f6,A4)`, bit 11 of the word whose
-    sign 0xE0DFE2 tests), though BAT_$MOUNT 0xE3B76E reads its bit 12
-    `move.w (0x3c,A0),D0; btst #12,D0`, the split 5.1 records for word
-    sets ("The exceptions"), not reproduced.  The register is `dpc`'s
-    next free one (PBU2_$ASSOC's D4 is not reproduced).
+    0xFFA000/0xFFA040 (module-local code at 0xE75462..0xE754A8).
+    The register is `dpc`'s next free one (PBU2_$ASSOC's D4 is not
+    reproduced).
+  - **Through an address register too (Verified; bead
+    domain-pascal-fkgg):** VTOCE_$OLD_TO_NEW 0xE19DF8 (#12), BAT_$MOUNT
+    0xE3B76E `move.w (0x3c,A0),D0; btst #12,D0`, whose fields are stored
+    with the packed merge; /lib/swtlib rgyc_$prop_set 0x17E02 and
+    make_rgy_pgo 0x17162 (`move.w (0x80,A2),D0; btst #13,D0; ...; btst
+    #14,D0`, one load for all sixteen flags), /lib/streams
+    stream_$redefine's 0x12802, dfile's set_attrib 0x3CF4E.  Measured: 9
+    SAU2 routines nearer and 1 further, 18 and 1 of SAU7; in the libraries
+    and /com 65 and 14, of those 14 the five looked at have this form in
+    the image.  The exception is MST_$TOUCH 0xE0DFE8 `btst
+    #3,(-0x3f6,A4)`, bit 11 of the word whose sign 0xE0DFE2 tests.
   - `dpc` (`dpc-ir` `word_sign_field`; `isel.rs` the condition's
     `Expr::Bits` arm, `bits_value`, `bit_operand`): a boolean read in the
-    top bit of a byte at an even offset of its record, or in any bit of
-    such a byte of another unit's record, is read through the word
+    byte at an even offset of its record is read through the word
     (unit `Word`, bit + 8); not a volatile field (5.5) nor one of a
     record that may lie at an odd address, which keep the byte: a record
     byte aligned by attribute (`aligned(0)` on it or on what holds it)

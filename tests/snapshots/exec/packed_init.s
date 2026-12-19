@@ -95,7 +95,8 @@ subq.l #2,%sp
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-btst #1,(0x1a,%a5)
+move.w (0x1a,%a5),%d0
+btst #9,%d0
 sne %d0
 move.b %d0,(0x22,%a5)
 pea (0x22,%a5)
@@ -124,7 +125,8 @@ subq.l #2,%sp
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-btst #1,(0x1e,%a5)
+move.w (0x1e,%a5),%d0
+btst #9,%d0
 sne %d0
 move.b %d0,(0x22,%a5)
 pea (0x22,%a5)

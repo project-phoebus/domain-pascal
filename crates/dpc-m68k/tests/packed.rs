@@ -109,11 +109,18 @@ fn boolean_fields() {
         body("procedure t(p: rp); options(val_param); begin p^.b3 := false end;"),
         ["movea.l\t(8,%fp),%a0", "bclr\t#3,(%a0)"]
     );
-    // XPD_$INHERIT_PTRACE_OPTIONS 0xE5B17C `btst #3,(13,A0); sne D0`;
-    // bit 7 as the sign, 0xE066B2 `tst.b (185,A0); smi D0`.
+    // An even byte's bit in its word, VTOCE_$OLD_TO_NEW 0xE19DF8 (an odd
+    // byte's stays: XPD_$INHERIT_PTRACE_OPTIONS 0xE5B17C `btst
+    // #3,(13,A0); sne D0`); bit 7 as the sign, 0xE066B2 `tst.b (185,A0);
+    // smi D0`.
     assert_eq!(
         body("function t(p: rp): boolean; options(val_param); begin t := p^.b3 end;"),
-        ["movea.l\t(8,%fp),%a0", "btst\t#3,(%a0)", "sne\t%d0"]
+        [
+            "movea.l\t(8,%fp),%a0",
+            "move.w\t(%a0),%d0",
+            "btst\t#11,%d0",
+            "sne\t%d0"
+        ]
     );
     assert_eq!(
         body("function t(p: rp): boolean; options(val_param); begin t := p^.b0 end;"),
@@ -126,7 +133,8 @@ fn boolean_fields() {
         body("procedure t(var x: r); begin if x.b3 then gw := 1 end;"),
         [
             "movea.l\t(8,%fp),%a0",
-            "btst\t#3,(%a0)",
+            "move.w\t(%a0),%d0",
+            "btst\t#11,%d0",
             "beq.s\t1f",
             "move.w\t#1,(GW).l",
             "1:"
@@ -633,12 +641,13 @@ impl Machine {
                     self.put(dst, Size::B, v);
                 }
                 Insn::BtstImm { bit, dst } => {
-                    let bit = if matches!(dst, Ea::Reg(_)) {
-                        *bit
+                    // All 32 bits of a register.
+                    let (bit, size) = if matches!(dst, Ea::Reg(_)) {
+                        (*bit, Size::L)
                     } else {
-                        *bit % 8
+                        (*bit % 8, Size::B)
                     };
-                    self.z = self.get(dst, Size::B) & (1 << bit) == 0;
+                    self.z = self.get(dst, size) & (1 << bit) == 0;
                 }
                 Insn::Tst { size, dst } => {
                     let v = self.get(dst, *size);

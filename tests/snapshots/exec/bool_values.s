@@ -92,13 +92,15 @@ lsr.b #7,%d0
 andi.b #0xfd,(0x10,%a5)
 add.b %d0,%d0
 or.b %d0,(0x10,%a5)
-btst #0,(0x10,%a5)
+move.w (0x10,%a5),%d0
+btst #8,%d0
 seq %d0
 move.b %d0,(2,%a5)
 pea (2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
-btst #1,(0x10,%a5)
+move.w (0x10,%a5),%d0
+btst #9,%d0
 seq %d0
 move.b %d0,(2,%a5)
 pea (2,%a5)
@@ -570,7 +572,8 @@ move.b %d0,(2,%a5)
 pea (2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
-btst #0,(0x14,%a5)
+move.w (0x14,%a5),%d0
+btst #8,%d0
 seq %d0
 move.b %d0,(2,%a5)
 pea (2,%a5)
@@ -586,7 +589,8 @@ bsr.w TAKE
 addq.w #4,%sp
 tst.w (0x12,%a5)
 bpl.s 1f
-btst #0,(0x14,%a5)
+move.w (0x14,%a5),%d0
+btst #8,%d0
 beq.s 1f
 st %d0
 bra.s 2f
@@ -599,7 +603,8 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 tst.w (0x12,%a5)
 bpl.s 3f
-btst #0,(0x14,%a5)
+move.w (0x14,%a5),%d0
+btst #8,%d0
 beq.s 3f
 st %d0
 bra.s 4f

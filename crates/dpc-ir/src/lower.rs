@@ -14911,10 +14911,13 @@ fn device_word_field(
 /// `move.w (0x00e91970).l,D0; btst #14,D0; bne`, PBU2_$ASSOC 0xE58D0E
 /// (#13), PBU_$UNWIRE_USER_PAGES 0xE59D98 `move.w (0x00e91970).l,D1; btst
 /// #12,D1; sne D1`, PBU_$SETUP 0xE59B1E (#11); no compiled `btst #k` on an
-/// even absolute address outside device registers in either image.  Through
-/// an address register those bits stay a `btst` of the byte (MST_$TOUCH
-/// 0xE0DFE8 `btst #3,(-0x3f6,A4)`, bit 11 of the word whose bit 15 is
-/// 0xE0DFE2's `tst.w`).
+/// even absolute address outside device registers in either image.
+/// Through an address register too (bead domain-pascal-fkgg): VTOCE_$OLD_TO_NEW
+/// 0xE19DF8 `#12`, BAT_$MOUNT 0xE3B76E `move.w (0x3c,A0),D0; btst
+/// #12,D0`, AST_$ 0xE00FCC; /lib/swtlib rgyc_$prop_set 0x17E02 `move.w
+/// (32,A3),D0; btst #14,D0; ...; btst #13,D0`, the word loaded once for
+/// its 15 booleans.  MST_$TOUCH 0xE0DFE8 `btst #3,(-0x3f6,A4)` is the
+/// exception.
 ///
 /// Not for a volatile field (its byte is referenced as written, 5.5) nor a
 /// record that may lie at an odd address: a byte-aligned one (`aligned(0)`
@@ -14932,7 +14935,6 @@ fn word_sign_field(p: &Program, e: &SExpr, addr: &Addr, field: BitField, ty: Sca
         return field;
     };
     let even_byte = field.unit == Width::Byte && (b.bit / 8) % 2 == 0;
-    let absolute = matches!(addr, Addr::Symbol { .. });
     // Rev 8.89 keeps the byte (the DOMAIN C 6.9 compiler: `btst #k` of an
     // even absolute byte 222 in cc.m68k, 0x47C66, and 666 in cc.a88k, none
     // through a register; its sign `tst.b` 72 and 1138, `tst.w` 1 each;
@@ -14943,7 +14945,6 @@ fn word_sign_field(p: &Program, e: &SExpr, addr: &Addr, field: BitField, ty: Sca
     if ty != Scalar::BOOLEAN
         || field.width != 1
         || !even_byte
-        || !(field.shift == 7 || absolute)
         || matches!(addr, Addr::Volatile { .. })
         || (byte_aligned(p, base) && even(p, base) != Some(true))
         // A record with no byte after this one (a `[byte]` packed record,

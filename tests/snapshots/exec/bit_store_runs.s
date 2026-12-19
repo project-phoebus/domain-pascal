@@ -49,7 +49,8 @@ move.w %d0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-btst #6,(-2,%fp)
+move.w (-2,%fp),%d0
+btst #14,%d0
 sne %d0
 ext.w %d0
 andi.w #1,%d0
@@ -57,7 +58,8 @@ move.w %d0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-btst #5,(-2,%fp)
+move.w (-2,%fp),%d0
+btst #13,%d0
 sne %d0
 ext.w %d0
 andi.w #1,%d0
@@ -65,7 +67,8 @@ move.w %d0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-btst #4,(-2,%fp)
+move.w (-2,%fp),%d0
+btst #12,%d0
 sne %d0
 ext.w %d0
 andi.w #1,%d0
@@ -73,7 +76,8 @@ move.w %d0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-btst #3,(-2,%fp)
+move.w (-2,%fp),%d0
+btst #11,%d0
 sne %d0
 ext.w %d0
 andi.w #1,%d0
