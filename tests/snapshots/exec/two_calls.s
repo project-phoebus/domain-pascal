@@ -162,14 +162,14 @@ rts
 TWO_CALLS_$MIXED:
 link.w %fp,#0
 subq.l #2,%sp
-movea.l (0x10,%fp),%a0
 subq.l #2,%sp
+movea.l (0x10,%fp),%a0
 move.w (%a0),-(%sp)
 bsr.w WID
 addq.w #4,%sp
 move.w %d0,-(%sp)
-movea.l (0xc,%fp),%a1
 subq.l #2,%sp
+movea.l (0xc,%fp),%a1
 move.b (1,%a1),-(%sp)
 bsr.w CID
 addq.w #4,%sp

@@ -4,8 +4,8 @@ link.w %fp,#-4
 movem.l %d2-%d3,-(%sp)
 move.b (8,%fp),%d0
 move.b (0xa,%fp),%d2
-move.b (0xc,%fp),%d3
 clr.w %d1
+move.b (0xc,%fp),%d3
 move.b %d0,%d1
 move.w %d1,(%a5)
 subq.l #2,%sp

@@ -44,8 +44,8 @@ rts
 .globl KEY
 KEY:
 link.w %fp,#0
-movea.l (8,%fp),%a0
 clr.w %d0
+movea.l (8,%fp),%a0
 move.b (C).l,%d0
 cmpi.w #0xc0,%d0
 beq.s 2f

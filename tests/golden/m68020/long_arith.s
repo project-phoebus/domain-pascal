@@ -3,8 +3,8 @@
 .globl TIME_$GET_ADJUST
 TIME_$GET_ADJUST:
 link.w %fp,#-4
-movea.l (8,%fp),%a0
 move.l (TIME_$CURRENT_DELTA).l,%d0
+movea.l (8,%fp),%a0
 move.l %d0,%d1
 divs.l #0x3d090,%d1
 move.l %d1,(%a0)

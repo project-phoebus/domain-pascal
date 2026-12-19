@@ -13,8 +13,8 @@ unlk %fp
 rts
 FROM_LOCAL:
 link.w %fp,#-0x10
-move.w (0xc,%fp),%d0
 movea.l #UID_$NIL,%a0
+move.w (0xc,%fp),%d0
 move.l (%a0)+,(-0x10,%fp)
 move.l (%a0)+,(-0xc,%fp)
 move.w %d0,%d1

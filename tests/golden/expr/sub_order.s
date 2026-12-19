@@ -14,8 +14,8 @@ rts
 PRODUCTS:
 link.w %fp,#-4
 move.w (0xc,%fp),%d0
-move.w (8,%fp),%d1
 muls.w (0xe,%fp),%d0
+move.w (8,%fp),%d1
 muls.w (0xa,%fp),%d1
 sub.l %d0,%d1
 move.l %d1,%d0
@@ -35,8 +35,8 @@ rts
 SUM:
 link.w %fp,#-4
 move.w (8,%fp),%d0
-move.w (0xc,%fp),%d1
 muls.w (0xa,%fp),%d0
+move.w (0xc,%fp),%d1
 muls.w (0xe,%fp),%d1
 add.l %d1,%d0
 unlk %fp

@@ -3,8 +3,8 @@
 CLAMP:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (0xc,%fp),%a1
 moveq #0x19,%d0
+movea.l (0xc,%fp),%a1
 cmp.w (%a0),%d0
 bge.s 1f
 move.w %d0,(%a0)

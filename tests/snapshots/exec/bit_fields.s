@@ -343,8 +343,8 @@ move.w %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-subq.l #2,%sp
 move.l #0xfff000,%d0
+subq.l #2,%sp
 and.l (4,%a5),%d0
 lsr.l #8,%d0
 lsr.l #4,%d0

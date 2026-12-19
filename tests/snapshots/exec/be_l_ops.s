@@ -44,8 +44,8 @@ BE_L_OPS_$UMINMAX:
 link.w %fp,#-4
 move.l %d2,-(%sp)
 move.b (8,%fp),%d0
-move.b (0xa,%fp),%d1
 clr.w %d2
+move.b (0xa,%fp),%d1
 move.b %d0,%d2
 clr.w %d0
 move.b %d1,%d0

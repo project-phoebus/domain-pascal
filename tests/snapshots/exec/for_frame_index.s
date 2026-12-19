@@ -23,8 +23,8 @@ move.w %d1,%d2
 move.w %d0,%d3
 move.w (0x12,%fp),%d4
 move.w (0x14,%fp),%d5
-move.w (8,%fp),%d6
 add.w (0x16,%fp),%d5
+move.w (8,%fp),%d6
 subq.w #3,%d6
 bmi.s 1f
 move.w #2,(-6,%fp)
@@ -50,10 +50,10 @@ add.w %d5,%d4
 add.w (-0xa,%fp),%d5
 dbf %d7,5b
 move.w (-0xa,%fp),%d0
-move.w (-0xc,%fp),%d1
 ext.l %d0
-ext.l %d1
 add.l (-0x18,%fp),%d0
+move.w (-0xc,%fp),%d1
+ext.l %d1
 add.l %d1,%d0
 move.w %d2,%d1
 ext.l %d1

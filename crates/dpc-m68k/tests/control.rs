@@ -1351,8 +1351,8 @@ end;
     assert_eq!(
         b,
         [
-            "move.w\t(8,%fp),%d0",
             "move.l\t(L).l,%d1",
+            "move.w\t(8,%fp),%d0",
             "lsr.b\t#1,%d1",
             "bcc.s\t1f",
             "clr.w\t(R).l",

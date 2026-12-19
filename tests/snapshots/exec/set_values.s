@@ -42,8 +42,8 @@ addq.w #4,%sp
 move.l (0x18,%a5),%d0
 move.l #-0x7fffffff,%d1
 not.l %d0
-and.l (0x18,%a5),%d1
 and.l (0x10,%a5),%d0
+and.l (0x18,%a5),%d1
 or.l %d1,%d0
 move.l %d0,(0x14,%a5)
 pea (0x14,%a5)
@@ -70,10 +70,10 @@ pea (0xc,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w (0xe,%a5),%d0
-move.w (0xa,%a5),%d1
 not.w %d0
-or.w (0xe,%a5),%d1
 and.w (0xa,%a5),%d0
+move.w (0xa,%a5),%d1
+or.w (0xe,%a5),%d1
 and.w %d1,%d0
 move.w %d0,(0xc,%a5)
 pea (0xc,%a5)
@@ -266,8 +266,8 @@ pea (-2,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.l (0x10,%a5),%d0
-move.l (0x18,%a5),%d1
 or.l (0x18,%a5),%d0
+move.l (0x18,%a5),%d1
 or.l (0x10,%a5),%d1
 cmp.l %d1,%d0
 seq %d1

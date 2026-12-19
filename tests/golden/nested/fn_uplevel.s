@@ -3,8 +3,8 @@ SUM:
 link.w %fp,#-8
 movea.l (%fp),%a0
 move.w (8,%fp),%d0
-movea.l (0xa,%a0),%a1
 add.w (8,%a0),%d0
+movea.l (0xa,%a0),%a1
 add.w (4,%a1),%d0
 add.w (-2,%a0),%d0
 unlk %fp

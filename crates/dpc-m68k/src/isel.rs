@@ -3410,6 +3410,13 @@ fn select_body_once(
             .filter(|(a, b)| b - a > 1)
             .collect()
     };
+    let units = read_back_before_test(
+        &mut out,
+        units,
+        &mut volatile_insns,
+        exit,
+        &f.scalar_locals,
+    );
     // The instructions that reference volatile objects, for
     // [`thread_past_tests`] after scheduling (by value: equal instructions
     // count as volatile too).
@@ -3418,6 +3425,7 @@ fn select_body_once(
     crate::sched::schedule(&mut out, &units, &volatile_insns, sched);
     if let Some(last) = &entry_tail {
         pad_above_entry_load(&mut out, last);
+        first_load_above_entry_load(&mut out, last);
     }
     if !suba_spans.is_empty() {
         // A `nil` right before a call's pad: the image has it after the
@@ -5658,6 +5666,233 @@ fn pad_above_entry_load(out: &mut [Insn], last: &Insn) {
     }
 }
 
+/// A local passed by address to a function is read back before the test of
+/// the function's result, not at its first use in the arm (codegen-patterns
+/// 12.1, "Read back before the test"; bead domain-pascal-kgah):
+/// DIR_$DO_OP_CREATE_DIR 0xE526D2 `lea (24,SP),SP; movea.l (-132,A6),A0;
+/// tst.b D0; bpl.s`.  The arm's load is moved above the test when it is the
+/// arm's first reference of the slot and of the register, in its first
+/// basic block, and the other arm does not read the register.  Only a
+/// variable of a scalar type: a pointer in a record the call fills is read
+/// where it is used (SOCK_$GET's `sock_$pkt_info_t`, ROUTE_$OUTGOING
+/// 0xE87ADC).  Returns the units, shifted.
+fn read_back_before_test(
+    out: &mut Vec<Insn>,
+    mut units: Vec<crate::sched::Unit>,
+    volatile: &mut [usize],
+    exit: &[Reg],
+    locals: &[dpc_ir::ValueParam],
+) -> Vec<crate::sched::Unit> {
+    let flow = |i: &Insn| {
+        matches!(
+            i,
+            Insn::Label(_)
+                | Insn::Branch { .. }
+                | Insn::Dbf { .. }
+                | Insn::Jsr(_)
+                | Insn::Bsr { .. }
+                | Insn::TableJump { .. }
+                | Insn::TableEntry { .. }
+                | Insn::Rts
+        )
+    };
+    let mut c = 0;
+    while c < out.len() {
+        c += 1;
+        if !matches!(out[c - 1], Insn::Jsr(_) | Insn::Bsr { .. }) {
+            continue;
+        }
+        // The slots passed by address to this call.
+        let slots: Vec<i32> = out[..c - 1]
+            .iter()
+            .rev()
+            .take_while(|i| !flow(i))
+            .filter_map(|i| match i {
+                Insn::Pea(Ea::Disp(d, 6)) if locals.iter().any(|l| l.offset == *d) => Some(*d),
+                _ => None,
+            })
+            .collect();
+        if slots.is_empty() {
+            continue;
+        }
+        let mut t = c;
+        if matches!(
+            out.get(t),
+            Some(
+                Insn::Addq {
+                    dst: Ea::Reg(Reg::A(7)),
+                    ..
+                } | Insn::Lea { dst: 7, .. }
+            )
+        ) {
+            t += 1;
+        }
+        let (
+            Some(Insn::Tst {
+                dst: Ea::Reg(Reg::D(0)),
+                ..
+            }),
+            Some(Insn::Branch {
+                cond,
+                label,
+                back: false,
+                ..
+            }),
+        ) = (out.get(t), out.get(t + 1))
+        else {
+            continue;
+        };
+        if *cond == Cond::T {
+            continue;
+        }
+        let label = *label;
+        // The first block of each arm; the branch's only if it alone goes
+        // there.
+        let mut starts = vec![t + 2];
+        if let Some(l) = out.iter().position(|i| *i == Insn::Label(label)) {
+            let alone = out
+                .iter()
+                .filter(|i| match i {
+                    Insn::Branch { label: x, .. } | Insn::Dbf { label: x, .. } => *x == label,
+                    Insn::TableJump { targets, .. } => targets.contains(&label),
+                    _ => false,
+                })
+                .count()
+                == 1;
+            let closed = matches!(
+                out[l - 1],
+                Insn::Branch { cond: Cond::T, .. } | Insn::Rts | Insn::TableJump { .. }
+            );
+            if alone && closed && l > t {
+                starts.push(l + 1);
+            }
+        }
+        let live = crate::regs::liveness(out, exit, &[]);
+        let found = starts.iter().find_map(|&a| {
+            let n = out[a..].iter().take_while(|i| !flow(i)).count();
+            (a..a + n).find(|&k| {
+                let (d, r) = match &out[k] {
+                    Insn::Movea {
+                        size: Size::L,
+                        src: Ea::Disp(d, 6),
+                        dst,
+                    } => (*d, Reg::A(*dst)),
+                    Insn::Move {
+                        src: Ea::Disp(d, 6),
+                        dst: Ea::Reg(r @ Reg::D(1..=7)),
+                        ..
+                    } => (*d, *r),
+                    _ => return false,
+                };
+                slots.contains(&d)
+                    && !volatile.contains(&k)
+                    && !live[t + 1].contains(&crate::regs::RegKey(r))
+                    && !units.iter().any(|&(u0, u1)| u0 < k && k < u1)
+                    && out[a..k].iter().all(|i| {
+                        let acc = crate::regs::access(i);
+                        !acc.uses.contains(&r)
+                            && !acc.defs.contains(&r)
+                            && i.eas().iter().all(|e| match e {
+                                Ea::Reg(_) | Ea::Imm(_) | Ea::ImmSym(_) => true,
+                                Ea::Disp(x, 6) => (x - d).abs() >= 4,
+                                _ => mem_dst(i).is_none(),
+                            })
+                    })
+            })
+        });
+        if let Some(k) = found {
+            let i = out.remove(k);
+            out.insert(t, i);
+            for v in volatile.iter_mut().filter(|v| (t..k).contains(v)) {
+                *v += 1;
+            }
+            // A block copy's unit may start with the load: the rest of it
+            // stays (0xE526DA `lea (4,A0),A1; move.l (A1)+,(A4)`).
+            for u in units.iter_mut() {
+                if u.0 == k {
+                    u.0 += 1;
+                } else if (t..k).contains(&u.0) {
+                    *u = (u.0 + 1, u.1 + 1);
+                }
+            }
+            units.retain(|u| u.1 - u.0 > 1);
+        }
+    }
+    units
+}
+
+/// An absolute load the first statement starts with goes above the
+/// routine's last entry load, which then fills the stall before the
+/// instruction that waits for it (codegen-patterns 12.4 R11, "An absolute
+/// load and the last entry load"; bead domain-pascal-u1jw): NAME_$SET_WDIRUS
+/// 0xE5867E `movea.l (8,A6),A2; move.w (PROC1_$AS_ID).l,D0; movea.l
+/// (12,A6),A3; lsl.w #3,D0`.  All 27 such places of SAU2 have it, none the
+/// other order.  It stays below where the next instruction does not read it
+/// (0xE4AFB8), and so does a load through A5 (0xE3E27A).  A next
+/// instruction that reads the parameter too is not seen there: left alone.
+/// An address constant likewise, 10 of 10: NAME_$RESOLVE 0xE4A264 `movea.l
+/// #UID_$NIL,A0; movea.l (20,A6),A2; move.l (A0)+,(A3)`; where the next
+/// instruction reads the parameter too both orders are seen (0xE00F80,
+/// 0xE478EA): left alone.
+/// A constant into a data register likewise, 19 of 19: VTOCE_$WRITE
+/// 0xE396F0 `clr.w D2; movea.l (18,A6),A4; move.b (28,A0),D2`; where the
+/// next instruction reads the parameter too the parameter is first, 13 of
+/// 14 (0xE15F80 `move.w (8,A6),D2; clr.l D0; move.w D2,D0`).
+fn first_load_above_entry_load(out: &mut [Insn], last: &Insn) {
+    let Some(p) = out.iter().take(16).position(|i| i == last) else {
+        return;
+    };
+    if p + 2 >= out.len() {
+        return;
+    }
+    let (
+        Insn::Move {
+            src: Ea::Disp(d, 6),
+            ..
+        }
+        | Insn::Movea {
+            src: Ea::Disp(d, 6),
+            ..
+        },
+        first,
+    ) = (&out[p], &out[p + 1])
+    else {
+        return;
+    };
+    let r = &match first {
+        Insn::Move {
+            src: Ea::AbsL(..),
+            dst: Ea::Reg(r @ Reg::D(_)),
+            ..
+        } => *r,
+        Insn::Movea {
+            src: Ea::Imm(_) | Ea::ImmSym(_),
+            dst,
+            ..
+        } => Reg::A(*dst),
+        Insn::Clr {
+            dst: Ea::Reg(r @ Reg::D(_)),
+            ..
+        }
+        | Insn::Move {
+            src: Ea::Imm(_),
+            dst: Ea::Reg(r @ Reg::D(_)),
+            ..
+        } => *r,
+        Insn::Moveq { dst, .. } => Reg::D(*dst),
+        _ => return,
+    };
+    let entry = crate::regs::access(&out[p]);
+    let next = crate::regs::access(&out[p + 2]);
+    if *d > 0
+        && !entry.defs.contains(r)
+        && (next.uses.contains(r) || next.defs.contains(r))
+        && !entry.defs.iter().any(|e| next.uses.contains(e))
+    {
+        out.swap(p, p + 1);
+    }
+}
+
 /// Whether `i` pushes onto the stack (an argument, a pad).
 fn is_push(i: &Insn) -> bool {
     match i {
@@ -6632,7 +6867,8 @@ thread_local! {
 ///
 /// `pea (An)`, a value at `(An)` and one in a register are pushed again
 /// (35, 8 and 27 sites, none copied: 0xE06A32, 0xE5921E, 0xE036A2).  A
-/// volatile object is read for each.
+/// volatile object is read for each.  The values pushed for a floating
+/// point call are settled when it is selected ([`Selector::call`]).
 ///
 /// Run by the emitter after cross-jumping (`crate::crossjump`), on the
 /// routine [`select_in_unit`] selected last: the second push of a pair
@@ -6652,8 +6888,17 @@ pub fn copy_repeated_pushes(out: &mut [Insn]) {
                 | Ea::ImmSym(_)
         )
     };
+    // Whether the push at `i` is a value for a floating point call: its
+    // words follow the next `jsr`.
+    let fpp = |out: &[Insn], i: usize| {
+        matches!(out[i], Insn::Move { .. })
+            && out[i..]
+            .iter()
+            .position(|x| matches!(x, Insn::Jsr(_) | Insn::Bsr { .. }))
+            .is_some_and(|j| matches!(out.get(i + j + 1), Some(Insn::Words(_))))
+    };
     for i in (1..out.len()).rev() {
-        if out[i] != out[i - 1] || volatile.contains(&out[i]) {
+        if out[i] != out[i - 1] || volatile.contains(&out[i]) || fpp(out, i) {
             continue;
         }
         let size = match &out[i] {
@@ -7579,6 +7824,7 @@ fn for_domain(index: Scalar, from: &Expr, to: &Expr, program: bool) -> Scalar {
             width,
             sign: Sign::Unsigned,
             pointer: false,
+            points_at: 0,
         };
     }
     let unsigned_full = std::iter::once(index)
@@ -7604,6 +7850,7 @@ fn widen_to(e: Expr, ty: Scalar) -> Expr {
                     width: next,
                     sign: t.sign,
                     pointer: false,
+                    points_at: 0,
                 },
                 in_place: false,
             };
@@ -21212,7 +21459,11 @@ impl Selector {
             // A floating point operand pushed by value right after the
             // same one: `move.l (SP),-(SP)` (/com/lst 0x91EC..0x91F0
             // `move.l (40,A5),-(SP); move.l (SP),-(SP)` for `cur[1] *
-            // cur[1]`, and four more there; codegen-patterns 8.9).
+            // cur[1]`, and four more there; codegen-patterns 8.9).  Not
+            // a variable of the frame or the enclosing one, loaded for
+            // each (/lib/gprlib spline gpr_$$dtau 0x7665C `move.l
+            // (-960,A2),-(SP)` twice, 0x77272 `(-960,A6)`: 12 of 12; gap
+            // 168, bead domain-pascal-vrry).
             if let (
                 Callee::Fpp { .. },
                 Arg::Value {
@@ -21225,7 +21476,12 @@ impl Selector {
                 }),
             ) = (&c.callee, a, c.args.get(k))
             {
-                if v == prev && !matches!(addr, Addr::Volatile { .. }) {
+                if v == prev
+                    && !matches!(
+                        addr,
+                        Addr::Volatile { .. } | Addr::Frame(_) | Addr::Enclosing(_)
+                    )
+                {
                     self.out.push(Insn::Move {
                         size: Size::L,
                         src: Ea::Ind(SP),
@@ -21946,8 +22202,7 @@ impl Selector {
                     Expr::AddrOf(a @ (Addr::Symbol { .. } | Addr::Index { .. })) => {
                         // Checked after scheduling: TIME_$WAIT 0xE165C6
                         // and SMD_$EOF_WAIT 0xE6F42A keep the base's load
-                        // below the pushes before it, which `dpc` does not
-                        // always (bead domain-pascal-tzx7).
+                        // below the pushes before it.
                         self.elem_by_value = true;
                         let r = self.push(&Arg::Address {
                             addr: a.clone(),
@@ -23988,7 +24243,7 @@ impl Selector {
                     ..
                 } if matches!(**rhs, Expr::Const { value: 2, .. }) => match &**lhs {
                     Expr::Convert { value: x, .. }
-                        if matches!(x.ty(), Scalar { width: Width::Word, sign: Sign::Unsigned, pointer: false }) =>
+                        if matches!(x.ty(), Scalar { width: Width::Word, sign: Sign::Unsigned, pointer: false, .. }) =>
                     {
                         Some(Expr::Binary {
                             op: BinOp::Div,
@@ -27619,9 +27874,10 @@ impl Selector {
         }
         // Arithmetic on the result is done in D0, as on an M$ARITH entry's
         // (bead domain-pascal-vzr0): XPD_$RESTART 0xE5B6B4 `addq.l #1,D0;
-        // move.l D0,(-12,A6)`, RIP_$INIT 0xE2FC80, PROC2_$WAIT 0xE4001E; stored after it 263 of 266 such values of the SAU2
-        // kernel, /lib and /com, pushed 9 of 9, moved into a local's
-        // register 104 of 108.  An index is scaled in a copy.
+        // move.l D0,(-12,A6)`, RIP_$INIT 0xE2FC80, PROC2_$WAIT 0xE4001E;
+        // stored after it 263 of 266 such values of the SAU2 kernel, /lib
+        // and /com, pushed 9 of 9, moved into a local's register 104 of
+        // 108.  An index is scaled in a copy.
         Ok(if self.copy_result {
             Val::Reg(Reg::D(0))
         } else {
@@ -27629,8 +27885,9 @@ impl Selector {
         })
     }
 
-    /// The value of an index, a loop's bound or a `case` selector (or another place that
-    /// leaves D0 as it is).  A function's result is copied out of D0 before it is scaled or counted down: 0xE01BA4
+    /// The value of an index, a loop's bound or a `case` selector (or
+    /// another place that leaves D0 as it is).  A function's result is
+    /// copied out of D0 before it is scaled or counted down: 0xE01BA4
     /// `move.w D0,D1; lsl.w #2,D1`, 0xE45EB0, 0xE70EBA (6 of 6 indices in
     /// the kernel; /lib has both forms), AST_$LOOKUP_WITH_HINTS 0xE01C98
     /// `move.w D0,D1; subq.w #1,D1; bmi`, NAME_$OLD_GET_ENTRY_NONROOT
@@ -37038,10 +37295,9 @@ mod tests {
             ["movea.l\t(-4,%fp),%a0", "pea\t(8,%a0)", "jsr\t(P).l"]
         );
         assert!(err(&target(0)).starts_with("`addr(p^)` by value of a pointer in memory"));
-        // `addr` of another unit's element by value: refused when the
-        // scheduler moves the element's base above an earlier push (bead
-        // domain-pascal-tzx7); after one push it stays below (TIME_$WAIT
-        // 0xE165C6..0xE165D2).
+        // `addr` of another unit's element by value: the element's base
+        // stays below the pushes before it (TIME_$WAIT
+        // 0xE165C6..0xE165D2; bead domain-pascal-tzx7).
         let elem = || {
             val(Expr::AddrOf(Addr::Index {
                 base: Box::new(sym("QUIT_EC")),
@@ -37052,8 +37308,18 @@ mod tests {
         };
         let long = |v| val(konst(v, long()));
         let f = proc_(0, vec![ext("P", vec![elem(), long(0x10000), long(0)], 0)]);
-        let msg = "`addr` of an element of another unit's array passed by value";
-        assert!(err(&f).starts_with(msg));
+        assert_eq!(
+            body_text(&f),
+            [
+                "clr.l\t-(%sp)",
+                "move.l\t#0x10000,-(%sp)",
+                "move.w\t(AS_ID).l,%d0",
+                "movea.l\t#QUIT_EC,%a0",
+                "lsl.w\t#2,%d0",
+                "pea\t(0,%a0,%d0.w)",
+                "jsr\t(P).l",
+            ]
+        );
         let f = proc_(0, vec![ext("P", vec![elem(), long(0)], 0)]);
         assert_eq!(
             body_text(&f),

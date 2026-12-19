@@ -690,6 +690,11 @@ pub struct Scalar {
     pub width: Width,
     pub sign: Sign,
     pub pointer: bool,
+    /// Of a pointer: the alignment in bytes that the type it points to
+    /// declares (`aligned(n)`, `natural`, `device`; ref 3.15.6.6, p.
+    /// 3-74), 0 when it says nothing or the target has no use for it
+    /// (`dpc_sema::Program::declared_alignment`: always 0 on the m68k).
+    pub points_at: u8,
 }
 
 impl Scalar {
@@ -698,6 +703,7 @@ impl Scalar {
             width,
             sign: Sign::Signed,
             pointer: false,
+            points_at: 0,
         }
     }
 
@@ -706,6 +712,7 @@ impl Scalar {
             width,
             sign: Sign::Unsigned,
             pointer: false,
+            points_at: 0,
         }
     }
 
@@ -715,6 +722,7 @@ impl Scalar {
             width,
             sign,
             pointer: false,
+            points_at: 0,
         }
     }
 
@@ -723,6 +731,7 @@ impl Scalar {
         width: Width::Long,
         sign: Sign::Unsigned,
         pointer: true,
+        points_at: 0,
     };
 
     /// A Pascal boolean (1 byte, 0xFF true, 0 false; ref 3.5.3 p. 3-11).

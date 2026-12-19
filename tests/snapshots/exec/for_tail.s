@@ -645,8 +645,8 @@ lea (%a5),%a0
 5:
 cmp.w (0x34,%a0),%d1
 bne.s 7f
-subq.l #2,%sp
 moveq #0x64,%d0
+subq.l #2,%sp
 add.w %d2,%d0
 move.w %d0,-(%sp)
 bra.s 11f

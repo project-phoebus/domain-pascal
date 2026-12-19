@@ -3347,10 +3347,13 @@ end;
         "{asm}"
     );
     // MMAP_$ALLOC_PURE 0xE0D7CA..0xE0D7D4: unsigned, the word widened
-    // with zeros, the longword compared and moved from memory.
+    // with zeros, the longword compared and moved from memory.  Here
+    // the statement is the first: its `clr` is above the last entry load
+    // (codegen-patterns 12.4 R11, bead domain-pascal-u1jw).
     assert!(
         asm.contains(
-            "clr.l\t%d2\n\tmove.w\t%d0,%d2\n\tcmp.l\t(0xc,%a5),%d2\n\tbls.s\t1f\n\t\
+            "clr.l\t%d2\n\tmove.w\t(0xa,%fp),%d1\n\tmove.w\t%d0,%d2\n\t\
+             cmp.l\t(0xc,%a5),%d2\n\tbls.s\t1f\n\t\
              move.l\t(0xc,%a5),%d2"
         ),
         "{asm}"
@@ -6293,7 +6296,7 @@ procedure flush(var d: d_t); options(extern);
 function lock(var l: integer): integer; options(extern);
 var (l$)
   spin: extern integer;
-define k_flush, k_set, get_pc, arp, line;
+define k_flush, k_set, get_pc, arp, line, trait;
 procedure k_flush(in line: integer; out st: st_t);
 var
   tty: dp_t;
@@ -6339,6 +6342,19 @@ begin
     if b then peek(seg);
   end;
 end;
+type
+  bm_t = record n: integer32; vdh: dp_t; end;
+  bm_ptr_t = ^bm_t;
+procedure validate(d: dp_t; out st: st_t); options(extern, val_param);
+procedure trait(b: bm_ptr_t; out st: st_t); options(val_param);
+begin
+  with b^: bm, bm.vdh^ do begin
+    validate(bm.vdh, st);
+    if st <> 0 then return;
+    validate(bm.vdh, st);
+    a := 0;
+  end;
+end;
 ";
     let (_, asm, err) = compile_default("with_ptr_temp", src, &["--with-pointer-slots"]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
@@ -6376,6 +6392,10 @@ end;
     // is an `in` one (bead domain-pascal-meqe).
     let t = routine("LINE");
     assert!(t.contains("link.w\t%fp,#0\n"), "{t}");
+    // A pointer field the second `with` opens, named again: /lib/gprlib
+    // gpr_trait_line 0x6B8B2, 0x6B918 (bead domain-pascal-w3jw).
+    let t = routine("TRAIT");
+    assert_eq!(t.matches("pea\t(%a3)\n\tjsr\t(VALIDATE).l").count(), 2, "{t}");
 }
 
 /// `f := nil` as a pointer function's only assignment, not its last
@@ -8651,4 +8671,80 @@ fn odd_of_a_word_in_memory() {
     assert_eq!(asm.matches("lsr.b\t#1").count(), 1, "{asm}");
     let asm = compile_default("od2.pas", src, &[]).1.unwrap();
     assert_eq!(asm.matches("lsr.b\t#1").count(), 2, "{asm}");
+}
+
+/// `x * x` of a single: a frame variable is loaded for each push
+/// (Reported by ../source: /lib/gprlib spline gpr_$$dtau 0x77272 `move.l
+/// (-960,A6),-(SP)` twice), a static one copied from the stack (/com/lst
+/// 0x91F0); gap 168, bead domain-pascal-vrry.
+#[test]
+fn single_times_itself() {
+    let src = "module sq;
+var s: static real;
+define f, g;
+procedure f(in x: real; out r: real);
+var d: real;
+begin
+  d := x;
+  r := d * d;
+end;
+procedure g(out r: real);
+begin
+  r := s * s;
+end;
+";
+    let (_, asm, err) = compile_default("single_sq", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let (f, g) = asm.split_at(asm.find("\nG:").unwrap());
+    let load = "move.l\t(-4,%fp),-(%sp)\n";
+    assert!(f.contains(&format!("{load}\t{load}")), "{f}");
+    assert!(g.contains("-(%sp)\n\tmove.l\t(%sp),-(%sp)\n"), "{g}");
+}
+
+/// On aarch64 Domain/OS an access is as wide as the alignment its type
+/// declares allows (ref 3.15.6.6..3.15.6.8, pp. 3-74..3-76; bead
+/// domain-pascal-gx4q): through a pointer, a by-address parameter, an
+/// array's elements, a `with`; a plain `integer32` keeps two halfwords.
+#[test]
+fn a64_declared_alignment() {
+    let src = "module al;
+type
+  long_t = [aligned(2)] integer32;
+  long_p = ^long_t;
+  plain_p = ^integer32;
+  buf_p = ^array[1..1000] of long_t;
+  regs_t = [device] record
+    a: integer32; b: integer16; c: integer32; d: integer32; e: integer16;
+    f: integer32;
+  end;
+  regs_p = ^regs_t;
+  nat_t = aligned record x: integer16; y: integer32; end;
+define whole, plain, elem, regs, halves, param;
+function whole(p: long_p): integer32; options(val_param);
+begin whole := p^; end;
+function plain(p: plain_p): integer32; options(val_param);
+begin plain := p^; end;
+procedure elem(p: buf_p; i: integer); options(val_param);
+begin p^[i] := 5; end;
+function regs(p: regs_p): integer32; options(val_param);
+begin with p^ do begin a := 1; regs := f; end; end;
+function halves(p: regs_p): integer32; options(val_param);
+begin halves := p^.c; end;
+function param(var r: regs_t; var n: nat_t): integer32;
+begin param := r.f + n.y; end;
+";
+    let opts = ["--target=aarch64_be-apollo-domainos"];
+    let (_, asm, err) = compile_default("a64_align", src, &opts);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let split = |n: &str| {
+        let t = &asm[asm.find(&format!("\n\"{n}\":")).unwrap()..];
+        let t = &t[..t.find("\tret").unwrap()];
+        t.contains("ldrh\t") || t.contains("strh\t")
+    };
+    for n in ["WHOLE", "ELEM", "REGS", "PARAM"] {
+        assert!(!split(n), "{n}: {asm}");
+    }
+    for n in ["PLAIN", "HALVES"] {
+        assert!(split(n), "{n}: {asm}");
+    }
 }

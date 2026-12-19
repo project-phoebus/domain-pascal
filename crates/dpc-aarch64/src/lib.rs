@@ -168,6 +168,12 @@ impl Target for Aarch64 {
         true
     }
 
+    /// Yes: an access that is not known to be aligned is made in pieces
+    /// on Domain/OS (`emit`, "strict alignment").
+    fn declared_alignment(&self) -> bool {
+        true
+    }
+
     fn big_endian(&self) -> bool {
         self.os == Os::DomainOs
     }

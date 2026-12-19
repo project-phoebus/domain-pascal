@@ -37,8 +37,8 @@ rts
 MIXED2:
 link.w %fp,#-4
 clr.l %d0
-move.w (%a5),%d1
 move.w (8,%a5),%d0
+move.w (%a5),%d1
 ext.l %d1
 cmp.l %d1,%d0
 ble.s 1f

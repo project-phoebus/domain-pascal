@@ -241,8 +241,8 @@ fn run_time_member() {
         within,
         [
             "movea.l (8,%fp),%a0",
-            "move.w (0xc,%fp),%d0",
             "clr.w %d1",
+            "move.w (0xc,%fp),%d0",
             "move.b (%a0),%d1",
             "btst %d0,%d1",
             "beq.s 1f",

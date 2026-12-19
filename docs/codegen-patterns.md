@@ -742,10 +742,10 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     and TIME_$WAIT 0xE165E0 `pea (0,A1,D3.w)` to EC_$WAIT (another
     unit's arrays of 12-byte eventcounts).  In both the index and the
     base are loaded after the pushes before them (0xE165CC..0xE165D2,
-    0xE6F430..0xE6F436); `dpc`'s scheduler moves the base's `movea.l
-    #sym,An` above an earlier push once two arguments precede it (bead
-    domain-pascal-tzx7), so `addr` of another unit's element by value is
-    refused where that happens (checked after scheduling;
+    0xE6F430..0xE6F436), in `dpc` too since a push does not wait for the
+    push before it (12.4 R11, bead domain-pascal-tzx7); `addr` of
+    another unit's element by value is refused if the base still goes
+    above an earlier push (checked after scheduling;
     the register choices there, D3/D4 and A1, are not checked either);
   - *inside another unit's object*, `pea (sym+d).l`, and the object at
     the symbol `move.l #sym,-(SP)`: DMA_$INIT 0xE0A36C, 0xE0A37C,
@@ -1957,7 +1957,15 @@ module supplies the two run-time routines).
     Verified on ../source's Pascal and implemented, the rest not
     settled; beads domain-pascal-s9g0, -kwu, -nda).**  Which objects the
     code keeps in registers still have a slot?  Register-held *declared*
-    locals do (section 12.5).  For the compiler's own objects:
+    locals do (section 12.5).  So does
+    a `for` index that only counts, read nowhere (survey, bead
+    domain-pascal-dg46): without its slot 9 routines lose the image's
+    `link` and 3 meet it, of the 18 in ../source's SAU2 Pascal that have
+    one (IO_$MAP_CSR `link #-12`, IO_$UNMAP_CSR `#-8`, PEB_$TOUCH `#-20`,
+    OS_$SHUTDOWN `#-612`, ...), and in /com/bind 4 lose it and none meets
+    it.  Two /lib/gprlib routines read the other way (gpr_$$wide_line
+    0xA8C6, gpr_dn600_multiline 0x5BD90; Reported by ../source): not
+    explained.  For the compiler's own objects:
     - *`with` temporaries of element addresses: a 4-byte slot each;
       of pointers: none (Uncertain).*  ../source's Pascal at
       e534fb11, with every local its translators marked as a stand-in
@@ -5468,9 +5476,9 @@ forms are the set forms of the word sets above):
   `subq.l #2,SP; pea (A3); clr.l D0`); at 0xE4306C and 0xE430AC the
   `clr.l` follows a push through an address register just loaded
   (`movea.l D3,A0; move.l (A0),-(SP)`), a stall it is not pulled into
-  either.  Without the unit, R11 (12.4) hoists the `clr` above every push
-  of such a chain, each push reading the SP the one before wrote (not
-  only into the pad's stall).  The 12 non-adjacent pushes are the
+  either.  Without the unit, R11 (12.4) hoisted the `clr` above every push
+  of such a chain, when each push still waited for the SP the one before
+  wrote.  The 12 non-adjacent pushes are the
   early-`clr.l` family (the `clr.l` before the pad or another
   instruction, NET 0xE5A13C; bead domain-pascal-sjzf), not
   counterexamples to the unit.  `dpc` makes the three one scheduling
@@ -7346,6 +7354,15 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     #-8`, `movea.l A2,A0`.  An `in` parameter has the temporary: /lib/dblib
     xpstk_$get_pc 0x12166 `link #-4` (three routines, one unit:
     **Uncertain**);
+  - **a pointer field of an enclosing `with`'s record, named again** (bead
+    domain-pascal-w3jw): the temporary, past calls too, unless the body
+    itself assigns the field or its record or passes the field by address.
+    SR10.2 /lib/gprlib gpr_trait_line 0x6B8B2 and 0x6B918, `with
+    cur_bitmap^: bm, bm.vdh^ do`, the argument `bm.vdh` `pea (A3)`;
+    gpr_frame_multiline 0x6A644, `with cur_bitmap^, attr^ do`, `attr = nil`
+    `cmpa.w #0,A3`; gpr_trait_write_pixels 0x199E0 `pea (A2)` twice;
+    gpr_trait_drw_trpl 0x6BE3C, the temporary in the frame, `move.l
+    (-620,A6),-(SP)`;
   - the variable's data register stays its own as far as the temporary's
     last use before a call: the scratch values of TTY_$K_SET_INPUT_FLAG
     0xE6768E are in D1 and D2 with D0 otherwise free; SR10.2 /lib/gprlib
@@ -10818,6 +10835,16 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   the program routines' forms (every rule below and elsewhere keyed on
   "in a program", `dpc_ir::Function::in_program`).  Golden
   `program/program_forms`.
+  Pascal Rev 8.89 does not have them (Reported by domain-c, DOMAIN C 6.9's
+  compilers, not checked here): a plain `and`/`or` of two comparisons is
+  computed whole, as in a module (can_join, cc.a88k 0x259B92..0x259BB8;
+  n_instrs, cc.a88k 0x235D86; is_scale_candidate, cc.m68k
+  0x0D6412..0x0D643A), `case` labels are tested in the written order, and
+  no `seq; tst.b` follows a call's result compared with 0.
+  - *Whole chains under Rev 8.89* (Reported by domain-c, 2026-12-19): with
+    `and then`/`or else` written wherever the images of its two programs
+    branch, they have 593 operators of comparison chains computed whole,
+    `dpc`'s output 582.
 - **A plain `and`/`or` of comparisons in a program (Reported by
   ../source, from Apollo's own source of SR10.2 /com/siotf and siorf;
   implemented):** jumping code, as `and then`/`or else`, with no Scc:
@@ -13937,7 +13964,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   ruling; "Shifts of a 16-bit operand", above).  A word product whose
   constant is not done with shifts, or of two words, is one
   `muls.w`/`mulu.w` instead (32-bit product, see the rule for `*`
-  below).  **Compares (owner's ruling 2026-11-03, reference-
+  below).  **A word type transfer keeps the word operation** (ref "Type
+  Transfer Functions", p. 4-198), and its value is what is widened:
+  `integer(a - b) * c` is `sub.w; muls.w`, `l := integer(a - b)` is
+  `sub.w; ext.l` (bead domain-pascal-3rzu; until then `dpc` dropped the
+  transfer there; golden `expr/transfer_widened`, exec
+  `transfer_widened`).  SR10.2 /lib/gprlib GDM_$$CLIP_I2 has the form at
+  0x48298..0x482AE, `(y_min - p1.y) * p2.x + ...` in `sub.w; muls.w`;
+  whether its source wrote a transfer is Uncertain.  With one, gdm_dn560_tri
+  0x2B486..0x2B4AC (two products of word differences) and `n *
+  integer(plane * 2)`, display 0x11014 `move.w (A3),D0; add.w D0,D0;
+  move.w D0,-(SP)` with M$MIS$LLW, come out too.  **Compares (owner's
+  ruling 2026-11-03, reference-
   clarifications 31: follow the reference):** a word sum, difference,
   product or negation compared is computed in 32 bits and the other
   side widened (ref "Type Transfer Functions", p. 4-198: for `x + y > 5`
@@ -14170,7 +14208,13 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   calls a function (not seen), nor where one operand alone calls M$ARITH
   (above).  A sum keeps its left operand first in most (/lib/gprlib
   0x482AC, two products: 32 of 42); a comparison starts the left (7.1).
-  Golden `expr/sub_order`.
+  Golden `expr/sub_order`.  Some of the sites that start the left
+  operand come from a variable assigned before: SAU3 PBU2_$WIRE 0xE59C9A
+  `move.l D2,D0; move.l D2,D3; add.l (A3),D0; lsr.l #8,D3; subq.l #1,D0;
+  lsr.l #2,D3; move.l D0,D4; lsr.l #8,D4; lsr.l #2,D4; sub.l D3,D4` is
+  `last := va + length - 1; npages := last div 1024 - va div 1024 + 1`,
+  the copy `move.l D0,D4` the sign of it, the rest the scheduler's
+  (`dpc` gives the sequence; bead domain-pascal-9lir).
 - **No libgcc-style helpers.** M$ARITH is the whole integer runtime seen so
   far.
 - **Floating point:** not used in the kernel as far as is known.  The
@@ -14310,6 +14354,7 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | An integer computed with a call (an M$ARITH product) as the first operand is computed before the pushes and pushed last from D0 | /com/lst 0x892A..0x893C |
 | So is a sum or difference (an extended or longword one), complete before the result's address: nothing is scheduled into it | /lib/gprlib spline gpr_$$dtau 0x765AA `sub.l D0,D1; pea (-12,A6); move.l D1,-(SP)` (`x[1] - x0`), 0x77158, 0x771D8 (gap 170, bead domain-pascal-vu9q) |
 | A value pushed right after the same one: `move.l (SP),-(SP)` | /com/lst 0x91F0 (`cur[1] * cur[1]`), 0x921E, 0x924C, 0x927A, 0x92A8 |
+| Not so a variable of the frame or the enclosing routine's, loaded for each push | /lib/gprlib spline gpr_$$dtau 0x7665C `move.l (-960,A2),-(SP)` twice (`dy * dy`), 0x76668, 0x76794, 0x767A0, 0x79050, 0x7905C, 0x7917C, 0x79188; in the frame 0x77272, 0x7727E, 0x79CB0, 0x79CBC: 12 of 12 (gap 168, bead domain-pascal-vrry) |
 | `l op r`: a variable or constant `r` is `op`'s operand after `l` is loaded | /com/lst 0x92E0 (`cur[3] / cur[1]`), 0x9394 (`tot[k] + cur[k]`) |
 | A computed `r` with a variable `l`: `r` loaded, `l` by the reversed word (`srsub`, `srdiv`; `sadd`, `smul` themselves) | /com/lst 0x8946 (`sq + n * n`: `sfltu32_v; sadd_v`), 0x9200 `srsub_v`; /com/db 0x24530 `srdiv_v` |
 | Two computed operands: `r` into a temporary (`sstore_a`), then `l`, then `op_a` of it | /com/lst 0x89A4..0x89AA (`fstore / nfiles`); /lib/gprlib gsr_text 0x3E1A6, 0x3E32C; of `+` and `*` too: spline gpr_$$dtau 0x7665C (`dy * dy + dx * dx`), 0x7424A (`w2 * b[k] + (dx + dx_prev)`), gsr_text 0x3EE8C, 0x3F060 (`scale * dx + m.tx`); gap 176, bead domain-pascal-admk |
@@ -17755,6 +17800,41 @@ survey).**
   order of the stores of XPD_$RESET_PTRACE_OPTS (0xE5B15E..0xE5B16C,
   offsets 0xC, 0, 0xD, 4, 8) is then the source's own (conformance unit
   `xpd_reset_ptrace_opts.pas`, Uncertain).
+- **Two reads through one base** (Verified by survey; implemented, bead
+  domain-pascal-dqtn): an instruction that reads memory does not pass an
+  earlier one that reads through the same base register (A6 and A5
+  included), though nothing it needs is in the way.  After `move.w X,Da`,
+  an operation with a memory operand on Da and an independent load of
+  another register:
+  - same base, the order kept: /lib/gprlib 0x2B486 `move.w (-140,A6),D0;
+    sub.w (-144,A6),D0; move.w (-134,A6),D2`, 0xADAC, 0x13EF4, 0x2459E,
+    0x35DEC; SAU2 0xE0FD30, 0xE6C74E, 0xE6DAB0;
+  - another base, the load in the stall: /lib/gprlib 0x48276 `move.w
+    (A4),D5; move.w (2,A4),D4; sub.w (A3),D5`, 0x1995A, 0x484AE, 0x22AA4;
+    /lib/dialoglib 0x19BCE.
+  - *Counts* (ad-hoc script), Da set from memory or a register, the load
+    to a data register: ten Pascal /lib files, same base 45 kept and 1
+    passed, another base 2 and 28; SAU2 same base 5 and 1, another base 2
+    and 2.  A load to an address register: same base 18 and 1 (SAU2 3 and
+    0), another base 10 and 14 (SAU2 2 and 2).
+  - A zero-extension is such an operation: `clr.l D0; move.w (-882,A2),D0;
+    move.w (-520,A2),D1` 0xE10A86, /lib/gprlib 0x29484 and 11 more there
+    and in ddslib, pmlib and streams; 25 sites with another load between
+    are two zero-extensions together (`clr.l D0; clr.l D2; move; move`),
+    3 others do pass.
+  - After an immediate (`moveq #8,D4; sub.w (-30,A6),D4; movea.l
+    (8,A6),A0` 0xE1B1DE, 0xE120CA; the other way at 0xE0F28A, 0xE0F2DC) it
+    is not settled; `dpc` applies the rule.
+  - `pea` and `lea` read nothing.
+  - *An index doubled with `add.w Dn,Dn`* counts as a second read through
+    the base it was loaded through, for a pointer's load only (Verified by
+    survey, ad-hoc script; implemented): DIR_$REFIND_ENTRY 0xE4D8C2
+    `move.w (-268,A2),D0; add.w D0,D0; movea.l (-244,A2),A0`.  Same base,
+    the pointer after the doubling at 77 sites and between at 4 (SAU2 8
+    and 0); another base 1 and 23.  Not for a doubled value that is no
+    index (`2 * x`), for the load of a data register (between at 20 of 20)
+    or for an index scaled with a shift: DXM_$SCAN_QUEUE 0xE17178 `move.w
+    (A2),D0; movea.l (24,A2),A0; lsl.w #4,D0` (bead domain-pascal-nqg1).
 - Pushes are not interleaved with the loads of later arguments
   (0xE00D26 `move.w (-8,A4),-(SP)` before 0xE00D2A `movea.l
   (-0x10,A4),A0`, which nothing else orders).
@@ -17785,6 +17865,38 @@ survey).**
   placed; if there is none, the first whose predecessors are placed.
   Only the first *W* instructions not yet placed are candidates (a
   window).
+- *Constants first* (Verified by survey, ad-hoc script; implemented, bead
+  domain-pascal-gkyv): when an instruction waits for a constant (`clr`,
+  `moveq`, `move #`, `movea.l #`) and nothing later fills the stall, the
+  instruction before the constant does: the two change places.
+  MMAP_$ALLOC_PURE 0xE0D846 `clr.l D1; subq.l #2,SP; move.w D2,D1`.
+  Counts of adjacent triples, constant first against second, the other
+  instruction independent of both:
+  - *a call's pad:* SAU2 31 and 0, the Pascal /lib files 35 and 0, SAU9 24
+    and 0;
+  - *loads from memory* (SAU2 93 and 9), *copies into a data register* (69
+    and 12), *arithmetic* (108 and 21), without the shared bases below;
+  - *a read through the base register the waiting instruction reads
+    through* (R10, "Two reads through one base"): about even; not done;
+  - *a copy into an address register* (`movea.l Rn,Am`): 42 and 3 when
+    the waiting instruction references memory, 13 and 12 (SAU9 25 and 22,
+    /lib 32 and 33) when it does not; done only for the first;
+  - *`lea (d,An)`, `lea (d,An,Dx)`:* 12 and 0 (/lib 73 and 8) when it
+    references no memory, 14 and 8 when it does; done only for the first.
+    `lea (An),Am` (SAU9 0x3C44A0EC, before `clr.l D1; move.w D2,D1`) and
+    `lea abs` stay;
+  - *pushes and stores* are not passed: SAU2 3 and 112 for pushes, 5 and
+    268 for stores before a reference of memory, 16 and 70 before none.
+  The entry-load rules below are the same order at a routine's start.
+- *A7 does not count* (Verified by survey; implemented, bead
+  domain-pascal-tzx7): a push does not wait for the SP the push (or the
+  pad) before it wrote, so the arguments' other instructions are not
+  pulled between two pushes.  SAU2, after a push: 432 times the next
+  push follows at once with a register's load after it (0xE57A58 `pea; pea;
+  pea; pea; clr.w D1; move.b (16,A2),D1`, 0xE3D4DA `pea; pea; clr.w D1;
+  bset D3,D1`), and in no argument list does a load that the next push
+  does not use come between (the 60 places found are entry code,
+  `pea (A5); lea`, hand assembly, and the filler at 0xE66A36).
 - *Survey* (`tools/schedsurvey.py summary`, 1099 routines of
   0x30..0x150 bytes): for each adjacent pair where the second reads a
   register the first writes, is there another instruction that was ready
@@ -17838,6 +17950,30 @@ survey).**
   bottom-up; interlocks `raw`, `mem`, `rawmem`; W = 2, 3, all) found no
   variant that reproduces more than 15 of the 263 blocks the order needs
   to change.
+- *An absolute load and the last entry load* (Verified by survey, ad-hoc
+  script; implemented, bead domain-pascal-u1jw): when the first statement
+  starts with an absolute load into a data register and the next
+  instruction waits for it, it goes above the routine's last parameter
+  load, not above the ones before it: NAME_$SET_WDIRUS 0xE5867E `movea.l
+  (8,A6),A2; move.w (PROC1_$AS_ID).l,D0; movea.l (12,A6),A3; lsl.w #3,D0`.
+  27 of 27 places.  Not where the next instruction does not read it
+  (0xE4AFB8 `move.l (14,A6),D7; move.w (PROC1_$CURRENT).l,D0; movea.l
+  #,A0`), nor for a load through A5 (0xE3E27A and 6 more) or of the static
+  link (0xE4EED2).  Golden `regalloc/first_absolute`.
+  - An address constant the statement starts with likewise, 10 of 10
+    places (bead domain-pascal-u1jw): NAME_$RESOLVE 0xE4A264 `movea.l
+    #UID_$NIL,A0; movea.l (20,A6),A2; move.l (A0)+,(A3)`,
+    NETWORK_$READ_SERVICE 0xE71D80, 0xE0B184, 0xE31C1E, 0xE3336A,
+    0xE4232E.  Where the next instruction reads the parameter too both
+    orders are seen: constant first at 0xE00F80, 0xE5127A, 0xE58A24,
+    0xE70074 (constant A0, parameter A1), parameter first at 0xE478EA,
+    0xE4BC8E (parameter A0) and 0xE5083E (A2); `dpc` has the parameter
+    first.
+  - A constant into a data register (`clr`, `moveq`, `move.w #`)
+    likewise, 19 of 19 places: VTOCE_$WRITE 0xE396F0 `clr.w D2; movea.l
+    (18,A6),A4; move.b (28,A0),D2`, 0xE04558, 0xE39400, 0xE691CA.  Where
+    the next instruction reads the parameter too the parameter is first,
+    13 of 14 (0xE15F80; the exception 0xE1C7B6).
 - *The pad and the last entry load* (Verified by survey; implemented,
   bead domain-pascal-dfjh).  The pad part of the paragraph above has a
   rule of its own.  When the first statement starts with a call's pad
@@ -18511,6 +18647,27 @@ read or assignment (`register_locals`), or an addressed reference
 index that is addressed is refused (`dpc-ir` `check_for_indices`).  So
 such a local is read from its slot after the call (driver test
 `local_passed_to_var_is_reread`).  For parameters see 12.2.
+
+**Read back before the test (Verified by survey, ad-hoc script;
+implemented, bead domain-pascal-kgah).**  After `if f(..., p, ...)` a local
+scalar passed by address is read back into its register between the call's
+pop and the test of the result, though only one arm reads it:
+DIR_$DO_OP_CREATE_DIR 0xE526D2 `lea (24,SP),SP; movea.l (-132,A6),A0;
+tst.b D0; bpl.s`; DIR_$DO_OP_READ_LINKU 0xE4D626 (`bmi.s`, the branch's
+arm reads it); words e.g. 0xE0B978 `move.w (-96,A6),D3; tst.b D0`.
+- *Counts*, the first read being a load into a register: pointers 17 of
+  SAU2 and 30 of the Pascal /lib files before the test, words 17 and 10,
+  longwords 1 and 6.  In an arm: a pointer 0xE51012 (its word sibling
+  is read back, 0xE51000) and six of /lib/gprlib not judged.
+- *Only an argument of that call:* the pointer slots read in an arm that
+  the call was not given are read there, 6 of 6 (0xE15AA6, 0xE54CC8).
+- *Not a record's field:* SOCK_$GET fills a `sock_$pkt_info_t`, whose
+  pointer is read where it is used (0xE18D78, 0xE874C8, 0xE87ADC).
+- `dpc` moves the arm's load (`isel.rs`, `read_back_before_test`) when it
+  is the first reference of the slot and the register in the arm's first
+  block; where it gave the register to another value first
+  (DIR_$LOOKUP_ENTRY 0xE4CBC6) the load stays in the arm.  Golden
+  `calls/read_back`.
 
 **A program's own variables (Reported from SR10.2 /com, checked on dlf;
 implemented; bead domain-pascal-2w9l).**  A program's action part holds

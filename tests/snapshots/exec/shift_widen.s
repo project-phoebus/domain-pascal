@@ -7,8 +7,8 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
 move.l (0xc,%fp),%d4
-move.w (0x10,%fp),%d5
 clr.l %d0
+move.w (0x10,%fp),%d5
 move.w %d2,%d0
 lsl.l %d3,%d0
 move.l %d0,(4,%a5)

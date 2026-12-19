@@ -12,6 +12,12 @@
     pointer read after both;
   - param: a value parameter, its one use the `with`, one used again
     after it, and one that a callee changes through its address in it;
+  - field: a pointer field of one `with`'s record that the next one opens,
+    named again in the body, alone and past a call (bead
+    domain-pascal-w3jw);
+  - field_set, record_set, field_passed: the same with the field, or the
+    record it is in, changed in the body, through another name or by a
+    callee given the field;
   - loop: the statement in a loop that steps p between passes.
 
   dpc: --with-pointer-slots
@@ -33,6 +39,16 @@
   208
   208
   2
+  2
+  2
+  2
+  30
+  3
+  2
+  2
+  3
+  2
+  3
   2
   1
   2
@@ -159,6 +175,56 @@ begin
   end;
 end;
 
+procedure field(p: p_t); internal;
+begin
+  with p^: r, r.next^: s do begin
+    exec_$log_l(r.next^.n);
+    show(r.next);
+    s.v := 30;
+    exec_$log_l(r.next^.v);
+  end;
+end;
+
+procedure field_set(p: p_t); internal;
+var
+  q: p_t;
+begin
+  q := p;
+  with p^: r, r.next^: s do begin
+    q^.next := s.next;
+    exec_$log_l(r.next^.n);
+    exec_$log_l(s.n);
+    r.next := addr(s);
+    exec_$log_l(r.next^.n);
+  end;
+end;
+
+procedure record_set(p: p_t); internal;
+var
+  keep: r_t;
+begin
+  keep := p^;
+  with p^: r, r.next^: s do begin
+    p^ := s;
+    exec_$log_l(r.next^.n);
+    exec_$log_l(s.n);
+  end;
+  p^ := keep;
+end;
+
+procedure field_passed(p: p_t); internal;
+var
+  keep: p_t;
+begin
+  keep := p^.next;
+  with p^: r, r.next^: s do begin
+    advance(r.next);
+    exec_$log_l(r.next^.n);
+    exec_$log_l(s.n);
+  end;
+  p^.next := keep;
+end;
+
 procedure loop(first: p_t); internal;
 var
   p: p_t;
@@ -188,5 +254,9 @@ begin
   param_again(addr(b), x);
   exec_$log_l(x);
   param_changed(addr(b));
+  field(addr(a));
+  field_set(addr(a));
+  record_set(addr(a));
+  field_passed(addr(a));
   loop(addr(a));
 end;

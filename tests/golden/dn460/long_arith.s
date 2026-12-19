@@ -69,8 +69,8 @@ rts
 PCHIST_$SPAN:
 link.w %fp,#-4
 clr.l %d0
-move.l (0xa,%fp),%d1
 move.w (8,%fp),%d0
+move.l (0xa,%fp),%d1
 .short 0xc0c9
 unlk %fp
 rts

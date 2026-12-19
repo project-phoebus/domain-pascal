@@ -169,8 +169,8 @@ movea.l (8,%fp),%a0
 clr.l %d0
 move.w (%a0),%d0
 movea.l (8,%fp),%a0
-add.l (%a5),%d0
 clr.l %d1
+add.l (%a5),%d0
 move.w (%a0),%d1
 sub.l %d1,%d0
 move.l %d0,(%a5)

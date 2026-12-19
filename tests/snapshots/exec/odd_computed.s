@@ -301,8 +301,8 @@ move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.w #1,-(%sp)
-move.w (-0x10,%fp),%d0
 subq.l #2,%sp
+move.w (-0x10,%fp),%d0
 subq.w #1,%d0
 move.w %d0,-(%sp)
 bsr.w NEXT

@@ -279,7 +279,8 @@ struct Av {
     base: Base,
     off: i64,
     /// The known alignment of the base's address (the frame pointer 16,
-    /// the unit's data and constants 8, anything else [`ANY_ALIGN`]).
+    /// the unit's data and constants 8, an object reached through a
+    /// pointer what its type declares, anything else [`ANY_ALIGN`]).
     align: u32,
 }
 
@@ -1445,7 +1446,9 @@ impl<'a> FnGen<'a> {
                 Av {
                     base: Base::Reg(r),
                     off: *offset as i64,
-                    align: ANY_ALIGN,
+                    // The type pointed to may declare more (ref 3.15.6.7,
+                    // p. 3-75; `dpc-ir` `pointing_at`).
+                    align: u32::from(base.ty().points_at).max(ANY_ALIGN),
                 }
             }
             Addr::Index {
@@ -1677,6 +1680,14 @@ impl<'a> FnGen<'a> {
                 }
                 let from = value.ty();
                 let r = self.expr(value)?;
+                // A word product is left at 32 bits ([`Self::binary`]):
+                // `integer(x * y)` widened is its low word (ref p. 4-198;
+                // bead domain-pascal-3rzu).
+                if matches!(**value, Expr::Binary { op: BinOp::Mul, .. })
+                    && nbytes(from) < nbytes(*ty)
+                {
+                    self.canon(r, from);
+                }
                 if nbytes(*ty) == 8 && nbytes(from) < 8 {
                     self.ext64(&r.x(), r, from);
                 } else {

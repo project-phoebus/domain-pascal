@@ -4,8 +4,8 @@ PACKED_FIELDS_$STATUS:
 link.w %fp,#0
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
-move.w (8,%fp),%d2
 moveq #-1,%d0
+move.w (8,%fp),%d2
 move.l %d0,(%a5)
 andi.b #0x80,(%a5)
 ori.b #5,(%a5)
@@ -44,8 +44,8 @@ PACKED_FIELDS_$SPAN:
 link.w %fp,#0
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
-move.w (8,%fp),%d2
 moveq #-1,%d0
+move.w (8,%fp),%d2
 move.l %d0,(4,%a5)
 andi.w #-0x7f81,(4,%a5)
 pea (4,%a5)

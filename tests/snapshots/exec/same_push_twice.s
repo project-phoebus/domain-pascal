@@ -138,8 +138,8 @@ link.w %fp,#-4
 movem.l %d2-%d3/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
-move.w (0xc,%fp),%d2
 moveq #4,%d0
+move.w (0xc,%fp),%d2
 move.l %d0,(-4,%fp)
 pea (-4,%fp)
 move.l (%sp),-(%sp)

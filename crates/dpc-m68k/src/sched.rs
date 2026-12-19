@@ -53,7 +53,7 @@
 //!
 //! **Policy** (R11, Uncertain): see [`Schedule`].
 
-use crate::insn::{Cond, Ea, Insn, Reg, RegNo, RegSet, Size};
+use crate::insn::{AluOp, Cond, Ea, Insn, Reg, RegNo, RegSet, Size};
 
 /// Which scheduling policy to apply.  The default is R11 with a window
 /// of 3 (codegen-patterns 12.4 R11).
@@ -150,6 +150,19 @@ fn loc(ea: &Ea, size: Size) -> Option<Loc> {
     })
 }
 
+/// How an instruction makes the address it puts into an address register,
+/// for [`constants_first`].  Surveyed in SAU2, SAU9 and the Pascal /lib
+/// files (codegen-patterns 12.4 R11, "Constants first").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Address {
+    /// `movea.l Rn,Am`.
+    Copy,
+    /// `lea (d,An),Am`, `lea (d,An,Dx),Am`.
+    Formed,
+    /// `lea (An),Am`, `lea abs,Am`.
+    Plain,
+}
+
 /// What one instruction does, for the dependence graph.
 #[derive(Clone, Debug, Default)]
 struct Fx {
@@ -167,6 +180,16 @@ struct Fx {
     boundary: bool,
     /// References a volatile object (marked by the selector).
     volatile: bool,
+    /// For the `add.w Dn,Dn` of an index by 2, the word it doubles as it
+    /// was read ([`doubled_indices`]).
+    again: Vec<Loc>,
+    /// A load of an address register.
+    pointer: bool,
+    /// An address formed or copied into an address register, which fills
+    /// the stall after a constant only in some places ([`constants_first`]).
+    address: Option<Address>,
+    /// Its `loads` are addresses taken (`pea`, `lea`), not reads.
+    address_only: bool,
 }
 
 impl Fx {
@@ -288,6 +311,7 @@ fn fx(insn: &Insn) -> Fx {
         | Insn::MoveToSr { .. }
         | Insn::MoveFromSr { .. } => f.barrier = true,
         Insn::Pea(ea) => {
+            f.address_only = true;
             f.address(ea);
             f.address_taken(ea);
             f.use_(Reg::A(SP));
@@ -300,10 +324,19 @@ fn fx(insn: &Insn) -> Fx {
             f.cc_set = true;
         }
         Insn::Movea { size, src, dst } => {
+            f.pointer = true;
+            if matches!(src, Ea::Reg(_)) {
+                f.address = Some(Address::Copy);
+            }
             f.src(src, *size);
             f.def(Reg::A(*dst));
         }
         Insn::Lea { src, dst } => {
+            f.address_only = true;
+            f.address = Some(match src {
+                Ea::Disp(..) | Ea::Idx(..) | Ea::Idx2(..) => Address::Formed,
+                _ => Address::Plain,
+            });
             f.address(src);
             f.address_taken(src);
             f.def(Reg::A(*dst));
@@ -511,6 +544,72 @@ fn depends(i: &Fx, j: &Fx, between_defs: RegSet) -> bool {
     i.stores.iter().chain(&j.stores).any(|s| *s != Loc::Stack)
 }
 
+/// Mark the `add.w Dn,Dn` that scales an index by 2 with the memory word
+/// it doubles: it is scheduled as a second read of that word, `add.w
+/// (d,An),Dn`, would be (codegen-patterns 12.4 R10, "Two reads through one
+/// base": DIR_$REFIND_ENTRY 0xE4D8C2 `move.w (-268,A2),D0; add.w D0,D0;
+/// movea.l (-244,A2),A0`; bead domain-pascal-dqtn).
+fn doubled_indices(body: &[Insn], fxs: &mut [Fx]) {
+    for k in 0..body.len() {
+        let Insn::Alu {
+            op: AluOp::Add,
+            src: Ea::Reg(Reg::D(n)),
+            dst,
+            ..
+        } = &body[k]
+        else {
+            continue;
+        };
+        if n != dst {
+            continue;
+        }
+        let r = Reg::D(*n);
+        let Some(i) = (0..k)
+            .rev()
+            .take_while(|&i| !fxs[i].boundary && !fxs[i].barrier)
+            .find(|&i| fxs[i].defs.contains(r))
+        else {
+            continue;
+        };
+        if !matches!(body[i], Insn::Move { .. }) || fxs[i].loads.is_empty() {
+            continue;
+        }
+        let index = (k + 1..body.len())
+            .take_while(|&j| !fxs[j].boundary)
+            .find(|&j| fxs[j].uses.contains(r))
+            .is_some_and(|j| {
+                body[j].eas().iter().any(
+                    |e| matches!(e, Ea::Idx(_, _, x, _) | Ea::Idx2(_, _, x, ..) if x == n),
+                )
+            });
+        if index {
+            fxs[k].again = fxs[i].loads.clone();
+        }
+    }
+}
+
+/// Whether `i` and `j` read memory through the same base register: the
+/// later read does not pass the earlier one (codegen-patterns 12.4 R10,
+/// "Two reads through one base"; bead domain-pascal-dqtn).  Kept: SR10.2
+/// /lib/gprlib 0x2B486 `move.w (-140,A6),D0; sub.w (-144,A6),D0; move.w
+/// (-134,A6),D2`, SAU2 0xE0FD30; through another base it passes:
+/// gprlib 0x48276 `move.w (A4),D5; move.w (2,A4),D4; sub.w (A3),D5`.
+fn same_base(i: &Fx, j: &Fx, between_defs: RegSet) -> bool {
+    if i.address_only || j.address_only {
+        return false;
+    }
+    // A pointer's load does not pass the doubling of an index read through
+    // its base either ([`doubled_indices`]).
+    let again: &[Loc] = if j.pointer { &i.again } else { &[] };
+    i.loads.iter().chain(again).any(|a| {
+        j.loads.iter().any(|b| match (a, b) {
+            (Loc::Frame(_), Loc::Frame(_)) | (Loc::Static(_), Loc::Static(_)) => true,
+            (Loc::Ptr(x, _), Loc::Ptr(y, _)) => x == y && !between_defs.contains(Reg::A(*x)),
+            _ => false,
+        })
+    })
+}
+
 /// How an instruction treats the condition codes: (reads them, sets
 /// them).  A call clobbers them; `andi`/`ori` to SR read and write them;
 /// `move.w SR,Dn` reads them.
@@ -569,6 +668,7 @@ pub fn schedule(body: &mut Vec<Insn>, units: &[Unit], volatile: &[usize], policy
             f.volatile = true;
         }
     }
+    doubled_indices(body, &mut fxs);
     // A nested routine's static link, `movea.l An,A1`, stays right before
     // its `bsr` (all 34 calls in the image that pass one in A1, 33 of
     // them `movea.l An,A1`; codegen-patterns 12.4 R10), and a
@@ -685,6 +785,10 @@ fn schedule_run(
             f.cc_set |= x.cc_set;
             f.cc_use |= x.cc_use;
             f.volatile |= x.volatile;
+            f.address_only |= x.address_only;
+            f.again.extend(x.again.iter().cloned());
+            f.pointer |= x.pointer;
+            f.address = f.address.or(x.address);
         }
         nodes.push(Node {
             first: k,
@@ -699,7 +803,9 @@ fn schedule_run(
     for j in 0..n {
         let mut between = RegSet::EMPTY;
         for i in (0..j).rev() {
-            if depends(&nodes[i].fx, &nodes[j].fx, between) {
+            if depends(&nodes[i].fx, &nodes[j].fx, between)
+                || same_base(&nodes[i].fx, &nodes[j].fx, between)
+            {
                 preds[j].push(i);
             }
             between = between.union(nodes[i].fx.defs);
@@ -729,7 +835,7 @@ fn schedule_run(
         }
     }
     let mut placed = vec![false; n];
-    let mut out = Vec::with_capacity(end - start);
+    let mut seq: Vec<usize> = Vec::with_capacity(n);
     let mut prev: Option<usize> = None;
     let window = match policy {
         Schedule::R11 { window: 0 } | Schedule::Off => n,
@@ -750,8 +856,16 @@ fn schedule_run(
         let pick = match policy {
             Schedule::Off => ready[0],
             Schedule::R11 { .. } => {
+                // A push does not wait for the push before it: no other
+                // instruction comes between two pushes of an argument list
+                // (12.4 R11, "A7 does not count"; TIME_$WAIT 0xE165C6,
+                // 0xE57A58; bead domain-pascal-tzx7).
                 let stalls = |j: usize| match prev {
-                    Some(p) => !nodes[p].last_defs.intersection(nodes[j].fx.uses).is_empty(),
+                    Some(p) => {
+                        let mut w = nodes[p].last_defs.intersection(nodes[j].fx.uses);
+                        w.remove(Reg::A(SP));
+                        !w.is_empty()
+                    }
                     None => false,
                 };
                 ready
@@ -763,15 +877,55 @@ fn schedule_run(
         };
         placed[pick] = true;
         prev = Some(pick);
-        out.extend(nodes[pick].first..=nodes[pick].last);
+        seq.push(pick);
     }
-    out
+    if policy != Schedule::Off {
+        constants_first(&nodes, &preds, &mut seq);
+    }
+    seq.iter()
+        .flat_map(|&k| nodes[k].first..=nodes[k].last)
+        .collect()
+}
+
+/// A constant (`clr`, `moveq`, `move #`, `movea #`) whose next instruction
+/// waits for it, nothing later filling the stall, changes places with the
+/// instruction before it, which fills it (codegen-patterns 12.4 R11,
+/// "Constants first"; bead domain-pascal-gkyv): MMAP_$ALLOC_PURE 0xE0D846
+/// `clr.l D1; subq.l #2,SP; move.w D2,D1`.  Not for a push or a store, for
+/// a read through the base the waiting instruction reads through, and for
+/// the addresses the images have in either order ([`Address`]).
+fn constants_first(nodes: &[Node], preds: &[Vec<usize>], seq: &mut [usize]) {
+    for q in 0..seq.len().saturating_sub(2) {
+        let (a, x, y) = (seq[q], seq[q + 1], seq[q + 2]);
+        let (fa, fx, fy) = (&nodes[a].fx, &nodes[x].fx, &nodes[y].fx);
+        let constant = |k: usize| {
+            let f = &nodes[k].fx;
+            f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty()
+        };
+        if constant(x)
+            && !constant(a)
+            && !fx.defs.intersection(fy.uses).is_empty()
+            && fa.stores.is_empty()
+            && !fa.defs.is_empty()
+            && fa.defs.intersection(fy.uses).is_empty()
+            && !same_base(fa, fy, RegSet::EMPTY)
+            && match fa.address {
+                None => true,
+                Some(Address::Copy) => !fy.loads.is_empty() || !fy.stores.is_empty(),
+                Some(Address::Formed) => fy.loads.is_empty() && fy.stores.is_empty(),
+                Some(Address::Plain) => false,
+            }
+            && !preds[x].contains(&a)
+        {
+            seq.swap(q, q + 1);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::insn::{AluOp, ShiftCount, ShiftOp};
+    use crate::insn::{ShiftCount, ShiftOp};
 
     const R11: Schedule = Schedule::R11 { window: 0 };
     const R11W3: Schedule = Schedule::R11 { window: 3 };
@@ -1784,5 +1938,55 @@ mod tests {
         let mut g = g;
         g[1] = Insn::Label(3);
         assert_eq!(order(&g, &[], R11), vec![0, 1, 2, 4, 3, 5, 6]);
+    }
+
+    /// A pointer read through the base an index was read through stays
+    /// behind the index's doubling, DIR_$REFIND_ENTRY 0xE4D8C2 `move.w
+    /// (-268,A2),D0; add.w D0,D0; movea.l (-244,A2),A0`; one read through
+    /// another base fills the stall (codegen-patterns 12.4 R10).
+    #[test]
+    fn doubled_index_and_its_pointer() {
+        let g = |base| {
+            vec![
+                mv(Size::W, Ea::Disp(-268, 2), dr(0)),
+                alu(AluOp::Add, Size::W, dr(0), 0),
+                Insn::Movea {
+                    size: Size::L,
+                    src: Ea::Disp(-244, base),
+                    dst: 0,
+                },
+                mv(Size::W, Ea::Idx(0, 0, 0, false), dr(1)),
+            ]
+        };
+        assert_eq!(order(&g(2), &[], R11), vec![0, 1, 2, 3]);
+        assert_eq!(order(&g(3), &[], R11), vec![0, 2, 1, 3]);
+    }
+
+    /// A constant changes places with the instruction before it when the
+    /// one after it waits for it (codegen-patterns 12.4 R11, "Constants
+    /// first"): MMAP_$ALLOC_PURE 0xE0D846 `clr.l D1; subq.l #2,SP; move.w
+    /// D2,D1`.
+    #[test]
+    fn constants_go_first() {
+        let clr = || Insn::Clr {
+            size: Size::L,
+            dst: dr(1),
+        };
+        let g = |first| vec![first, clr(), mv(Size::W, dr(2), dr(1))];
+        assert_eq!(order(&g(pad()), &[], R11), vec![1, 0, 2]);
+        let load = mv(Size::W, Ea::Disp(8, 2), dr(3));
+        assert_eq!(order(&g(load.clone()), &[], R11), vec![1, 0, 2]);
+        // Not a register copy into An before a use without memory, a
+        // store, or a read through the base the use reads through.
+        let copy = Insn::Movea {
+            size: Size::L,
+            src: dr(4),
+            dst: 0,
+        };
+        assert_eq!(order(&g(copy), &[], R11), vec![0, 1, 2]);
+        let store = mv(Size::W, dr(3), Ea::Disp(8, 2));
+        assert_eq!(order(&g(store), &[], R11), vec![0, 1, 2]);
+        let same = vec![load, clr(), mv(Size::W, Ea::Disp(4, 2), dr(1))];
+        assert_eq!(order(&same, &[], R11), vec![0, 1, 2]);
     }
 }

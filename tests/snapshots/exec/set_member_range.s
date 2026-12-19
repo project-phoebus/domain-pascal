@@ -300,10 +300,10 @@ moveq #1,%d3
 18:
 move.w %d3,%d0
 add.w %d0,%d0
-move.l (%a5),%d1
 add.w %d0,%d0
 moveq #0x1f,%d4
 move.w (2,%a5,%d0.w),%d0
+move.l (%a5),%d1
 cmp.w %d0,%d4
 btst %d0,%d1
 shi %d4
@@ -329,8 +329,8 @@ lea (2,%a5),%a2
 .balignw 4,0x2048
 21:
 move.w (4,%a2),%d0
-move.w (4,%a5),%d1
 moveq #0xf,%d4
+move.w (4,%a5),%d1
 cmp.w %d0,%d4
 btst %d0,%d1
 sls %d0
@@ -503,8 +503,8 @@ moveq #1,%d1
 lea (2,%a5),%a0
 .balignw 4,0x2048
 17:
-move.w (4,%a0),%d2
 clr.l %d3
+move.w (4,%a0),%d2
 move.w #0x1fe0,%d3
 moveq #0xf,%d4
 and.w (-0x12,%fp),%d3

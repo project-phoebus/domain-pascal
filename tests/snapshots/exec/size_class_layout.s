@@ -68,10 +68,10 @@ pea (.Lc0,%pc)
 pea (-0x28,%fp)
 jsr (EXEC_$LOG_MEM).l
 move.w (-0x38,%fp),%d0
-move.w (-0x36,%fp),%d1
 ext.l %d0
-ext.l %d1
 add.l (-0x2c,%fp),%d0
+move.w (-0x36,%fp),%d1
+ext.l %d1
 add.l %d1,%d0
 addi.l #0x1e,%d0
 unlk %fp

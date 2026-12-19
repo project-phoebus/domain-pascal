@@ -5,8 +5,8 @@ link.w %fp,#0
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
-move.l (0xa,%fp),%d3
 clr.l %d0
+move.l (0xa,%fp),%d3
 move.w %d2,%d0
 divu.w #7,%d0
 move.w %d0,(%a5)

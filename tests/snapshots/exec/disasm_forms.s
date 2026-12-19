@@ -26,8 +26,8 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.l #0x1000000,(%a5)
 move.w #8,(4,%a5)
-subq.l #2,%sp
 clr.l %d0
+subq.l #2,%sp
 and.l (%a5),%d0
 bne.s 3f
 moveq #-1,%d0
@@ -46,8 +46,8 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 move.l #0x1000010,(%a5)
 clr.w (4,%a5)
-subq.l #2,%sp
 clr.l %d0
+subq.l #2,%sp
 and.l (%a5),%d0
 bne.s 6f
 moveq #-1,%d0

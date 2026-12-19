@@ -9,7 +9,8 @@
     (0xE135DA `movea.l (8,A2),A0; move.w (0xc,A0),-(SP)').
   - The sum is built in D0, the result register (3, "Result assignment
     as the last statement"), its own parameter first; the slot load of
-    `r' is moved ahead of the first `add' by the scheduler (12.4 R11).
+    `r' stays behind the first `add', which reads through A0 too (12.4
+    R10, "Two reads through one base").
   - The enclosing routine keeps the local in its frame (6, "The parent's
     side"); its by-address `cnt', used twice, is loaded at entry (12.2)
     and held in A2 across the call (12.4 R3). }
