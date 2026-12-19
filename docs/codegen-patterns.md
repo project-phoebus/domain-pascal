@@ -14659,7 +14659,15 @@ temporary for an expression (a real one through the floating point
 interpreter, 8.9); a character array's `width` is its length and its
 field width goes in `digits`; an enumeration passes its name table, a
 word count and counted upper-case names, from the code (rev889-patterns
-65).  Rev 8.89 passes fewer arguments for a string constant without a
+65).  An integer stored in a byte is
+widened into a longword temporary and written as one, `clr.l D0; move.b
+(78,A2),D0; move.l D0,(-16,A6); pea (-16,A6)` with 16#0A79 (cc.a88k
+0x21A2F4, 0x21A4AC, 0x244668; Reported by domain-c; bead
+domain-pascal-cbm2; a signed one as `integer32`, not seen); `read` into
+one is refused.  In Rev 8.89 the literal 0 with a width is a longword in
+the code, `pea (d,PC)`, 16#0A79 (cc.m68k 0x97268, 9 of 9; dpc does so for
+every non-negative literal, Uncertain; bead domain-pascal-v0qn).
+Rev 8.89 passes fewer arguments for a string constant without a
 field width: cc.a88k 0x10A0BA..0x10A0D0 (reported by domain-c) pushes
 `move.w #34` (width), `pea` (the string), the file, `move.w #51` (fmt)
 and pops 12, with no digits, names or pad, where dpc pushes all 18

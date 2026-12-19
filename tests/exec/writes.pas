@@ -6,7 +6,9 @@
   with and without a field width (`:-1' trims trailing blanks), chars,
   integers and integer32s with widths, an expression item, booleans, an
   enumeration, a varying string, a double with digits and a pointer (as an
-  integer32).  Best effort,
+  integer32); integers stored in a byte, widened first, not printed with
+  the byte after them (cc.a88k 0x21A2F4; bead domain-pascal-cbm2), and a
+  literal.  Best effort,
   no kernel site.
 
   call: WRITES_$RUN w:42
@@ -19,6 +21,7 @@
                 TRUE|GREEN
     abc|   3.14
       0
+    200 -5 7|0
 }
 module writes;
 %include 'exec.ins.pas';
@@ -34,6 +37,7 @@ var
   b: boolean;
   l: integer32;
   ptr: ^integer;
+  r: packed record n: [byte] 0..255; m: [byte] 0..255; s: [byte] -8..7; t: 0..255; end;
 
 procedure writes_$run(n: integer); options(val_param);
 begin
@@ -54,4 +58,6 @@ begin
   writeln(d:7:2);
   ptr := nil;
   writeln(ptr:3);
+  r.n := 200; r.m := 9; r.s := -5; r.t := 7;
+  writeln(r.n:3, r.s:3, r.t:2, '|', 0:1);
 end;

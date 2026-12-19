@@ -8854,3 +8854,28 @@ fn rev87127_element_addresses() {
     let asm = compile_default("ea.pas", src, &["--compiler-revision=8.7.127"]).1.unwrap();
     assert_eq!((count(&asm, "%a5"), count(&asm, "%fp")), (2, 1), "{asm}");
 }
+
+/// `write` of an integer stored in a byte: a longword temporary, format
+/// 16#0A79 (Reported by domain-c: cc.a88k 0x21A2F4; bead
+/// domain-pascal-cbm2); of a literal under Rev 8.89 a longword in the code
+/// (cc.m68k 0x97268; bead domain-pascal-v0qn).  `read` into one is refused:
+/// the run time stores two bytes.
+#[test]
+fn write_byte_integer_and_literal() {
+    let src = "module wb;\ntype r_t = record n, m: [byte] 0..255; end;\nr_p = ^r_t;\n\
+               procedure one(p: r_p); options(val_param);\nbegin\nwrite(p^.n:1);\nend;\n\
+               procedure two;\nbegin\nwrite(0:5);\nend;\n";
+    let asm = compile_default("wb.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert!(
+        asm.contains("clr.l\t%d0\n\tmove.b\t(%a0),%d0\n\tmove.l\t%d0,(-4,%fp)\n\tpea\t(-4,%fp)"),
+        "{asm}"
+    );
+    assert_eq!(asm.matches("move.w\t#0xa79,-(%sp)").count(), 2, "{asm}");
+    assert!(asm.contains("pea\t(.Lc0,%pc)"), "{asm}");
+    let asm = compile_default("wb.pas", src, &[]).1.unwrap();
+    assert_eq!(asm.matches("move.w\t#0xa79,-(%sp)").count(), 1, "{asm}");
+    let src = "module rb;\ntype r_t = record n, m: [byte] 0..255; end;\nvar r: r_t;\n\
+               procedure one;\nbegin\nread(r.n);\nend;\n";
+    let (_, _, e) = compile_default("rb.pas", src, &[]);
+    assert!(e.contains("an integer stored in a byte"), "{e}");
+}
