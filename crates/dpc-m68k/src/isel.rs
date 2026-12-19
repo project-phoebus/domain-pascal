@@ -3425,7 +3425,7 @@ fn select_body_once(
     crate::sched::schedule(&mut out, &units, &volatile_insns, sched);
     if let Some(last) = &entry_tail {
         pad_above_entry_load(&mut out, last);
-        absolute_above_entry_load(&mut out, last);
+        first_load_above_entry_load(&mut out, last);
     }
     if !suba_spans.is_empty() {
         // A `nil` right before a call's pad: the image has it after the
@@ -5830,7 +5830,11 @@ fn read_back_before_test(
 /// other order.  It stays below where the next instruction does not read it
 /// (0xE4AFB8), and so does a load through A5 (0xE3E27A).  A next
 /// instruction that reads the parameter too is not seen there: left alone.
-fn absolute_above_entry_load(out: &mut [Insn], last: &Insn) {
+/// An address constant likewise, 10 of 10: NAME_$RESOLVE 0xE4A264 `movea.l
+/// #UID_$NIL,A0; movea.l (20,A6),A2; move.l (A0)+,(A3)`; where the next
+/// instruction reads the parameter too both orders are seen (0xE00F80,
+/// 0xE478EA): left alone.
+fn first_load_above_entry_load(out: &mut [Insn], last: &Insn) {
     let Some(p) = out.iter().take(16).position(|i| i == last) else {
         return;
     };
@@ -5846,14 +5850,23 @@ fn absolute_above_entry_load(out: &mut [Insn], last: &Insn) {
             src: Ea::Disp(d, 6),
             ..
         },
+        first,
+    ) = (&out[p], &out[p + 1])
+    else {
+        return;
+    };
+    let r = &match first {
         Insn::Move {
             src: Ea::AbsL(..),
             dst: Ea::Reg(r @ Reg::D(_)),
             ..
-        },
-    ) = (&out[p], &out[p + 1])
-    else {
-        return;
+        } => *r,
+        Insn::Movea {
+            src: Ea::Imm(_) | Ea::ImmSym(_),
+            dst,
+            ..
+        } => Reg::A(*dst),
+        _ => return,
     };
     let entry = crate::regs::access(&out[p]);
     let next = crate::regs::access(&out[p + 2]);

@@ -10841,6 +10841,10 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   n_instrs, cc.a88k 0x235D86; is_scale_candidate, cc.m68k
   0x0D6412..0x0D643A), `case` labels are tested in the written order, and
   no `seq; tst.b` follows a call's result compared with 0.
+  - *Whole chains under Rev 8.89* (Reported by domain-c, 2026-12-19): with
+    `and then`/`or else` written wherever the images of its two programs
+    branch, they have 593 operators of comparison chains computed whole,
+    `dpc`'s output 582.
 - **A plain `and`/`or` of comparisons in a program (Reported by
   ../source, from Apollo's own source of SR10.2 /com/siotf and siorf;
   implemented):** jumping code, as `and then`/`or else`, with no Scc:
@@ -17933,6 +17937,15 @@ survey).**
   (0xE4AFB8 `move.l (14,A6),D7; move.w (PROC1_$CURRENT).l,D0; movea.l
   #,A0`), nor for a load through A5 (0xE3E27A and 6 more) or of the static
   link (0xE4EED2).  Golden `regalloc/first_absolute`.
+  - An address constant the statement starts with likewise, 10 of 10
+    places (bead domain-pascal-u1jw): NAME_$RESOLVE 0xE4A264 `movea.l
+    #UID_$NIL,A0; movea.l (20,A6),A2; move.l (A0)+,(A3)`,
+    NETWORK_$READ_SERVICE 0xE71D80, 0xE0B184, 0xE31C1E, 0xE3336A,
+    0xE4232E.  Where the next instruction reads the parameter too both
+    orders are seen: constant first at 0xE00F80, 0xE5127A, 0xE58A24,
+    0xE70074 (constant A0, parameter A1), parameter first at 0xE478EA,
+    0xE4BC8E (parameter A0) and 0xE5083E (A2); `dpc` has the parameter
+    first.
 - *The pad and the last entry load* (Verified by survey; implemented,
   bead domain-pascal-dfjh).  The pad part of the paragraph above has a
   rule of its own.  When the first statement starts with a call's pad
