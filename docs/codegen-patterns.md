@@ -17865,6 +17865,29 @@ survey).**
   placed; if there is none, the first whose predecessors are placed.
   Only the first *W* instructions not yet placed are candidates (a
   window).
+- *Constants first* (Verified by survey, ad-hoc script; implemented, bead
+  domain-pascal-gkyv): when an instruction waits for a constant (`clr`,
+  `moveq`, `move #`, `movea.l #`) and nothing later fills the stall, the
+  instruction before the constant does: the two change places.
+  MMAP_$ALLOC_PURE 0xE0D846 `clr.l D1; subq.l #2,SP; move.w D2,D1`.
+  Counts of adjacent triples, constant first against second, the other
+  instruction independent of both:
+  - *a call's pad:* SAU2 31 and 0, the Pascal /lib files 35 and 0, SAU9 24
+    and 0;
+  - *loads from memory* (SAU2 93 and 9), *copies into a data register* (69
+    and 12), *arithmetic* (108 and 21), without the shared bases below;
+  - *a read through the base register the waiting instruction reads
+    through* (R10, "Two reads through one base"): about even; not done;
+  - *a copy into an address register* (`movea.l Rn,Am`): 42 and 3 when
+    the waiting instruction references memory, 13 and 12 (SAU9 25 and 22,
+    /lib 32 and 33) when it does not; done only for the first;
+  - *`lea (d,An)`, `lea (d,An,Dx)`:* 12 and 0 (/lib 73 and 8) when it
+    references no memory, 14 and 8 when it does; done only for the first.
+    `lea (An),Am` (SAU9 0x3C44A0EC, before `clr.l D1; move.w D2,D1`) and
+    `lea abs` stay;
+  - *pushes and stores* are not passed: SAU2 3 and 112 for pushes, 5 and
+    268 for stores before a reference of memory, 16 and 70 before none.
+  The entry-load rules below are the same order at a routine's start.
 - *A7 does not count* (Verified by survey; implemented, bead
   domain-pascal-tzx7): a push does not wait for the SP the push (or the
   pad) before it wrote, so the arguments' other instructions are not

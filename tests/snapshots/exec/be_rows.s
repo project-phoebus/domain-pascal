@@ -102,8 +102,8 @@ movea.l #ROWS_$MODE,%a0
 lsl.w #3,%d2
 move.w %d1,%d0
 lea (0,%a0,%d2.w),%a0
-add.w %d0,%d0
 moveq #0x14,%d3
+add.w %d0,%d0
 add.w %d1,%d3
 move.w %d3,(0,%a0,%d0.w)
 movea.l #ROWS_$MODE,%a0

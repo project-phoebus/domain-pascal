@@ -150,6 +150,19 @@ fn loc(ea: &Ea, size: Size) -> Option<Loc> {
     })
 }
 
+/// How an instruction makes the address it puts into an address register,
+/// for [`constants_first`].  Surveyed in SAU2, SAU9 and the Pascal /lib
+/// files (codegen-patterns 12.4 R11, "Constants first").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Address {
+    /// `movea.l Rn,Am`.
+    Copy,
+    /// `lea (d,An),Am`, `lea (d,An,Dx),Am`.
+    Formed,
+    /// `lea (An),Am`, `lea abs,Am`.
+    Plain,
+}
+
 /// What one instruction does, for the dependence graph.
 #[derive(Clone, Debug, Default)]
 struct Fx {
@@ -172,6 +185,9 @@ struct Fx {
     again: Vec<Loc>,
     /// A load of an address register.
     pointer: bool,
+    /// An address formed or copied into an address register, which fills
+    /// the stall after a constant only in some places ([`constants_first`]).
+    address: Option<Address>,
     /// Its `loads` are addresses taken (`pea`, `lea`), not reads.
     address_only: bool,
 }
@@ -309,11 +325,18 @@ fn fx(insn: &Insn) -> Fx {
         }
         Insn::Movea { size, src, dst } => {
             f.pointer = true;
+            if matches!(src, Ea::Reg(_)) {
+                f.address = Some(Address::Copy);
+            }
             f.src(src, *size);
             f.def(Reg::A(*dst));
         }
         Insn::Lea { src, dst } => {
             f.address_only = true;
+            f.address = Some(match src {
+                Ea::Disp(..) | Ea::Idx(..) | Ea::Idx2(..) => Address::Formed,
+                _ => Address::Plain,
+            });
             f.address(src);
             f.address_taken(src);
             f.def(Reg::A(*dst));
@@ -765,6 +788,7 @@ fn schedule_run(
             f.address_only |= x.address_only;
             f.again.extend(x.again.iter().cloned());
             f.pointer |= x.pointer;
+            f.address = f.address.or(x.address);
         }
         nodes.push(Node {
             first: k,
@@ -811,7 +835,7 @@ fn schedule_run(
         }
     }
     let mut placed = vec![false; n];
-    let mut out = Vec::with_capacity(end - start);
+    let mut seq: Vec<usize> = Vec::with_capacity(n);
     let mut prev: Option<usize> = None;
     let window = match policy {
         Schedule::R11 { window: 0 } | Schedule::Off => n,
@@ -853,9 +877,49 @@ fn schedule_run(
         };
         placed[pick] = true;
         prev = Some(pick);
-        out.extend(nodes[pick].first..=nodes[pick].last);
+        seq.push(pick);
     }
-    out
+    if policy != Schedule::Off {
+        constants_first(&nodes, &preds, &mut seq);
+    }
+    seq.iter()
+        .flat_map(|&k| nodes[k].first..=nodes[k].last)
+        .collect()
+}
+
+/// A constant (`clr`, `moveq`, `move #`, `movea #`) whose next instruction
+/// waits for it, nothing later filling the stall, changes places with the
+/// instruction before it, which fills it (codegen-patterns 12.4 R11,
+/// "Constants first"; bead domain-pascal-gkyv): MMAP_$ALLOC_PURE 0xE0D846
+/// `clr.l D1; subq.l #2,SP; move.w D2,D1`.  Not for a push or a store, for
+/// a read through the base the waiting instruction reads through, and for
+/// the addresses the images have in either order ([`Address`]).
+fn constants_first(nodes: &[Node], preds: &[Vec<usize>], seq: &mut [usize]) {
+    for q in 0..seq.len().saturating_sub(2) {
+        let (a, x, y) = (seq[q], seq[q + 1], seq[q + 2]);
+        let (fa, fx, fy) = (&nodes[a].fx, &nodes[x].fx, &nodes[y].fx);
+        let constant = |k: usize| {
+            let f = &nodes[k].fx;
+            f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty()
+        };
+        if constant(x)
+            && !constant(a)
+            && !fx.defs.intersection(fy.uses).is_empty()
+            && fa.stores.is_empty()
+            && !fa.defs.is_empty()
+            && fa.defs.intersection(fy.uses).is_empty()
+            && !same_base(fa, fy, RegSet::EMPTY)
+            && match fa.address {
+                None => true,
+                Some(Address::Copy) => !fy.loads.is_empty() || !fy.stores.is_empty(),
+                Some(Address::Formed) => fy.loads.is_empty() && fy.stores.is_empty(),
+                Some(Address::Plain) => false,
+            }
+            && !preds[x].contains(&a)
+        {
+            seq.swap(q, q + 1);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1896,5 +1960,33 @@ mod tests {
         };
         assert_eq!(order(&g(2), &[], R11), vec![0, 1, 2, 3]);
         assert_eq!(order(&g(3), &[], R11), vec![0, 2, 1, 3]);
+    }
+
+    /// A constant changes places with the instruction before it when the
+    /// one after it waits for it (codegen-patterns 12.4 R11, "Constants
+    /// first"): MMAP_$ALLOC_PURE 0xE0D846 `clr.l D1; subq.l #2,SP; move.w
+    /// D2,D1`.
+    #[test]
+    fn constants_go_first() {
+        let clr = || Insn::Clr {
+            size: Size::L,
+            dst: dr(1),
+        };
+        let g = |first| vec![first, clr(), mv(Size::W, dr(2), dr(1))];
+        assert_eq!(order(&g(pad()), &[], R11), vec![1, 0, 2]);
+        let load = mv(Size::W, Ea::Disp(8, 2), dr(3));
+        assert_eq!(order(&g(load.clone()), &[], R11), vec![1, 0, 2]);
+        // Not a register copy into An before a use without memory, a
+        // store, or a read through the base the use reads through.
+        let copy = Insn::Movea {
+            size: Size::L,
+            src: dr(4),
+            dst: 0,
+        };
+        assert_eq!(order(&g(copy), &[], R11), vec![0, 1, 2]);
+        let store = mv(Size::W, dr(3), Ea::Disp(8, 2));
+        assert_eq!(order(&g(store), &[], R11), vec![0, 1, 2]);
+        let same = vec![load, clr(), mv(Size::W, Ea::Disp(4, 2), dr(1))];
+        assert_eq!(order(&same, &[], R11), vec![0, 1, 2]);
     }
 }

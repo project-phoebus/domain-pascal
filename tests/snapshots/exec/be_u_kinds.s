@@ -471,8 +471,8 @@ move.w (8,%fp),%d0
 move.w #-0x7ff6,%d1
 move.w #0x81,(0x48,%a5)
 lea (0x48,%a5),%a0
-clr.w %d2
 moveq #0xf,%d3
+clr.w %d2
 cmp.w %d0,%d3
 bcs.s 1f
 btst %d0,%d1
@@ -808,8 +808,8 @@ movem.l %d2-%d4,-(%sp)
 move.b (8,%fp),%d1
 move.b (0xa,%fp),%d0
 move.b %d1,%d2
-move.b %d0,%d3
 clr.l %d4
+move.b %d0,%d3
 move.b %d2,%d4
 move.l %d4,(-4,%fp)
 move.l %d4,-(%sp)

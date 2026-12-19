@@ -84,8 +84,8 @@ addq.w #4,%sp
 3:
 clr.l (8,%a5)
 move.b #0xf,(%a5)
-subq.l #2,%sp
 clr.l %d0
+subq.l #2,%sp
 move.b (%a5),%d0
 move.l #0xfffe,%d1
 btst %d0,%d1
@@ -94,8 +94,8 @@ move.b %d1,-(%sp)
 bsr.w BIT
 addq.w #4,%sp
 move.b #0x10,(%a5)
-subq.l #2,%sp
 clr.l %d0
+subq.l #2,%sp
 move.b (%a5),%d0
 move.l #0xfffe,%d1
 btst %d0,%d1
@@ -104,8 +104,8 @@ move.b %d1,-(%sp)
 bsr.w BIT
 addq.w #4,%sp
 move.b #0x14,(%a5)
-subq.l #2,%sp
 clr.l %d0
+subq.l #2,%sp
 move.b (%a5),%d0
 move.l #0x100002,%d1
 btst %d0,%d1
@@ -114,8 +114,8 @@ move.b %d1,-(%sp)
 bsr.w BIT
 addq.w #4,%sp
 move.b #9,(%a5)
-subq.l #2,%sp
 clr.l %d0
+subq.l #2,%sp
 move.b (%a5),%d0
 move.l #0x202,%d1
 btst %d0,%d1

@@ -340,8 +340,8 @@ bra.s 8f
 1:
 move.w #9,(6,%a5)
 8:
-subq.l #2,%sp
 moveq #0x6e,%d0
+subq.l #2,%sp
 add.w (6,%a5),%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l
@@ -363,8 +363,8 @@ bra.s 13f
 9:
 move.w #3,(6,%a5)
 13:
-subq.l #2,%sp
 moveq #0x78,%d0
+subq.l #2,%sp
 add.w (6,%a5),%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l

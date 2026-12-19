@@ -68,8 +68,8 @@ move.l (-0x14,%fp),(-0xc,%fp)
 move.l (-0xc,%fp),%d0
 andi.l #0xffff,%d0
 move.w %d0,(-0x10,%fp)
-subq.l #2,%sp
 moveq #0x1f,%d0
+subq.l #2,%sp
 and.w (-0x10,%fp),%d0
 move.l (-8,%fp),%d1
 btst %d0,%d1
