@@ -3410,6 +3410,13 @@ fn select_body_once(
             .filter(|(a, b)| b - a > 1)
             .collect()
     };
+    let units = read_back_before_test(
+        &mut out,
+        units,
+        &mut volatile_insns,
+        exit,
+        &f.scalar_locals,
+    );
     // The instructions that reference volatile objects, for
     // [`thread_past_tests`] after scheduling (by value: equal instructions
     // count as volatile too).
@@ -5657,6 +5664,161 @@ fn pad_above_entry_load(out: &mut [Insn], last: &Insn) {
     if push && !crate::regs::access(&out[p + 1]).uses.contains(&loaded) {
         out.swap(p - 1, p);
     }
+}
+
+/// A local passed by address to a function is read back before the test of
+/// the function's result, not at its first use in the arm (codegen-patterns
+/// 12.1, "Read back before the test"; bead domain-pascal-kgah):
+/// DIR_$DO_OP_CREATE_DIR 0xE526D2 `lea (24,SP),SP; movea.l (-132,A6),A0;
+/// tst.b D0; bpl.s`.  The arm's load is moved above the test when it is the
+/// arm's first reference of the slot and of the register, in its first
+/// basic block, and the other arm does not read the register.  Only a
+/// variable of a scalar type: a pointer in a record the call fills is read
+/// where it is used (SOCK_$GET's `sock_$pkt_info_t`, ROUTE_$OUTGOING
+/// 0xE87ADC).  Returns the units, shifted.
+fn read_back_before_test(
+    out: &mut Vec<Insn>,
+    mut units: Vec<crate::sched::Unit>,
+    volatile: &mut [usize],
+    exit: &[Reg],
+    locals: &[dpc_ir::ValueParam],
+) -> Vec<crate::sched::Unit> {
+    let flow = |i: &Insn| {
+        matches!(
+            i,
+            Insn::Label(_)
+                | Insn::Branch { .. }
+                | Insn::Dbf { .. }
+                | Insn::Jsr(_)
+                | Insn::Bsr { .. }
+                | Insn::TableJump { .. }
+                | Insn::TableEntry { .. }
+                | Insn::Rts
+        )
+    };
+    let mut c = 0;
+    while c < out.len() {
+        c += 1;
+        if !matches!(out[c - 1], Insn::Jsr(_) | Insn::Bsr { .. }) {
+            continue;
+        }
+        // The slots passed by address to this call.
+        let slots: Vec<i32> = out[..c - 1]
+            .iter()
+            .rev()
+            .take_while(|i| !flow(i))
+            .filter_map(|i| match i {
+                Insn::Pea(Ea::Disp(d, 6)) if locals.iter().any(|l| l.offset == *d) => Some(*d),
+                _ => None,
+            })
+            .collect();
+        if slots.is_empty() {
+            continue;
+        }
+        let mut t = c;
+        if matches!(
+            out.get(t),
+            Some(
+                Insn::Addq {
+                    dst: Ea::Reg(Reg::A(7)),
+                    ..
+                } | Insn::Lea { dst: 7, .. }
+            )
+        ) {
+            t += 1;
+        }
+        let (
+            Some(Insn::Tst {
+                dst: Ea::Reg(Reg::D(0)),
+                ..
+            }),
+            Some(Insn::Branch {
+                cond,
+                label,
+                back: false,
+                ..
+            }),
+        ) = (out.get(t), out.get(t + 1))
+        else {
+            continue;
+        };
+        if *cond == Cond::T {
+            continue;
+        }
+        let label = *label;
+        // The first block of each arm; the branch's only if it alone goes
+        // there.
+        let mut starts = vec![t + 2];
+        if let Some(l) = out.iter().position(|i| *i == Insn::Label(label)) {
+            let alone = out
+                .iter()
+                .filter(|i| match i {
+                    Insn::Branch { label: x, .. } | Insn::Dbf { label: x, .. } => *x == label,
+                    Insn::TableJump { targets, .. } => targets.contains(&label),
+                    _ => false,
+                })
+                .count()
+                == 1;
+            let closed = matches!(
+                out[l - 1],
+                Insn::Branch { cond: Cond::T, .. } | Insn::Rts | Insn::TableJump { .. }
+            );
+            if alone && closed && l > t {
+                starts.push(l + 1);
+            }
+        }
+        let live = crate::regs::liveness(out, exit, &[]);
+        let found = starts.iter().find_map(|&a| {
+            let n = out[a..].iter().take_while(|i| !flow(i)).count();
+            (a..a + n).find(|&k| {
+                let (d, r) = match &out[k] {
+                    Insn::Movea {
+                        size: Size::L,
+                        src: Ea::Disp(d, 6),
+                        dst,
+                    } => (*d, Reg::A(*dst)),
+                    Insn::Move {
+                        src: Ea::Disp(d, 6),
+                        dst: Ea::Reg(r @ Reg::D(1..=7)),
+                        ..
+                    } => (*d, *r),
+                    _ => return false,
+                };
+                slots.contains(&d)
+                    && !volatile.contains(&k)
+                    && !live[t + 1].contains(&crate::regs::RegKey(r))
+                    && !units.iter().any(|&(u0, u1)| u0 < k && k < u1)
+                    && out[a..k].iter().all(|i| {
+                        let acc = crate::regs::access(i);
+                        !acc.uses.contains(&r)
+                            && !acc.defs.contains(&r)
+                            && i.eas().iter().all(|e| match e {
+                                Ea::Reg(_) | Ea::Imm(_) | Ea::ImmSym(_) => true,
+                                Ea::Disp(x, 6) => (x - d).abs() >= 4,
+                                _ => mem_dst(i).is_none(),
+                            })
+                    })
+            })
+        });
+        if let Some(k) = found {
+            let i = out.remove(k);
+            out.insert(t, i);
+            for v in volatile.iter_mut().filter(|v| (t..k).contains(v)) {
+                *v += 1;
+            }
+            // A block copy's unit may start with the load: the rest of it
+            // stays (0xE526DA `lea (4,A0),A1; move.l (A1)+,(A4)`).
+            for u in units.iter_mut() {
+                if u.0 == k {
+                    u.0 += 1;
+                } else if (t..k).contains(&u.0) {
+                    *u = (u.0 + 1, u.1 + 1);
+                }
+            }
+            units.retain(|u| u.1 - u.0 > 1);
+        }
+    }
+    units
 }
 
 /// An absolute load the first statement starts with goes above the

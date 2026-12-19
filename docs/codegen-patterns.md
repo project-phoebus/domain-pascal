@@ -18607,6 +18607,27 @@ index that is addressed is refused (`dpc-ir` `check_for_indices`).  So
 such a local is read from its slot after the call (driver test
 `local_passed_to_var_is_reread`).  For parameters see 12.2.
 
+**Read back before the test (Verified by survey, ad-hoc script;
+implemented, bead domain-pascal-kgah).**  After `if f(..., p, ...)` a local
+scalar passed by address is read back into its register between the call's
+pop and the test of the result, though only one arm reads it:
+DIR_$DO_OP_CREATE_DIR 0xE526D2 `lea (24,SP),SP; movea.l (-132,A6),A0;
+tst.b D0; bpl.s`; DIR_$DO_OP_READ_LINKU 0xE4D626 (`bmi.s`, the branch's
+arm reads it); words e.g. 0xE0B978 `move.w (-96,A6),D3; tst.b D0`.
+- *Counts*, the first read being a load into a register: pointers 17 of
+  SAU2 and 30 of the Pascal /lib files before the test, words 17 and 10,
+  longwords 1 and 6.  In an arm: a pointer 0xE51012 (its word sibling
+  is read back, 0xE51000) and six of /lib/gprlib not judged.
+- *Only an argument of that call:* the pointer slots read in an arm that
+  the call was not given are read there, 6 of 6 (0xE15AA6, 0xE54CC8).
+- *Not a record's field:* SOCK_$GET fills a `sock_$pkt_info_t`, whose
+  pointer is read where it is used (0xE18D78, 0xE874C8, 0xE87ADC).
+- `dpc` moves the arm's load (`isel.rs`, `read_back_before_test`) when it
+  is the first reference of the slot and the register in the arm's first
+  block; where it gave the register to another value first
+  (DIR_$LOOKUP_ENTRY 0xE4CBC6) the load stays in the arm.  Golden
+  `calls/read_back`.
+
 **A program's own variables (Reported from SR10.2 /com, checked on dlf;
 implemented; bead domain-pascal-2w9l).**  A program's action part holds
 the variables of the program's data block that only it names (no
