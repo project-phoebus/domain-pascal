@@ -82,9 +82,7 @@ clr.w %d1
 move.l #-0x7f7f8000,%d2
 tst.w %d1
 bne.s 17f
-move.l %d2,%d3
-ori.l #0x80,%d3
-move.l %d3,%d2
+ori.l #0x80,%d2
 17:
 move.l (-0x10,%fp),%d3
 add.l %d3,%d3

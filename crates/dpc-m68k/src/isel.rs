@@ -3751,6 +3751,16 @@ fn select_body_once(
     // [`crate::cache`]), on the allocated body with its spills, before
     // scheduling: reads rewritten, the loads that left dead removed.
     crate::cache::load_tested(&mut out, exit, &volatile_insns);
+    let mut units = units;
+    for at in crate::cache::load_compared(&mut out, exit, &volatile_insns) {
+        for k in volatile_insns.iter_mut() {
+            *k += usize::from(*k >= at);
+        }
+        for (a, b) in units.iter_mut() {
+            *a += usize::from(*a >= at);
+            *b += usize::from(*b > at);
+        }
+    }
     let dead = crate::cache::store_cache(&mut out, exit, &volatile_insns, &[], f.pic);
     let units: Vec<crate::sched::Unit> = if dead.is_empty() {
         units
@@ -20563,9 +20573,14 @@ impl Selector {
             // `s := s - [k]`: the members masked off in place, the whole
             // set (SIO_$K_SET_PARAM 0xE68112 `andi.l #-33,D2`, 0xE68164
             // `andi.l #-2049,D2`, twelve in a chain, `changes := changes -
-            // [5]`; bead domain-pascal-0k7h).
+            // [5]`; bead domain-pascal-0k7h).  `s := s + [k]` likewise,
+            // `ori` (Reported by domain-c: cc.m68k
+            // registers_consumed_by_tree_operator 0xEC76C `ori.l
+            // #0x1000000,D2`, eleven more there; the kernel has no copy,
+            // `ori` and move back of a register; its gap 67, bead
+            // domain-pascal-061i).
             Expr::SetOp {
-                op: SetOp::Diff,
+                op: op @ (SetOp::Diff | SetOp::Union),
                 lhs,
                 rhs,
                 ty: sty,
@@ -20576,10 +20591,14 @@ impl Selector {
                 let Expr::Const { value: c, .. } = **rhs else {
                     unreachable!()
                 };
+                let (op, c) = match op {
+                    SetOp::Diff => (AluOp::And, !c),
+                    _ => (AluOp::Or, c),
+                };
                 self.out.push(Insn::AluImm {
-                    op: AluOp::And,
+                    op,
                     size,
-                    imm: imm(!c, w),
+                    imm: imm(c, w),
                     dst,
                 });
                 return Ok(());
@@ -32224,7 +32243,12 @@ impl Selector {
                 return Ok(());
             }
             self.shift_up(d, field.shift, unit);
-            if mask {
+            // A field at the top of its unit has only its own bits left
+            // after the shift: no mask (cc.m68k def_blk_skeleton 0x489E8
+            // `lsl.l #8,D0; clr.l D1; lsl.l #3,D0; or.l D0,D1`; SAU2 has
+            // no `andi` of all the bits a shift leaves; bead
+            // domain-pascal-18um).
+            if mask && field.shift + field.width < unit.bytes() * 8 {
                 self.out.push(Insn::AluImm {
                     op: AluOp::And,
                     size: usize_,
@@ -34648,10 +34672,21 @@ impl Selector {
                 // then `ori` (no site).
                 let xv = self.eval(x)?;
                 let d = self.in_tmp(xv, w)?;
+                // A longword's members 7 to 15 alone: `ori.w`, as the
+                // integer `!` of a value ([`Self::binary`], 0xE431AA;
+                // Reported by domain-c: cc.m68k def_blk_skeleton 0x489C8
+                // `ori.w #1024,D0` for `- [11] + [10]`; its gap 68, bead
+                // domain-pascal-18um).
+                let c = imm(c, w);
+                let size = if w == Width::Long && (128..0x10000).contains(&c) {
+                    Size::W
+                } else {
+                    size_of(w)
+                };
                 self.out.push(Insn::AluImm {
                     op: AluOp::Or,
-                    size: size_of(w),
-                    imm: imm(c, w),
+                    size,
+                    imm: c,
                     dst: Ea::Reg(Reg::D(d)),
                 });
                 Ok(d)

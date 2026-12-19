@@ -560,7 +560,6 @@ or.b %d2,(0x12,%a5)
 andi.b #1,(0x14,%a5)
 move.b %d0,%d2
 add.b %d2,%d2
-andi.b #0xfe,%d2
 or.b %d2,(0x14,%a5)
 move.b %d1,%d0
 lsr.b #7,%d0

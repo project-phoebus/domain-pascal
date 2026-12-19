@@ -44,7 +44,6 @@ bsr.w DUMP
 andi.b #0xf,(%a5)
 move.b %d2,%d0
 lsl.b #4,%d0
-andi.b #0xf0,%d0
 or.b %d0,(%a5)
 andi.b #0xf0,(%a5)
 ori.b #0xa,(%a5)
@@ -151,7 +150,6 @@ asr.w #8,%d0
 asr.w #4,%d0
 andi.b #0xf,(%a5)
 lsl.b #4,%d0
-andi.b #0xf0,%d0
 or.b %d0,(%a5)
 bsr.w DUMP
 move.w #0xc0,%d0

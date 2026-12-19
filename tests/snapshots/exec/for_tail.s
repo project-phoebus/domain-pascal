@@ -759,15 +759,11 @@ move.w (8,%fp),%d2
 moveq #0,%d3
 tst.w %d2
 ble.s 1f
-move.w %d3,%d0
-ori.w #1,%d0
-move.w %d0,%d3
+ori.w #1,%d3
 1:
 cmpi.w #1,%d2
 ble.s 2f
-move.w %d3,%d0
-ori.w #8,%d0
-move.w %d0,%d3
+ori.w #8,%d3
 2:
 btst #0,%d3
 beq.s 3f

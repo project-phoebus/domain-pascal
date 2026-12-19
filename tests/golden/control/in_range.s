@@ -4,9 +4,10 @@ SET_SLOT:
 link.w %fp,#0
 movea.l (8,%fp),%a0
 movea.l (0x10,%fp),%a1
-cmpi.w #0x1f,(%a0)
+move.w (%a0),%d0
+cmpi.w #0x1f,%d0
 bhi.s 2f
-cmpi.w #0x11,(%a0)
+cmpi.w #0x11,%d0
 bls.s 1f
 2:
 move.l #0x350002,(%a1)
