@@ -93,6 +93,55 @@ dbf %d1,2b
 move.l (-0xc,%fp),%d2
 unlk %fp
 rts
+.globl SUMS
+SUMS:
+link.w %fp,#-4
+movem.l %d2/%a2,-(%sp)
+movea.l (8,%fp),%a0
+movea.l (0xc,%fp),%a1
+movea.l (0x10,%fp),%a2
+clr.w %d0
+clr.l %d1
+clr.l %d2
+move.w (%a0),%d1
+move.w (%a1),%d2
+addq.l #1,%d2
+cmp.l %d2,%d1
+beq.s 1f
+addq.w #1,%d0
+1:
+clr.l %d1
+move.w (%a2),%d2
+move.w (%a0),%d1
+ext.l %d2
+subq.l #1,%d2
+cmp.l %d2,%d1
+bgt.s 2f
+addq.w #2,%d0
+2:
+clr.l %d1
+clr.l %d2
+move.w (%a1),%d1
+move.w (%a0),%d2
+add.l %d2,%d1
+move.w (%a2),%d2
+ext.l %d2
+cmp.l %d2,%d1
+ble.s 3f
+addq.w #4,%d0
+3:
+move.w (%a2),%d1
+clr.l %d2
+ext.l %d1
+move.w (%a0),%d2
+subq.l #1,%d1
+cmp.l %d2,%d1
+bge.s 4f
+addq.w #8,%d0
+4:
+movem.l (-0xc,%fp),%d2/%a2
+unlk %fp
+rts
 .globl WV_$RUN
 WV_$RUN:
 link.w %fp,#-8
@@ -155,11 +204,39 @@ andi.w #3,%d0
 move.w %d0,(-8,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_W).l
+addq.w #4,%sp
+pea (.Lc7,%pc)
+move.l (%sp),-(%sp)
+move.l (%sp),-(%sp)
+bsr.w SUMS
+lea (0xc,%sp),%sp
+andi.w #5,%d0
+move.w %d0,(-8,%fp)
+pea (-8,%fp)
+jsr (EXEC_$LOG_W).l
+addq.w #4,%sp
+pea (.Lc8,%pc)
+pea (.Lc9,%pc)
+pea (.Lc10,%pc)
+bsr.w SUMS
+lea (0xc,%sp),%sp
+andi.w #0xd,%d0
+move.w %d0,(-8,%fp)
+pea (-8,%fp)
+jsr (EXEC_$LOG_W).l
 movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .Lc0:
 .short 0x0001
+.Lc10:
+.short 0x0005
+.Lc9:
+.short 0x0004
+.Lc8:
+.short 0x8000
+.Lc7:
+.short 0x7fff
 .Lc6:
 .short 0x1003
 .Lc5:

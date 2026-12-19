@@ -591,7 +591,10 @@ device tree it fetched are used as they are.  The expected output is the
 m68k's, since data is big-endian there too; the exceptions are in
 tests/exec/aarch64_be.txt: main programs and units that need the run
 time (skipped), and `exec_$counter`'s device semantics (`expect` files in
-tests/exec/aarch64_be/).  tests/exec-a64/ilp32.pas tests the 4-byte
+tests/exec/aarch64_be/).  `dpc`'s output is assembled with
+domain-assembler's `dasm`, as the SAU 31 kernel's is, where its release
+build is there (`$DASM`), else with clang; `tools/exectest_be.py --as both`
+compares the two objects of every test as well.  tests/exec-a64/ilp32.pas tests the 4-byte
 pointers, with junk in registers' upper halves on purpose;
 tests/exec-a64/aapcs_args.pas the arguments C and Pascal pass each other
 (reals, records, the stack).

@@ -832,6 +832,27 @@ end;
     }
 }
 
+/// A routine in always mode whose unit has no static data in its data
+/// section: 4 zero bytes there, A5 their end (codegen-patterns 4:
+/// PROC2_$INIT 0xE303E0 `lea 0xE35034,A5`, PROC2's 4-byte block in
+/// OS_INIT_DATA at 0xE35030; bead domain-pascal-yoaq).
+#[test]
+fn a5_after_an_empty_block() {
+    let src = "module m;
+var x: integer;
+procedure m_$uses; begin x := 0; end;
+[section(os_init_proc, os_init_data)]
+procedure m_$p(out v: integer);
+begin v := 0; end;
+";
+    for opt in ["--a5-always=m_$p", "--a5-always-from=m_$p"] {
+        let asm = compile_with("a5_no_data", src, &[opt]).unwrap();
+        assert!(asm.contains("\tlea\t(.Ldata.OS_INIT_DATA).l,%a5\n"), "{asm}");
+        assert!(asm.contains("\t.space\t4\n.Ldata.OS_INIT_DATA:\n"), "{asm}");
+        assert!(asm.contains("\t.balign\t4\n.Ldata:\n"), "{asm}");
+    }
+}
+
 #[test]
 fn a5_option_errors() {
     for (opts, what) in [
@@ -856,14 +877,6 @@ fn a5_option_errors() {
         assert_eq!(code, Some(1), "{opts:?}");
         assert!(err.contains(what), "{opts:?}: {err}");
     }
-    let (code, err) = compile_with(
-        "a5_no_data",
-        "module m;\nprocedure m_$p(out v: integer);\nbegin\n  v := 0;\nend;\n",
-        &["--a5-always-from=m_$p"],
-    )
-    .unwrap_err();
-    assert_eq!(code, Some(1));
-    assert!(err.contains("the unit has no static data"), "{err}");
     let (code, err) = compile_with("a5_bad_list", A5_UNIT, &["--a5-always=a,,b"]).unwrap_err();
     assert_eq!(code, Some(2));
     assert!(err.contains("comma-separated list"), "{err}");

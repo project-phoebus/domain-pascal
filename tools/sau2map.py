@@ -35,8 +35,10 @@ DEFAULT_MAP = os.environ.get(
     'SAU2_MAP',
     os.path.expanduser('~/src/domainos-archeology/sr10.2-install/install/ri.apollo.os.v.10.2/sau2/domain_os.map'))
 
+# Fixed columns: the number takes two, the address eight (`D993C000000' is
+# section 99 at 3C000000, SAU9).
 _SEG_RE = re.compile(
-    r'^(?P<kind>[ID])\s*(?P<num>\d+)?\s+(?P<addr>[0-9A-F]+)\s+(?P<name>\S+)\s+'
+    r'^(?P<kind>[ID])(?P<num>[ \d]{2})(?P<addr>[ 0-9A-F]{8})\s+(?P<name>\S+)\s+'
     r'(?:loaded at (?P<load>[0-9A-F]+),\s*)?size = (?P<size>[0-9A-F]+)\s*$')
 _SYM_RE = re.compile(r'^\s+(?P<addr>[0-9A-F]+)\s+(?P<name>\S+)(?P<marked>\s+MARKED)?\s*$')
 
@@ -101,7 +103,7 @@ class LinkMap:
             if s:
                 seg = Segment(s.group('kind'), int(s.group('addr'), 16),
                               s.group('name'), int(s.group('size'), 16),
-                              int(s.group('num')) if s.group('num') else None,
+                              int(s.group('num')) if s.group('num').strip() else None,
                               int(s.group('load'), 16) if s.group('load') else None)
                 (m.sections if seg.is_section else m.segments).append(seg)
                 continue

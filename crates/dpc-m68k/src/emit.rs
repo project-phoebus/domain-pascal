@@ -1450,6 +1450,12 @@ fn data_area(
             }
         }
     }
+    // A block without variables, for a routine that loads A5 all the same:
+    // 4 bytes no code reads, A5 their end (codegen-patterns 4; OS_INIT_DATA
+    // PROC2 0xE35030, `lea 0xE35034,A5`; bead domain-pascal-yoaq).
+    if data.size == 0 && !initialised {
+        out.push_str("\t.space\t4\n");
+    }
     out.push_str(&format!("{}:\n", data_base_label(&data.section)));
     let size = data.size.div_ceil(4) * 4;
     let (bytes, addrs) = data_bytes(data, size);

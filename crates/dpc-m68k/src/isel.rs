@@ -340,6 +340,62 @@ fn bool_value_cost(c: &IrCond) -> usize {
     }
 }
 
+/// The comparisons of the jumping condition `c` in the order they run.
+fn jumping_leaves<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
+    match c {
+        IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+            jumping_leaves(a, out);
+            jumping_leaves(b, out);
+        }
+        IrCond::Not(x) if matches!(**x, IrCond::AndThen(..) | IrCond::OrElse(..) | IrCond::Not(_)) => {
+            jumping_leaves(x, out)
+        }
+        _ => out.push(c),
+    }
+}
+
+/// Whether the comparison `leaf` has run whenever the jumping condition `c`
+/// has come out as `value`.
+fn has_run(c: &IrCond, value: bool, leaf: &IrCond) -> bool {
+    if std::ptr::eq(c, leaf) {
+        return true;
+    }
+    match c {
+        IrCond::Not(x) => has_run(x, !value, leaf),
+        IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+            // The value only both operands together give.
+            let both = matches!(c, IrCond::AndThen(..));
+            if value == both {
+                has_run(a, value, leaf) || has_run(b, value, leaf)
+            } else {
+                has_run(a, true, leaf) && has_run(a, false, leaf)
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Whether `first` has run whenever `later`, after it in `c`, runs.
+fn runs_before(c: &IrCond, first: &IrCond, later: &IrCond) -> bool {
+    match c {
+        IrCond::Not(x) => runs_before(x, first, later),
+        IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+            let mut l = Vec::new();
+            jumping_leaves(a, &mut l);
+            if l.iter().any(|x| std::ptr::eq(*x, later)) {
+                return runs_before(a, first, later);
+            }
+            if l.iter().any(|x| std::ptr::eq(*x, first)) {
+                // `b` runs when `a` is true for `and then`, false for `or
+                // else`.
+                return has_run(a, matches!(c, IrCond::AndThen(..)), first);
+            }
+            runs_before(b, first, later)
+        }
+        _ => false,
+    }
+}
+
 /// The operands of a chain of plain `or`s (`is_or`) or plain `and`s,
 /// flattened, in written order.
 fn same_kind_ops<'a>(c: &'a IrCond, is_or: bool, out: &mut Vec<&'a IrCond>) {
@@ -3382,6 +3438,7 @@ fn select_body_once(
     // The register-contents cache's store entries (register model F1,
     // [`crate::cache`]), on the allocated body with its spills, before
     // scheduling: reads rewritten, the loads that left dead removed.
+    crate::cache::load_tested(&mut out, exit, &volatile_insns);
     let dead = crate::cache::store_cache(&mut out, exit, &volatile_insns, &[], f.pic);
     let units: Vec<crate::sched::Unit> = if dead.is_empty() {
         units
@@ -10136,6 +10193,14 @@ pub struct Selector {
     /// The constant the current run of updates `x := x + k` holds in a
     /// data register, with its width ([`Self::update_const`]).
     update_held: Option<(i64, Width, RegNo)>,
+    /// The comparisons with one constant that take it from a register
+    /// ([`Self::plan_const_runs`]): the left operand's address in the IR,
+    /// and whether it is the run's first, which loads it.
+    const_runs: Vec<(*const Expr, usize, bool)>,
+    /// The run being selected, with the register of its constant.
+    const_run: Option<(usize, RegNo)>,
+    /// Inside a jumping condition whose runs are planned.
+    in_jumping: bool,
     /// Whether a later update of the run takes the constant of the one
     /// being selected, at its width ([`Self::seq`]).
     update_shared: bool,
@@ -10826,6 +10891,9 @@ impl Selector {
             const_form: ConstForm::Moveq,
             const_chain: Vec::new(),
             update_held: None,
+            const_runs: Vec::new(),
+            const_run: None,
+            in_jumping: false,
             update_shared: false,
             data_label: DATA_BASE_LABEL.into(),
             large_statics: None,
@@ -15106,6 +15174,18 @@ impl Selector {
                 self.branch(&self.regrouped(c).unwrap(), when, l)
             }
             IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+                if !self.in_jumping {
+                    self.const_runs.clear();
+                    self.const_run = None;
+                    if !self.in_program {
+                        self.plan_const_runs(c);
+                    }
+                    self.in_jumping = true;
+                    let r = self.branch(c, when, l);
+                    self.in_jumping = false;
+                    self.const_runs.clear();
+                    return r;
+                }
                 // `and then` short-circuits on false, `or else` on true.
                 let short = matches!(c, IrCond::OrElse(..));
                 // A call in `a` is consumed by `a`'s branch: a call in `b`
@@ -16242,7 +16322,12 @@ impl Selector {
                 Ok(cc)
             }
             Expr::Const { value, .. } => {
+                let shared = self.run_const(lhs, *value, ty.width)?;
                 let mut ea = self.operand(addr)?;
+                if let Some(dst) = shared {
+                    self.out.push(Insn::Cmp { size, src: ea, dst });
+                    return Ok(rel_cond(swap_rel(op), signed));
+                }
                 if let Ea::Reg(Reg::A(a)) = ea {
                     // A pointer held in an address register against a
                     // pointer constant other than `nil`: `cmpa.l #n,An`
@@ -20350,6 +20435,9 @@ impl Selector {
             const_form: _,
             const_chain: _,
             update_held: _,
+            const_runs: _,
+            const_run: _,
+            in_jumping: _,
             update_shared: _,
             vregs: _,
             clobbered: _,
@@ -22003,7 +22091,7 @@ impl Selector {
     /// clr.w D0; move.b (0x18,A4),D0; move.w D0,-(SP)`, ×6; 0xE02A06); R11
     /// alone would hoist the `clr` above every push of such a chain.  The
     /// other 12 are the early-`clr.l` family (NET's module-local 0xE5A13C;
-    /// bead domain-pascal-sjzf, not reproduced).
+    /// bead domain-pascal-sjzf): the scheduler puts the pad after the `clr`.
     fn zero_extension_unit(&mut self, start: usize, src: &Ea) {
         let Ea::Reg(Reg::D(d)) = *src else {
             return;
@@ -24601,6 +24689,92 @@ impl Selector {
             },
         });
         Ok(true)
+    }
+
+    /// The runs of a jumping condition's comparisons that take one constant
+    /// from a register: two or more, one after the other, of plain objects in
+    /// memory at one width with the same constant other than 0
+    /// (codegen-patterns 7.1, "One constant compared several times"; bead
+    /// domain-pascal-f7tw): XNS_$IS_LOCAL_ADDR 0xE17858 `move.w #-1,D1; cmp.w
+    /// (8,A0),D1; bne.s; cmp.w (4,A0),D1; bne.s; cmp.w (6,A0),D1; bne.s`.
+    /// The first must have run whenever a later one does.
+    fn plan_const_runs(&mut self, c: &IrCond) {
+        let mut leaves = Vec::new();
+        jumping_leaves(c, &mut leaves);
+        let mut run: Vec<(&IrCond, &Expr)> = Vec::new();
+        let mut held: Option<(i64, Width)> = None;
+        let mut n = 0;
+        for leaf in leaves.iter().map(Some).chain([None]) {
+            let part = leaf.and_then(|&l| {
+                let mut x = l;
+                while let IrCond::Not(y) = x {
+                    x = y;
+                }
+                match x {
+                    IrCond::Compare {
+                        lhs: lhs @ Expr::Load { addr, ty },
+                        rhs: Expr::Const { value, .. },
+                        ..
+                    } if *value != 0 && !ty.pointer && self.compared_in_memory(addr) => {
+                        Some((l, lhs, (imm(*value, ty.width), ty.width)))
+                    }
+                    _ => None,
+                }
+            });
+            if let Some((l, lhs, k)) = part {
+                if held == Some(k) && runs_before(c, run[0].0, l) {
+                    run.push((l, lhs));
+                    continue;
+                }
+            }
+            if run.len() > 1 {
+                n += 1;
+                for (i, (_, e)) in run.iter().enumerate() {
+                    self.const_runs.push((*e as *const Expr, n, i == 0));
+                }
+            }
+            run.clear();
+            held = None;
+            if let Some((l, lhs, k)) = part {
+                run.push((l, lhs));
+                held = Some(k);
+            }
+        }
+    }
+
+    /// Whether a comparison of the object at `a` with a constant reads it in
+    /// memory, without an index.
+    fn compared_in_memory(&self, a: &Addr) -> bool {
+        match a {
+            Addr::Frame(o) => *o <= 0 && self.pinned(*o).is_none(),
+            Addr::Static(_) | Addr::OtherStatic { .. } => true,
+            Addr::Indirect { base, .. } => matches!(**base, Expr::Load { .. }),
+            _ => false,
+        }
+    }
+
+    /// The register of the constant `c` that the comparison of `lhs` takes
+    /// ([`Self::plan_const_runs`]), loaded for the run's first.
+    fn run_const(&mut self, lhs: &Expr, c: i64, w: Width) -> Res<Option<RegNo>> {
+        let Some(&(_, n, first)) = self.const_runs.iter().find(|(e, ..)| std::ptr::eq(*e, lhs)) else {
+            return Ok(None);
+        };
+        if first {
+            let r = self.alloc_d()?;
+            if w == Width::Word && imm(c, w) == -1 {
+                // `move.w #-1`, not `moveq` (0xE0C114, 0xE17858, 0xE17E94,
+                // 0xE184C8, 0xE18860, 0xE18BAC: all six).
+                self.out.push(Insn::Move {
+                    size: Size::W,
+                    src: Ea::Imm(-1),
+                    dst: Ea::Reg(Reg::D(r)),
+                });
+            } else {
+                self.const_into(c, w, r);
+            }
+            self.const_run = Some((n, r));
+        }
+        Ok(self.const_run.filter(|&(m, _)| m == n).map(|(_, r)| r))
     }
 
     /// The data register holding the constant `c` that an update `x := x +

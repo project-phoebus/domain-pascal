@@ -94,9 +94,9 @@ pea (%a5)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 move.l (%a0),(-4,%fp)
-tst.l (-4,%fp)
+move.l (-4,%fp),%d0
 beq.s 1f
-move.l (-4,%fp),(4,%a5)
+move.l %d0,(4,%a5)
 1:
 movea.l (-8,%fp),%a5
 unlk %fp

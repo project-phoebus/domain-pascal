@@ -233,6 +233,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
                 })
             })
             .collect();
+        add_empty_blocks(&functions, &mut data, db);
         if let Err(d) = set_loads_data_base(&mut functions, &data, db, main, &runtime, &celled) {
             errors.extend(d);
         }
@@ -2777,6 +2778,36 @@ fn set_call_sections(
     }
 }
 
+/// The blocks of the data sections where the unit has no static data but a
+/// routine that loads A5 in always mode (`--a5-always`,
+/// `--a5-always-from`): an empty [`DataArea`], which the m68k emitter makes
+/// 4 zero bytes with A5 after them (codegen-patterns 4, 18 segments of the
+/// SAU2: PROC2 in OS_INIT_DATA 0xE35030, PROC2_$INIT 0xE303E0 `lea
+/// 0xE35034,A5`; bead domain-pascal-yoaq).
+fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOptions) {
+    let named = |names: &[String], f: &Function| {
+        names.iter().any(|n| f.symbol.eq_ignore_ascii_case(n))
+    };
+    for (i, f) in fs.iter().enumerate() {
+        let from = || {
+            fs[..=i]
+                .iter()
+                .any(|g| g.code_section == f.code_section && named(&db.always_from, g))
+        };
+        if f.is_empty_procedure() || !(named(&db.always, f) || (f.global && from())) {
+            continue;
+        }
+        if !data.iter().any(|a| a.section == f.data_section) {
+            data.push(DataArea {
+                section: f.data_section.clone(),
+                size: 0,
+                globals: Vec::new(),
+                init: Vec::new(),
+            });
+        }
+    }
+}
+
 /// Decide [`Function::loads_data_base`] and [`Function::data_absolute`]
 /// for every routine of the unit (codegen-patterns 4; on m68k `lea
 /// <area>.l,A5` after saving A5).
@@ -2840,8 +2871,6 @@ fn set_loads_data_base(
     let fsr: &[Function] = fs;
     let mut errors = Vec::new();
     let find = |name: &str| fsr.iter().position(|f| f.symbol.eq_ignore_ascii_case(name));
-    // Whether routine `i`'s data section has a block of this unit.
-    let has_data = |i: usize| data.iter().any(|a| a.section == fsr[i].data_section);
     let mut always = vec![false; fsr.len()];
     let mut absolute = vec![false; fsr.len()];
     for (opt, names, set) in [
@@ -2877,17 +2906,6 @@ fn set_loads_data_base(
             )));
         }
         switched.push(sec);
-        if !has_data(k) {
-            // In the image such a unit's A5 is the end of a 4-byte block
-            // no code reads (OS_INIT_DATA AST_ 0xE35000 -> 0xE35004); dpc
-            // does not lay out that block.
-            errors.push(Diagnostic::error_nopos(format!(
-                "--a5-always-from: the unit has no static data in the data section of `{}`, so \
-                 there is no data area to load (a unit without data that loads A5 points it past a 4-byte \
-                 block, codegen-patterns 4; not supported)",
-                fsr[k].symbol
-            )));
-        }
         for i in k..fsr.len() {
             if fsr[i].code_section == sec {
                 always_mode[i] = true;
@@ -2895,14 +2913,6 @@ fn set_loads_data_base(
         }
     }
     for (i, f) in fsr.iter().enumerate() {
-        if always[i] && !has_data(i) {
-            errors.push(Diagnostic::error_nopos(format!(
-                "--a5-always: the unit has no static data in the data section of `{}`, so there \
-                 is no data area to load (a unit without data that loads A5 points it past a 4-byte block, \
-                 codegen-patterns 4; not supported)",
-                f.symbol
-            )));
-        }
         if always[i] && absolute[i] {
             errors.push(Diagnostic::error_nopos(format!(
                 "`{}` is in both --a5-always and --a5-absolute",
@@ -3038,6 +3048,8 @@ fn set_loads_data_base(
     if !errors.is_empty() {
         return Err(errors);
     }
+    // Whether routine `i`'s data section has a block of this unit.
+    let has_data = |i: usize| data.iter().any(|a| a.section == fsr[i].data_section);
     let has: Vec<bool> = (0..fsr.len()).map(has_data).collect();
     for (i, f) in fs.iter_mut().enumerate() {
         f.data_absolute = absolute[i];
@@ -7930,15 +7942,6 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         _ => false,
     };
     let word_integer = |x: &Expr| x.ty().width == Width::Word && !x.ty().pointer;
-    let (l, r) = if (overflows(&l, lhs) || overflows(&r, rhs)) && word_integer(&l) && word_integer(&r) {
-        let wide = |x: Expr| {
-            let t = Scalar::integer(Width::Long, x.ty().sign);
-            convert(x, t)
-        };
-        (wide(l), wide(r))
-    } else {
-        (l, r)
-    };
     // A word of a non-negative subrange of `integer` (below).
     let nonneg16 = |x: &SExpr| match p.types.kind(x.ty) {
         TypeKind::Subrange { base, lo, .. } => {
@@ -7948,6 +7951,53 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         }
         _ => matches!(&x.kind, ExprKind::Builtin { builtin: Builtin::Ord, args }
             if args.len() == 1 && matches!(p.types.kind(p.types.canon(args[0].ty)), TypeKind::Enum { .. })),
+    };
+    // A variable of such a type is widened as the unsigned word it is, an
+    // operand of the word operation too, the longwords compared signed
+    // (gap 96, bead domain-pascal-tyuj): /lib/gprlib
+    // gpr_$$rm_expose_notify_proc 0x21740 `clr.l D3; move.w D0,D3 ...
+    // cmp.l D5,D3; sle`, a `0..31` word and `n_sects - 1`; /lib/dialoglib
+    // heap_$get 0xFB5A `clr.l D6; move.w (2,A2),D1; move.w D1,D6; cmp.l
+    // D4,D6`, `sz <> words + 1`; /lib/streams pty_$putp 0x292EA, both words.
+    let (l, r) = if (overflows(&l, lhs) || overflows(&r, rhs)) && word_integer(&l) && word_integer(&r) {
+        let read = |x: &Expr, s: &SExpr| {
+            matches!(x, Expr::Load { .. }) && x.ty() == Scalar::signed(Width::Word) && nonneg16(s)
+        };
+        let zeros = |x: Expr| reinterpret(x, Scalar::integer(Width::Word, Sign::Unsigned));
+        let wide = |x: Expr, s: &SExpr| {
+            let t = Scalar::integer(Width::Long, x.ty().sign);
+            match (x, &s.kind) {
+                (x, _) if read(&x, s) => convert(zeros(x), t),
+                // Both operands such variables, or one and a constant.
+                (
+                    Expr::Binary {
+                        op: op @ (IrBinOp::Add | IrBinOp::Sub | IrBinOp::Mul),
+                        lhs: a,
+                        rhs: b,
+                        ty,
+                    },
+                    ExprKind::Binary { lhs: sa, rhs: sb, .. },
+                ) if ty == Scalar::signed(Width::Word)
+                    && (read(&a, sa) || matches!(*a, Expr::Const { .. }))
+                    && (read(&b, sb) || matches!(*b, Expr::Const { .. })) =>
+                {
+                    let side = |x: Expr| match x {
+                        Expr::Load { .. } => convert(zeros(x), t),
+                        x => convert(x, t),
+                    };
+                    Expr::Binary {
+                        op,
+                        lhs: Box::new(side(*a)),
+                        rhs: Box::new(side(*b)),
+                        ty: t,
+                    }
+                }
+                (x, _) => convert(x, t),
+            }
+        };
+        (wide(l, lhs), wide(r, rhs))
+    } else {
+        (l, r)
     };
     // Such a word against an unsigned one, `0..31` and `0..65535`: both
     // unsigned words, no widening (Reported by ../source: /lib/gprlib

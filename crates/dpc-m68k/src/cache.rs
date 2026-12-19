@@ -234,6 +234,66 @@ fn right_after_store(out: &[Insn], st: &State, k: usize) -> bool {
     })
 }
 
+/// A longword of the frame tested against 0 and read again by the block
+/// the branch falls into, as a store's source or a compare's operand, is
+/// loaded into a data register instead of tested in memory, and the cache
+/// takes the later read from it: `if status.all <> 0 then status_ret :=
+/// status`, NAME_$OLD_ADD_ENTRY 0xE56734 `move.l (-56,A6),D0; beq.s;
+/// move.l D0,(A3)`.  SAU2 stores 28 to 1 (0xE662CA), compares 10 to 3
+/// (0xE0FECA; 0xE5D546); a push, a `pea` of it and a `movea.l` from it
+/// leave the test on memory, 152 to 0 (codegen-patterns 7.1; bead
+/// domain-pascal-vzjn).  Before a compare with a constant a word, and an
+/// object elsewhere, too (`if x = 0 then .. else if x = k`:
+/// MST_$LOOKUP_OBJECT 0xE43DC4 `move.l (A2),D0; beq.s; cmpi.l
+/// #0x230001,D0; bne.s`; through a pointer none is tested in memory).
+/// Only where D0 or D1 is free.
+pub fn load_tested(out: &mut [Insn], exit: &[Reg], volatile: &[usize]) {
+    let mut live = None;
+    for k in 0..out.len() {
+        let Insn::Tst {
+            size: s @ (Size::L | Size::W),
+            dst: m,
+        } = &out[k]
+        else {
+            continue;
+        };
+        let Some((at, _)) = root(m) else { continue };
+        if !matches!(out.get(k + 1), Some(Insn::Branch { cond, .. }) if *cond != Cond::T)
+            || volatile.contains(&k)
+        {
+            continue;
+        }
+        let Some(u) = (k + 2..out.len()).find(|&j| {
+            !matches!(&out[j], Insn::Movea { src, dst, .. } if src != m && !addr_regs(m).contains(&reg_code(Reg::A(*dst))))
+        }) else {
+            continue;
+        };
+        let read = match &out[u] {
+            Insn::Move { size: Size::L, src, dst } => {
+                *s == Size::L && at == Root::Frame && src == m && !matches!(dst, Ea::PreDec(SP) | Ea::Reg(_))
+            }
+            Insn::Cmpi { size, dst, .. } => size == s && dst == m,
+            _ => false,
+        };
+        if !read || volatile.contains(&u) {
+            continue;
+        }
+        let (size, m) = (*s, m.clone());
+        let live: &Vec<_> = live.get_or_insert_with(|| liveness(out, exit, &[]));
+        let free = [0, 1].into_iter().map(Reg::D).find(|&r| {
+            !live[k].contains(&RegKey(r))
+                && !(k + 2..=u).any(|j| access(&out[j]).uses.contains(&r) || access(&out[j]).defs.contains(&r))
+        });
+        if let Some(r) = free {
+            out[k] = Insn::Move {
+                size,
+                src: m,
+                dst: Ea::Reg(r),
+            };
+        }
+    }
+}
+
 /// Rewrite the reads `out` can take from registers stores left holding
 /// them, and return the indices of the loads that made dead (to drop).
 /// `skip`: instructions already dropped; `volatile`: instructions that

@@ -188,6 +188,12 @@ struct Fx {
     /// An address formed or copied into an address register, which fills
     /// the stall after a constant only in some places ([`constants_first`]).
     address: Option<Address>,
+    /// `btst Dn,Dm`: the register tested and its index.
+    member: Option<(Reg, Reg)>,
+    /// `movea.l (d,A6),An` of a parameter.
+    parameter: bool,
+    /// A shift.
+    shift: bool,
     /// Its `loads` are addresses taken (`pea`, `lea`), not reads.
     address_only: bool,
 }
@@ -328,6 +334,7 @@ fn fx(insn: &Insn) -> Fx {
             if matches!(src, Ea::Reg(_)) {
                 f.address = Some(Address::Copy);
             }
+            f.parameter = matches!(src, Ea::Disp(d, 6) if *d > 0);
             f.src(src, *size);
             f.def(Reg::A(*dst));
         }
@@ -361,6 +368,9 @@ fn fx(insn: &Insn) -> Fx {
         // Z is tested after it today, `sne`/`beq`/`bne`; MC68000 PRM).
         Insn::Btst { bit, dst } => {
             f.use_(Reg::D(*bit));
+            if let Ea::Reg(r) = dst {
+                f.member = Some((*r, Reg::D(*bit)));
+            }
             f.src(dst, Size::B);
             f.cc_set = true;
             f.cc_use = true;
@@ -475,6 +485,7 @@ fn fx(insn: &Insn) -> Fx {
             }
             f.rmw(&Ea::Reg(Reg::D(*dst)), Size::L);
             f.cc_set = true;
+            f.shift = true;
         }
     }
     // Writing the data base or the frame pointer is the prologue's or a
@@ -789,6 +800,9 @@ fn schedule_run(
             f.again.extend(x.again.iter().cloned());
             f.pointer |= x.pointer;
             f.address = f.address.or(x.address);
+            f.member = f.member.or(x.member);
+            f.parameter |= x.parameter;
+            f.shift |= x.shift;
         }
         nodes.push(Node {
             first: k,
@@ -817,8 +831,15 @@ fn schedule_run(
         if nodes[j].fx.cc_use {
             if let Some(&s) = setters.iter().rev().find(|&&s| s < j) {
                 preds[j].push(s);
-                for &t in setters.iter().filter(|&&t| t < s) {
-                    preds[s].push(t);
+                let index = index_of_constant(&nodes, s, j);
+                for t in 0..s {
+                    let after = match &index {
+                        Some(index) => !index.contains(&t),
+                        None => setters.contains(&t),
+                    };
+                    if after {
+                        preds[s].push(t);
+                    }
                 }
             }
             for &t in setters.iter().filter(|&&t| t > j) {
@@ -860,10 +881,20 @@ fn schedule_run(
                 // instruction comes between two pushes of an argument list
                 // (12.4 R11, "A7 does not count"; TIME_$WAIT 0xE165C6,
                 // 0xE57A58; bead domain-pascal-tzx7).
+                // A pad after a pad, the calls nested, does wait: SAU9
+                // KBD_$SET_KBD_MODE 0x3C479F7A `subq.l #2,SP; movea.l
+                // (12,A6),A0; subq.l #2,SP; move.b (A0),-(SP)` (bead
+                // domain-pascal-86me).
+                let pad = |k: usize| {
+                    let f = &nodes[k].fx;
+                    f.defs.contains(Reg::A(SP)) && f.loads.is_empty() && f.stores.is_empty()
+                };
                 let stalls = |j: usize| match prev {
                     Some(p) => {
                         let mut w = nodes[p].last_defs.intersection(nodes[j].fx.uses);
-                        w.remove(Reg::A(SP));
+                        if !(pad(p) && pad(j)) {
+                            w.remove(Reg::A(SP));
+                        }
                         !w.is_empty()
                     }
                     None => false,
@@ -882,9 +913,65 @@ fn schedule_run(
     if policy != Schedule::Off {
         constants_first(&nodes, &preds, &mut seq);
     }
-    seq.iter()
+    let mut out: Vec<usize> = seq
+        .iter()
         .flat_map(|&k| nodes[k].first..=nodes[k].last)
-        .collect()
+        .collect();
+    if policy != Schedule::Off {
+        // The `clr` a zero-extended argument's unit starts with, too: the
+        // instruction before the unit goes into the unit, after the `clr`
+        // (a block copy that starts with an address constant stays whole).
+        for q in 0..out.len().saturating_sub(2) {
+            let (a, x, y) = (out[q], out[q + 1], out[q + 2]);
+            let unit = head[x] == x && head[y] == x && x + 1 == y && head[a] != x;
+            if unit
+                && fills_after_constant(&fxs[a], &fxs[x], &fxs[y])
+                && (0..8).any(|d| fxs[x].defs.contains(Reg::D(d)))
+                && !fxs[a].cc_use
+                && !(x..end).any(|m| head[m] == x && fxs[m].cc_use)
+                && !depends(&fxs[a], &fxs[x], RegSet::EMPTY)
+            {
+                out.swap(q, q + 1);
+            }
+        }
+    }
+    out
+}
+
+/// When the setter `s` before the `btst Dn,Dm` at `j` is the load of the
+/// constant set it tests, the instructions before it that compute the
+/// index: no flag of `s` is ever read, and it goes among them where it
+/// fills a stall (codegen-patterns 12.4 R11, "A set's constant"; bead
+/// domain-pascal-oev7), as at ROUTE_$OUTGOING 0xE87A9C `muls.w D0,D1;
+/// moveq #3,D2; lea (0,A0,D1.l),A0; move.w (44,A0),D1; btst D1,D2`.  Not
+/// after a shift (0xE6899A), nor when a parameter is loaded for the index
+/// there: ROUTE_$SERVICE 0xE6A1F4 `movea.l (12,A6),A0; move.w (4,A0),D1;
+/// moveq #62,D3; btst D1,D3`, cc.a88k 0x281B30 `movea.l (8,A6),A0; moveq
+/// #31,D0; and.b (3,A0),D0; move.l #4094,D1`.
+fn index_of_constant(nodes: &[Node], s: usize, j: usize) -> Option<Vec<usize>> {
+    let (set, bit) = nodes[j].fx.member?;
+    let f = &nodes[s].fx;
+    if !(f.defs.contains(set) && f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty()) {
+        return None;
+    }
+    let mut wanted = RegSet::EMPTY;
+    wanted.insert(bit);
+    let mut index = Vec::new();
+    for i in (0..s).rev() {
+        let f = &nodes[i].fx;
+        if f.defs.intersection(wanted).is_empty() {
+            continue;
+        }
+        // A shift last, or a parameter loaded for the index alone, nothing
+        // else between them.
+        let whole = index.len() + 1 == s - i;
+        if (index.is_empty() && f.shift) || (whole && f.parameter) {
+            return None;
+        }
+        index.push(i);
+        wanted = wanted.union(f.uses);
+    }
+    Some(index)
 }
 
 /// A constant (`clr`, `moveq`, `move #`, `movea #`) whose next instruction
@@ -897,29 +984,30 @@ fn schedule_run(
 fn constants_first(nodes: &[Node], preds: &[Vec<usize>], seq: &mut [usize]) {
     for q in 0..seq.len().saturating_sub(2) {
         let (a, x, y) = (seq[q], seq[q + 1], seq[q + 2]);
-        let (fa, fx, fy) = (&nodes[a].fx, &nodes[x].fx, &nodes[y].fx);
-        let constant = |k: usize| {
-            let f = &nodes[k].fx;
-            f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty()
-        };
-        if constant(x)
-            && !constant(a)
-            && !fx.defs.intersection(fy.uses).is_empty()
-            && fa.stores.is_empty()
-            && !fa.defs.is_empty()
-            && fa.defs.intersection(fy.uses).is_empty()
-            && !same_base(fa, fy, RegSet::EMPTY)
-            && match fa.address {
-                None => true,
-                Some(Address::Copy) => !fy.loads.is_empty() || !fy.stores.is_empty(),
-                Some(Address::Formed) => fy.loads.is_empty() && fy.stores.is_empty(),
-                Some(Address::Plain) => false,
-            }
-            && !preds[x].contains(&a)
+        if fills_after_constant(&nodes[a].fx, &nodes[x].fx, &nodes[y].fx) && !preds[x].contains(&a)
         {
             seq.swap(q, q + 1);
         }
     }
+}
+
+/// Whether `a`, placed before the constant `x`, is one of the instructions
+/// that fill the stall of `y`, which waits for `x` ([`constants_first`]).
+fn fills_after_constant(a: &Fx, x: &Fx, y: &Fx) -> bool {
+    let constant = |f: &Fx| f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty();
+    constant(x)
+        && !constant(a)
+        && !x.defs.intersection(y.uses).is_empty()
+        && a.stores.is_empty()
+        && !a.defs.is_empty()
+        && a.defs.intersection(y.uses).is_empty()
+        && !same_base(a, y, RegSet::EMPTY)
+        && match a.address {
+            None => true,
+            Some(Address::Copy) => !y.loads.is_empty() || !y.stores.is_empty(),
+            Some(Address::Formed) => y.loads.is_empty() && y.stores.is_empty(),
+            Some(Address::Plain) => false,
+        }
 }
 
 #[cfg(test)]
@@ -1962,6 +2050,39 @@ mod tests {
         assert_eq!(order(&g(3), &[], R11), vec![0, 2, 1, 3]);
     }
 
+    /// Between two pads goes what can (SAU9 KBD_$SET_KBD_MODE 0x3C479F7A
+    /// `subq.l #2,SP; movea.l (12,A6),A0; subq.l #2,SP`).
+    #[test]
+    fn a_pad_waits_for_a_pad() {
+        let g = [pad(), pad(), movea(Ea::Disp(12, 6), 0), clr(Size::L, dr(3))];
+        let mut b = g.to_vec();
+        schedule(&mut b, &[], &[], R11);
+        assert_eq!(b, vec![pad(), g[2].clone(), pad(), g[3].clone()]);
+    }
+
+    /// A member test's constant set fills a stall of its index's
+    /// computation (gprlib 0xB296), not the one after a parameter's load
+    /// (ROUTE_$SERVICE 0xE6A1F4) and not above anything else.
+    #[test]
+    fn set_constant_fills_the_index_stall() {
+        let g = |base| {
+            vec![
+                clr(Size::L, dr(0)),
+                movea(base, 0),
+                mv(Size::W, Ea::Disp(6, 0), dr(1)),
+                Insn::Moveq { value: 3, dst: 2 },
+                Insn::Btst {
+                    bit: 1,
+                    dst: dr(2),
+                },
+            ]
+        };
+        let data = order(&g(Ea::Disp(-20, 5)), &[], R11);
+        assert_eq!(data, vec![0, 1, 3, 2, 4]);
+        let parameter = order(&g(Ea::Disp(12, 6)), &[], R11);
+        assert_eq!(parameter, vec![0, 1, 2, 3, 4]);
+    }
+
     /// A constant changes places with the instruction before it when the
     /// one after it waits for it (codegen-patterns 12.4 R11, "Constants
     /// first"): MMAP_$ALLOC_PURE 0xE0D846 `clr.l D1; subq.l #2,SP; move.w
@@ -1988,5 +2109,9 @@ mod tests {
         assert_eq!(order(&g(store), &[], R11), vec![0, 1, 2]);
         let same = vec![load, clr(), mv(Size::W, Ea::Disp(4, 2), dr(1))];
         assert_eq!(order(&same, &[], R11), vec![0, 1, 2]);
+        // Into a zero-extended argument's unit, after its `clr`.
+        let mut arg = g(pad());
+        arg.push(mv(Size::L, dr(1), Ea::PreDec(7)));
+        assert_eq!(order(&arg, &[(1, 4)], R11), vec![1, 0, 2, 3]);
     }
 }

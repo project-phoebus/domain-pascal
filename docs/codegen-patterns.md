@@ -4262,8 +4262,9 @@ variables.  Each module's static data is a data segment, addressed off
       for themselves (any switch point up to them reproduces the
       image, as every earlier routine of their segments is `S`).  All
       three blocks are ordinary (A5 = block start).
-    - Not covered: the 4-byte blocks with A5 at their end (a unit with
-      no static data in always mode); the DIR negative offsets; the 3
+    - Not covered by the recommendation: the 4-byte blocks with A5 at
+      their end (a unit with no static data in always mode; implemented
+      later, below); the DIR negative offsets (header cells, above); the 3
       used-mode routines that address their block absolutely instead of
       loading A5 (they would need the opposite override, e.g. a
       per-routine "absolute, no A5" list, or a source construct not yet
@@ -4321,10 +4322,21 @@ variables.  Each module's static data is a data segment, addressed off
       `--a5-always` and `--a5-absolute`; an empty procedure in either;
       an `internal` routine in `--a5-absolute`; an absolute routine that
       does not address the data, or calls an `internal` routine that uses
-      it through the inherited A5; `--a5-always` / `--a5-always-from` in
-      a unit without static data (in the image such a unit's A5 points
-      past a 4-byte block no code reads, which `dpc` does not lay out:
-      not covered, nor are the DIR negative offsets).
+      it through the inherited A5.
+    - `tools/a5flags.py SAU ASMDIR` derives the `--a5-always` lists of the
+      kernel's modules from a SAU's image: 171 (SAU2) to 209 (SAU7) routines
+      in 18 to 22 modules that load A5 where `dpc` does not, and 33 to 46
+      more whose data section has no static data (the 4-byte blocks below).
+      With them the SAU2 routines with the image's opcode sequence go from
+      327 to 409 of 1660, none lost (2026-12-19).
+    - *A data section without static data* (implemented, bead
+      domain-pascal-yoaq; driver test `a5_after_an_empty_block`): a routine
+      in always mode gets the 4 zero bytes of the images there, A5 their
+      end: PROC2_$INIT 0xE303E0 `lea 0xE35034,A5`, PROC2's block in
+      OS_INIT_DATA at 0xE35030, size 4 in the map; also 0xE35000 (AST_),
+      0xE35028 (RING), 0xE35148 (XPD), 0xE35150 (FILE_), 0xE3537C (SMD),
+      0xE81810 (XPD), 0xE85710 (MST_UNWIRED), 0xE86050 and 0xE8605C (PROC2),
+      0xE86060 (ACL_), all zero.
     - The conformance manifest records the options per unit as tokens
       (`a5-always-from=`, `a5-always=`, `a5-absolute=`), as it does
       `loop-align-off-from=`.  Byte-identical in `make conform`:
@@ -4440,7 +4452,18 @@ binary disagrees through ../source's own typing: /lib/pmlib
 find_cache_ent 0xE740 `blt` on `n_cache`, which ../source declares
 `0..max_cache` (its count loop is the signed `subq.w; bmi` too), so the
 original's type is likely `integer`.  Only the comparison: such a word
-still widens, divides and meets an `integer` as signed.  A lead:
+still widens, divides and meets an `integer` as signed.  Compared with
+a sum, difference or product computed in 32 bits, it is widened as
+unsigned, an operand of that operation too (Reported by ../source, gap 96;
+implemented, bead domain-pascal-tyuj; golden `expr/nonneg_widened`):
+/lib/gprlib gpr_$$rm_expose_notify_proc 0x21740 `clr.l D3; move.w
+(-3232,A6),D5; move.w D0,D3; ext.l D5; subq.l #1,D5; cmp.l D5,D3; sle
+D3`, a `0..31` variable (the type of the parameter that sets it) against
+an `integer`'s `n_sects - 1`; /lib/dialoglib heap_$get 0xFB5A `clr.l D6;
+move.w (2,A2),D1; move.w D1,D6; cmp.l D4,D6`; /lib/streams pty_$putp
+0x292EA `clr.l D0; clr.l D1; move.w (744,A3),D0; move.w (A4),D1`.
+Against a longword variable, and for a packed field (UID_$GEN 0xE1A068:
+neither form), `dpc` keeps `ext.l`, **Uncertain**.  A lead:
 `abs` of a word (section 8, "abs"), whose values the compiler knows to
 be 0..32767, is compared unsigned with a constant (TPAD_$DATA 0xE69674
 `bls`), zero-extended, and compared with an `integer` as a word, signed
@@ -5480,8 +5503,8 @@ forms are the set forms of the word sets above):
   of such a chain, when each push still waited for the SP the one before
   wrote.  The 12 non-adjacent pushes are the
   early-`clr.l` family (the `clr.l` before the pad or another
-  instruction, NET 0xE5A13C; bead domain-pascal-sjzf), not
-  counterexamples to the unit.  `dpc` makes the three one scheduling
+  instruction, NET 0xE5A13C; 12.4 R11, "Constants first"; bead
+  domain-pascal-sjzf), not counterexamples to the unit.  `dpc` makes the three one scheduling
   unit (`isel.rs`, `zero_extension_unit`; no golden, conformance unit or
   test changes).
 
@@ -9327,6 +9350,11 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
     words otherwise.  The conformance manifest passes the option per unit
     (`tests/conformance/README.md`); `tools/loopalign.py switch SEG`
     shows the interval in which a segment's switch lies.
+    For the kernel, `tools/alignflags.py SAU ASMDIR` writes the option of
+    every module from that SAU's image.  With the lists the routines whose
+    image has an unaligned head and no filler, and that dpc aligned, fall
+    from 134..172 per SAU to 0..2 (a lone unaligned head before the last
+    filler, MMAP_$WS_SCAN 0xE0D364, AST_$ADD_ASTES SAU4 0xF80158C).
   - **Hypotheses refuted:**
     - *Another alignment base.*  All 210 `I` segments start at 0 mod 4
       and have a size that is a multiple of 4.  Aligning code aligns to
@@ -9985,6 +10013,53 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   is not known.  A value just stored from a register counts as in it
   (next entry; /lib/streams get_dir_index).  Exec test
   `const_compared_stored`.
+- **One constant compared several times (Verified by survey; implemented;
+  bead domain-pascal-f7tw):** neighbouring comparisons of a jumping
+  condition, of objects in memory at one width with one constant, take it
+  from a data register, loaded before the first: XNS_$IS_LOCAL_ADDR
+  0xE17858 `move.w #-1,D1; clr.b D0; cmp.w (8,A0),D1; bne.s; cmp.w
+  (4,A0),D1; bne.s; cmp.w (6,A0),D1; bne.s`; six from one register,
+  0xE18860; bytes, 0xE4DA2E `moveq #46,D1; movea.l (14,A6),A1; cmp.b
+  (A1),D1; bne.s; cmp.b (1,A1),D1`; ordered, 0xE51B98 `move.w #255,D0;
+  cmp.w (A0),D0; bcs.s; cmp.w (A4),D0; bcc.s`; also 0xE0C114, 0xE17E94,
+  0xE184C8, 0xE18BAC, 0xE1D2A8, 0xE58D7A, 0xE69CE2, 0xE69CFC, 0xE69E9C.  A
+  word -1 is `move.w #-1` at all six sites, not `moveq`; 2, 16 and a
+  byte's 46 are `moveq`.  Of SAU2's chains with only branches and pointer
+  loads between, two repeat `cmpi`: 0xE408B2 (one object twice), and
+  0xE4D1CC, where `moveq #46,D0` (0xE4D1C4) is loaded and the index's
+  `move.w (A2),D0` then takes its register.  Another comparison between
+  ends the run (0xE49E8C, 0xE49E9A).  Implemented in `isel.rs`
+  (`plan_const_runs`, `run_const`), for plain objects (no index), where
+  the first comparison has run whenever a later one does; not for a
+  program's plain `and`/`or` chains (no site looked for).  The place of
+  the constant against a `clr Dn` before it has no rule (17 to 17 in SAU2).
+  Golden `expr/const_run`, exec test `const_run`.
+- **A tested longword read again (Verified by survey; implemented; bead
+  domain-pascal-vzjn):** a longword of the frame tested against 0 and read
+  again by the block the branch falls into, as the source of a store or the
+  operand of a compare with a constant, is loaded into a data register, and
+  the second read is the register's: `if status.all <> 0 then status_ret
+  := status`, NAME_$OLD_ADD_ENTRY 0xE56734 `move.l (-56,A6),D0; beq.s;
+  move.l D0,(A3)`; `(status = 0) or else (status = k)`, 0xE0FECA `move.l
+  (-292,A6),D1; beq.s; cmpi.l #0x50008,D1`.  Stores: 28 loaded, 1 tested in
+  memory (ASKNODE_$WHO_NOTOPO 0xE662CA; VOLX_$MOUNT's one copy at 0xE6B338
+  is another block); SAU9 30 to 1.  Compares: 10 to 3 (0xE5D546, 0xE6404E,
+  0xE641C6: the same local changed or pushed later; no rule); SAU9 8 to 3.
+  A push, a `pea` of it or a `movea.l` from it leaves the test on memory,
+  152 to 0 (0xE00B72).  *Before a compare with a constant* a word and an
+  object elsewhere too: through a pointer or in the unit's data, 0 of the
+  SAU2's are tested in memory (longwords 28, words 50 loaded:
+  MST_$LOOKUP_OBJECT 0xE43DC4 `move.l (A2),D0; beq.s; cmpi.l
+  #0x230001,D0; bne.s`, `if .. = 0 then .. else if .. = k`; DIR_$UNLOCK_OBJ
+  0xE4B240 `move.w (10,A2),D0; beq.w; cmpi.w #2,D0`), a word of the frame
+  loaded 7 times and tested twice (0xE77034, 0xE7748E).  *Before a store* only
+  longwords of the frame: words are tested in memory (9 pushes and 10
+  loads follow) and so are longwords through a pointer (0xE4A564).  *Where
+  the branch is taken* the object is read from memory again: SAU2 16 to 0
+  (0xE130F8 a compare, 0xE02E3A a store), SAU9 20 to 0.  Implemented in
+  `cache.rs` (`load_tested`): D0 or D1, where one is free.  Which of the two
+  the image takes (D1 at 0xE4A542) is the allocator's order, not settled.
+  Golden `stores/tested_longword`.
 - **A test right after a store (Verified by survey for the frame;
   implemented there; bead domain-pascal-dgb):** `tools/resultsurvey.py
   storetest` takes every store of a register into memory (`move.<s>
@@ -14058,10 +14133,10 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     `clr.w Dn; move.b x,Dn; move.w Dn,-(SP)` for a `[byte] 0..255` (20;
     SOCK_$CLOSE 0xE16008..0xE1600E).  No `andi.l #0xffff` or `ext.w`
     before a push.  The zero-extension's three instructions are one
-    scheduling unit (12.4 R10; 5.1, "One-byte sets", "Argument order").  **Uncertain** (bead domain-pascal-sjzf): the pad is
-    scheduled after the `clr.l` at NET's module-local 0xE5A128 at
-    0xE5A13C (`clr.l D0; subq.l #2,SP; move.w D2,D0; move.l D0,-(SP)`);
-    `dpc` emits the pad first (R11).
+    scheduling unit (12.4 R10; 5.1, "One-byte sets", "Argument order"), and
+    the pad goes after its `clr.l` (NET's module-local 0xE5A128 at
+    0xE5A13C `clr.l D0; subq.l #2,SP; move.w D2,D0; move.l D0,-(SP)`;
+    12.4 R11, "Constants first"; bead domain-pascal-sjzf).
   - *Narrowing a variable* (a variable, a parameter, a field of one):
     its low bytes read in place.  In memory, at the higher address
     (big-endian): APP_$DEMUX 0xE00AF6 `move.w (0x1a,A0),(-0x14,A6)` (a
@@ -16271,6 +16346,20 @@ A pointer held in a data register is dereferenced through a copy,
   XNS_IDP_$REGISTER_ADDR 0xE19018 D2 with A3 and A4 free and no call;
   ACL_$ADD_PROJ is "Afull").  Which pointer gives up the address
   register is not settled.
+  Measured again 2026-12-19 over the 129 SAU2 routines that hold address
+  parameters both in A2-A4 and in D2-D7 (an ad-hoc script, not kept): of
+  the 359 pairs of one in A and one in D, the one with more dereferences,
+  a loop counted three times and a push not at all, is in A 257 times and
+  in D 27, with 75 even (110 routines in order); uses over the range's
+  length 309 to 45 (101 routines); expected frequency of the block,
+  the range's length and the parameter's place do less well.  `dpc`'s
+  choice where nothing colours (the value live longest per instruction
+  naming it, `spill.rs`) is the second; choosing a parameter by the first
+  instead left the kernel as far from the image (33 routines nearer, 50
+  further, the same total) and was not kept.  In 102 of the 139
+  parameters the image has in D and `dpc` in A, A2-A4 are all taken,
+  largely by addresses the original forms and keeps itself (ACL_$ADD_PROJ:
+  a constant address, an element's and a copy of the parameter in D3).
 - *More pointers live across calls than A2-A4 (bead domain-pascal-ei42;
   ad-hoc script on `tools/regalloc.py`'s model, not kept).*  No routine
   of the image holds more than three pointer parameters loaded at entry
@@ -17865,6 +17954,31 @@ survey).**
   placed; if there is none, the first whose predecessors are placed.
   Only the first *W* instructions not yet placed are candidates (a
   window).
+- *A pad after a pad* (Verified; bead domain-pascal-86me): two calls'
+  pads in a row (a call that is the first argument pushed) do have a
+  stall, which an instruction that can go there fills: SAU9
+  KBD_$SET_KBD_MODE 0x3C479F7A `subq.l #2,SP; movea.l (12,A6),A0; subq.l
+  #2,SP; move.b (A0),-(SP)`; with nothing to put there the two are
+  adjacent (0xE1CE48, SAU9 0x3C41FB56), the only other such sites of the
+  SAU2 and SAU9 images and the Pascal /lib files.
+- *A set's constant* (Verified by survey, ad-hoc script; implemented, bead
+  domain-pascal-oev7): in `x in [..]` with the set in a data register the
+  constant is loaded after the index (/lib 75 of 75 without a stall),
+  unless the computation of the index has a stall, which the constant
+  fills: ROUTE_$OUTGOING 0xE87A9C `muls.w D0,D1; moveq #3,D2; lea
+  (0,A0,D1.l),A0; move.w (44,A0),D1; btst D1,D2`; through a pointer of
+  the module's data /lib/gprlib 45 of 45 (0xB296); cc.a88k 0x23CE76
+  (Reported by domain-c) `clr.b D0; moveq #31,D1; moveq #126,D2; and.b
+  (3,A0),D1; btst D1,D2`.  It does not pass an instruction the index does
+  not use (the `clr.b D0`; ROUTE_$CLOSE_PORT 0xE69F26).  Not filled: the
+  stall after the load of a parameter that is the index's base
+  (ROUTE_$SERVICE 0xE6A1F4 `movea.l (12,A6),A0; move.w (4,A0),D1; moveq
+  #62,D3; btst D1,D3`; SAU2 and /lib 7 of 8, SAU9 5 of 5), also one of the enclosing routine
+  (ROUTE_$CLOSE_PORT 0xE69F00, which `dpc` does not tell from a field),
+  also with the field's mask between them (cc.a88k 0x281B30, Reported by
+  domain-c: `movea.l (8,A6),A0; moveq #31,D0; and.b (3,A0),D0; move.l
+  #4094,D1`),
+  and after a shifted index (0xE6899A, one site).
 - *Constants first* (Verified by survey, ad-hoc script; implemented, bead
   domain-pascal-gkyv): when an instruction waits for a constant (`clr`,
   `moveq`, `move #`, `movea.l #`) and nothing later fills the stall, the
@@ -17885,8 +17999,12 @@ survey).**
     references no memory, 14 and 8 when it does; done only for the first.
     `lea (An),Am` (SAU9 0x3C44A0EC, before `clr.l D1; move.w D2,D1`) and
     `lea abs` stay;
+  - *`st Dn`:* 3 and 4 (swtlib 0x10CD6, 0xE5F02A); done;
   - *pushes and stores* are not passed: SAU2 3 and 112 for pushes, 5 and
     268 for stores before a reference of memory, 16 and 70 before none.
+  The `clr` of a zero-extended argument (`clr; move; push`, one unit, R10)
+  takes part: the pad goes into the unit, after the `clr` (0xE0D846,
+  0xE0E274, 0xE5A13C).  A push before the unit stays before it (25 of 25).
   The entry-load rules below are the same order at a routine's start.
 - *A7 does not count* (Verified by survey; implemented, bead
   domain-pascal-tzx7): a push does not wait for the SP the push (or the
@@ -18049,7 +18167,8 @@ survey).**
   A zero-extended argument, `clr; move; push`, is one unit too (54 of
   the image's 66 adjacent, 25 right after another push, where R11 would
   pull the `clr` above the pushes; the other 12 the early-`clr.l` family
-  of bead domain-pascal-sjzf: 5.1, "One-byte sets", "Argument order";
+  of bead domain-pascal-sjzf, "Constants first" below: 5.1, "One-byte
+  sets", "Argument order";
   bead domain-pascal-tq8w).
 
 **Stores whose destination and value both need a register (survey
