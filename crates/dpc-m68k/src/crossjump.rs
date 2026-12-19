@@ -63,9 +63,18 @@ use crate::insn::{Cond, Ea, Insn};
 /// move.w (264,A5),D2; bra.w <head>` at 0xADCE, each earlier arm a `bra`
 /// to it); the code falling into the head from before the loop is no
 /// arm of it.
-pub fn merge_tails(out: &mut Vec<Insn>, last: bool, back: bool) {
+///
+/// `calls` (Rev 8.89): only tails with a call are merged.  DOMAIN C 6.9's
+/// images keep 510 groups of identical arms without one apart, each arm's
+/// `bra` to the same place, and 54 with one (Reported by domain-c:
+/// fetch_uc cc.m68k 0xEA276 `move.w (16,A0),D0; bra.s` four times,
+/// il_node_has_integer_value cc.a88k 0x21224E `st D0; bra.s` twice; merged
+/// obj_$open_t 0x89974 into 0x89A3C).  Uncertain: write_unwind_info_rec
+/// 0x7AFE0 shares a tail after its call; the pds routines at 0x6E096 and
+/// 0x71854 keep arms with a call (bead domain-pascal-qlz1).
+pub fn merge_tails(out: &mut Vec<Insn>, last: bool, back: bool, calls: bool) {
     let (mut emptied, mut fresh) = (Vec::new(), Vec::new());
-    while merge_one(out, last || back, &mut emptied, &mut fresh) {}
+    while merge_one(out, last || back, calls, &mut emptied, &mut fresh) {}
     invert_over_bra(out, &emptied);
     if last {
         drop_bra_to_next(out);
@@ -253,9 +262,15 @@ fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
             Insn::Label(l),
         ) = (&out[k], &out[j], &out[j + 1])
         {
+            // Directly over a `bra`, whatever left it so: the SAU2 image has
+            // no `b<cc> L1; bra L2; L1:` (`l1` may be a later one of the
+            // labels there).
+            let over = out[j + 1..]
+                .iter()
+                .take_while(|i| matches!(i, Insn::Label(_)))
+                .any(|i| matches!(i, Insn::Label(m) if m == l1));
             if *cond != Cond::T
-                && l1 == l
-                && emptied.contains(l)
+                && (j == k + 1 && over || l1 == l && emptied.contains(l))
                 && (j == k + 1 || no_exit_before(out, j + 1, *l2))
             {
                 let (c, l2) = (cond.negate(), *l2);
@@ -400,6 +415,7 @@ fn absolute_access(i: &Insn) -> bool {
 fn merge_one(
     out: &mut Vec<Insn>,
     back: bool,
+    calls: bool,
     emptied: &mut Vec<u32>,
     fresh: &mut Vec<u32>,
 ) -> bool {
@@ -469,13 +485,22 @@ fn merge_one(
             continue;
         }
         let fall = ps.iter().position(|&(_, ft)| ft);
+        let shared = |a: usize, b: usize| {
+            let k = common_suffix(out, &canon, a, b);
+            let call = |i: &Insn| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. });
+            if calls && !out[a - k..a].iter().any(call) {
+                0
+            } else {
+                k
+            }
+        };
         for (pi, &(pend, ft)) in ps.iter().enumerate() {
             if ft {
                 continue;
             }
             let mut partner = None;
             if let Some(f) = fall {
-                let k = common_suffix(out, &canon, pend, ps[f].0);
+                let k = shared(pend, ps[f].0);
                 if k > 0 {
                     partner = Some((ps[f].0, k));
                 }
@@ -486,7 +511,7 @@ fn merge_one(
                     if q == pi || ft {
                         continue;
                     }
-                    let k = common_suffix(out, &canon, pend, qend);
+                    let k = shared(pend, qend);
                     if k > 0 && keeps(out, fresh, pend, qend, k) {
                         partner = Some((qend, k));
                         break;

@@ -3,8 +3,7 @@ BUMP:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 ext.l %d0
-add.l (%a5),%d0
-move.l %d0,(%a5)
+add.l %d0,(%a5)
 unlk %fp
 rts
 KEEP:

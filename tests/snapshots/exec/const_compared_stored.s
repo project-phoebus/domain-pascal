@@ -29,11 +29,10 @@ cmp.l (8,%a0),%d0
 bne.s 5f
 move.l %d0,(0xc,%a0)
 5:
-clr.w %d0
-move.b (0x10,%a0),%d0
-cmpi.w #0xc8,%d0
-bcs.s 6f
-move.b #0xc8,(0x10,%a0)
+moveq #-0x38,%d0
+cmp.b (0x10,%a0),%d0
+bhi.s 6f
+move.b %d0,(0x10,%a0)
 6:
 moveq #2,%d0
 move.w (%a1),%d1

@@ -89,8 +89,8 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (%a5)
 move.w %d2,%d0
+beq.s 19f
 subq.w #1,%d0
-bcs.s 19f
 .balignw 4,0x2048
 20:
 addq.l #1,(%a5)
@@ -119,8 +119,7 @@ move.w %d0,%d0
 26:
 clr.l %d3
 move.w %d1,%d3
-add.l (%a5),%d3
-move.l %d3,(%a5)
+add.l %d3,(%a5)
 addq.w #1,%d1
 dbf %d0,26b
 25:
@@ -342,8 +341,8 @@ addq.w #4,%sp
 bsr.w FORUI_UP
 clr.l (%a5)
 move.w %d2,%d3
+beq.s 10f
 subq.w #1,%d3
-bcs.s 10f
 move.w #1,(-6,%fp)
 .balignw 4,0x2048
 11:
@@ -356,8 +355,8 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (%a5)
 move.w %d2,%d0
+beq.s 13f
 subq.w #1,%d0
-bcs.s 13f
 move.w #1,(6,%a5)
 .balignw 4,0x2048
 14:
@@ -538,8 +537,7 @@ move.w %d1,%d0
 6:
 move.w (-2,%a1),%d1
 ext.l %d1
-add.l (%a5),%d1
-move.l %d1,(%a5)
+add.l %d1,(%a5)
 addq.l #2,%a1
 dbf %d0,6b
 5:
@@ -553,11 +551,10 @@ lea (2,%fp),%a0
 9:
 move.w (-0x1a,%a0),%d1
 ext.l %d1
-add.l (%a5),%d1
-move.l %d1,(%a5)
+add.l %d1,(%a5)
 addq.l #2,%a0
 dbf %d0,9b
-move.l %d1,-(%sp)
+move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 movem.l (-0x2c,%fp),%d2-%d4/%a5
 unlk %fp

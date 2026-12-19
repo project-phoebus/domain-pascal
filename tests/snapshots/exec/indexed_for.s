@@ -162,24 +162,24 @@ rts
 .globl IXF_$PTRCHG_IN
 IXF_$PTRCHG_IN:
 link.w %fp,#-8
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 lea (%a5),%a0
 moveq #2,%d0
 moveq #1,%d1
+moveq #2,%d2
 .balignw 4,0x2048
 2:
-move.w %d1,%d2
-move.w %d2,%d3
-add.w %d3,%d3
-add.w %d3,%d2
 move.w %d1,%d3
-add.w %d3,%d3
-move.w %d2,(-2,%a0,%d3.w)
+move.w %d3,%d4
+add.w %d4,%d4
+add.w %d4,%d3
+move.w %d3,(-2,%a0,%d2.l)
 lea (0x14,%a5),%a0
 addq.w #1,%d1
+addq.l #2,%d2
 dbf %d0,2b
-movem.l (-0x14,%fp),%d2-%d3/%a5
+movem.l (-0x18,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl IXF_$PTRCHG
@@ -205,33 +205,29 @@ rts
 IXF_$WIDE_IN:
 link.w %fp,#-8
 movem.l %d2-%d3/%a2,-(%sp)
-movea.l (8,%fp),%a2
+movea.l (8,%fp),%a0
 move.l #0x3e8,%d0
-move.l %d0,(%a2)
+move.l %d0,(%a0)
 moveq #3,%d1
 moveq #2,%d2
+lea (8,%a0),%a1
 .balignw 4,0x2048
 2:
 move.w %d2,%d3
 ext.l %d3
 add.l %d3,%d0
-move.w %d2,%d3
-ext.l %d3
-lsl.l #2,%d3
-move.l %d0,(-4,%a2,%d3.l)
+move.l %d0,(-4,%a1)
 addq.w #1,%d2
+addq.l #4,%a1
 dbf %d1,2b
 moveq #3,%d2
-moveq #5,%d3
+lea (0x14,%a0),%a2
 .balignw 4,0x2048
 5:
-move.w %d3,%d0
-ext.l %d0
-lsl.l #2,%d0
-move.l (-4,%a2,%d0.l),-(%sp)
+move.l (-4,%a2),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-subq.w #1,%d3
+subq.l #4,%a2
 dbf %d2,5b
 movem.l (-0x14,%fp),%d2-%d3/%a2
 unlk %fp

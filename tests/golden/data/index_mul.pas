@@ -12,7 +12,7 @@
     `moveq', TPAD_$INQUIRE_UNIT 0xE6999C..0xE699A2; the other slots'
     loads placed by the scheduler, 12.4 R11).
   - by_unit_var: TPAD_$DATA 0xE691CA..0xE691D0 `moveq #44,D0; ...; muls.w (380,A5),D0'
-    (there a `.l' index; here a `.w' one, `mulu.w').
+    and a `.l' index (an `integer').
   - by_value: module-local 0xE383B0 at 0xE383C8..0xE383D2 `move.w
     (12,A6),D2; moveq #100,D0; mulu.w D2,D0; lea (0,A5,D0.w),A3'.
   - other_unit: RIP_$TABLE 0xE6904C..0xE69056 `moveq #92,D1; movea.l
@@ -27,6 +27,7 @@
 module im;
 
 type
+  idx_t = 0..7;                           { a subrange: `mulu.w', 5.2 }
   cfg_t = record
     x: integer;
     pad: array[1..20] of integer;
@@ -55,7 +56,7 @@ begin
   by_unit_var := cfgs[unit_no].x;
 end;
 
-function by_value(i: integer): integer32;
+function by_value(i: idx_t): integer32;
   options(val_param);
 begin
   by_value := vt[i].a;
@@ -77,7 +78,7 @@ begin
   long_product := unit_no * 44;
 end;
 
-function by_268(i: integer): integer;
+function by_268(i: idx_t): integer;
   options(val_param);
 begin
   by_268 := big[i].a;

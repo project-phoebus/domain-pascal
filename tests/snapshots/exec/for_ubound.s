@@ -134,8 +134,8 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.l (4,%a5)
 move.w %d0,%d1
+beq.s 1f
 subq.w #1,%d1
-bcs.s 1f
 .balignw 4,0x2048
 2:
 addq.l #1,(4,%a5)

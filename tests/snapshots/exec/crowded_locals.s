@@ -383,8 +383,7 @@ move.l (-0x18,%fp),(-4,%fp)
 addq.w #3,(-0xa,%fp)
 clr.w %d0
 move.b (0xe,%fp),%d0
-add.w (-0xc,%fp),%d0
-move.w %d0,(-0xc,%fp)
+add.w %d0,(-0xc,%fp)
 move.l (0xa,%fp),%d0
 add.l %d0,(-0x10,%fp)
 move.l (0x10,%fp),%d0

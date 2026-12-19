@@ -82,13 +82,11 @@ move.l %d0,%d2
 movea.l (8,%fp),%a0
 movea.l (%a0),%a1
 jsr (%a1)
-move.l %d0,%d1
 movea.l (8,%fp),%a0
-muls.w %d1,%d2
+muls.w %d0,%d2
 movea.l (%a0),%a1
 jsr (%a1)
-move.l %d0,%d1
-muls.w %d1,%d2
+muls.w %d0,%d2
 move.w %d2,%d0
 move.l (-8,%fp),%d2
 unlk %fp

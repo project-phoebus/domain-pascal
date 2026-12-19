@@ -85,8 +85,7 @@ move.w #1,(0x9c,%a2)
 subq.l #2,%sp
 move.w %d2,-(%sp)
 jsr (LOOK).l
-move.w %d0,%d1
-move.w %d1,(0x9c,%a2)
+move.w %d0,(0x9c,%a2)
 movem.l (-0x10,%fp),%d2/%a2/%a5
 unlk %fp
 rts

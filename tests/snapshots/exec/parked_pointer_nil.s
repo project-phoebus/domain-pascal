@@ -42,9 +42,7 @@ movea.l %d2,%a0
 move.w (%a0),%d0
 movea.l %d4,%a0
 ext.l %d0
-add.l (0xc,%a0),%d0
-movea.l %d4,%a0
-move.l %d0,(0xc,%a0)
+add.l %d0,(0xc,%a0)
 1:
 move.l (4,%a4),(%a3)
 move.l (8,%a4),(4,%a3)

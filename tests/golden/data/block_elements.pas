@@ -34,6 +34,7 @@
     holds others. }
 module blkelem;
 type
+  volx_$t = 0..10;                        { a subrange: `mulu.w', 5.2 }
   uid_$t = record high: integer32; low: integer32; end;
   vol_t = record
     hash_size: integer;
@@ -71,7 +72,7 @@ var
 function get_block(i: integer): labp; extern;
 procedure get_uid(out u: uid_$t); extern;
 
-procedure mount(vol_idx: integer; out st: integer32); options(val_param);
+procedure mount(vol_idx: volx_$t; out st: integer32); options(val_param);
 var lp: labp;
 begin
   lp := get_block(vol_idx);
@@ -79,7 +80,7 @@ begin
   lp^.version := 0;
 end;
 
-procedure dismount(vol_idx: integer; out st: integer32); options(val_param);
+procedure dismount(vol_idx: volx_$t; out st: integer32); options(val_param);
 var lp: labp;
 begin
   lp := get_block(vol_idx);

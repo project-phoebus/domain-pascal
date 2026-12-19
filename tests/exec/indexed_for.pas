@@ -41,8 +41,6 @@
   call: IXF_$FILLC
   call: IXF_$ADDRS
   warns: best effort (not byte-identical): an element at an index computed from a `for` index
-  warns: best effort (not byte-identical): a `for` loop stepping a pointer through an array whose pointer is not a variable the body leaves unchanged
-  warns: best effort (not byte-identical): a `for` loop stepping through an array whose bounds times the element size do not fit in 16 bits
   warns: best effort (not byte-identical): a `for` index whose initial value equals the `dbf` count
   warns: best effort (not byte-identical): a `for` index whose initial value is outside -128..127
   warns: best effort (not byte-identical): a `for` loop over an array other than another unit's, from its first byte

@@ -13,6 +13,7 @@
   known (the image's NET_PORT_TABLE holds nonzero bytes). }
 module route_wired, wired_proc, wired_data;
 type
+  idx_t = 0..7;
   port_t = record
     network: integer32;
     rest: array[1..16#2C] of integer;
@@ -27,7 +28,7 @@ var (init_sec)
 define route_$port;
 define route_$net;
 
-function route_$net(in i: integer): integer32;
+function route_$net(in i: idx_t): integer32;
 options(val_param);
 begin
   route_$net := route_$port[i].network + ovd_$k;

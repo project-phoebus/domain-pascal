@@ -6429,13 +6429,13 @@ end;
 /// One-byte integers (`[byte]` subranges, ref 3.15.5): widened to a word
 /// by their own sign where they meet an integer operation or comparison
 /// (ref 4.3.1, p. 4-5); TPAD_$DATA 0xE691D8 `clr.w D0; move.b (10,A1),D0;
-/// cmpi.w #0xdf,D0`, 0xE69228..0xE6922E `move.b (12,A1),D1; ext.w D1`.
+/// cmpi.w #0xdf,D0` (a packed `0..255`; codegen-patterns 7.1), 0xE69228..0xE6922E `move.b (12,A1),D1; ext.w D1`.
 #[test]
 fn byte_integers_widen_to_words() {
     let m = lower_src(
         "module m;
 type ub = [byte] 0..255; sb = [byte] -128..127;
-  pkt = record dev: ub; flags: ub; b0: ub; b1: ub end;
+  pkt = packed record dev: 0..255; flags: ub; b0: ub; b1: ub end;
 var x: integer; y: integer32; u: ub;
 procedure p(in out k: pkt);
 begin

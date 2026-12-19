@@ -111,6 +111,57 @@ fn item(p: &Program, v: &SExpr) -> Res<Arg> {
     })
 }
 
+/// An integer item written as a longword, not as the two bytes its type
+/// has: one stored in a byte (`[byte] 0..255`, a packed record's field),
+/// widened into a temporary (Reported by domain-c: cc.a88k 0x21A2F4
+/// `clr.l D0; move.b (78,A2),D0; move.l D0,(-16,A6); pea (-16,A6)`,
+/// format 16#0A79; bead domain-pascal-cbm2); and in Rev 8.89 a
+/// non-negative literal, a longword in the code (`pea (d,PC)`, 16#0A79,
+/// for `write(0:5)`: cc.m68k 0x97268, cc.a88k 0x20B438, 9 of 9, all the
+/// literal 0; other values Uncertain; bead domain-pascal-v0qn).
+fn long_item(p: &Program, v: &SExpr) -> Res<Option<Arg>> {
+    let ty = p.types.canon(v.ty);
+    if !p.types.is_integer(ty) || p.types.size(ty) != 2 {
+        return Ok(None);
+    }
+    if let Some(c) = &v.value {
+        let n = c.ordinal().unwrap_or(-1);
+        if !rev_8_89(p) || !(0..=0x7fff_ffff).contains(&n) {
+            return Ok(None);
+        }
+        let n = n as u32;
+        let bytes = if super::big_endian() {
+            n.to_be_bytes()
+        } else {
+            n.to_le_bytes()
+        };
+        return Ok(Some(Arg::Address {
+            addr: Addr::Const(PoolConst {
+                bytes: bytes.to_vec(),
+                key: ty.0,
+                symbol: None,
+                text: None,
+            }),
+            slot: 4,
+            writable: false,
+        }));
+    }
+    if !v.is_designator() || bit_field(p, v)?.is_some() {
+        return Ok(None);
+    }
+    let value = value_of(p, v)?;
+    if value.ty().width != Width::Byte {
+        return Ok(None);
+    }
+    let long = Scalar::integer(Width::Long, value.ty().sign);
+    Ok(Some(Arg::Temp {
+        value: convert(value, long),
+        offset: 0,
+        slot: 4,
+        low: 0,
+    }))
+}
+
 /// One item's format ([`format`]): the format word, the `width` and
 /// `digits` arguments, the enumeration's names, and how many of the
 /// arguments after the item the call passes ([`call`]).
@@ -126,10 +177,17 @@ struct Format {
 }
 
 /// The format of the item `v` of type `ty`, with its field width `w` and
-/// digits `d` (`None` for a `read` item and an absent field).
-fn format(p: &Program, v: &SExpr, w: Option<&SExpr>, d: Option<&SExpr>) -> Res<Format> {
+/// digits `d` (`None` for a `read` item and an absent field); `long`: the
+/// sign of an integer item passed as a longword ([`long_item`]).
+fn format(
+    p: &Program,
+    v: &SExpr,
+    w: Option<&SExpr>,
+    d: Option<&SExpr>,
+    long: Option<Sign>,
+) -> Res<Format> {
     let ty = p.types.canon(v.ty);
-    let size = p.types.size(ty);
+    let size = if long.is_some() { 4 } else { p.types.size(ty) };
     let size_code = match size {
         1 => 1u16,
         2 => 2,
@@ -179,7 +237,7 @@ fn format(p: &Program, v: &SExpr, w: Option<&SExpr>, d: Option<&SExpr>) -> Res<F
             _ if p.types.is_pointer(ty) && size == 8 => (10, KIND_INTEGER64),
             _ if p.types.is_pointer(ty) => (10, KIND_INTEGER32),
             _ if p.types.is_integer(ty) => {
-                let unsigned = sign_of(&p.types, ty) == Sign::Unsigned;
+                let unsigned = long.unwrap_or(sign_of(&p.types, ty)) == Sign::Unsigned;
                 let kind = match (size, unsigned) {
                     (8, _) => KIND_INTEGER64,
                     (4, false) => KIND_INTEGER32,
@@ -346,9 +404,18 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
     let mut out = Vec::new();
     for t in args.chunks(3) {
         let (v, w, d) = (&t[0], field(&t[1]), field(&t[2]));
-        let f = format(p, v, w, d)?;
+        let long = long_item(p, v)?;
+        let sign = long.as_ref().map(|a| match a {
+            Arg::Temp { value, .. } => value.ty().sign,
+            _ => Sign::Unsigned,
+        });
+        let f = format(p, v, w, d, sign)?;
         let ty = p.types.canon(v.ty);
-        let c = call(p, "PAS_$WRITE", f, ty, the_file(p)?, item(p, v)?);
+        let arg = match long {
+            Some(a) => a,
+            None => item(p, v)?,
+        };
+        let c = call(p, "PAS_$WRITE", f, ty, the_file(p)?, arg);
         out.push(Stmt {
             kind: StmtKind::Call(c),
             span: st.span,
@@ -388,7 +455,13 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
         if bit_field(p, v)?.is_some() {
             return Err(unsupported(v.span, "reading into a bit field of a packed record is"));
         }
-        let mut f = format(p, v, None, None)?;
+        if p.types.is_integer(v.ty) && value_of(p, v)?.ty().width == Width::Byte {
+            return Err(unsupported(
+                v.span,
+                "reading into an integer stored in a byte (the run time stores two) is",
+            ));
+        }
+        let mut f = format(p, v, None, None, None)?;
         let ty = p.types.canon(v.ty);
         if let TypeKind::Varying { .. } = p.types.kind(ty) {
             // Its size as `max` (the run time reads at most that many).

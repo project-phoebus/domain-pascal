@@ -117,12 +117,11 @@ pea (.Lc0,%pc)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
 move.w %d0,%d1
-move.w %d1,%d0
-add.w %d0,%d0
-bclr #15,(0x1a,%a5,%d0.w)
-bset #4,(0x1d,%a5,%d0.w)
-move.w (0xe,%a5),%d1
-or.w %d1,(0x1a,%a5,%d0.w)
+add.w %d1,%d1
+bclr #15,(0x1a,%a5,%d1.w)
+bset #4,(0x1d,%a5,%d1.w)
+move.w (0xe,%a5),%d0
+or.w %d0,(0x1a,%a5,%d1.w)
 pea (0x1e,%a5)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp

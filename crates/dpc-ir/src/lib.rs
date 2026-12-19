@@ -557,14 +557,6 @@ pub struct DataBaseOptions {
     /// unit's data absolutely (AUDIT_$SUSPEND 0xE70DB6, AUDIT_$RESUME
     /// 0xE70DD6, REM_NAME_$REGISTER_SERVER 0xE4A4AE).
     pub absolute: Vec<String>,
-    /// In these routines a word index of a signed type whose range times
-    /// the element size does not fit in 16 bits is scaled by a multiply
-    /// as `muls.w #c` and used as a `.l` index, though the array's
-    /// offsets fit (PROC2_$ACKNOWLEDGE 0xE3F364; codegen-patterns 5.2,
-    /// "The form is chosen per index expression"; bead
-    /// domain-pascal-7c6g); not a choice of the data base, but a list of
-    /// the unit's routines like those above.
-    pub signed_products: Vec<String>,
 }
 
 /// Whether a multiplication by the constant `c` is done with shifts and
@@ -621,6 +613,11 @@ pub struct BodyStatic {
 /// (8 bytes apart, downward): outside any frame, between the `with`
 /// temporaries' (`WITH_TEMP_BASE`) and the result temporaries'.
 pub const BODY_STATIC_BASE: i32 = -0x5000_0000;
+
+/// The first pseudo frame offset a backend gives a scaled `for` index that
+/// it steps in a register (4 bytes apart, upward): outside any frame,
+/// above the `with` temporaries' (`WITH_TEMP_BASE`).
+pub const SCALED_INDEX_BASE: i32 = -0x3000_0000;
 
 /// A parameter passed by value: where its value is in the frame and its
 /// IR type.

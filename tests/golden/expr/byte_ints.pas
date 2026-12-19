@@ -22,11 +22,11 @@ module byte_ints;
 type
   ubyte = [byte] 0..255;
   sbyte = [byte] -128..127;
-  packet_t = record
+  packet_t = packed record
     elapsed: integer32;
     clock: integer32;
     w: integer;
-    dev_id: ubyte;
+    dev_id: 0..255;                       { widened: 7.1 }
     flags: ubyte;
     b0: ubyte;
     b1: ubyte;

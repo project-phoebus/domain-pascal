@@ -26,7 +26,6 @@
   warns: best effort (not byte-identical): in a body with branches, a call whose arguments are the last use of a register-held local
   warns: best effort (not byte-identical): in a body of several statements, a pointer parameter or by-address parameter used once after a branch or a call
   warns: best effort (not byte-identical): a local assigned a load and compared twice right after
-  warns: best effort (not byte-identical): a function's result assigned to a local in a scratch register and tested next
   expect:
     10
     out 5

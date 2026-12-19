@@ -1,1 +1,1 @@
-tests/exec/signed_products.pas -I tests/exec --signed-index-products=SPX_$STORE,SPX_$LOAD
+tests/exec/signed_products.pas -I tests/exec

@@ -86,8 +86,6 @@
   call: FORTL_$BITS w:2 @w:0
   call: FORTL_$DOWNARR w:3
   call: FORTL_$UPARR w:3
-  warns: best effort (not byte-identical): a `for` loop over a row of another array
-  warns: best effort (not byte-identical): a `for` loop over an array of the enclosing routine's frame
   warns: best effort (not byte-identical): a `for` loop counting down (`downto`) with a run-time bound
   warns: best effort (not byte-identical): a `for` loop from a constant other than 0 or 1 to a run-time bound
   warns: best effort (not byte-identical): a `for` bound of another width than the index

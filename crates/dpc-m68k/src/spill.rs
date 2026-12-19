@@ -721,39 +721,45 @@ fn spill(
                 continue;
             }
         }
-        // A parked value compared with `nil`: `tst.l Dw`, no reload
+        // Where the value is, when an instruction can take it there: a
+        // parked value's data register, its frame slot, a parameter's.
+        let home = match form {
+            Form::Cross => park.map(Ea::Reg),
+            Form::Slot => Some(slot.clone()),
+            Form::Remat(Insn::Movea {
+                size: Size::L, src, ..
+            }) => Some(src.clone()),
+            Form::Remat(_) => None,
+        };
+        // An address compared with `nil`: `tst.l Dw`, no reload
         // (NET_IO module-local 0xE0E270 `tst.l D3`, copied to A3 only at
         // 0xE0E29E; SR10.2 /lib/gprlib gsr_$$open_virtual_device 0x4A41C
         // `tst.l D5`; codegen-patterns 12.2; bead domain-pascal-pwwx).
-        if let (Form::Cross, Insn::CmpaZero(n)) = (form, insn) {
-            if Reg::A(*n) == v {
-                out.push((
-                    *tag,
-                    Insn::Tst {
-                        size: Size::L,
-                        dst: Ea::Reg(park.expect("a parked value")),
-                    },
-                ));
-                continue;
+        // Pushed whole: `move.l Dw,-(SP)` (SR10.2 /lib/streams ios_$put
+        // 0x37CB2, a by-address parameter's address held in a data
+        // register; the kernel's EC2_$ADVANCE 0xE42CDA `move.l D0,-(SP)`,
+        // codegen-patterns 12.2; bead domain-pascal-nkfu), or from its
+        // slot, `move.l (d,A6),-(SP)` (VTOC_$ALLOCATE 0xE3890A; SAU2
+        // pushes a longword parameter so 1034 times, its value or an
+        // address, and `movea.l (d,A6),An; pea (An)` 4 times; bead domain-pascal-gsy6).
+        let direct = match (insn, &home) {
+            (Insn::CmpaZero(n), Some(h)) if Reg::A(*n) == v => Some(Insn::Tst {
+                size: Size::L,
+                dst: h.clone(),
+            }),
+            // `pea` keeps the condition codes, `move` does not.
+            (Insn::Pea(Ea::Ind(n)), Some(h)) if Reg::A(*n) == v && !cc_out[j] => {
+                Some(Insn::Move {
+                    size: Size::L,
+                    src: h.clone(),
+                    dst: Ea::PreDec(crate::frame::SP),
+                })
             }
-        }
-        // A parked value pushed whole: `move.l Dw,-(SP)` from its data
-        // register, no reload (SR10.2 /lib/streams ios_$put 0x37CB2, a
-        // by-address parameter's address held in a data register; the
-        // kernel's EC2_$ADVANCE 0xE42CDA `move.l D0,-(SP)`, codegen-patterns
-        // 12.2; bead domain-pascal-nkfu).
-        if let (Form::Cross, Insn::Pea(Ea::Ind(n))) = (form, insn) {
-            if Reg::A(*n) == v {
-                out.push((
-                    *tag,
-                    Insn::Move {
-                        size: Size::L,
-                        src: Ea::Reg(park.expect("a parked value")),
-                        dst: Ea::PreDec(crate::frame::SP),
-                    },
-                ));
-                continue;
-            }
+            _ => None,
+        };
+        if let Some(i) = direct {
+            out.push((*tag, i));
+            continue;
         }
         let t = next.take(v)?;
         temps.insert(RegKey(t));
@@ -1024,6 +1030,36 @@ mod tests {
             spill_form(&full, va(1), &ci, &co, &live, &[12]),
             Some(Form::Remat(body[1].clone()))
         );
+    }
+
+    /// An address pushed whole or compared with `nil` is taken from where it
+    /// is kept, without a reload (VTOC_$ALLOCATE 0xE3890A `move.l
+    /// (16,A6),-(SP)`; bead domain-pascal-gsy6).
+    #[test]
+    fn address_pushed_and_tested_from_its_place() {
+        let Reg::A(n) = va(0) else { unreachable!() };
+        let load = Insn::Movea {
+            size: Size::L,
+            src: Ea::Disp(0x10, 6),
+            dst: n,
+        };
+        let push = Insn::Pea(Ea::Ind(n));
+        let code: Vec<(Tag, Insn)> = vec![load.clone(), Insn::CmpaZero(n), push]
+            .into_iter()
+            .enumerate()
+            .map(|(k, i)| (Tag::Orig(k), i))
+            .collect();
+        let body: Vec<Insn> = code.iter().map(|(_, i)| i.clone()).collect();
+        for (form, at) in [(Form::Remat(load), "(0x10,%fp)"), (Form::Slot, "(-4,%fp)")] {
+            let mut next = Fresh::new(&body);
+            let out = spill(&code, va(0), &form, -4, &mut next, &mut BTreeSet::new()).unwrap();
+            let t: Vec<String> = out.iter().map(|(_, i)| i.to_string()).collect();
+            let n = t.len();
+            assert_eq!(
+                t[n - 2..],
+                [format!("tst.l\t{at}"), format!("move.l\t{at},-(%sp)")]
+            );
+        }
     }
 
     /// A word write that an earlier write of the value reaches (around a

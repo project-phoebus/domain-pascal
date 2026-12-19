@@ -9,22 +9,21 @@ pea (%a2)
 move.w (8,%fp),-(%sp)
 jsr (REAL_LINE).l
 addq.w #8,%sp
-move.w %d0,%d1
 tst.l (%a2)
 bne.s 1f
-move.w %d1,%d0
-lsl.w #3,%d0
 move.w %d0,%d1
-neg.w %d0
 lsl.w #3,%d1
+move.w %d1,%d0
+neg.w %d1
+lsl.w #3,%d0
 movea.l #DTTE,%a0
-add.w %d1,%d0
-tst.l (0x28,%a0,%d0.w)
+add.w %d0,%d1
+tst.l (0x28,%a0,%d1.w)
 bne.s 2f
 move.l #0xb000d,(%a2)
 bra.s 1f
 2:
-move.l (0x28,%a0,%d0.w),(-4,%fp)
+move.l (0x28,%a0,%d1.w),(-4,%fp)
 1:
 movea.l (-4,%fp),%a0
 movea.l (-0xc,%fp),%a2

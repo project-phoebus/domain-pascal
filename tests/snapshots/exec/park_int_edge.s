@@ -18,11 +18,10 @@ moveq #1,%d3
 jsr (EXEC_$CLOBBER).l
 move.w %d3,%d0
 ext.l %d0
-add.l (4,%a2),%d0
-move.l %d0,(4,%a2)
+add.l %d0,(4,%a2)
 addq.w #1,%d3
 dbf %d2,2b
-move.l %d0,-(%sp)
+move.l (4,%a2),-(%sp)
 jsr (EXEC_$LOGV_L).l
 movem.l (-0x14,%fp),%d2-%d3/%a2
 unlk %fp

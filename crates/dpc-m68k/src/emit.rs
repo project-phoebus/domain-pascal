@@ -499,7 +499,13 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     if f.in_program {
                         crate::crossjump::fold_result_copies(&mut i, f);
                     }
-                    crate::crossjump::merge_tails(&mut i, f.in_program, f.in_program || f.pic);
+                    crate::regs::drop_result_copies(&mut i);
+                    crate::crossjump::merge_tails(
+                        &mut i,
+                        f.in_program,
+                        f.in_program || f.pic,
+                        f.compiler_revision.as_deref() == Some("8.89"),
+                    );
                     crate::joinflags::branch_past_tests(&mut i);
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::copy_repeated_pushes(&mut i);

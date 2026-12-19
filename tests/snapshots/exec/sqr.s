@@ -37,8 +37,7 @@ move.l %d2,-(%sp)
 move.l %d2,-(%sp)
 jsr (M$MIS$LLL).l
 addq.w #8,%sp
-move.l %d0,%d2
-add.l %d2,%d1
+add.l %d0,%d1
 move.l %d1,%d0
 move.l (-8,%fp),%d2
 unlk %fp

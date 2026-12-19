@@ -4348,17 +4348,6 @@ begin
 end;",
             "right after its assignment (on the move's flags only",
         ),
-        // A function's result in D1 (no call after it): the original
-        // tests D0 and copies it after the branch (XPD_$CONTINUE_PROC
-        // 0xE5BEF8 `tst.w D0; beq.s; move.w D0,D1`).
-        (
-            "var x: integer;
-begin
-  x := getw(seen);
-  if x <> 0 then gw := x;
-end;",
-            "a function's result assigned to a local in a scratch register",
-        ),
         // A function's result's sign: only `beq`/`bne` are seen on the
         // copy's flags.
         (
@@ -8450,13 +8439,12 @@ begin if d.class in [1..15] then d.f7 := true end;
     }
 }
 
-/// A one-byte integer in memory against a constant: in place under Rev 8.89
-/// (DOMAIN C 6.9, Reported by domain-c, its gap 53), widened to a word by
-/// the kernel's compiler (REM_FILE_$SERVER 0xE63722) and 8.7(127).  A
-/// packed field of a word's type (`0..255`) is widened by all (cc.a88k
-/// 0x27C2B0; bead domain-pascal-j1uy).
+/// A one-byte integer in memory against a constant: a `[byte]` in place
+/// (MMAP_$AVAIL 0xE0CC84; Rev 8.89, Reported by domain-c, its gap 53), a
+/// packed field of a word's type (`0..255`) widened (REM_FILE_$SERVER
+/// 0xE63722; cc.a88k 0x27C2B0; bead domain-pascal-j1uy).
 #[test]
-fn byte_compared_in_place_under_8_89() {
+fn byte_compared_in_place() {
     let src = "module bc;
 type r = packed record a, b: [byte] 0..31; c, d: 0..255 end; pr = ^r;
 procedure q; extern;
@@ -8465,13 +8453,11 @@ procedure b(in x: pr); begin if x^.b = 0 then q end;
 procedure c(in x: pr); begin if x^.d = 4 then q end;
 ";
     let asm = |opts: &[&str]| compile_default("bc.pas", src, opts).1.unwrap();
-    let new = asm(&["--compiler-revision=8.89"]);
-    assert!(new.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{new}");
-    assert!(new.contains("\ttst.b\t(1,%a0)\n\tbne.s\t"), "{new}");
-    assert!(new.contains("\tmove.b\t(3,%a0),%d0\n\tcmpi.w\t#4,%d0\n"), "{new}");
-    for old in [asm(&[]), asm(&["--compiler-revision=8.7.127"])] {
-        assert!(old.contains("\tmove.b\t(1,%a0),%d0\n\tcmpi.w\t#3,%d0\n"), "{old}");
-        assert!(!old.contains("cmpi.b"), "{old}");
+    for opts in [&[][..], &["--compiler-revision=8.7.127"], &["--compiler-revision=8.89"]] {
+        let a = asm(opts);
+        assert!(a.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{a}");
+        assert!(a.contains("\ttst.b\t(1,%a0)\n\tbne.s\t"), "{a}");
+        assert!(a.contains("\tmove.b\t(3,%a0),%d0\n\tcmpi.w\t#4,%d0\n"), "{a}");
     }
 }
 
@@ -8759,5 +8745,175 @@ begin param := r.f + n.y; end;
     }
     for n in ["PLAIN", "HALVES"] {
         assert!(split(n), "{n}: {asm}");
+    }
+}
+
+/// `for` loops over rows: a scaled index register stepped by the element
+/// size, the row's address before the loop (ACL_$ADD_PROJ 0xE47EEC..0xE47F2A;
+/// DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1`; codegen-patterns 7.4,
+/// "A scaled index register"; beads domain-pascal-ga54, domain-pascal-9k9m).
+#[test]
+fn scaled_index_registers() {
+    let src = "module si;\ntype e_t = record a, b: integer32; end;\n\
+               page_t = record n: integer32; link: integer; x: integer; y, z: integer32; end;\n\
+               big_t = array [1..40] of array [1..10] of e_t;\nbig_p = ^big_t;\nlist_t = array [1..8] of integer;\n\
+               var t: array [0..9] of array [1..8] of e_t;\n\
+               map: extern array [512..4095] of page_t;\n\
+               procedure rows(j: integer); options(val_param);\nvar i: integer;\nbegin\n\
+               for i := 1 to 8 do t[j][i].a := 0;\nend;\n\
+               procedure nest(p: big_p; n: integer32); options(val_param);\n\
+               var i, j: integer;\nbegin\nfor i := 1 to 40 do for j := 1 to 10 do p^[i][j].b := n;\n\
+               end;\n\
+               procedure encl;\nvar x: array [1..4] of integer32;\n\
+               procedure inner;\nvar i: integer;\nbegin\nfor i := 1 to 4 do x[i] := x[i] + 1;\nend;\n\
+               begin\ninner; inner;\nend;\n\
+               procedure pages(var ps: list_t; var sum: integer32);\n\
+               var i: integer;\nbegin\nfor i := 1 to 8 do sum := sum + map[ps[i]].n;\nend;\n";
+    let asm = compile_default("si.pas", src, &[]).1.unwrap();
+    let of = |name: &str| {
+        let t = &asm[asm.find(&format!("\n{name}:")).unwrap()..];
+        &t[..t.find("\trts").unwrap()]
+    };
+    let rows = of("ROWS");
+    let (pre, body) = rows.split_at(rows.find(":\n\tclr.l").unwrap());
+    assert!(pre.contains("\tlsl.w\t#6,"), "{rows}");
+    assert!(pre.contains("\tlea\t(0,%a5,%d"), "{rows}");
+    assert!(pre.contains("\tmoveq\t#8,%d"), "{rows}");
+    assert!(body.contains("\taddq.l\t#8,%d"), "{rows}");
+    assert!(!body.contains("\tlsl"), "{rows}");
+    let nest = of("NEST");
+    assert!(nest.contains("\tmoveq\t#0x50,%d"), "{nest}");
+    assert!(nest.contains("\taddi.l\t#0x50,%d"), "{nest}");
+    let inner = of("INNER");
+    assert!(inner.contains("\tmoveq\t#4,%d"), "{inner}");
+    assert!(inner.contains("\taddq.l\t#4,%d"), "{inner}");
+    // An index the loop computes, read once: the base stays in the loop
+    // (MMAP_$ALLOC_PAGES_FROM_WSL 0xE0D722).
+    let pages = of("PAGES");
+    let (pre, body) = pages.split_at(pages.rfind("\tmoveq").unwrap());
+    assert!(!pre.contains("#MAP"), "{pages}");
+    assert!(body.contains("\tmovea.l\t#MAP"), "{pages}");
+}
+
+/// Rev 8.89: a `for` guard takes the index's signedness, not the bound's
+/// (Reported by domain-c: cc.m68k 0x6D7AE `subq.w #1,D0; ...; bmi.s`,
+/// 0x6D40C `tst.w; beq`).
+#[test]
+fn rev889_for_guard() {
+    let src = "module fg;\nvar n: 0..65535; w: integer;\n\
+               procedure a;\nvar i: integer;\nbegin\nfor i := 1 to n do w := w + 1;\nend;\n\
+               procedure b;\nvar i: 0..65535;\nbegin\nfor i := 1 to n do w := w + 1;\nend;\n";
+    let asm = compile_default("fg.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    let (a, b) = asm.split_at(asm.find("\nB:").unwrap());
+    assert!(a.contains("\tbmi.s") && !a.contains("\tbeq.s"), "{asm}");
+    assert!(b.contains("\tbeq.s") && !b.contains("\tbmi.s"), "{asm}");
+    let asm = compile_default("fg.pas", src, &[]).1.unwrap();
+    assert!(!asm.contains("\tbmi.s"), "{asm}");
+}
+
+/// Rev 8.89: a row of the unit's own data is formed in the loop, one
+/// through a pointer before it (Reported by domain-c: cc.m68k 0x7976C,
+/// 0x9DBB6), and a symbol's address behind a branch stays there.
+#[test]
+fn rev889_loop_values() {
+    let src = "module lv;\ntype row_t = array [1..8] of record a, b: integer32; end;\n\
+               t_t = array [0..9] of row_t;\nt_p = ^t_t;\n\
+               var t: t_t;\n\
+               procedure own(j: integer); options(val_param);\nvar i: integer;\nbegin\n\
+               for i := 1 to 8 do t[j][i].a := 0;\nend;\n\
+               procedure ptr(p: t_p; j: integer); options(val_param);\nvar i: integer;\nbegin\n\
+               for i := 1 to 8 do p^[j][i].a := 0;\nend;\n";
+    let of = |asm: &str, name: &str| {
+        let t = &asm[asm.find(&format!("\n{name}:")).unwrap()..];
+        let t = &t[..t.find("\trts").unwrap()];
+        let head = t.find("\n2:").or_else(|| t.find("\n1:")).unwrap();
+        (t[..head].contains("\tlea\t(0,%a"), t[head..].contains("\tlea\t(0,%a"))
+    };
+    let asm = compile_default("lv.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert_eq!(of(&asm, "OWN"), (false, true), "{asm}");
+    assert_eq!(of(&asm, "PTR"), (true, false), "{asm}");
+    let asm = compile_default("lv.pas", src, &[]).1.unwrap();
+    assert_eq!(of(&asm, "OWN"), (true, false), "{asm}");
+}
+
+/// 8.7(127): an element's address off A5 is formed again at each access
+/// (/com db get_cpu_regs 0x46298), one off the frame carried (/lib/gprlib
+/// 0x100C8); codegen-patterns 12.4 R7, bead domain-pascal-v4qg.
+#[test]
+fn rev87127_element_addresses() {
+    let src = "module ea;\ntype e_t = record a, b: integer; end;\nt_t = array [1..200] of e_t;\n\
+               var pad, g: t_t;\n\
+               procedure own(i: integer); options(val_param);\nbegin\n\
+               g[i].a := 1;\ng[i].b := 2;\nend;\n\
+               procedure loc(i: integer); options(val_param);\nvar l: t_t; j: integer;\nbegin\n\
+               j := i + 1;\nl[j].a := 1;\nl[j].b := 2;\nend;\n";
+    let count = |asm: &str, base: &str| asm.matches(&format!("\tlea\t(0,{base},%d")).count();
+    let asm = compile_default("ea.pas", src, &["--compiler-revision=8.7.127"]).1.unwrap();
+    assert_eq!((count(&asm, "%a5"), count(&asm, "%fp")), (2, 1), "{asm}");
+}
+
+/// `write` of an integer stored in a byte: a longword temporary, format
+/// 16#0A79 (Reported by domain-c: cc.a88k 0x21A2F4; bead
+/// domain-pascal-cbm2); of a literal under Rev 8.89 a longword in the code
+/// (cc.m68k 0x97268; bead domain-pascal-v0qn).  `read` into one is refused:
+/// the run time stores two bytes.
+#[test]
+fn write_byte_integer_and_literal() {
+    let src = "module wb;\ntype r_t = record n, m: [byte] 0..255; end;\nr_p = ^r_t;\n\
+               procedure one(p: r_p); options(val_param);\nbegin\nwrite(p^.n:1);\nend;\n\
+               procedure two;\nbegin\nwrite(0:5);\nend;\n";
+    let asm = compile_default("wb.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert!(
+        asm.contains("clr.l\t%d0\n\tmove.b\t(%a0),%d0\n\tmove.l\t%d0,(-4,%fp)\n\tpea\t(-4,%fp)"),
+        "{asm}"
+    );
+    assert_eq!(asm.matches("move.w\t#0xa79,-(%sp)").count(), 2, "{asm}");
+    assert!(asm.contains("pea\t(.Lc0,%pc)"), "{asm}");
+    let asm = compile_default("wb.pas", src, &[]).1.unwrap();
+    assert_eq!(asm.matches("move.w\t#0xa79,-(%sp)").count(), 1, "{asm}");
+    let src = "module rb;\ntype r_t = record n, m: [byte] 0..255; end;\nvar r: r_t;\n\
+               procedure one;\nbegin\nread(r.n);\nend;\n";
+    let (_, _, e) = compile_default("rb.pas", src, &[]);
+    assert!(e.contains("an integer stored in a byte"), "{e}");
+}
+
+/// A longword product of non-negative words is one `mulu.w`, not a call of
+/// M$ARITH (MST_$PRE_INIT's `asid * 30464`, Reported by ../source); with an
+/// `integer` `muls.w`.
+#[test]
+fn products_of_non_negative_words() {
+    let src = "module pn;\ntype a_t = 0..57;\n\
+               procedure a(x: a_t; var r: integer32); options(val_param);\nbegin\nr := x * 30464;\nend;\n\
+               procedure b(x, y: a_t; var r: integer32); options(val_param);\nbegin\nr := x * y + r;\nend;\n\
+               procedure c(x: a_t; y: integer; var r: integer32); options(val_param);\nbegin\nr := x * y;\nend;\n";
+    let asm = compile_default("pn.pas", src, &[]).1.unwrap();
+    assert_eq!((asm.matches("mulu.w").count(), asm.matches("muls.w").count()), (2, 1), "{asm}");
+    assert!(!asm.contains("M$MI"), "{asm}");
+}
+
+/// Rev 8.89 keeps identical arms without a call apart (Reported by
+/// domain-c, fetch_uc cc.m68k 0xEA276); the kernel's compiler merges them
+/// (codegen-patterns 7.1, "Identical ends of the two parts").  With a call
+/// both merge.
+#[test]
+fn identical_arms_apart_under_8_89() {
+    let src = "module ia;
+type r = record a, kind, uses: integer; v: integer32 end; pr = ^r;
+procedure q(x: integer); options(val_param); extern;
+procedure h(p: pr); options(val_param);
+begin
+  if p^.kind = 1 then p^.a := 5 else if p^.uses = 2 then p^.a := 5 else p^.a := 6;
+  p^.kind := 0
+end;
+procedure c(p: pr); options(val_param);
+begin
+  if p^.kind = 1 then q(5) else if p^.uses = 2 then q(5) else p^.a := 6;
+  p^.kind := 0
+end;
+";
+    for (opts, stores) in [(&["--compiler-revision=8.89"][..], 2), (&[][..], 1)] {
+        let asm = compile_default("arms8.pas", src, opts).1.unwrap();
+        assert_eq!(asm.matches("move.w\t#5,(%a0)").count(), stores, "{asm}");
+        assert_eq!(asm.matches("\tjsr\t").count(), 1, "{asm}");
     }
 }

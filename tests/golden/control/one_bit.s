@@ -5,8 +5,7 @@ movea.l (8,%fp),%a0
 move.w (0xc,%fp),%d0
 move.w (8,%a0),%d1
 btst #5,%d1
-beq.s 1f
-bra.s 2f
+bne.s 2f
 1:
 move.l (0xc,%a0),%d0
 btst #3,%d0

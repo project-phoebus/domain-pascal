@@ -6381,18 +6381,29 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       computed index is `.w` into an array that fits (39 visible sites;
       DISK above) and, at the one site into one that does not,
       zero-extended (AREA_ 0xE076C6, `id + 1` with `id` sign-extended).
-    - *`--signed-index-products=ROUTINE,...`* (bead domain-pascal-7c6g): in
-      these routines a variable whose type has a negative lower bound and
-      whose range times the size does not fit (`integer`) is `muls.w #c`
-      and `.l` where the scaling is a multiply, into an array that fits
-      too.  Measured on SAU2 (2026-12-19): every scaling by the type (H1)
-      144 routines nearer and 616 further with ../source's declarations;
-      the multiplies alone 103 and 77, of them PROC2_ 57 and 6 and XPD_ 7
-      and 0; with the lists of `tools/mulflags.py` (68 routines, from the
-      image's `muls.w`) 62 and 3.  Where the lists leave a routine out
-      though its index is declared `integer`, the image's `mulu.w`/`.w`
-      says the original's type was narrower (RIP_, TPAD_, BAT_, ROUTE_).
-      Golden `data/signed_products`, exec test `signed_products`.
+    - **The sign of a scaled index (Verified; beads domain-pascal-7c6g,
+      domain-pascal-2vyh).**  Where the scaling is a multiply, an index
+      variable of type `integer` (its range times the size does not fit in
+      16 bits) is `muls.w #c` and `.l`, into an array that fits too; a
+      non-negative subrange is `mulu.w` and `.w`.  With ../source's index
+      types (`4ad1423ef`, evidence/domain_os/index-types): 102 SAU2
+      routines nearer, 6 further, 6 newly exact; programs and libraries
+      11 and 1.  Scaling by shifts stays by the range (by the type: 144
+      nearer and 616 further with the declarations of 2026-12-18).  A
+      word product by a constant takes the type's sign too: SMD_$FREE_HDM
+      on SAU5 and SAU6, `(pos.column div 224) * 219` of an `integer`,
+      `muls.w #219` (Reported by ../source; bead domain-pascal-1ml5).  An
+      `integer` of the enclosing routine is `mulu.w` and `.w` in the
+      nested one (Reported by ../source: PROC2_$SUSPEND's index, `muls.w`
+      at 0xE4136A, `mulu.w #228` in suspend_try at 0xE4121E;
+      FILE_$PRIV_LOCK's new_entry); dpc takes one read through a pointer
+      the same (no site).  The `.l` index's scaled value is kept for the
+      next element at the same index as a `.w` one is (RIP_$NET_LOOKUP
+      0xE15504, 12.4 R7; SAU2 25 routines nearer, 1 further).  Scaled by
+      shifts the type probably decides too (RIP_$NET_LOOKUP 0xE15516
+      `ext.l; lsl.l #2`; with the later declarations 100 nearer and 123
+      further: bead domain-pascal-8cfh).  Golden `data/signed_products`, exec test
+      `signed_products`.
     - *`dpc` (accepted code unchanged):* a word index is `.w` when every
       index × element size of the array's bounds fits in -32768..32767 (as
       before; review of bead domain-pascal-5aw.13: a `.w` index is
@@ -9878,14 +9889,25 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     seq`; 29 at that displacement, 18 in place, other fields among them).
     Against 0 the same, 31 of 32 displacements having one form only: `tst.b
     M` (+7, +18, 12 sites) or `clr.w; move.b; tst.w` (+0, +38, 14 sites).
-  - **Implemented** (`dpc-ir` `byte_in_place`): this rule under
-    `--compiler-revision=8.89`, widened otherwise.  A byte compared twice in
+  - **Implemented** (`dpc-ir` `byte_in_place`), for every revision.  A byte compared twice in
     a chain is loaded once, but as a byte (best effort: the image's is the
     word).
-  - **Open:** whether the kernel's compiler has the same rule, the MMAP
-    entry's bytes being `[byte]` and the widened ones packed `0..255`
-    fields; gprlib's two in-place fields are packed `0..255` in ../source's
-    reading.
+  - **The kernel has the same rule (Verified by survey for the split,
+    `tools/bytesites.py`; what the two declarations are, Reported from
+    Rev 8.89):** against 0, `tst.b M` at about 50 sites and widened at
+    about 80, and each field has one form (the MMAP entry's (-8192)
+    always in place, MMAP_$UNWIRE 0xE0CD3C; the ASTE's and AOTE's
+    counters too, AST_$UPDATE 0xE01718 `tst.b (190,A2)`).  Two such bytes
+    are compared as bytes, unsigned: 0xE01E22 `move.b (16,A1),D0; cmp.b
+    (16,A4),D0; bls.s`; one against a word is widened (MMAP_$RELEASE_PAGES
+    0xE0D050).  With ../source's fields declared by it (`0..255` in packed
+    records where widened, its 61fe6b83a) 17 to 20 routines are nearer on
+    each of the eight SAUs and none further (Reported).
+  - A widened byte compared with a constant and, falling through, with
+    another value is widened once (21 of 21 sites; ACL_$GET_OBJ_ACL_ATTRS
+    0xE46104 `clr.w D0; move.b (1,A2),D0; cmpi.w #2,D0; beq.s; cmpi.w
+    #1,D0`; `isel.rs` `chain_byte`; bead domain-pascal-26my).  Golden
+    `control/bytes_in_place`.
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not
   shown to be booleans), 134 other `cmpi.b` and 16 `cmp.b`, which chars
@@ -9971,8 +9993,8 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   ("a local assigned a load and compared twice right after"), another
   branch or an `s<cc>` ("this test of a local right after its
   assignment"; "an ordered test of a function's result"), a function's
-  result in D1 ("... in a scratch register and tested next", the D0
-  test and late copy not reproduced; bead domain-pascal-59gz).  A load
+  result in D1 ("... in a scratch register and tested next"; one kept in
+  D0 is tested there with `tst`, 12.4 R2; bead domain-pascal-59gz).  A load
   the condition makes (not an assignment) is still refused ("testing a
   register the previous instruction loaded other than by an assignment
   to a local"); at a join (a label between the assignment and the test)
@@ -10764,6 +10786,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   down (at most 0.009).  Not yet: tails that hold a loop (decode_type_
   uid's shared copy-and-fill loops), which the straight-line rule
   leaves apart.
+  Rev 8.89 merges only a tail with a call (Reported by domain-c: of the
+  groups of identical arms each ending in a `bra` to one place, the two
+  images of DOMAIN C 6.9 keep 510 without a call apart and 54 with one;
+  fetch_uc cc.m68k 0xEA276; the exceptions at `crossjump.rs`
+  `merge_tails`; bead domain-pascal-qlz1).
 - **Constants for reaching definitions (Verified at the SAU3 sites;
   implemented as a per-unit option, bead domain-pascal-pvy8).**  Ref
   6.4.24 (p. 6-28) lists for `-opt 2` "Substitutes constants for
@@ -11702,9 +11729,47 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
   there and D6/D7 are free (not saved).  Neither register pressure nor
   the loop kind explains it: DRAIN's loop is entered by falling
   through, K_PUT's by a branch to its test, and word_erase's two
-  `while` loops differ.  `dpc` hoists no invariants (only the bases of
-  stepped pointers, below) (lead: ../source pascal-translation-notes
-  findings 4 and 12; bead domain-pascal-9k9m).
+  `while` loops differ.  `dpc` hoists none out of `while` and `repeat`
+  loops (lead: ../source pascal-translation-notes findings 4 and 12).
+- **Invariant values before a `for` loop (Verified at the sites; partly
+  unsettled; ref 6.4.24, p. 6-29).**  `tmp`-script counts over the `dbf`
+  loops of 0xE00800..0xE88834, a value formed at most 14 instructions
+  before the head and unchanged in the loop against one formed in it:
+
+  | value | innermost loop, no call: before / in | with a call |
+  |---|---|---|
+  | `movea.l #sym,An`, first use on every pass | 20 / 5 | 8 / 9 |
+  | the same, first use behind a branch | 9 / 7 | 21 / 31 |
+  | a row, `lea (0,An,Dx),Am`, through a pointer | 21 / 4 | 2 / 0 |
+  | a row of the unit's own data, off A5 | 2 / 0 | 2 / 0 |
+
+  Sites: ACL_$FREE_ASID 0xE74D3C (`lea (A1),A4; move.l (A4)+,..`, A1
+  `movea.l #UID_$NIL,A1` of 0xE74D22), ACL_$GET_PROJ_LIST 0xE48078 (its
+  copy for each `cmpm`, 0xE4808A `lea (A2),A3`), ACL_$ADD_PROJ 0xE47EF0
+  (the row), ACL_$ADD_PROJ 0xE47EF8 (behind a branch),
+  XNS_IDP_$OS_CLOSE 0xE1820E (off A5); in the loop: EC2_$WAIT 0xE426D4,
+  AREA_$GET_ASTE 0xE09C24. In loops around another loop the addresses
+  mostly stay (2 before, 18 in it). With calls the registers explain
+  most of it. The order before the loop: these values, then the scaled
+  index registers (FILE_$EXPORT_LK 0xE741DA `mulu.w #300,D0; ...; moveq
+  #2,D0`).
+
+  `dpc` (bead domain-pascal-9k9m; `select_body_hoisted`,
+  `want_before_loop`): symbols' addresses, an unchanged scaled index and
+  a row's address go before the outermost `for` loop around that leaves
+  them alone, when that spills nothing more.  A symbol's address formed
+  once in a loop with no call, only for `lea (0,An,Dx),Am` at an index
+  the loop computes, stays (MMAP_$ALLOC_PAGES_FROM_WSL 0xE0D722).  Only
+  the innermost loop instead: 1 routine nearer, 5 further.
+
+  Rev 8.89 (Reported by domain-c over cc.m68k and cc.a88k, not checked
+  here): an address used on every pass before the loop 71, in it 14; one
+  behind a branch stays, 22; out of a loop around another loop 10, not
+  29; a row through a pointer before, 10 of 10 (cc.m68k 0x9DBB6); a row
+  off A5 in the loop, 10 of 10 (0x7976C).  `dpc
+  --compiler-revision=8.89` follows that.  Tests:
+  `regalloc/loop_base.pas`, `driver.rs` `rev889_loop_values`,
+  `tests/exec/scaled_index.pas`.
 
 **`for` loops** (`fors`; 963 `dbf` loops):
 
@@ -12156,8 +12221,20 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     80 `dbf` loops by a heuristic match: the 2-D rows below,
     DIR_$OLD_CLEANUP's 48-byte loops, but also an array through a pointer
     parameter, AST_$GET_ SEG_MAP 0xE06F00 `tst.l (0,A2,D4.l)`, where a
-    stepped pointer is the rule above): what selects it is not known (bead
-    domain-pascal-ga54).
+    stepped pointer is the rule above).
+  - **A scaled index register (Verified at the sites; what selects it
+    Uncertain; bead domain-pascal-ga54).**  79 `dbf` loops step one, 38
+    scale the index in the body.  The likely rule: an array whose base is
+    in a register when the loop starts gets a stepped pointer; one whose
+    base is computed in the loop gets a scaled index register, and the
+    base may then move before the loop (above).  `dpc`
+    (`stepped_arrays`, `scaled_indices`) uses it for rows, arrays of or
+    through the enclosing frame, arrays through a pointer the body
+    changes, and elements that are indexed again (`a[i][j]` by `i`); the
+    step is the element size whatever the index's width
+    (DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1` ... `addi.l
+    #150,D1`).  Against the image: 38 routines nearer, 14 further; with
+    the `.l` indices 6 nearer, none further.
   - *A row of another array* (`a[j][i]`, `j` left alone by the loop):
     ACL_$ADD_PROJ 0xE47EE2..0xE47F3E forms the row's address once (`movea.l
     #block+60000,A1; lsl.w #6,D0; lea (0,A1,D0.w),A1`) and steps a scaled
@@ -12570,10 +12647,7 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     `isel.rs` `stepped_arrays`'s `Ok(Err(_))`, `for_`; `best_effort`
     warnings, refused as before under `dpc --strict`):** a loop with an
     element at an index computed from the loop index other than through
-    an element (`a[i + 1]`, `a[2 * i]`, a row `a[i][j]`), an array
-    through a pointer the body may change, or a `.l` index (an array
-    whose bounds times the element size do not fit in 16 bits) steps no
-    pointer at all: the index is kept in a register and every element of
+    an element (`a[i + 1]`, `a[2 * i]`) steps nothing: the index is kept in a register and every element of
     the body is reached by index as outside a loop (`(d,An,Dx)` with the
     scaled index, the pointer read at each element).  The image's forms
     for these are not settled (AREA_'s module-local 0xE075CA sets up
@@ -12588,11 +12662,8 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     `best_effort` warnings, refused as before under `dpc --strict`;
     `tests/exec/for_tail.pas`):**
     - a row of another array at an index the loop leaves alone
-      (`a[j][i]`; the image steps a scaled index register, ACL_$ADD_PROJ
-      0xE47EF8, or the row's address, VTOC's 0xE382D0) and an array of
-      the enclosing routine's frame or through its pointer (the image's
-      scaled index register `lea (0,Al,Dx.l),Ae`, 7 of 7 nested sites):
-      indexed as above, no pointer stepped;
+      (`a[j][i]`) steps a scaled index register (above), also where the
+      image steps the row's address (VTOC's 0xE382D0);
     - `downto` with a run-time bound: `for_wide`'s loop (`from - to`,
       `blt`; arrays indexed).  DIR_$NEXT_PAGE 0xE4D7C8..0xE4D7D8 `move.w
       D4,D1; subq.w #1,D1; bmi.w` with the count and the index copied
@@ -12671,9 +12742,7 @@ indexed or unheld frame variable (not surveyed); from another constant
 (the `subq.w #k`/`subi.w #k` seen only without a call); an unsigned
 index other than from a constant up to a run-time bound (that one as the
 `integer` index's form or best effort, below); a run-time `lo`; run-time
-`downto` (not surveyed); arrays of the enclosing routine's frame or
-through its pointer variables, and rows of other arrays (a scaled index
-register, not implemented; bead domain-pascal-ga54); arrays of another
+`downto` (not surveyed); arrays of another
 data section's block that a register already holds (bead
 domain-pascal-hxwq) or with a run-time bound (TPAD_$INIT 0xE33596); an
 element of an array at an offset from its pointer passed by address
@@ -12724,7 +12793,11 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   parse_hex 0x8E82 and do_command's 7 sites, ctnode 0x87D0
   `ent^.entlen`), the unsigned `beq` guards appearing only where
   ../source's reconstruction made the index unsigned.  dpc does so in
-  programs and `--program-forms` units; kernel modules keep the
+  programs, `--program-forms` units and Rev 8.89 modules (Reported by
+  domain-c: cc.m68k pds's file count, zero-extended elsewhere, guarded
+  `subq.w; bmi` at 5 of 5 loops, 0x6D7AE..0x70EA2, with `tst.w; beq` in
+  the same unit at 0x6D40C; `driver.rs` `rev889_for_guard`); kernel
+  modules keep the
   unsigned-bound rule of `for_domain` (flp_format_track 0xE3DC9E, a
   reconstructed index type).  8.7(10)'s widening of such a guard to a
   longword (`clr.l; subq.l; tst.w; bmi`, emt) is not modelled.
@@ -13207,7 +13280,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   and widening"; the only widened one in the SAU2, SAU3 and SAU7 kernels
   and /lib), which /lib/gprlib clear_rect does not: the divide is
   **Uncertain**.
-  Elements and volatile objects keep the load, add and store,
+  A computed `y` without a call is added in place too (Verified by
+  survey, SAU2; bead domain-pascal-yooj): a widened word into a longword
+  at 27 sites (0xE031E4 `clr.l D5; move.w D2,D5; add.l D5,(1112,A5)`),
+  against 3 that load the target's pointer twice (0xE39D46, 0xE09902,
+  0xE4E186); into an element at 14 (0xE02F24 `add.l D4,(-4,A0,D0.w)`)
+  against 1 (0xE4F384, unexplained); a word into a one-byte integer adds
+  its low byte, 0xE034D0 `add.b D2,(16,A0)`, 0xE039CE, 0xE03F7E.  Goldens
+  `stores/add_computed`, exec `add_computed`.
+  Volatile objects keep the load, add and store,
   and so does a target reached through a pointer in the enclosing
   routine's frame (an up-level `var` parameter): DIR_$DIR_READU_VIA_DO_OP
   0xE4E2CC `movea.l (36,A3),A0; move.l (A0),D0; add.l (-16,A6),D0;
@@ -14369,6 +14450,21 @@ program-form modules; `Function::wide_word_sums`; exec test
 signed and 23 unsigned sites and 34 word forms left (25 in /etc/chuvol),
 not all explained.
 
+**Widening a non-negative subrange (Reported by domain-c, not checked
+here).**  A word of a non-negative subrange of `integer` (`0..32767`) is
+widened with zeros: cc.m68k put_name 0xA7130 `clr.l D0; move.w
+(16,A2),D0`, and 26 such widenings of the same lengths (0x98A0C's and
+0x99132's word compares with an `integer` rule out `0..65535`, 0xD706C).
+The compares of 7.1 do the same at library sites (gprlib 0x21740).
+`dpc-ir` `widen`: in an argument, an assignment, a sum and a
+difference.  A factor handed to M$ARITH stays a word (db unwind_rfc
+0x48DC6).  Kernel: 2 routines nearer, 1 further.  A `div` of such a word
+is unsigned too: a set constant's length, compared with an `integer` as a
+word (setcontk 0x99270), gives `(n + 1) div 2` as `clr.l D1; move.w
+(16,A0),D1; addq.l #1,D1; lsr.l #1,D1` (cc.a88k 0x210B52) and `n div 2` as
+`lsr.w #1,D0` (cc.m68k 0x99348), where an `integer`'s has the bias and
+`asr.l` (0x991EE).  Tests `expr/widen_0_32767.pas`, `tests/exec/widen_nonneg.pas`.
+
 ### 8.8b 8.7(127) forms of db's amap (Reported by ../source, db run 11)
 
 Under `--compiler-revision=8.7.127` (SR10.2 /com/db, all its units),
@@ -14577,7 +14673,15 @@ temporary for an expression (a real one through the floating point
 interpreter, 8.9); a character array's `width` is its length and its
 field width goes in `digits`; an enumeration passes its name table, a
 word count and counted upper-case names, from the code (rev889-patterns
-65).  Rev 8.89 passes fewer arguments for a string constant without a
+65).  An integer stored in a byte is
+widened into a longword temporary and written as one, `clr.l D0; move.b
+(78,A2),D0; move.l D0,(-16,A6); pea (-16,A6)` with 16#0A79 (cc.a88k
+0x21A2F4, 0x21A4AC, 0x244668; Reported by domain-c; bead
+domain-pascal-cbm2; a signed one as `integer32`, not seen); `read` into
+one is refused.  In Rev 8.89 the literal 0 with a width is a longword in
+the code, `pea (d,PC)`, 16#0A79 (cc.m68k 0x97268, 9 of 9; dpc does so for
+every non-negative literal, Uncertain; bead domain-pascal-v0qn).
+Rev 8.89 passes fewer arguments for a string constant without a
 field width: cc.a88k 0x10A0BA..0x10A0D0 (reported by domain-c) pushes
 `move.w #34` (width), `pea` (the string), the file, `move.w #51` (fmt)
 and pops 12, with no digits, names or pad, where dpc pushes all 18
@@ -16774,6 +16878,19 @@ words, no copy coalescing:
   preference of R4(b).  `dpc`'s allocator applies R2 to the base of
   `lea (d,An)` and not to that of `lea (d,An,Dx)` (`regs.rs`).
 
+*A call's result stays in D0* (Verified by survey, SAU2; bead
+domain-pascal-59gz).  R2 does not hold for a local assigned a function's
+result, not live across a later call and never changed in place: it is D0
+itself, with no copy, and tested there (EXCS 0xE3E316 `tst.l D0; beq.s;
+cmpi.l #0x8001D,D0; beq.s`; DISK_$WAIT_IO 0xE3CA64 `tst.w D0; beq.s;
+cmpi.w #1,D0`).  The image copies a result into D1 at 26 sites (`dpc` did
+at 146), nearly all the first half of a two-address operation (0xE01B9C
+`move.w D0,D1; lsl.w #2,D1`; CAL_$DECODE_TIME 0xE687E0 `move.l D0,D1;
+addq.l #1,D1`) or with D0 wanted by an M$ARITH call.  Not explained:
+PROC2_$FIND_ASID 0xE4074E, SIO_$I_GET_DESC 0xE667E2 and TTY_$I_GET_DESC
+copy it where PROC2_$SET_NAME 0xE3EA5C does not.  `regs.rs`
+(`result_copy`, `drop_result_copies`); golden `results/local_in_d0`.
+
 **R3. Calls (Verified).**
 - A value live across a call is in D2–D7/A2–A4.  1834 such values in
   the survey; `colU` places 99.2% of them right (lowest non-conflicting
@@ -17765,6 +17882,16 @@ by hand.
   or with a write of its base register.  The image does not do so at the
   `lea (0,A5,D0.w)` of DISK_$READ_MULTI, DISK_$WRITE_MULTI and
   DISK_$FORMAT, which form it again (no separator found).
+  For a base of A5 or the frame the compiler's version decides elsewhere
+  (bead domain-pascal-v4qg), per address, formed again / carried:
+
+  | version | off A5 | off the frame |
+  |---|---|---|
+  | 8.7(127): /com `db` (0x46298..); /lib/gprlib for the frame | 73 / 13 | 2 / 41 |
+  | 8.89, next block (cc.a88k 0x23AA20, 0x22B9AE) | 43 / 1 (domain-c) | 12 / 0 (both compilers) |
+  | the kernel, next block | 0 / 41 | |
+
+  8.89 carries either within a block; a pointer base is carried by all.
 - **Calls** (a variable in memory; Uncertain): after a call most values are computed again
   (sums 25 / 162), some are held in a callee-saved register (sign
   extensions 11 / 6; TIME_$WAIT 0xE1662C computes `AS_ID * 12` again
@@ -18414,6 +18541,11 @@ values live at once than there are registers"):
   Dn,-(SP)`, not `movea.l Dn,A0; pea (A0)`, a form the SAU2 image never
   has for such a push (EC2_$ADVANCE 0xE42CDA `move.l D0,-(SP)`; ../source
   /lib/streams ios_$put 0x37CB2; bead domain-pascal-nkfu);
+- an address in the frame, a parameter's or a spill slot's, is pushed
+  whole from there (Verified by survey, SAU2): `move.l (d,A6),-(SP)`,
+  VTOC_$ALLOCATE 0xE3890A, 1034 such pushes of a longword parameter
+  (values included) against 4 `movea.l (d,A6),An; pea (An)`; compared
+  with `nil` it is `tst.l (d,A6)` (bead domain-pascal-gsy6);
 - any other value gets a 4-byte frame slot of its own, below the
   locals' rounded `link` area (so the `link` grows by 4 per slot, and
   the save area moves down with it): `move.l Rn,(d,A6)` after each
