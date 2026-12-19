@@ -6453,6 +6453,7 @@ end;
         width: Width::Byte,
         sign,
         pointer: false,
+        points_at: 0,
     };
     let StmtKind::If {
         cond, then_: then, ..

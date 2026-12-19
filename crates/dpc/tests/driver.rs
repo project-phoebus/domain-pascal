@@ -8697,3 +8697,51 @@ end;
     assert!(f.contains(&format!("{load}\t{load}")), "{f}");
     assert!(g.contains("-(%sp)\n\tmove.l\t(%sp),-(%sp)\n"), "{g}");
 }
+
+/// On aarch64 Domain/OS an access is as wide as the alignment its type
+/// declares allows (ref 3.15.6.6..3.15.6.8, pp. 3-74..3-76; bead
+/// domain-pascal-gx4q): through a pointer, a by-address parameter, an
+/// array's elements, a `with`; a plain `integer32` keeps two halfwords.
+#[test]
+fn a64_declared_alignment() {
+    let src = "module al;
+type
+  long_t = [aligned(2)] integer32;
+  long_p = ^long_t;
+  plain_p = ^integer32;
+  buf_p = ^array[1..1000] of long_t;
+  regs_t = [device] record
+    a: integer32; b: integer16; c: integer32; d: integer32; e: integer16;
+    f: integer32;
+  end;
+  regs_p = ^regs_t;
+  nat_t = aligned record x: integer16; y: integer32; end;
+define whole, plain, elem, regs, halves, param;
+function whole(p: long_p): integer32; options(val_param);
+begin whole := p^; end;
+function plain(p: plain_p): integer32; options(val_param);
+begin plain := p^; end;
+procedure elem(p: buf_p; i: integer); options(val_param);
+begin p^[i] := 5; end;
+function regs(p: regs_p): integer32; options(val_param);
+begin with p^ do begin a := 1; regs := f; end; end;
+function halves(p: regs_p): integer32; options(val_param);
+begin halves := p^.c; end;
+function param(var r: regs_t; var n: nat_t): integer32;
+begin param := r.f + n.y; end;
+";
+    let opts = ["--target=aarch64_be-apollo-domainos"];
+    let (_, asm, err) = compile_default("a64_align", src, &opts);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let split = |n: &str| {
+        let t = &asm[asm.find(&format!("\n\"{n}\":")).unwrap()..];
+        let t = &t[..t.find("\tret").unwrap()];
+        t.contains("ldrh\t") || t.contains("strh\t")
+    };
+    for n in ["WHOLE", "ELEM", "REGS", "PARAM"] {
+        assert!(!split(n), "{n}: {asm}");
+    }
+    for n in ["PLAIN", "HALVES"] {
+        assert!(split(n), "{n}: {asm}");
+    }
+}

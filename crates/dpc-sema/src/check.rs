@@ -1186,6 +1186,7 @@ impl<'t> Checker<'t> {
             extern_cells: self.target.program_extern_cells(),
             module_extern_cells: false,
             fp_args: self.target.fp_arg_registers() > 0,
+            declared_alignment: self.target.declared_alignment(),
             native_record_results: self.target.native_record_results(),
             rev889_format_words: false,
             compiler_date: None,

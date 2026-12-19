@@ -6749,6 +6749,15 @@ impl Cx<'_> {
                         "a `with` statement over a volatile record reached at run time is",
                     )?;
                 }
+                // What the pointer's type says of the record's alignment
+                // ([`pointing_at`]) holds for its temporary.
+                let tmp_ty = match &a {
+                    Addr::Indirect { base, .. } if base.ty().pointer => Scalar {
+                        points_at: base.ty().points_at,
+                        ..ptr_ty()
+                    },
+                    _ => ptr_ty(),
+                };
                 let (value, offset) = match a {
                     // A pointer's temporary: no frame slot (HINT_$ADD_NET
                     // 0xE49C76 `link #0`; Uncertain, bead
@@ -6901,7 +6910,7 @@ impl Cx<'_> {
                 Addr::Indirect {
                     base: Box::new(Expr::Load {
                         addr: Addr::Frame(tmp),
-                        ty: ptr_ty(),
+                        ty: tmp_ty,
                     }),
                     offset,
                 }
@@ -14291,6 +14300,7 @@ pub(crate) fn scalar_of_type(types: &TypeTable, ty: TypeId, width: Width) -> Sca
         width,
         sign: sign_of(types, ty),
         pointer: types.is_pointer(ty),
+        points_at: 0,
     }
 }
 
@@ -15227,6 +15237,47 @@ fn check_even(p: &Program, e: &SExpr) -> Res<()> {
 }
 
 /// The address of designator `e`.
+/// Pointer value `e` to an object of type `ty`, told the alignment `ty`
+/// declares ([`Scalar::points_at`]): an attribute of its own, a record's
+/// from its fields (`aligned(n)`, `natural`, an `aligned record`).  A
+/// device object is taken to be longword aligned, the reference's
+/// assumption for any object (3.15.6.6, p. 3-75: "the compiler assumes
+/// that the object is naturally aligned"), since a register read in two
+/// halves is read twice (3.15.3); the rest keep the word alignment that
+/// the record layouts give (bead domain-pascal-gx4q).
+fn pointing_at(p: &Program, mut e: Expr, ty: TypeId) -> Expr {
+    if !p.declared_alignment {
+        return e;
+    }
+    // An array is as aligned as its elements.
+    let mut elem = ty;
+    while let TypeKind::Array { elem: t, .. } = p.types.kind(p.types.canon(elem)) {
+        if p.types.attrs(elem).align.is_some() {
+            break;
+        }
+        elem = *t;
+    }
+    let attrs = p.types.attrs(elem);
+    let n = match attrs.align {
+        Some(n) => n,
+        None if attrs.device.is_some() => 4,
+        None => 0,
+    };
+    if let (
+        4..,
+        Expr::Load { ty, .. }
+        | Expr::Binary { ty, .. }
+        | Expr::Convert { ty, .. }
+        | Expr::Call { ty, .. },
+    ) = (n, &mut e)
+    {
+        if ty.pointer {
+            ty.points_at = n.min(16) as u8;
+        }
+    }
+    e
+}
+
 fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
     // `addr` of a string or character constant (ref p. 4-13): its cell in the
     // code section, /com/args 0x8260 `lea (0x82de,PC),A2` for `addr(nl)`.
@@ -15294,7 +15345,7 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
             }
             Some(x) => addr_of(p, x),
             None => Ok(Addr::Indirect {
-                base: Box::new(value_of(p, ptr)?),
+                base: Box::new(pointing_at(p, value_of(p, ptr)?, e.ty)),
                 offset: 0,
             }),
         },
@@ -16173,14 +16224,15 @@ fn var_addr(p: &Program, id: VarId, span: Span) -> Res<Addr> {
                 // `movea.l (0xc,A6),A0; move.w (A0),...`).
                 Passing::ByAddress => {
                     let width = ptr_scalar(p).width;
+                    let slot = Expr::Load {
+                        addr: Addr::Frame(prm.value_offset),
+                        ty: Scalar {
+                            pointer: true,
+                            ..Scalar::unsigned(width)
+                        },
+                    };
                     Ok(Addr::Indirect {
-                        base: Box::new(Expr::Load {
-                            addr: Addr::Frame(prm.value_offset),
-                            ty: Scalar {
-                                pointer: true,
-                                ..Scalar::unsigned(width)
-                            },
-                        }),
+                        base: Box::new(pointing_at(p, slot, prm.ty)),
                         offset: 0,
                     })
                 }

@@ -144,6 +144,14 @@ pub trait Target {
         false
     }
 
+    /// Whether the code for an object reached through a pointer or passed
+    /// by address depends on the alignment its type declares (ref
+    /// 3.15.6.6..3.15.6.8, pp. 3-74..3-76).  Not the m68k's: a word
+    /// boundary is enough there.
+    fn declared_alignment(&self) -> bool {
+        false
+    }
+
     /// Whether the target stores multi-byte integers most significant byte
     /// first.  The m68k is big-endian; aarch64 is little-endian (owner,
     /// 2026-11-12; docs/aarch64.md).  The language fixes some byte images

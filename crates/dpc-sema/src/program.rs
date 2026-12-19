@@ -100,6 +100,9 @@ pub struct Program {
     /// [`dpc_target::Target::fp_arg_registers`] is not 0: the target
     /// passes and returns reals in floating point registers.
     pub fp_args: bool,
+    /// The target uses the alignment a type declares for an object reached
+    /// through a pointer ([`dpc_target::Target::declared_alignment`]).
+    pub declared_alignment: bool,
     /// [`dpc_target::Target::native_record_results`]: record results
     /// follow the platform's C convention, the hidden result address
     /// apart from the arguments (aarch64: x8).

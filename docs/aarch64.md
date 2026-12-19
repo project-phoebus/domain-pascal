@@ -523,6 +523,19 @@ section 4).  So:
   pointer 16, the unit's own data and constants 8, anything reached
   through a pointer, an index or another unit's symbol 2 (an array
   element takes the smaller of its base's and its scale's).
+- **The alignment a type declares is believed** (ref 3.15.6.6..3.15.6.8,
+  pp. 3-74..3-76; bead domain-pascal-gx4q; `dpc-ir` `pointing_at`,
+  `Scalar::points_at`): an object reached through a pointer, or passed by
+  address, whose type has `aligned(2)` or more, or `natural`, is taken to
+  lie so, and its fields by their offsets; a record has the largest
+  alignment of its fields, an `aligned record` its natural one; an array
+  that of its elements.  So `long_t = [aligned(2)] integer32` and a `^long_t`
+  or a `^array[1..n] of long_t` read and write a longword with one `ldr` or
+  `str`.  A `device` type without an attribute is taken to be longword
+  aligned: a register in two halves is accessed twice (3.15.3), and a field
+  at an offset that is not a multiple of 4 still is.  The reference
+  assumes natural alignment of every object; dpc does not, since the
+  record layouts put longwords on word boundaries.
 - An access of 2 bytes or more that is not known to be aligned to its
   size is split into pieces of the alignment it has, most significant
   first (`FnGen::split_mem`): an `integer32` at a record's offset 2 is

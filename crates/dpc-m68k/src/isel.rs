@@ -7589,6 +7589,7 @@ fn for_domain(index: Scalar, from: &Expr, to: &Expr, program: bool) -> Scalar {
             width,
             sign: Sign::Unsigned,
             pointer: false,
+            points_at: 0,
         };
     }
     let unsigned_full = std::iter::once(index)
@@ -7614,6 +7615,7 @@ fn widen_to(e: Expr, ty: Scalar) -> Expr {
                     width: next,
                     sign: t.sign,
                     pointer: false,
+                    points_at: 0,
                 },
                 in_place: false,
             };
@@ -24007,7 +24009,7 @@ impl Selector {
                     ..
                 } if matches!(**rhs, Expr::Const { value: 2, .. }) => match &**lhs {
                     Expr::Convert { value: x, .. }
-                        if matches!(x.ty(), Scalar { width: Width::Word, sign: Sign::Unsigned, pointer: false }) =>
+                        if matches!(x.ty(), Scalar { width: Width::Word, sign: Sign::Unsigned, pointer: false, .. }) =>
                     {
                         Some(Expr::Binary {
                             op: BinOp::Div,
