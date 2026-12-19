@@ -16346,6 +16346,20 @@ A pointer held in a data register is dereferenced through a copy,
   XNS_IDP_$REGISTER_ADDR 0xE19018 D2 with A3 and A4 free and no call;
   ACL_$ADD_PROJ is "Afull").  Which pointer gives up the address
   register is not settled.
+  Measured again 2026-12-19 over the 129 SAU2 routines that hold address
+  parameters both in A2-A4 and in D2-D7 (an ad-hoc script, not kept): of
+  the 359 pairs of one in A and one in D, the one with more dereferences,
+  a loop counted three times and a push not at all, is in A 257 times and
+  in D 27, with 75 even (110 routines in order); uses over the range's
+  length 309 to 45 (101 routines); expected frequency of the block,
+  the range's length and the parameter's place do less well.  `dpc`'s
+  choice where nothing colours (the value live longest per instruction
+  naming it, `spill.rs`) is the second; choosing a parameter by the first
+  instead left the kernel as far from the image (33 routines nearer, 50
+  further, the same total) and was not kept.  In 102 of the 139
+  parameters the image has in D and `dpc` in A, A2-A4 are all taken,
+  largely by addresses the original forms and keeps itself (ACL_$ADD_PROJ:
+  a constant address, an element's and a copy of the parameter in D3).
 - *More pointers live across calls than A2-A4 (bead domain-pascal-ei42;
   ad-hoc script on `tools/regalloc.py`'s model, not kept).*  No routine
   of the image holds more than three pointer parameters loaded at entry
