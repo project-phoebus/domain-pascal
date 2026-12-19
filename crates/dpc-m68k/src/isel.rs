@@ -1652,14 +1652,9 @@ fn select_body_held(
     // used when it costs the body nothing.  Only the body used leaves its
     // warnings.
     let mut dropped: Vec<u32> = Vec::new();
-    loop {
-        let plan = held_hits(&hits, &dropped);
-        // The one held longest is computed again, when the values take
-        // registers the body needs.
-        let Some(longest) = plan.iter().max_by_key(|h| h.at - h.def).copied() else {
-            dpc_syntax::diag::restore_best_effort(probe);
-            return Ok(body);
-        };
+    // The body with the values but `dropped` held, its warnings apart.
+    let hold = |dropped: &[u32]| {
+        let plan = held_hits(&hits, dropped);
         let tried = select_body_with(
             f,
             CsePlan::Hold(plan.clone()),
@@ -1670,14 +1665,43 @@ fn select_body_held(
             modes,
             cpu,
         );
-        let warnings = dpc_syntax::diag::take_best_effort();
+        (plan, tried, dpc_syntax::diag::take_best_effort())
+    };
+    loop {
+        if held_hits(&hits, &dropped).is_empty() {
+            dpc_syntax::diag::restore_best_effort(probe);
+            return Ok(body);
+        }
+        let (plan, tried, warnings) = hold(&dropped);
+        // Longest held first.
+        let mut defs: Vec<(u32, u32)> = plan.iter().map(|h| (h.at - h.def, h.def)).collect();
+        defs.sort_by_key(|&(len, def)| (std::cmp::Reverse(len), def));
+        let mut seen = Vec::new();
+        defs.retain(|&(_, d)| !seen.contains(&d) && { seen.push(d); true });
+        let longest = defs[0].1;
         let drop = match tried {
             Ok(Selected::Body(held, again)) => {
                 // A value some user changed in its register, or one
                 // computed inside a computation that is now reused.
                 match plan.iter().find(|h| !again.contains(h)) {
                     Some(gone) => gone.def,
-                    None if held.spill > spill => longest.def,
+                    None if held.spill > spill => {
+                        // The values take registers the body needs: the
+                        // first one that relieves it is computed again.
+                        let relieves = |d: u32| {
+                            let without: Vec<u32> =
+                                dropped.iter().copied().chain([d]).collect();
+                            matches!(
+                                hold(&without).1,
+                                Ok(Selected::Body(b, _)) if b.spill < held.spill
+                            )
+                        };
+                        defs.iter()
+                            .map(|&(_, d)| d)
+                            .take(16)
+                            .find(|&d| relieves(d))
+                            .unwrap_or(longest)
+                    }
                     None => {
                         dpc_syntax::diag::restore_best_effort(warnings);
                         return Ok(held);
@@ -1685,8 +1709,8 @@ fn select_body_held(
                 }
             }
             Ok(_) => unreachable!("an A0-held local is not found again"),
-            Err(refusal) if dpc_syntax::diag::is_strict() => return Err(refusal),
-            Err(_) => longest.def,
+            // Also how selection asks for another call mode.
+            Err(refusal) => return Err(refusal),
         };
         dropped.push(drop);
     }

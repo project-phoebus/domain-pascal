@@ -19,6 +19,7 @@
   call: ERX_$CASES w:1
   call: ERX_$CASES w:2
   call: ERX_$REPEAT w:3
+  call: ERX_$FIELDS w:2
   expect:
     mark 0
     mark 6739
@@ -52,6 +53,12 @@
     mark 3460
     mark 0
     mark 9944
+    mark 0
+    mark 3756
+    mark 0
+    mark 9076
+    mark 0
+    mark 5714
 }
 module elem_reuse;
 %include 'exec.ins.pas';
@@ -325,5 +332,35 @@ begin
     t[k].b := t[k].b + 2;
   end;
   t[k].c := t[k].c * 2;
+  mark(total);
+end;
+
+{ the index is a field of the record that the stores go to, and then one
+  of them changes it }
+procedure fields(var v: rec; var w: rec); internal;
+begin
+  v.b := t[v.a].a;
+  v.c := t[v.a].u.low;
+  v.u := t2[v.a].u;
+  t[v.a].c := 5;
+  w.a := 9;
+  t[v.a].c := t[v.a].c + 60;
+  v.a := v.a + 1;
+  t[v.a].c := 700;
+end;
+
+procedure erx_$fields(i: integer); options(val_param);
+var r, q: rec;
+begin
+  clear;
+  r.a := i;
+  fields(r, q);
+  mark(total + r.b + r.c * 3 + r.u.low * 7 + r.u.high);
+  clear;
+  r.a := i;
+  fields(r, r);
+  mark(total + r.b + r.c * 3 + r.u.low * 7 + r.u.high);
+  clear;
+  fields(t[i], t[i + 1]);
   mark(total);
 end;

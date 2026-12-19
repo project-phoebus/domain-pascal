@@ -17720,7 +17720,10 @@ by hand.
   call, not a store.  Through a pointer in an address register (a
   by-address parameter): ACL_$CHECK_FAULT_RIGHTS 0xE48A28 keeps the
   products of both parameters over the four compares of an `or else`
-  chain; any store through a pointer or to another unit's object ends it
+  chain; gprlib init_dn300_vdh 0x499BC..0x49A10 keeps `vdh^.unit * 204`
+  over its stores to other fields of `vdh^` (Reported, gprlib gap 106;
+  bead domain-pascal-rdd7).  A store through another pointer or to
+  another unit's object ends it
   (AST_$UPDATE_ASTE 0xE0162A after `move.l D6,(-136,A3)`,
   AST_$ACTIVATE_ASTE_CANNED 0xE2F2E6, 0xE2F2F8, 0xE2F30A, 0xE2F31C).
 - **A store through a pointer does not end the reuse of another unit's
@@ -17759,8 +17762,9 @@ selected
 twice: a probe records which computations a later one may reuse, the
 second selection holds exactly those in their register (`Val::Reg`, so
 users copy it or work on the other operand) and the later ones read it.
-When a held value would cost the body a spill, the one held longest is
-computed again instead, as often as needed (best effort: which values the
+When the held values would cost the body a spill, one whose removal
+relieves it (the one held longest first) is computed again instead, as
+often as needed (best effort: which values the
 image's allocator gives up is not known, `docs/register-model.md`).
 A reuse is valid when, between the two, there is no call (a variable in
 memory only), no label a

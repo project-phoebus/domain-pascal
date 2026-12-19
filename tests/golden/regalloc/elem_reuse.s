@@ -23,6 +23,23 @@ st (%a1)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
+.globl COPY
+COPY:
+link.w %fp,#0
+pea (%a5)
+lea (.Ldata).l,%a5
+movea.l (8,%fp),%a0
+move.w (6,%a0),%d0
+lsl.w #5,%d0
+move.w %d0,%d1
+lsl.w #2,%d1
+add.w %d1,%d0
+lea (0,%a5,%d0.w),%a1
+move.l (0x98,%a1),(%a0)
+move.w (0x9c,%a1),(4,%a0)
+movea.l (-4,%fp),%a5
+unlk %fp
+rts
 .globl CLEAR
 CLEAR:
 link.w %fp,#-4
