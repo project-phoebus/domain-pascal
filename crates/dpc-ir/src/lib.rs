@@ -570,31 +570,36 @@ pub struct DataBaseOptions {
 
 /// Whether a multiplication by the constant `c` is done with shifts and
 /// adds (codegen-patterns 8, "Multiplication by a constant"): `c` = 2^s × m with m = 1 or 2^k ± 1
-/// (2^k - 1 for k >= 3), `c` in 1..=0xffff.
+/// (2^k - 1 for k >= 3), `c` in 1..=0xffff.  Not 2^k - 1 where the 2^s
+/// takes two shifts (s > 8): ×7680 is `mulu.w #7680,D0`, 5 sites of the
+/// SAU7 image (0x3C495A06, 0x3C496E68, 0x3C496EA6, 0x3C49711C,
+/// 0x3C499116).
 pub fn by_shifts(c: i64) -> bool {
     if !(1..=0xffff).contains(&c) {
         return false;
     }
-    let m = (c >> c.trailing_zeros()) as u32;
-    m == 1 || (m - 1).is_power_of_two() || (m > 3 && (m + 1).is_power_of_two())
+    let s = c.trailing_zeros();
+    let m = (c >> s) as u32;
+    m == 1 || (m - 1).is_power_of_two() || (m > 3 && s <= 8 && (m + 1).is_power_of_two())
 }
 
 /// Whether a multiplication by the constant `c` that is not done with
 /// shifts and adds ([`by_shifts`]) is one `mul<s>.w` (codegen-patterns 8,
 /// "Multiplication by a constant"; `tools/arithsurvey.py scale`): `c` in
-/// 1..=0xffff with an odd part of four bits or more (23: ×46, ×92; 75:
-/// ×150; 51, 57, 61, 125, 141, 153, 203, 311, 655, 1083, 12345), or one of the
-/// odd parts of three bits seen with a multiply: 11 (×44, TPAD_$SET_UNIT_MODE
-/// 0xE69826), 25 (×100, VTOC_$MOUNT 0xE38614), 21 (×336, 0xE395AA; ×84,
-/// HINT_$GET_HINTS 0xE4999A), 67 (×268, 0xE1D7A2), 145 (×580, 0xE2FB08).  Odd part 13 is done bit by bit
-/// (×26, NETLOG_$LOG_IT 0xE71BBA, the one such site) and no other odd part
-/// of three bits is seen: refused (bead domain-pascal-irb4).
+/// 1..=0xffff with an odd part of three bits or more, except 13: of three
+/// bits 11 (×44, TPAD_$SET_UNIT_MODE 0xE69826; ×352), 19 (×76), 21 (×336,
+/// 0xE395AA; ×84, HINT_$GET_HINTS 0xE4999A), 25 (×100, VTOC_$MOUNT
+/// 0xE38614), 35 (×280, 31 sites of the SAU7 image, SMD_$REL_DISPLAY
+/// 0x3C481EBC), 67 (×268, 0xE1D7A2), 69 (×276, SAU9), 145 (×580,
+/// 0xE2FB08), all `mul<s>.w`.  Odd part 13 is done bit by bit (×26,
+/// NETLOG_$LOG_IT 0xE71BBA, the one such site, the same on SAU7 and SAU9).
+/// Constants of 1..127 in place, `mulu.w #3`, `#30`, `#60`, are the
+/// hand-written calendar code's.
 pub fn by_mul_insn(c: i64) -> bool {
     if !(1..=0xffff).contains(&c) || by_shifts(c) {
         return false;
     }
-    let m = (c >> c.trailing_zeros()) as u32;
-    m.count_ones() >= 4 || [11, 21, 25, 67, 145].contains(&m)
+    (c >> c.trailing_zeros()) != 13
 }
 
 /// A variable of a program's own data ([`Addr::Static`]) that only the

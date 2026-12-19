@@ -148,9 +148,8 @@ clr.l (0x60,%a5)
 cmpi.w #2,%d0
 bgt.s 1f
 move.w %d0,%d1
-ext.l %d1
-lsl.l #2,%d1
-move.l (0x40,%a5,%d1.l),(-4,%fp)
+lsl.w #2,%d1
+move.l (0x40,%a5,%d1.w),(-4,%fp)
 1:
 movea.l (-4,%fp),%a0
 movea.l (-0xc,%fp),%a5
@@ -201,9 +200,8 @@ clr.l (-4,%fp)
 bra.s 5f
 4:
 move.w %d1,%d0
-ext.l %d0
-lsl.l #2,%d0
-move.l (0x30,%a5,%d0.l),(-4,%fp)
+lsl.w #2,%d0
+move.l (0x30,%a5,%d0.w),(-4,%fp)
 5:
 movea.l (-4,%fp),%a0
 movea.l (-0xc,%fp),%a5

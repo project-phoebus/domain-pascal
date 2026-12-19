@@ -315,9 +315,8 @@ clr.l (0x6c,%a5)
 cmpi.w #5,%d0
 bgt.s 1f
 move.w %d0,%d1
-ext.l %d1
-lsl.l #2,%d1
-move.l (0x60,%a5,%d1.l),(-4,%fp)
+lsl.w #2,%d1
+move.l (0x60,%a5,%d1.w),(-4,%fp)
 1:
 movea.l (-4,%fp),%a0
 movea.l (-8,%fp),%a5

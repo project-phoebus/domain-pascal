@@ -739,25 +739,25 @@ pub enum ExprKind {
 
 /// The folded names `body` mentions anywhere in its statements and in
 /// those of the routines declared in it, but not the index variables its
-/// `for` statements step (`for <name> :=`), which [`for_indices`] gives.
+/// own `for` statements step (`for <name> :=`), which [`for_indices`]
+/// gives; those of the declared routines' `for` statements count.
 /// Names declared again inside, field names and statement labels count
 /// as mentions too.
 pub fn names_used(body: &RoutineBody) -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
-    body_names(body, &mut out);
+    body_names(body, &mut out, true);
     out
 }
 
 /// The names of the `for` statements' index variables in `block`, each
-/// with how many `for` statements it is in, itself counted (the most for
-/// a name that steps several loops).
+/// with how many `for` statements its loop is in, itself counted: once for
+/// each depth at which the name steps a loop.
 pub fn for_indices(block: &Block) -> Vec<(String, u32)> {
     fn stmt(s: &Stmt, depth: u32, out: &mut Vec<(String, u32)>) {
         match &s.kind {
             StmtKind::For { var, body, .. } => {
-                match out.iter_mut().find(|(n, _)| *n == var.name) {
-                    Some(e) => e.1 = e.1.max(depth + 1),
-                    None => out.push((var.name.clone(), depth + 1)),
+                if !out.contains(&(var.name.clone(), depth + 1)) {
+                    out.push((var.name.clone(), depth + 1));
                 }
                 stmt(body, depth + 1, out);
             }
@@ -802,18 +802,18 @@ fn nested_stmts(s: &Stmt) -> Vec<&Stmt> {
     }
 }
 
-fn body_names(body: &RoutineBody, out: &mut std::collections::HashSet<String>) {
+fn body_names(body: &RoutineBody, out: &mut std::collections::HashSet<String>, own: bool) {
     for d in &body.decls {
         if let Decl::Routine(r) = d {
             if let Some(b) = &r.body {
-                body_names(b, out);
+                body_names(b, out, false);
             }
         }
     }
-    body.block.stmts.iter().for_each(|s| stmt_names(s, out));
+    body.block.stmts.iter().for_each(|s| stmt_names(s, out, own));
 }
 
-fn stmt_names(s: &Stmt, out: &mut std::collections::HashSet<String>) {
+fn stmt_names(s: &Stmt, out: &mut std::collections::HashSet<String>, own: bool) {
     let mut exprs: Vec<&Expr> = Vec::new();
     match &s.kind {
         StmtKind::Assign { target, value } => exprs.extend([target, value]),
@@ -832,7 +832,7 @@ fn stmt_names(s: &Stmt, out: &mut std::collections::HashSet<String>) {
             to,
             ..
         } => {
-            if !fields.is_empty() {
+            if !fields.is_empty() || !own {
                 out.insert(var.name.clone());
             }
             exprs.extend([from, to]);
@@ -841,7 +841,7 @@ fn stmt_names(s: &Stmt, out: &mut std::collections::HashSet<String>) {
         _ => {}
     }
     exprs.into_iter().for_each(|e| expr_names(e, out));
-    nested_stmts(s).into_iter().for_each(|x| stmt_names(x, out));
+    nested_stmts(s).into_iter().for_each(|x| stmt_names(x, out, own));
 }
 
 fn expr_names(e: &Expr, out: &mut std::collections::HashSet<String>) {

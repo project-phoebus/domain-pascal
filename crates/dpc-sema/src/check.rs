@@ -184,14 +184,18 @@ const PREDECLARED_ATTRIBUTES: &[&str] = &[
 ];
 
 /// The names that `body` steps `for` loops with and mentions nowhere else,
-/// nested routines included, with the depth of the deepest such loop.
+/// nested routines included, with the depth of their loops.  Not a name
+/// that steps loops at two depths: a loop inside the shallower one would
+/// have its index at the same place.
 fn count_only_indices(body: &ast::RoutineBody) -> HashMap<String, u32> {
     let indices = ast::for_indices(&body.block);
     if indices.is_empty() {
         return HashMap::new();
     }
     let used = ast::names_used(body);
-    indices.into_iter().filter(|(n, _)| !used.contains(n)).collect()
+    let depths = |n: &String| indices.iter().filter(|(m, _)| m == n).count();
+    let once = indices.iter().filter(|(n, _)| !used.contains(n) && depths(n) == 1);
+    once.cloned().collect()
 }
 
 /// The routine whose body is being checked.
@@ -217,7 +221,7 @@ struct RoutineCtx {
     /// ([`Checker::place_size_classes`]).
     deferred: Vec<VarId>,
     /// The local names that only step `for` loops, which nothing reads or
-    /// assigns, with the depth of the (deepest) loop
+    /// assigns, with the depth of those loops
     /// ([`Checker::place_counts`]).
     counts: HashMap<String, u32>,
     /// The locals of [`Self::counts`], with their depths.
@@ -2143,6 +2147,15 @@ impl<'t> Checker<'t> {
             return None;
         }
         let bytes = bits / 8;
+        // `[long] 0..16`: DOMAIN C 6.9's instruction scheduler keeps its
+        // stacks' depths so (isc_to_lir, cc.a88k 0x209746 `addq.l
+        // #1,0x48110C`, then 0x20975E `move.w 0x48110E,D0; lsl.w #2,D0`,
+        // an index of a small type; bead domain-pascal-tjic).
+        if let (TypeKind::Subrange { lo, hi, .. }, 32, true) =
+            (self.types.kind(base).clone(), bits, bytes > default)
+        {
+            return Some(self.types.long_subrange(base, lo, hi));
+        }
         // A type definition of such a size (Apollo's own
         // /sys/ins/gsr_types.ins.pas line 161, `gsr_$l_bool_t = [LONG]
         // BOOLEAN;  { 32-bit boolean type }`, which nothing in the inserts

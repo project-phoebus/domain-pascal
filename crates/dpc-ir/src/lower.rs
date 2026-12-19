@@ -15765,6 +15765,15 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                     }
                 }
             }
+            // A longword variable of a small type, `[long] 0..16` (ref 3.15.5
+            // p. 3-61), is an index as a word of that type is: its low
+            // word, `.w` (DOMAIN C 6.9, cc.a88k 0x209746 `addq.l
+            // #1,0x48110C`, 0x20975E `move.w 0x48110E,D0; lsl.w #2,D0;
+            // move.l A0,(-4,A1,D0.w)`; the same for all 69 indices by six
+            // such cells).
+            let small_long = matches!(ix, Expr::Load { .. })
+                && ix.ty().width == Width::Long
+                && fits(p.types.ordinal_range(index.ty));
             if ix.ty().width == Width::Word {
                 // A word index is scaled at the word's width and used as
                 // `(d,An,Dn.w)`, which sign-extends it (MC68000 brief
@@ -15774,11 +15783,20 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                 // fit either is widened to a longword and used as a `.l`
                 // index (codegen-patterns 5.2, "Word indices used as `.l`",
                 // bead domain-pascal-wkg).
-                let by_type =
-                    matches!(ix, Expr::Load { .. }) && p.types.size(index.ty) == 2;
+                // A constant part makes it a computed index, `.w` by the
+                // array's bounds, though the constant is in the
+                // displacement: one copy `a[j] := a[j + 1]` by an `integer`
+                // has `lsl.w #3,D2; lea (0,A1,D2.w)` for the source and
+                // `ext.l D4; lsl.l #3,D4; ... lea (0,A1,D3.l)` for the
+                // destination (ACL_$DELETE_PROJ 0xE47FD2..0xE47FEA,
+                // SMD_$ALLOC_HDM 0xE6D9F2..0xE6DA00, DISK_$GROW_QBLK_POOL
+                // ×1024 at 0xE3BD92 and 0xE3BDA2; bead domain-pascal-an2n).
+                // Not in Rev 8.89, where it is the variable's form.
+                let variable = matches!(ix, Expr::Load { .. }) && p.types.size(index.ty) == 2;
+                let by_type = variable && (k == 0 || rev_8_89(p));
                 let type_fits = fits(p.types.ordinal_range(index.ty));
                 let unsigned_type = p.types.ordinal_range(index.ty).is_some_and(|(l, _)| l >= 0);
-                if by_type && type_fits {
+                if variable && type_fits {
                     // A type whose every value times the size fits keeps
                     // the word, whatever the array's bounds: one value is
                     // `.w` for a small element and `.l` for a large one
@@ -15877,10 +15895,7 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                     // suspend_try, 0xE4121E).
                     ix = wide_index(p, index, ix)?;
                 }
-            } else if !matches!(ix, Expr::Load { .. })
-                && fits(core_range)
-                && (*elem_size).is_power_of_two()
-            {
+            } else if small_long || !matches!(ix, Expr::Load { .. }) && fits(core_range) {
                 // A computed longword index into an array whose bounds
                 // times the element size fit in 16 bits: its low word,
                 // scaled at the word's width and used as a `.w` index
@@ -15896,10 +15911,9 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                 // 0xE5337E), with a constant part too (AUDIT's
                 // audit_$log_cname_op 0xE4BF0E `lea (0,A6,D3.l),A0; lea
                 // (-527,A0),A2`, `data.names[n1 + 1]` of a longword `n1`;
-                // audit_$log_link_op 0xE4BD90).  Only for an element size that is a power of
-                // two: the one product seen, HINT_$GET_HINTS 0xE4998E
-                // (`and.w`, then `muls.w D3,D5` and `.l`), is not this
-                // form.
+                // audit_$log_link_op 0xE4BD90).  HINT_$GET_HINTS 0xE4998E
+                // has the `and.w` of one scaled by a multiply, then
+                // `muls.w D3,D5` and `.l` (0xE49A5E too).
                 let sign = ix.ty().sign;
                 // Not the sum of words rev 8.7(127) widens (above); its
                 // other computed longword indices are narrowed as the
@@ -15914,6 +15928,12 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                     // word (../source finding 760; the SAU2's alike).
                     let wty = Scalar::integer(Width::Word, sign);
                     ix = narrow(&ix, wty).unwrap_or_else(|| convert(ix, wty));
+                    if !small_long && crate::by_mul_insn(*elem_size as i64) {
+                        ix = convert(
+                            convert(ix, Scalar::signed(Width::Word)),
+                            Scalar::signed(Width::Long),
+                        );
+                    }
                 }
             }
             // An array that is a part of its variable (a record's field, an

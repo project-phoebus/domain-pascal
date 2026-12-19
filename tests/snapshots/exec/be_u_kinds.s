@@ -37,22 +37,28 @@ rts
 .globl BU_$ADDR_STORE
 BU_$ADDR_STORE:
 link.w %fp,#-4
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 lsl.l #3,%d1
-move.l %d1,%d0
+move.l %d1,%d2
 neg.l %d1
-lsl.l #5,%d0
+lsl.l #5,%d2
 movea.l #BU_$BLKS,%a0
-add.l %d0,%d1
+add.l %d2,%d1
 lea (0,%a0,%d1.l),%a1
 lea (-0xf8,%a1),%a0
 move.l %a0,(%a5)
+move.w %d0,%d1
+lsl.w #3,%d1
+move.w %d1,%d0
+neg.w %d1
+lsl.w #5,%d0
 movea.l #BU_$BLKS,%a0
-lea (0,%a0,%d1.l),%a0
+add.w %d0,%d1
+lea (0,%a0,%d1.w),%a0
 move.l %a0,(6,%a5)
 movea.l (%a5),%a0
 movea.l (6,%a5),%a1
@@ -60,7 +66,7 @@ move.l (0xf4,%a0),%d0
 movea.l (%a5),%a0
 add.l (%a1),%d0
 sub.l (%a0),%d0
-movea.l (-8,%fp),%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl LOG_Z
