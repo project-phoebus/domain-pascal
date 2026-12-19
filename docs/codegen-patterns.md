@@ -14436,6 +14436,21 @@ program-form modules; `Function::wide_word_sums`; exec test
 signed and 23 unsigned sites and 34 word forms left (25 in /etc/chuvol),
 not all explained.
 
+**Widening a non-negative subrange (Reported by domain-c, not checked
+here).**  A word of a non-negative subrange of `integer` (`0..32767`) is
+widened with zeros: cc.m68k put_name 0xA7130 `clr.l D0; move.w
+(16,A2),D0`, and 26 such widenings of the same lengths (0x98A0C's and
+0x99132's word compares with an `integer` rule out `0..65535`, 0xD706C).
+The compares of 7.1 do the same at library sites (gprlib 0x21740).
+`dpc-ir` `read_unsigned`: in an argument, an assignment, a sum and a
+difference.  A factor handed to M$ARITH stays a word (db unwind_rfc
+0x48DC6).  Kernel: 2 routines nearer, 1 further.  A `div` of such a word
+is unsigned too: a set constant's length, compared with an `integer` as a
+word (setcontk 0x99270), gives `(n + 1) div 2` as `clr.l D1; move.w
+(16,A0),D1; addq.l #1,D1; lsr.l #1,D1` (cc.a88k 0x210B52) and `n div 2` as
+`lsr.w #1,D0` (cc.m68k 0x99348), where an `integer`'s has the bias and
+`asr.l` (0x991EE).  Tests `expr/widen_0_32767.pas`, `tests/exec/widen_nonneg.pas`.
+
 ### 8.8b 8.7(127) forms of db's amap (Reported by ../source, db run 11)
 
 Under `--compiler-revision=8.7.127` (SR10.2 /com/db, all its units),
@@ -17846,11 +17861,15 @@ by hand.
   `lea (0,A5,D0.w)` of DISK_$READ_MULTI, DISK_$WRITE_MULTI and
   DISK_$FORMAT, which form it again (no separator found).
   For a base of A5 or the frame the compiler's version decides elsewhere
-  (bead domain-pascal-v4qg): 8.7(127) forms it again at every access (/com
-  `db` get_cpu_regs 0x46298.., `prf` 0xB060, 76 sites), 8.89 carries it
-  within a block and forms it again in the next (Reported by domain-c:
-  cc.a88k 0x23AA20, 0x23AA2C; 43 sites against 1), the kernel carries it
-  (41 of 41 in a later block); a pointer base is carried by all.
+  (bead domain-pascal-v4qg), per address, formed again / carried:
+
+  | version | off A5 | off the frame |
+  |---|---|---|
+  | 8.7(127): /com `db` (0x46298..); /lib/gprlib for the frame | 73 / 13 | 2 / 41 |
+  | 8.89, next block (cc.a88k 0x23AA20, 0x22B9AE) | 43 / 1 (domain-c) | 12 / 0 (both compilers) |
+  | the kernel, next block | 0 / 41 | |
+
+  8.89 carries either within a block; a pointer base is carried by all.
 - **Calls** (a variable in memory; Uncertain): after a call most values are computed again
   (sums 25 / 162), some are held in a callee-saved register (sign
   extensions 11 / 6; TIME_$WAIT 0xE1662C computes `AS_ID * 12` again

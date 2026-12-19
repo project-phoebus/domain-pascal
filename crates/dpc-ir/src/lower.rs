@@ -10295,7 +10295,7 @@ fn assign_convert(p: &Program, e: &SExpr, v: Expr, ty: Scalar) -> Option<Expr> {
         return None;
     }
     if from < to {
-        return Some(convert(v, ty));
+        return Some(convert(read_unsigned(p, e, v), ty));
     }
     // 8.7(10): an unsigned word plus or minus a constant stays in 32 bits
     // and is narrowed only by the store (`clr.l D0; move.w; addq.l #1,D0;
@@ -13275,6 +13275,48 @@ fn operand(p: &Program, x: &SExpr, ty: Scalar) -> Res<Expr> {
     }
 }
 
+/// Whether `ty` is a non-negative subrange of `integer` stored in a word
+/// (`0..32767`).
+fn non_negative_word(p: &Program, ty: TypeId) -> bool {
+    matches!(p.types.kind(ty), TypeKind::Subrange { base, lo, .. }
+        if *lo >= 0 && matches!(p.types.kind(*base), TypeKind::Integer16))
+        && p.types.size(ty) == 2
+}
+
+/// `v`, the value of `x`, to be widened: a word variable of a non-negative
+/// subrange of `integer` (`0..32767`) read as the unsigned word it is
+/// ("Max", p. 4-111), and such operands of a word sum, difference or
+/// product.  Reported by domain-c, cc.m68k put_name 0xA7130 `clr.l D0;
+/// move.w (16,A2),D0` of a string's length, which strings idntk 0x98A0C
+/// and token strtk 0x99132 compare with an `integer` as a word (a
+/// `0..65535` one is widened there, 0xD706C); 26 such widenings, none with
+/// `ext.l`.
+fn read_unsigned(p: &Program, x: &SExpr, v: Expr) -> Expr {
+    let word = Scalar::signed(Width::Word);
+    match (v, &x.kind) {
+        (v @ Expr::Load { .. }, _)
+            if v.ty() == word && non_negative_word(p, x.ty) =>
+        {
+            reinterpret(v, Scalar::integer(Width::Word, Sign::Unsigned))
+        }
+        (
+            Expr::Binary {
+                op: op @ (IrBinOp::Add | IrBinOp::Sub | IrBinOp::Mul),
+                lhs,
+                rhs,
+                ty,
+            },
+            ExprKind::Binary { lhs: a, rhs: b, .. },
+        ) if ty == word => Expr::Binary {
+            op,
+            lhs: Box::new(read_unsigned(p, a, *lhs)),
+            rhs: Box::new(read_unsigned(p, b, *rhs)),
+            ty,
+        },
+        (v, _) => v,
+    }
+}
+
 /// `lhs op rhs` as a value.
 fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
     if op == BinOp::BitAnd {
@@ -13454,7 +13496,7 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
             return Ok(Expr::Convert {
                 value: Box::new(Expr::Binary {
                     op,
-                    lhs: Box::new(operand(p, lhs, lty)?),
+                    lhs: Box::new(convert(read_unsigned(p, lhs, value_of(p, lhs)?), lty)),
                     rhs: Box::new(operand(p, rhs, lty)?),
                     ty: lty,
                 }),
@@ -13570,10 +13612,21 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
             }
         }
     }
+    // A product's or quotient's word stays as it is: M$ARITH takes it as a
+    // word (db unwind_rfc 0x48DC6 `move.w (A0),-(SP)`, a `0..32767`).
+    let side = |x: &SExpr| -> Res<Expr> {
+        if matches!(op, IrBinOp::Add | IrBinOp::Sub) && ty.width == Width::Long && x.value.is_none() {
+            let v = value_of(p, x)?;
+            if v.ty() == Scalar::signed(Width::Word) {
+                return Ok(convert(read_unsigned(p, x, v), ty));
+            }
+        }
+        operand(p, x, ty)
+    };
     Ok(Expr::Binary {
         op,
-        lhs: Box::new(operand(p, lhs, ty)?),
-        rhs: Box::new(operand(p, rhs, ty)?),
+        lhs: Box::new(side(lhs)?),
+        rhs: Box::new(side(rhs)?),
         ty,
     })
 }
@@ -14414,7 +14467,11 @@ fn scalar_of(p: &Program, e: &SExpr) -> Res<Scalar> {
 
 /// Whether `x`, an operand of `div`, counts as unsigned (codegen-patterns
 /// 8, "The sign"): a constant that is non-negative, or a run-time value of
-/// an unsigned type ([`sign_of`]) or the `+`, `*`, `&`, `!`, `div` or
+/// an unsigned type ([`sign_of`]; a word's non-negative subrange too,
+/// Reported by domain-c: a length compared with an `integer` as a word,
+/// cc.m68k setcontk 0x99270, gives cc.a88k is_all_zeroes 0x210B52 `clr.l
+/// D1; move.w (16,A0),D1; addq.l #1,D1; lsr.l #1,D1`, cc.m68k set_is_nil
+/// 0x99348 `lsr.w #1,D0`) or the `+`, `*`, `&`, `!`, `div` or
 /// `mod` of such operands, one of them a run-time value (PMAP_$PURIFIER_L
 /// 0xE1404E, an unsigned sum divided with `M$DIU$LLW`; a quotient:
 /// reported, not the kernel, SR10.2 /etc/invol's enter_bs 0x15F16
@@ -14427,7 +14484,7 @@ fn unsigned_operand(p: &Program, x: &SExpr) -> bool {
     if let Some(v) = &x.value {
         return v.ordinal().is_some_and(|n| n >= 0);
     }
-    if sign_of(&p.types, x.ty) == Sign::Unsigned {
+    if sign_of(&p.types, x.ty) == Sign::Unsigned || non_negative_word(p, x.ty) {
         return true;
     }
     match &x.kind {

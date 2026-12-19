@@ -162,8 +162,8 @@ pea (8,%a5)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w #5,(4,%a5)
+clr.l %d0
 move.w (4,%a5),%d0
-ext.l %d0
 move.l %d0,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$LOG_L).l

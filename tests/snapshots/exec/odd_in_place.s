@@ -63,8 +63,8 @@ rts
 BY_SMALL:
 link.w %fp,#-4
 movea.l (8,%fp),%a0
+clr.l %d0
 move.w (%a0),%d0
-ext.l %d0
 move.l %d0,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$LOG_L).l

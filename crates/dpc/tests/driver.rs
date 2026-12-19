@@ -8838,3 +8838,19 @@ fn rev889_loop_values() {
     let asm = compile_default("lv.pas", src, &[]).1.unwrap();
     assert_eq!(of(&asm, "OWN"), (true, false), "{asm}");
 }
+
+/// 8.7(127): an element's address off A5 is formed again at each access
+/// (/com db get_cpu_regs 0x46298), one off the frame carried (/lib/gprlib
+/// 0x100C8); codegen-patterns 12.4 R7, bead domain-pascal-v4qg.
+#[test]
+fn rev87127_element_addresses() {
+    let src = "module ea;\ntype e_t = record a, b: integer; end;\nt_t = array [1..200] of e_t;\n\
+               var pad, g: t_t;\n\
+               procedure own(i: integer); options(val_param);\nbegin\n\
+               g[i].a := 1;\ng[i].b := 2;\nend;\n\
+               procedure loc(i: integer); options(val_param);\nvar l: t_t; j: integer;\nbegin\n\
+               j := i + 1;\nl[j].a := 1;\nl[j].b := 2;\nend;\n";
+    let count = |asm: &str, base: &str| asm.matches(&format!("\tlea\t(0,{base},%d")).count();
+    let asm = compile_default("ea.pas", src, &["--compiler-revision=8.7.127"]).1.unwrap();
+    assert_eq!((count(&asm, "%a5"), count(&asm, "%fp")), (2, 1), "{asm}");
+}

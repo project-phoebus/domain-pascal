@@ -21938,13 +21938,16 @@ impl Selector {
         }
         let region = &self.out[c.at..];
         // An element's address off A5 or the frame, by the compiler's
-        // version: 8.7(127) forms it again at every access (/com db
-        // get_cpu_regs 0x46298 on, prf 0xB060: 76 of 76), 8.89 in every
+        // version: 8.7(127) forms one off A5 again at every access (/com db
+        // get_cpu_regs 0x46298 on: 73 against 13 carried) and carries one
+        // off the frame (db 7 of 7, /lib/gprlib 34 of 36, 0x100C8); 8.89
+        // forms either again in every
         // block (Reported by domain-c, cc.a88k 0x23AA20 and 0x23AA2C: 43
         // formed again, 1 carried, against 6 and 134 off a pointer).  The
         // kernel and the older builds carry it (SAU2 41 of 41).
         if matches!(&c.key, CseKey::Elem(ElemBase::Reg(a), ..) if *a == DATA_BASE_A || *a == FP)
             && (self.rev_8_7_127
+                && matches!(&c.key, CseKey::Elem(ElemBase::Reg(a), ..) if *a == DATA_BASE_A)
                 || self.rev_8_89
                     && region
                         .iter()

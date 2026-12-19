@@ -80,12 +80,12 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 move.w %d0,%d2
+clr.l %d0
 move.w %d1,%d3
 move.w %d2,%d0
-ext.l %d0
 move.l %d0,(4,%a5)
+clr.l %d0
 move.w %d3,%d0
-ext.l %d0
 add.l %d0,(4,%a5)
 move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
