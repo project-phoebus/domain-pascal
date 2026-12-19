@@ -161,12 +161,11 @@ addq.l #8,%a0
 .balignw 4,0x2048
 8:
 move.w %d0,%d2
-ext.l %d2
-add.l %d2,%d2
-move.l %d2,%d0
-lsl.l #2,%d0
-add.l %d0,%d2
-add.l (0x3c0,%a0),%d2
+add.w %d2,%d2
+move.w %d2,%d0
+lsl.w #2,%d0
+add.w %d0,%d2
+add.w (0x3c2,%a0),%d2
 addq.l #4,%a0
 move.w %d2,%d0
 dbf %d1,8b
@@ -333,12 +332,11 @@ bra.s 5f
 .balignw 4,0x2048
 4:
 move.w %d0,%d1
-ext.l %d1
-add.l %d1,%d1
-move.l %d1,%d0
-lsl.l #2,%d0
-add.l %d0,%d1
-add.l (4,%a1),%d1
+add.w %d1,%d1
+move.w %d1,%d0
+lsl.w #2,%d0
+add.w %d0,%d1
+add.w (6,%a1),%d1
 movea.l (%a1),%a1
 move.w %d1,%d0
 5:
@@ -372,13 +370,12 @@ move.w %d4,%d0
 move.l %d0,(-0x17c,%a3)
 bsr.w BUMP
 move.w %d2,%d0
-ext.l %d0
-add.l %d0,%d0
-move.l %d0,%d1
-lsl.l #2,%d1
-add.l %d1,%d0
+add.w %d0,%d0
+move.w %d0,%d1
+lsl.w #2,%d1
+add.w %d1,%d0
 subq.w #1,%d4
-add.l (-0x17c,%a3),%d0
+add.w (-0x17a,%a3),%d0
 subi.w #0x40,%d5
 move.w %d0,%d2
 dbf %d3,2b

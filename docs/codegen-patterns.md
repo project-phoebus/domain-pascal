@@ -14531,7 +14531,24 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     `expr/narrow_store`; exec test `narrow_store`; `dpc-ir`
     `narrowing_store`.
   - *Narrowing a computed value:* computed at the narrow width when every
-    part allows it (above, `dpc-ir` `narrow`); otherwise computed at its
+    part allows it (above, `dpc-ir` `narrow`); so is a longword expression
+    of variables and constants used as a word, from the variables' low
+    words (**Verified**; `narrow_low`, bead domain-pascal-1uj8; golden and
+    exec test `narrow_low`): XNS_IDP_$OS_SEND 0xE18302 `add.w (54,A3),D1`
+    after `add.l D2,D1`, RING_$SEND_OS 0xE77D5C, DISK_IO 0xE3D8EA `and.w
+    (42,A3),D0`; products and shifts Reported by domain-c (DOMAIN C 6.9,
+    cc.a88k 0x25C114 `lsl.w #2` for `n * 4`, 0x25C1AC `muls.w`, no
+    M$ARITH call).  Not with a right shift, nor with a mask that no
+    `moveq` loads (0xE4F25E `andi.l #1023`; /lib/gprlib gpr_dn600_clear
+    `andi.l #255; addi.l #16#F100`): all of it stays a longword.  SAU2 19
+    routines nearer, 4 further (two with a target that reads as a
+    declared longword, DIR_$READ_CANNED_ROOT 0xE4E042 and
+    AST_$INVALIDATE_NO_WAIT 0xE06502; one written with `min`,
+    MAC_OS_$COPY_BUFFER_DATA 0xE0B546; one a pointer difference,
+    DIR_$COMPACT_PAGE_ENTRIES 0xE4F362), /lib and /com 13 and 2, DOMAIN C
+    6.9 32 and 20 (there too longword sums pushed as words, 0x25C282
+    `addi.l #44,D3; move.w D3,-(SP)`, maybe longword variables).
+    Otherwise computed at its
     own width and the low bytes used (`narrowed` survey, word stores and
     pushes of a register a longword instruction formed: `lsr.l` 29,
     `asr.l` 14, `sub.l` 10, `addq.l` 5, ...): DBUF_$GET_BLOCK

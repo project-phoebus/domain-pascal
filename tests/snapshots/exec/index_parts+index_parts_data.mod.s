@@ -37,11 +37,11 @@ moveq #1,%d0
 bra.s 8f
 .balignw 4,0x2048
 7:
-move.l %d0,%d1
-add.l %d1,%d1
-move.l %d1,%d2
-lsl.l #2,%d2
-add.l %d2,%d1
+move.w %d0,%d1
+add.w %d1,%d1
+move.w %d1,%d2
+lsl.w #2,%d2
+add.w %d2,%d1
 move.w %d1,(%a0)+
 addq.l #1,%d0
 8:

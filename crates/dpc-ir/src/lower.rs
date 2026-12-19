@@ -9957,14 +9957,22 @@ fn store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
                             if matches!(&**l, Expr::Load { addr: a, .. } if *a == addr))));
             let narrowed = if in_place {
                 narrow(&v, ty)
+            } else if let Some(n) = word_step(&v, ty, &addr) {
+                // The kernel's widened sum ([`word_step`]).
+                let wide = p.compiler_revision.as_deref() != Some("8.7.127")
+                    && matches!(addr, Addr::Frame(_))
+                    && through_pointer(&n);
+                Some(if wide {
+                    Expr::Convert {
+                        value: Box::new(v.clone()),
+                        ty,
+                        in_place: false,
+                    }
+                } else {
+                    n
+                })
             } else {
-                word_step(&v, ty, &addr)
-                    // The kernel's widened sum, below.
-                    .filter(|n| {
-                        p.compiler_revision.as_deref() == Some("8.7.127")
-                            || !matches!(addr, Addr::Frame(_))
-                            || !through_pointer(n)
-                    })
+                None
             };
             match narrowed.or_else(|| assign_convert(p, value, v.clone(), ty)) {
                 Some(c) => c,
@@ -9989,21 +9997,87 @@ fn store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
     })
 }
 
-/// [`narrow`], and a longword variable as its low word, read in place, in a
-/// sum or difference.
+/// [`narrow`], and a longword variable as its low word, read in place: a
+/// longword expression of variables and constants used as a word is
+/// computed in words, also its products (`muls.w`, no M$ARITH call) and
+/// left shifts.
+///
+/// Reported by domain-c: DOMAIN C 6.9 cc.a88k 0x25C114 `move.w n+2,D0;
+/// lsl.w #2,D0; move.w D0,-(SP)` for `take(n * 4)`, 0x25C1AC `muls.w` for
+/// `n * m * 4`, 0x25CC88 `addq.w #1; lsl.w #2`, 0x22CB1A a word plus
+/// `lsl.w #5`.  The kernel: XNS_IDP_$OS_SEND 0xE18302 `add.w (54,A3),D1`,
+/// RING_$SEND_OS 0xE77D5C `add.w (30,A0),D5`, DISK_IO 0xE3D8EA `and.w
+/// (42,A3),D0` (codegen-patterns 8; bead domain-pascal-1uj8).  With a
+/// right shift in it the whole stays a longword (DBUF_$INIT 0xE3ABE8
+/// `lsr.l #8; lsr.l #2; lsl.l #4; move.w D0`): [`narrow`]'s `None`.  So
+/// does one with a mask no `moveq` loads: 0xE4F25E `move.l (10,A0),D1;
+/// andi.l #1023,D1; move.w D1,-(SP)`, /lib/gprlib gpr_dn600_clear `andi.l
+/// #255; addi.l #16#F100`, against AREA_$FREE_SLOT_SEGMENTS 0xE0833C
+/// `and.w (12,A4),D6` with a small one.
 fn narrow_low(e: &Expr, ty: Scalar) -> Option<Expr> {
     match e {
         Expr::Binary {
-            op: op @ (IrBinOp::Add | IrBinOp::Sub),
+            op: IrBinOp::And,
             lhs,
             rhs,
             ..
-        } => Some(Expr::Binary {
+        } if [lhs, rhs].iter().any(|x| {
+            matches!(***x, Expr::Const { value, .. } if !(-128..=127).contains(&value))
+        }) =>
+        {
+            narrow(e, ty)
+        }
+        Expr::Binary {
+            op:
+                op @ (IrBinOp::Add
+                | IrBinOp::Sub
+                | IrBinOp::Mul
+                | IrBinOp::And
+                | IrBinOp::Or
+                | IrBinOp::Xor),
+            lhs,
+            rhs,
+            ..
+        } if ty.width == Width::Word => narrow(e, ty).or_else(|| {
+            Some(Expr::Binary {
+                op: *op,
+                lhs: Box::new(narrow_low(lhs, ty)?),
+                rhs: Box::new(narrow_low(rhs, ty)?),
+                ty,
+            })
+        }),
+        Expr::Binary {
+            op: IrBinOp::Shl,
+            lhs,
+            rhs,
+            ..
+        } if ty.width == Width::Word
+            && !matches!(**rhs, Expr::Const { value, .. } if value > 15) =>
+        {
+            Some(Expr::Binary {
+                op: IrBinOp::Shl,
+                lhs: Box::new(narrow_low(lhs, ty)?),
+                rhs: rhs.clone(),
+                ty,
+            })
+        }
+        Expr::Unary {
+            op: op @ (IrUnOp::Neg | IrUnOp::Not),
+            operand,
+            ..
+        } if ty.width == Width::Word => Some(Expr::Unary {
             op: *op,
-            lhs: Box::new(narrow_low(lhs, ty)?),
-            rhs: Box::new(narrow_low(rhs, ty)?),
+            operand: Box::new(narrow_low(operand, ty)?),
             ty,
         }),
+        // The same bits read with another sign.
+        Expr::Convert { value, ty: t, .. }
+            if value.ty().width == t.width
+                && t.width == Width::Long
+                && matches!(&**value, Expr::Binary { .. } | Expr::Load { .. }) =>
+        {
+            narrow_low(value, ty)
+        }
         Expr::Load { addr, ty: t }
             if t.width == Width::Long
                 && !t.pointer
@@ -10334,13 +10408,13 @@ fn narrow(e: &Expr, ty: Scalar) -> Option<Expr> {
 ///     pointer, `move.l (An),Dn; move.w Dn,-(SP)`, both pushed) and a
 ///     volatile object (ref 3.15.1-3.15.3: an access of another size) are
 ///     refused here; an assignment's are [`store_narrow`]'s;
-///   - a computed value (a right shift, a sum with a longword operand):
-///     computed at its own width, the low bytes used, a [`Expr::Convert`]
+///   - a computed value of variables, without a right shift: computed in
+///     words from their low words ([`narrow_low`]);
+///   - another computed value (a right shift): computed at its own width,
+///     the low bytes used, a [`Expr::Convert`]
 ///     (DBUF_$GET_BLOCK 0xE3A5F2 `move.l D3,D1; lsr.l #5,D1; move.w
 ///     D1,-(SP)`; DBUF_$INIT 0xE3ABE8..0xE3ABF4 `lsr.l #8; lsr.l #2;
-///     lsl.l #4; move.w D0,(0x91a,A5)`; MAC_OS_$SEND 0xE0B650..0xE0B658
-///     `move.w (-62,A6),D0; ext.l D0; add.l (A1),D0; move.w
-///     D0,(-62,A6)`).  A call in it is refused (no site catalogued; a
+///     lsl.l #4; move.w D0,(0x91a,A5)`).  A call in it is refused (no site catalogued; a
 ///     call alone, in an assignment, is [`store_narrow`]'s).
 fn assign_convert(p: &Program, e: &SExpr, v: Expr, ty: Scalar) -> Option<Expr> {
     let (from, to) = (v.ty().bytes(), ty.bytes());
@@ -10371,6 +10445,11 @@ fn assign_convert(p: &Program, e: &SExpr, v: Expr, ty: Scalar) -> Option<Expr> {
     }
     if from != 2 * to {
         return None;
+    }
+    if !matches!(v, Expr::Load { .. }) {
+        if let Some(n) = narrow_low(&v, ty) {
+            return Some(n);
+        }
     }
     let ok = match &v {
         Expr::Load { addr, .. } => !matches!(addr, Addr::Volatile { .. }) && plain_designator(e),
