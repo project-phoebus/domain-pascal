@@ -123,7 +123,9 @@ move.w (%a0),%d0
 subq.w #1,%d0
 bmi.s 1f
 move.w %d0,%d0
+movea.l #.Ldata+120036,%a1
 moveq #1,%d1
+lea (0x200,%a1),%a1
 .balignw 4,0x2048
 2:
 move.w %d1,%d2
@@ -132,33 +134,23 @@ add.l %d2,%d2
 move.l %d2,%d3
 lsl.l #2,%d3
 add.l %d3,%d2
-move.w %d1,%d3
 addi.l #0x64,%d2
-ext.l %d3
-movea.l #.Ldata+120036,%a1
-lsl.l #8,%d3
-lsl.l #1,%d3
-lea (0,%a1,%d3.l),%a1
 move.l %d2,(0x7150,%a1)
 addq.w #1,%d1
+lea (0x200,%a1),%a1
 dbf %d0,2b
 1:
 clr.l %d1
 move.w (%a0),%d0
 subq.w #1,%d0
 bmi.s 4f
+movea.l #.Ldata+120036,%a0
 move.w %d0,%d0
-moveq #1,%d2
+lea (0x200,%a0),%a0
 .balignw 4,0x2048
 5:
-move.w %d2,%d3
-movea.l #.Ldata+120036,%a0
-ext.l %d3
-lsl.l #8,%d3
-lsl.l #1,%d3
-addq.w #1,%d2
-lea (0,%a0,%d3.l),%a0
 add.l (0x7150,%a0),%d1
+lea (0x200,%a0),%a0
 dbf %d0,5b
 4:
 move.l (4,%a5),%d0

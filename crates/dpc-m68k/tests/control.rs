@@ -808,7 +808,8 @@ end;
 /// A stepped pointer (codegen-patterns 7.4) formed once from a pointer
 /// local is right only while nothing assigns the local in the body: a
 /// nested routine called in the body may (ref 2.4), so a local it reaches
-/// is refused there; without the call the loop compiles.
+/// is read at each element, with a scaled index register (NETBUF_$GET_HDR
+/// 0xE0EE8C..0xE0EE96); without the call the pointer is stepped.
 #[test]
 fn stepped_pointer_local_a_nested_routine_assigns() {
     let src = |call: &str| {
@@ -832,10 +833,13 @@ end;
 "
         )
     };
-    let e = error(&src("inner;"));
-    assert!(
-        e.contains("whose pointer is not a variable the body leaves unchanged"),
-        "{e}"
+    let b = body(&src("inner;"));
+    let head = b.iter().position(|l| l == "2:").unwrap();
+    assert!(b[..head].iter().any(|l| l == "moveq\t#4,%d4"), "{b:?}");
+    assert_eq!(
+        b[head + 1..head + 3],
+        ["movea.l\t(-8,%fp),%a0", "move.l\t%d2,(-4,%a0,%d4.l)"],
+        "{b:?}"
     );
     assert!(body(&src("")).iter().any(|l| l == "lea\t(4,%a0),%a1"));
 }
@@ -844,7 +848,7 @@ end;
 /// whole (a block copy over it).
 #[test]
 fn stepped_pointer_in_a_record_the_body_copies() {
-    let e = error(
+    let b = body(
         "type ls = array[1..8] of integer32; lp = ^ls;
   hr = record a, b: integer32; p: lp; end;
 var h, h2: hr;
@@ -859,9 +863,11 @@ begin
 end;
 ",
     );
-    assert!(
-        e.contains("whose pointer is not a variable the body leaves unchanged"),
-        "{e}"
+    let head = b.iter().position(|l| l == "2:").unwrap();
+    assert_eq!(
+        b[head + 1..head + 3],
+        ["movea.l\t(8,%a5),%a0", "clr.l\t(-4,%a0,%d1.l)"],
+        "{b:?}"
     );
 }
 

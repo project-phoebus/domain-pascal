@@ -11715,9 +11715,47 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
   there and D6/D7 are free (not saved).  Neither register pressure nor
   the loop kind explains it: DRAIN's loop is entered by falling
   through, K_PUT's by a branch to its test, and word_erase's two
-  `while` loops differ.  `dpc` hoists no invariants (only the bases of
-  stepped pointers, below) (lead: ../source pascal-translation-notes
-  findings 4 and 12; bead domain-pascal-9k9m).
+  `while` loops differ.  `dpc` hoists none out of `while` and `repeat`
+  loops (lead: ../source pascal-translation-notes findings 4 and 12).
+- **Invariant values before a `for` loop (Verified at the sites; partly
+  unsettled; ref 6.4.24, p. 6-29).**  `tmp`-script counts over the `dbf`
+  loops of 0xE00800..0xE88834, a value formed at most 14 instructions
+  before the head and unchanged in the loop against one formed in it:
+
+  | value | innermost loop, no call: before / in | with a call |
+  |---|---|---|
+  | `movea.l #sym,An`, first use on every pass | 20 / 5 | 8 / 9 |
+  | the same, first use behind a branch | 9 / 7 | 21 / 31 |
+  | a row, `lea (0,An,Dx),Am`, through a pointer | 21 / 4 | 2 / 0 |
+  | a row of the unit's own data, off A5 | 2 / 0 | 2 / 0 |
+
+  Sites: ACL_$FREE_ASID 0xE74D3C (`lea (A1),A4; move.l (A4)+,..`, A1
+  `movea.l #UID_$NIL,A1` of 0xE74D22), ACL_$GET_PROJ_LIST 0xE48078 (its
+  copy for each `cmpm`, 0xE4808A `lea (A2),A3`), ACL_$ADD_PROJ 0xE47EF0
+  (the row), ACL_$ADD_PROJ 0xE47EF8 (behind a branch),
+  XNS_IDP_$OS_CLOSE 0xE1820E (off A5); in the loop: EC2_$WAIT 0xE426D4,
+  AREA_$GET_ASTE 0xE09C24. In loops around another loop the addresses
+  mostly stay (2 before, 18 in it). With calls the registers explain
+  most of it. The order before the loop: these values, then the scaled
+  index registers (FILE_$EXPORT_LK 0xE741DA `mulu.w #300,D0; ...; moveq
+  #2,D0`).
+
+  `dpc` (bead domain-pascal-9k9m; `select_body_hoisted`,
+  `want_before_loop`): symbols' addresses, an unchanged scaled index and
+  a row's address go before the outermost `for` loop around that leaves
+  them alone, when that spills nothing more.  A symbol's address formed
+  once in a loop with no call, only for `lea (0,An,Dx),Am` at an index
+  the loop computes, stays (MMAP_$ALLOC_PAGES_FROM_WSL 0xE0D722).  Only
+  the innermost loop instead: 1 routine nearer, 5 further.
+
+  Rev 8.89 (Reported by domain-c over cc.m68k and cc.a88k, not checked
+  here): an address used on every pass before the loop 71, in it 14; one
+  behind a branch stays, 22; out of a loop around another loop 10, not
+  29; a row through a pointer before, 10 of 10 (cc.m68k 0x9DBB6); a row
+  off A5 in the loop, 10 of 10 (0x7976C).  `dpc
+  --compiler-revision=8.89` follows that.  Tests:
+  `regalloc/loop_base.pas`, `driver.rs` `rev889_loop_values`,
+  `tests/exec/scaled_index.pas`.
 
 **`for` loops** (`fors`; 963 `dbf` loops):
 
@@ -12169,8 +12207,20 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     80 `dbf` loops by a heuristic match: the 2-D rows below,
     DIR_$OLD_CLEANUP's 48-byte loops, but also an array through a pointer
     parameter, AST_$GET_ SEG_MAP 0xE06F00 `tst.l (0,A2,D4.l)`, where a
-    stepped pointer is the rule above): what selects it is not known (bead
-    domain-pascal-ga54).
+    stepped pointer is the rule above).
+  - **A scaled index register (Verified at the sites; what selects it
+    Uncertain; bead domain-pascal-ga54).**  79 `dbf` loops step one, 38
+    scale the index in the body.  The likely rule: an array whose base is
+    in a register when the loop starts gets a stepped pointer; one whose
+    base is computed in the loop gets a scaled index register, and the
+    base may then move before the loop (above).  `dpc`
+    (`stepped_arrays`, `scaled_indices`) uses it for rows, arrays of or
+    through the enclosing frame, arrays through a pointer the body
+    changes, and elements that are indexed again (`a[i][j]` by `i`); the
+    step is the element size whatever the index's width
+    (DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1` ... `addi.l
+    #150,D1`).  Against the image: 38 routines nearer, 14 further; with
+    the `.l` indices 6 nearer, none further.
   - *A row of another array* (`a[j][i]`, `j` left alone by the loop):
     ACL_$ADD_PROJ 0xE47EE2..0xE47F3E forms the row's address once (`movea.l
     #block+60000,A1; lsl.w #6,D0; lea (0,A1,D0.w),A1`) and steps a scaled
@@ -12583,10 +12633,7 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     `isel.rs` `stepped_arrays`'s `Ok(Err(_))`, `for_`; `best_effort`
     warnings, refused as before under `dpc --strict`):** a loop with an
     element at an index computed from the loop index other than through
-    an element (`a[i + 1]`, `a[2 * i]`, a row `a[i][j]`), an array
-    through a pointer the body may change, or a `.l` index (an array
-    whose bounds times the element size do not fit in 16 bits) steps no
-    pointer at all: the index is kept in a register and every element of
+    an element (`a[i + 1]`, `a[2 * i]`) steps nothing: the index is kept in a register and every element of
     the body is reached by index as outside a loop (`(d,An,Dx)` with the
     scaled index, the pointer read at each element).  The image's forms
     for these are not settled (AREA_'s module-local 0xE075CA sets up
@@ -12601,11 +12648,8 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     `best_effort` warnings, refused as before under `dpc --strict`;
     `tests/exec/for_tail.pas`):**
     - a row of another array at an index the loop leaves alone
-      (`a[j][i]`; the image steps a scaled index register, ACL_$ADD_PROJ
-      0xE47EF8, or the row's address, VTOC's 0xE382D0) and an array of
-      the enclosing routine's frame or through its pointer (the image's
-      scaled index register `lea (0,Al,Dx.l),Ae`, 7 of 7 nested sites):
-      indexed as above, no pointer stepped;
+      (`a[j][i]`) steps a scaled index register (above), also where the
+      image steps the row's address (VTOC's 0xE382D0);
     - `downto` with a run-time bound: `for_wide`'s loop (`from - to`,
       `blt`; arrays indexed).  DIR_$NEXT_PAGE 0xE4D7C8..0xE4D7D8 `move.w
       D4,D1; subq.w #1,D1; bmi.w` with the count and the index copied
@@ -12684,9 +12728,7 @@ indexed or unheld frame variable (not surveyed); from another constant
 (the `subq.w #k`/`subi.w #k` seen only without a call); an unsigned
 index other than from a constant up to a run-time bound (that one as the
 `integer` index's form or best effort, below); a run-time `lo`; run-time
-`downto` (not surveyed); arrays of the enclosing routine's frame or
-through its pointer variables, and rows of other arrays (a scaled index
-register, not implemented; bead domain-pascal-ga54); arrays of another
+`downto` (not surveyed); arrays of another
 data section's block that a register already holds (bead
 domain-pascal-hxwq) or with a run-time bound (TPAD_$INIT 0xE33596); an
 element of an array at an offset from its pointer passed by address
@@ -12737,7 +12779,11 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   parse_hex 0x8E82 and do_command's 7 sites, ctnode 0x87D0
   `ent^.entlen`), the unsigned `beq` guards appearing only where
   ../source's reconstruction made the index unsigned.  dpc does so in
-  programs and `--program-forms` units; kernel modules keep the
+  programs, `--program-forms` units and Rev 8.89 modules (Reported by
+  domain-c: cc.m68k pds's file count, zero-extended elsewhere, guarded
+  `subq.w; bmi` at 5 of 5 loops, 0x6D7AE..0x70EA2, with `tst.w; beq` in
+  the same unit at 0x6D40C; `driver.rs` `rev889_for_guard`); kernel
+  modules keep the
   unsigned-bound rule of `for_domain` (flp_format_track 0xE3DC9E, a
   reconstructed index type).  8.7(10)'s widening of such a guard to a
   longword (`clr.l; subq.l; tst.w; bmi`, emt) is not modelled.

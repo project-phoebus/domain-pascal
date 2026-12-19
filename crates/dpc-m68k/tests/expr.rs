@@ -916,6 +916,10 @@ var bs: extern big; ws2: extern wide; xr: extern array[1..300] of r228;
     // `ws2[n]`, zero-extended, is refused below as for a `0..65535` one.
     let got = t("t32 := xr[n].a;").unwrap();
     assert!(got.contains(&"mulu.w\t#0xe4,%d0".to_string()), "{got:?}");
+    // A `for` loop through it steps the pointer by the element size, as
+    // for a narrower array.
+    let got = t("for t := 1 to 8 do xr[t].a := 0;").unwrap();
+    assert!(got.contains(&"lea\t(0xe4,%a0),%a0".to_string()), "{got:?}");
     for (stmt, msg) in [
         ("t := ws2[n];", "a zero-extended `.l` index of another unit's array read from memory"),
         ("bs[w + 1] := 'a';", "a computed word index"),
@@ -928,10 +932,6 @@ var bs: extern big; ws2: extern wide; xr: extern array[1..300] of r228;
             "whose type's range times the element size fits",
         ),
         ("t32 := cr[c].a;", "a byte index"),
-        (
-            "for t := 1 to w do xr[t].a := 0;",
-            "a `for` loop stepping through an array whose bounds",
-        ),
     ] {
         let e = t(stmt).unwrap_err();
         assert!(e[0].contains(msg), "{stmt}: {e:?}");

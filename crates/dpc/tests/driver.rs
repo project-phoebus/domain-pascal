@@ -8750,3 +8750,91 @@ begin param := r.f + n.y; end;
         assert!(split(n), "{n}: {asm}");
     }
 }
+
+/// `for` loops over rows: a scaled index register stepped by the element
+/// size, the row's address before the loop (ACL_$ADD_PROJ 0xE47EEC..0xE47F2A;
+/// DIR_$OLD_FIND_UID_SLOT 0xE55844 `move.l #150,D1`; codegen-patterns 7.4,
+/// "A scaled index register"; beads domain-pascal-ga54, domain-pascal-9k9m).
+#[test]
+fn scaled_index_registers() {
+    let src = "module si;\ntype e_t = record a, b: integer32; end;\n\
+               page_t = record n: integer32; link: integer; x: integer; y, z: integer32; end;\n\
+               big_t = array [1..40] of array [1..10] of e_t;\nbig_p = ^big_t;\nlist_t = array [1..8] of integer;\n\
+               var t: array [0..9] of array [1..8] of e_t;\n\
+               map: extern array [512..4095] of page_t;\n\
+               procedure rows(j: integer); options(val_param);\nvar i: integer;\nbegin\n\
+               for i := 1 to 8 do t[j][i].a := 0;\nend;\n\
+               procedure nest(p: big_p; n: integer32); options(val_param);\n\
+               var i, j: integer;\nbegin\nfor i := 1 to 40 do for j := 1 to 10 do p^[i][j].b := n;\n\
+               end;\n\
+               procedure encl;\nvar x: array [1..4] of integer32;\n\
+               procedure inner;\nvar i: integer;\nbegin\nfor i := 1 to 4 do x[i] := x[i] + 1;\nend;\n\
+               begin\ninner; inner;\nend;\n\
+               procedure pages(var ps: list_t; var sum: integer32);\n\
+               var i: integer;\nbegin\nfor i := 1 to 8 do sum := sum + map[ps[i]].n;\nend;\n";
+    let asm = compile_default("si.pas", src, &[]).1.unwrap();
+    let of = |name: &str| {
+        let t = &asm[asm.find(&format!("\n{name}:")).unwrap()..];
+        &t[..t.find("\trts").unwrap()]
+    };
+    let rows = of("ROWS");
+    let (pre, body) = rows.split_at(rows.find(":\n\tclr.l").unwrap());
+    assert!(pre.contains("\tlsl.w\t#6,"), "{rows}");
+    assert!(pre.contains("\tlea\t(0,%a5,%d"), "{rows}");
+    assert!(pre.contains("\tmoveq\t#8,%d"), "{rows}");
+    assert!(body.contains("\taddq.l\t#8,%d"), "{rows}");
+    assert!(!body.contains("\tlsl"), "{rows}");
+    let nest = of("NEST");
+    assert!(nest.contains("\tmoveq\t#0x50,%d"), "{nest}");
+    assert!(nest.contains("\taddi.l\t#0x50,%d"), "{nest}");
+    let inner = of("INNER");
+    assert!(inner.contains("\tmoveq\t#4,%d"), "{inner}");
+    assert!(inner.contains("\taddq.l\t#4,%d"), "{inner}");
+    // An index the loop computes, read once: the base stays in the loop
+    // (MMAP_$ALLOC_PAGES_FROM_WSL 0xE0D722).
+    let pages = of("PAGES");
+    let (pre, body) = pages.split_at(pages.rfind("\tmoveq").unwrap());
+    assert!(!pre.contains("#MAP"), "{pages}");
+    assert!(body.contains("\tmovea.l\t#MAP"), "{pages}");
+}
+
+/// Rev 8.89: a `for` guard takes the index's signedness, not the bound's
+/// (Reported by domain-c: cc.m68k 0x6D7AE `subq.w #1,D0; ...; bmi.s`,
+/// 0x6D40C `tst.w; beq`).
+#[test]
+fn rev889_for_guard() {
+    let src = "module fg;\nvar n: 0..65535; w: integer;\n\
+               procedure a;\nvar i: integer;\nbegin\nfor i := 1 to n do w := w + 1;\nend;\n\
+               procedure b;\nvar i: 0..65535;\nbegin\nfor i := 1 to n do w := w + 1;\nend;\n";
+    let asm = compile_default("fg.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    let (a, b) = asm.split_at(asm.find("\nB:").unwrap());
+    assert!(a.contains("\tbmi.s") && !a.contains("\tbeq.s"), "{asm}");
+    assert!(b.contains("\tbeq.s") && !b.contains("\tbmi.s"), "{asm}");
+    let asm = compile_default("fg.pas", src, &[]).1.unwrap();
+    assert!(!asm.contains("\tbmi.s"), "{asm}");
+}
+
+/// Rev 8.89: a row of the unit's own data is formed in the loop, one
+/// through a pointer before it (Reported by domain-c: cc.m68k 0x7976C,
+/// 0x9DBB6), and a symbol's address behind a branch stays there.
+#[test]
+fn rev889_loop_values() {
+    let src = "module lv;\ntype row_t = array [1..8] of record a, b: integer32; end;\n\
+               t_t = array [0..9] of row_t;\nt_p = ^t_t;\n\
+               var t: t_t;\n\
+               procedure own(j: integer); options(val_param);\nvar i: integer;\nbegin\n\
+               for i := 1 to 8 do t[j][i].a := 0;\nend;\n\
+               procedure ptr(p: t_p; j: integer); options(val_param);\nvar i: integer;\nbegin\n\
+               for i := 1 to 8 do p^[j][i].a := 0;\nend;\n";
+    let of = |asm: &str, name: &str| {
+        let t = &asm[asm.find(&format!("\n{name}:")).unwrap()..];
+        let t = &t[..t.find("\trts").unwrap()];
+        let head = t.find("\n2:").or_else(|| t.find("\n1:")).unwrap();
+        (t[..head].contains("\tlea\t(0,%a"), t[head..].contains("\tlea\t(0,%a"))
+    };
+    let asm = compile_default("lv.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert_eq!(of(&asm, "OWN"), (false, true), "{asm}");
+    assert_eq!(of(&asm, "PTR"), (true, false), "{asm}");
+    let asm = compile_default("lv.pas", src, &[]).1.unwrap();
+    assert_eq!(of(&asm, "OWN"), (true, false), "{asm}");
+}
