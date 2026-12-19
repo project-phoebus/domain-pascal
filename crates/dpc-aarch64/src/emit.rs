@@ -1680,6 +1680,14 @@ impl<'a> FnGen<'a> {
                 }
                 let from = value.ty();
                 let r = self.expr(value)?;
+                // A word product is left at 32 bits ([`Self::binary`]):
+                // `integer(x * y)` widened is its low word (ref p. 4-198;
+                // bead domain-pascal-3rzu).
+                if matches!(**value, Expr::Binary { op: BinOp::Mul, .. })
+                    && nbytes(from) < nbytes(*ty)
+                {
+                    self.canon(r, from);
+                }
                 if nbytes(*ty) == 8 && nbytes(from) < 8 {
                     self.ext64(&r.x(), r, from);
                 } else {

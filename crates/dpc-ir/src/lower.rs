@@ -12983,6 +12983,28 @@ fn transfer(p: &Program, e: &SExpr, x: &SExpr) -> Res<Expr> {
             in_place: false,
         });
     }
+    // `integer(x - y)` is the 16-bit difference (p. 4-198), also where it
+    // is then widened: the mark again (bead domain-pascal-3rzu).
+    let word_result = !ty.pointer
+        && ty.bytes() < 4
+        && v.ty() == ty
+        && matches!(
+            v,
+            Expr::Binary {
+                op: IrBinOp::Add | IrBinOp::Sub | IrBinOp::Mul,
+                ..
+            } | Expr::Unary {
+                op: IrUnOp::Neg | IrUnOp::Sqr,
+                ..
+            }
+        );
+    if word_result {
+        return Ok(Expr::Convert {
+            value: Box::new(v),
+            ty,
+            in_place: false,
+        });
+    }
     Ok(reinterpret(v, ty))
 }
 

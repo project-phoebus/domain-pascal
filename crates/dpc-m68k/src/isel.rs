@@ -27640,9 +27640,10 @@ impl Selector {
         }
         // Arithmetic on the result is done in D0, as on an M$ARITH entry's
         // (bead domain-pascal-vzr0): XPD_$RESTART 0xE5B6B4 `addq.l #1,D0;
-        // move.l D0,(-12,A6)`, RIP_$INIT 0xE2FC80, PROC2_$WAIT 0xE4001E; stored after it 263 of 266 such values of the SAU2
-        // kernel, /lib and /com, pushed 9 of 9, moved into a local's
-        // register 104 of 108.  An index is scaled in a copy.
+        // move.l D0,(-12,A6)`, RIP_$INIT 0xE2FC80, PROC2_$WAIT 0xE4001E;
+        // stored after it 263 of 266 such values of the SAU2 kernel, /lib
+        // and /com, pushed 9 of 9, moved into a local's register 104 of
+        // 108.  An index is scaled in a copy.
         Ok(if self.copy_result {
             Val::Reg(Reg::D(0))
         } else {
@@ -27650,8 +27651,9 @@ impl Selector {
         })
     }
 
-    /// The value of an index, a loop's bound or a `case` selector (or another place that
-    /// leaves D0 as it is).  A function's result is copied out of D0 before it is scaled or counted down: 0xE01BA4
+    /// The value of an index, a loop's bound or a `case` selector (or
+    /// another place that leaves D0 as it is).  A function's result is
+    /// copied out of D0 before it is scaled or counted down: 0xE01BA4
     /// `move.w D0,D1; lsl.w #2,D1`, 0xE45EB0, 0xE70EBA (6 of 6 indices in
     /// the kernel; /lib has both forms), AST_$LOOKUP_WITH_HINTS 0xE01C98
     /// `move.w D0,D1; subq.w #1,D1; bmi`, NAME_$OLD_GET_ENTRY_NONROOT

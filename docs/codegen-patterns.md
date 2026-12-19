@@ -13954,7 +13954,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   ruling; "Shifts of a 16-bit operand", above).  A word product whose
   constant is not done with shifts, or of two words, is one
   `muls.w`/`mulu.w` instead (32-bit product, see the rule for `*`
-  below).  **Compares (owner's ruling 2026-11-03, reference-
+  below).  **A word type transfer keeps the word operation** (ref "Type
+  Transfer Functions", p. 4-198), and its value is what is widened:
+  `integer(a - b) * c` is `sub.w; muls.w`, `l := integer(a - b)` is
+  `sub.w; ext.l` (bead domain-pascal-3rzu; until then `dpc` dropped the
+  transfer there; golden `expr/transfer_widened`, exec
+  `transfer_widened`).  SR10.2 /lib/gprlib GDM_$$CLIP_I2 has the form at
+  0x48298..0x482AE, `(y_min - p1.y) * p2.x + ...` in `sub.w; muls.w`;
+  whether its source wrote a transfer is Uncertain.  With one, gdm_dn560_tri
+  0x2B486..0x2B4AC (two products of word differences) and `n *
+  integer(plane * 2)`, display 0x11014 `move.w (A3),D0; add.w D0,D0;
+  move.w D0,-(SP)` with M$MIS$LLW, come out too.  **Compares (owner's
+  ruling 2026-11-03, reference-
   clarifications 31: follow the reference):** a word sum, difference,
   product or negation compared is computed in 32 bits and the other
   side widened (ref "Type Transfer Functions", p. 4-198: for `x + y > 5`
