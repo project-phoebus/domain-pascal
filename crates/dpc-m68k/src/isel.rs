@@ -3382,6 +3382,7 @@ fn select_body_once(
     // The register-contents cache's store entries (register model F1,
     // [`crate::cache`]), on the allocated body with its spills, before
     // scheduling: reads rewritten, the loads that left dead removed.
+    crate::cache::load_tested(&mut out, exit, &volatile_insns);
     let dead = crate::cache::store_cache(&mut out, exit, &volatile_insns, &[], f.pic);
     let units: Vec<crate::sched::Unit> = if dead.is_empty() {
         units

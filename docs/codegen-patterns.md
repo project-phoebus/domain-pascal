@@ -10008,6 +10008,23 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   is not known.  A value just stored from a register counts as in it
   (next entry; /lib/streams get_dir_index).  Exec test
   `const_compared_stored`.
+- **A tested longword read again (Verified by survey; implemented; bead
+  domain-pascal-vzjn):** a longword of the frame tested against 0 and read
+  again by the block the branch falls into, as the source of a store or the
+  operand of a compare with a constant, is loaded into a data register, and
+  the second read is the register's: `if status.all <> 0 then status_ret
+  := status`, NAME_$OLD_ADD_ENTRY 0xE56734 `move.l (-56,A6),D0; beq.s;
+  move.l D0,(A3)`; `(status = 0) or else (status = k)`, 0xE0FECA `move.l
+  (-292,A6),D1; beq.s; cmpi.l #0x50008,D1`.  Stores: 28 loaded, 1 tested in
+  memory (ASKNODE_$WHO_NOTOPO 0xE662CA; VOLX_$MOUNT's one copy at 0xE6B338
+  is another block); SAU9 30 to 1.  Compares: 10 to 3 (0xE5D546, 0xE6404E,
+  0xE641C6: the same local changed or pushed later; no rule); SAU9 8 to 3.
+  A push, a `pea` of it or a `movea.l` from it leaves the test on memory,
+  152 to 0 (0xE00B72).  Not words (9 pushes and 10 loads, tested in memory)
+  nor longwords through a pointer (0xE4A564).  Implemented in
+  `cache.rs` (`load_tested`): D0 or D1, where one is free.  Which of the two
+  the image takes (D1 at 0xE4A542) is the allocator's order, not settled.
+  Golden `stores/tested_longword`.
 - **A test right after a store (Verified by survey for the frame;
   implemented there; bead domain-pascal-dgb):** `tools/resultsurvey.py
   storetest` takes every store of a register into memory (`move.<s>
