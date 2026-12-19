@@ -22,6 +22,7 @@
 //! image has not shown are rejected, not guessed.
 
 use dpc_ir::{
+    by_mul_insn, by_shifts,
     Access, Addr, Arg, BinOp, BitField, Call, Callee, CaseArm, Cond as IrCond, Expr, ForLoop,
     Function, LinkArg, Rel, ResultClass, ResultSpec, Scalar, SetOp, Sign, StaticLink, Stmt,
     StmtKind, UnOp, Width,
@@ -759,35 +760,6 @@ fn swap_rel(r: Rel) -> Rel {
         Rel::Le => Rel::Ge,
         Rel::Ge => Rel::Le,
     }
-}
-
-/// Whether a multiplication by the constant `c` is done with shifts and
-/// adds ([`Selector::mul_const`]): `c` = 2^s × m with m = 1 or 2^k ± 1
-/// (2^k - 1 for k >= 3), `c` in 1..=0xffff.
-fn by_shifts(c: i64) -> bool {
-    if !(1..=0xffff).contains(&c) {
-        return false;
-    }
-    let m = (c >> c.trailing_zeros()) as u32;
-    m == 1 || (m - 1).is_power_of_two() || (m > 3 && (m + 1).is_power_of_two())
-}
-
-/// Whether a multiplication by the constant `c` that is not done with
-/// shifts and adds ([`by_shifts`]) is one `mul<s>.w` (codegen-patterns 8,
-/// "Multiplication by a constant"; `tools/arithsurvey.py scale`): `c` in
-/// 1..=0xffff with an odd part of four bits or more (23: ×46, ×92; 75:
-/// ×150; 51, 57, 61, 125, 141, 153, 203, 311, 655, 1083, 12345), or one of the
-/// odd parts of three bits seen with a multiply: 11 (×44, TPAD_$SET_UNIT_MODE
-/// 0xE69826), 25 (×100, VTOC_$MOUNT 0xE38614), 21 (×336, 0xE395AA; ×84,
-/// HINT_$GET_HINTS 0xE4999A), 67 (×268, 0xE1D7A2), 145 (×580, 0xE2FB08).  Odd part 13 is done bit by bit
-/// (×26, NETLOG_$LOG_IT 0xE71BBA, the one such site) and no other odd part
-/// of three bits is seen: refused (bead domain-pascal-irb4).
-fn by_mul_insn(c: i64) -> bool {
-    if !(1..=0xffff).contains(&c) || by_shifts(c) {
-        return false;
-    }
-    let m = (c >> c.trailing_zeros()) as u32;
-    m.count_ones() >= 4 || [11, 21, 25, 67, 145].contains(&m)
 }
 
 /// Whether a product of `x` by a constant of 1..=127 done with a multiply

@@ -6381,6 +6381,18 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       computed index is `.w` into an array that fits (39 visible sites;
       DISK above) and, at the one site into one that does not,
       zero-extended (AREA_ 0xE076C6, `id + 1` with `id` sign-extended).
+    - *`--signed-index-products=ROUTINE,...`* (bead domain-pascal-7c6g): in
+      these routines a variable whose type has a negative lower bound and
+      whose range times the size does not fit (`integer`) is `muls.w #c`
+      and `.l` where the scaling is a multiply, into an array that fits
+      too.  Measured on SAU2 (2026-12-19): every scaling by the type (H1)
+      144 routines nearer and 616 further with ../source's declarations;
+      the multiplies alone 103 and 77, of them PROC2_ 57 and 6 and XPD_ 7
+      and 0; with the lists of `tools/mulflags.py` (68 routines, from the
+      image's `muls.w`) 62 and 3.  Where the lists leave a routine out
+      though its index is declared `integer`, the image's `mulu.w`/`.w`
+      says the original's type was narrower (RIP_, TPAD_, BAT_, ROUTE_).
+      Golden `data/signed_products`, exec test `signed_products`.
     - *`dpc` (accepted code unchanged):* a word index is `.w` when every
       index × element size of the array's bounds fits in -32768..32767 (as
       before; review of bead domain-pascal-5aw.13: a `.w` index is

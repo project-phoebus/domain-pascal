@@ -83,6 +83,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut errors = Vec::new();
     EXTERN_CELLS.with(|c| c.borrow_mut().clear());
+    SIGNED_PRODUCTS.with(|l| l.replace(db.signed_products.clone()));
     PIC_REGION.with(|r| *r.borrow_mut() = program.pic.then(|| pic::region(program)));
     let (mut data, overlays) = match data_area(program) {
         Ok(d) => d,
@@ -833,6 +834,10 @@ fn lower_tree(
     uplevel.sort_unstable();
     uplevel.dedup();
     OUTER_REFS.with(|o| o.borrow_mut().clear());
+    let products = SIGNED_PRODUCTS.with(|l| {
+        l.borrow().iter().any(|n| n.eq_ignore_ascii_case(&r.symbol))
+    });
+    IN_SIGNED_PRODUCTS.with(|c| c.set(products));
     match lower_routine(p, id, &uplevel) {
         Ok(mut f) => {
             // The labels the nested routines' non-local `goto`s reach: the
@@ -2873,9 +2878,12 @@ fn set_loads_data_base(
     let find = |name: &str| fsr.iter().position(|f| f.symbol.eq_ignore_ascii_case(name));
     let mut always = vec![false; fsr.len()];
     let mut absolute = vec![false; fsr.len()];
+    // Checked here, used by [`addr_of`].
+    let mut products = vec![false; fsr.len()];
     for (opt, names, set) in [
         ("--a5-always", &db.always, &mut always),
         ("--a5-absolute", &db.absolute, &mut absolute),
+        ("--signed-index-products", &db.signed_products, &mut products),
     ] {
         for name in names {
             match find(name) {
@@ -4794,6 +4802,14 @@ struct Cx<'a> {
     /// The body assigns its hidden-address result
     /// ([`hidden_result_assignment`]).
     hidden_assigned: std::cell::Cell<bool>,
+}
+
+thread_local! {
+    /// [`crate::DataBaseOptions::signed_products`], and whether the routine
+    /// being lowered is one of them.
+    static SIGNED_PRODUCTS: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static IN_SIGNED_PRODUCTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 thread_local! {
@@ -15659,6 +15675,18 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                             ix = wide_index(p, index, ix, fits(p.types.ordinal_range(index.ty)))?;
                         }
                     }
+                } else if IN_SIGNED_PRODUCTS.with(|c| c.get())
+                    && matches!(ix, Expr::Load { .. })
+                    && p.types.size(index.ty) == 2
+                    && p.types.ordinal_range(index.ty).is_some_and(|(l, _)| l < 0)
+                    && !fits(p.types.ordinal_range(index.ty))
+                    && crate::by_mul_insn(s)
+                {
+                    // `--signed-index-products`: by the type of the index
+                    // where the scaling is a multiply: `muls.w #228,D0; lea
+                    // (0,A0,D0.l),A3` of PROC2's table (module-local
+                    // 0xE3EBB2; codegen-patterns 5.2).
+                    ix = wide_index(p, index, ix, false)?;
                 }
             } else if !matches!(ix, Expr::Load { .. })
                 && fits(core_range)

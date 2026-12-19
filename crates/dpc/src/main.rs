@@ -5,7 +5,8 @@
 //!            [--fragment-origin=SECTION=0xADDR [--fragment-ends-module=SECTION]]...
 //!            [--loop-align=on|off | --loop-align-off-from=ROUTINE,...]
 //!            [--a5-always-from=ROUTINE,...] [--a5-always=ROUTINE,...]
-//!            [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]...
+//!            [--a5-absolute=ROUTINE,...] [--signed-index-products=ROUTINE,...]
+//!            [--module-routine=[SECTION:]ROUTINE=0xADDR]...
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
 //!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
@@ -62,6 +63,11 @@
 //! routines (`internal` ones too) load it.  `--a5-absolute=R,...`: these
 //! exported routines do not load it and address the data with `lea
 //! <area>.l,An`.  Names are matched case-insensitively.
+//!
+//! `--signed-index-products=R,...`: in these routines an index of type
+//! `integer` (a signed word whose range times the element size does not fit
+//! in 16 bits) whose scaling is a multiply is `muls.w` and `.l`, though the
+//! array's offsets fit in a word (codegen-patterns 5.2; PROC2_).
 //!
 //! `--module-routine=[SECTION:]R=0xADDR` (with `--fragment-origin`;
 //! repeatable): R, declared `extern` in the fragment, is a routine of the
@@ -266,7 +272,8 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--fragment-origin=SECTION=0xADDR [--fragment-ends-module=SECTION]]... \
                      [--loop-align=on|off | --loop-align-off-from=ROUTINE,...] \
                      [--a5-always-from=ROUTINE,...] [--a5-always=ROUTINE,...] \
-                     [--a5-absolute=ROUTINE,...] [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
+                     [--a5-absolute=ROUTINE,...] [--signed-index-products=ROUTINE,...] \
+                     [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
@@ -506,6 +513,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut always_from = None;
     let mut always = None;
     let mut absolute = None;
+    let mut signed_products = None;
     let mut module_routines: Vec<ModuleRoutine> = Vec::new();
     let mut schedule = None;
     let mut data_bases: Vec<(String, String)> = Vec::new();
@@ -616,6 +624,15 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                     return Err("--a5-absolute given more than once".into());
                 }
                 absolute = Some(routine_list("--a5-absolute", &s["--a5-absolute=".len()..])?);
+            }
+            s if s.starts_with("--signed-index-products=") => {
+                if signed_products.is_some() {
+                    return Err("--signed-index-products given more than once".into());
+                }
+                signed_products = Some(routine_list(
+                    "--signed-index-products",
+                    &s["--signed-index-products=".len()..],
+                )?);
             }
             s if s.starts_with("--module-routine=") => {
                 let v = &s["--module-routine=".len()..];
@@ -845,6 +862,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             always_from: always_from.unwrap_or_default(),
             always: always.unwrap_or_default(),
             absolute: absolute.unwrap_or_default(),
+            signed_products: signed_products.unwrap_or_default(),
         },
         module_routines,
         schedule: schedule.unwrap_or_default(),
@@ -1625,6 +1643,7 @@ mod tests {
             "--a5-always-from=smd_$busy_wait",
             "--a5-always=P,q_$x",
             "--a5-absolute=AUDIT_$SUSPEND",
+            "--signed-index-products=P",
             "m.pas",
         ])
         .unwrap();
@@ -1634,6 +1653,7 @@ mod tests {
                 always_from: vec!["smd_$busy_wait".into()],
                 always: vec!["P".into(), "q_$x".into()],
                 absolute: vec!["AUDIT_$SUSPEND".into()],
+                signed_products: vec!["P".into()],
             }
         );
         let a = args(&[
