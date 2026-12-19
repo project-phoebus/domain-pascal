@@ -11,9 +11,10 @@ bra.s 2f
 move.w %d1,%d0
 move.w %d1,%d2
 lsl.w #6,%d0
-add.w %d2,%d2
+ext.l %d2
 subi.w #0x3e8,%d0
-move.w %d0,(-2,%a5,%d2.w)
+add.l %d2,%d2
+move.w %d0,(-2,%a5,%d2.l)
 addq.w #1,%d1
 2:
 cmpi.w #8,%d1
@@ -30,11 +31,12 @@ lsl.l #2,%d2
 add.l %d2,%d0
 move.w %d1,%d2
 addq.l #1,%d0
-lsl.w #2,%d2
-move.w %d2,%d3
-add.w %d3,%d3
-add.w %d3,%d2
-move.l %d0,(0x10,%a5,%d2.w)
+ext.l %d2
+lsl.l #2,%d2
+move.l %d2,%d3
+add.l %d3,%d3
+add.l %d3,%d2
+move.l %d0,(0x10,%a5,%d2.l)
 move.w %d1,%d0
 ext.l %d0
 add.l %d0,%d0
@@ -42,7 +44,7 @@ move.l %d0,%d3
 lsl.l #2,%d3
 add.l %d3,%d0
 addq.l #2,%d0
-move.l %d0,(0x14,%a5,%d2.w)
+move.l %d0,(0x14,%a5,%d2.l)
 move.w %d1,%d0
 ext.l %d0
 add.l %d0,%d0
@@ -50,7 +52,7 @@ move.l %d0,%d3
 lsl.l #2,%d3
 add.l %d3,%d0
 addq.l #3,%d0
-move.l %d0,(0x18,%a5,%d2.w)
+move.l %d0,(0x18,%a5,%d2.l)
 addq.w #1,%d1
 5:
 cmpi.w #5,%d1
@@ -60,18 +62,19 @@ bra.s 8f
 .balignw 4,0x2048
 7:
 move.w %d1,%d0
-lsl.w #3,%d0
-move.w %d0,%d2
-neg.w %d0
-lsl.w #3,%d2
-add.w %d2,%d0
+ext.l %d0
+lsl.l #3,%d0
+move.l %d0,%d2
+neg.l %d0
+lsl.l #3,%d2
+add.l %d2,%d0
 move.w %d1,%d2
 muls.w #0x3e8,%d2
-move.l %d2,(0x20,%a5,%d0.w)
+move.l %d2,(0x20,%a5,%d0.l)
 move.w %d1,%d2
 ext.l %d2
 neg.l %d2
-move.l %d2,(0x54,%a5,%d0.w)
+move.l %d2,(0x54,%a5,%d0.l)
 addq.w #1,%d1
 8:
 cmpi.w #4,%d1
@@ -99,8 +102,9 @@ add.w %d2,%d2
 add.w %d2,%d0
 move.w %d1,%d2
 subq.w #1,%d0
-add.w %d2,%d2
-lea (0,%a5,%d2.w),%a0
+ext.l %d2
+add.l %d2,%d2
+lea (0,%a5,%d2.l),%a0
 move.w %d0,(0x158,%a0)
 addq.w #1,%d1
 14:
@@ -116,8 +120,9 @@ move.l #0x186a0,-(%sp)
 jsr (M$MIS$LLW).l
 addq.w #8,%sp
 move.w %d1,%d2
-lsl.w #2,%d2
-lea (0,%a5,%d2.w),%a0
+ext.l %d2
+lsl.l #2,%d2
+lea (0,%a5,%d2.l),%a0
 move.l %d0,(0x164,%a0)
 addq.w #1,%d1
 17:
@@ -135,26 +140,29 @@ lsl.l #2,%d2
 add.l %d2,%d0
 move.w %d1,%d2
 addq.l #1,%d0
-lsl.w #2,%d2
-move.w %d2,%d3
-add.w %d3,%d3
-add.w %d3,%d2
-lea (0,%a5,%d2.w),%a0
+ext.l %d2
+lsl.l #2,%d2
+move.l %d2,%d3
+add.l %d3,%d3
+add.l %d3,%d2
+lea (0,%a5,%d2.l),%a0
 move.l %d0,(0x1b0,%a0)
 move.w %d1,%d0
 ext.l %d0
 add.l %d0,%d0
-move.l %d0,%d2
-lsl.l #2,%d2
-add.l %d2,%d0
+move.l %d0,%d3
+lsl.l #2,%d3
+lea (0,%a5,%d2.l),%a0
+add.l %d3,%d0
 addq.l #2,%d0
 move.l %d0,(0x1b4,%a0)
 move.w %d1,%d0
 ext.l %d0
 add.l %d0,%d0
-move.l %d0,%d2
-lsl.l #2,%d2
-add.l %d2,%d0
+move.l %d0,%d3
+lsl.l #2,%d3
+lea (0,%a5,%d2.l),%a0
+add.l %d3,%d0
 addq.l #3,%d0
 move.l %d0,(0x1b8,%a0)
 addq.w #1,%d1

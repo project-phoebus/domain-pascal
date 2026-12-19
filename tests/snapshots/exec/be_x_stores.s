@@ -229,11 +229,11 @@ BX_STORES_$SAME:
 link.w %fp,#0
 move.w (8,%fp),%d0
 movea.l #EB_$WORDS,%a0
-move.w %d0,%d1
-move.w (EB_$WORDS).l,%d0
-add.w %d1,%d1
-addq.w #1,%d0
-move.w %d0,(-2,%a0,%d1.w)
+ext.l %d0
+move.w (EB_$WORDS).l,%d1
+add.l %d0,%d0
+addq.w #1,%d1
+move.w %d1,(-2,%a0,%d0.l)
 unlk %fp
 rts
 .globl BX_STORES_$WORD
@@ -241,9 +241,9 @@ BX_STORES_$WORD:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 movea.l #EB_$WORDS,%a0
-move.w %d0,%d1
-add.w %d1,%d1
-move.w (-2,%a0,%d1.w),%d0
+ext.l %d0
+add.l %d0,%d0
+move.w (-2,%a0,%d0.l),%d0
 unlk %fp
 rts
 .balignw 4,0x2048

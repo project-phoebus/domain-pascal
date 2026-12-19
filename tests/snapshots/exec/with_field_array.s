@@ -54,8 +54,9 @@ jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.w #2,(0x28,%a5)
 move.w (0x28,%a5),%d0
-lsl.w #3,%d0
-lea (0,%a5,%d0.w),%a0
+ext.l %d0
+lsl.l #3,%d0
+lea (0,%a5,%d0.l),%a0
 move.w #9,(8,%a0)
 move.w #3,(0x28,%a5)
 move.l #0x11172,(2,%a0)
@@ -69,8 +70,9 @@ move.l #WFA_$SCB,(0x24,%a5)
 move.w #2,(0x28,%a5)
 move.w (0x28,%a5),%d0
 movea.l (0x24,%a5),%a0
-lsl.w #3,%d0
-lea (0,%a0,%d0.w),%a2
+ext.l %d0
+lsl.l #3,%d0
+lea (0,%a0,%d0.l),%a2
 move.w #5,(0x42,%a2)
 jsr (EXEC_$CLOBBER).l
 move.w (0x42,%a2),%d0
@@ -85,8 +87,9 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w (0x28,%a5)
 move.w (0x28,%a5),%d0
-lsl.w #3,%d0
-lea (0,%fp,%d0.w),%a0
+ext.l %d0
+lsl.l #3,%d0
+lea (0,%fp,%d0.l),%a0
 move.w #-3,(-0x16,%a0)
 moveq #0xc,%d0
 move.l %d0,(-0x1c,%a0)
@@ -98,8 +101,9 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w #1,(0x28,%a5)
 move.w (0x28,%a5),%d0
-lsl.w #3,%d0
-lea (0,%fp,%d0.w),%a0
+ext.l %d0
+lsl.l #3,%d0
+lea (0,%fp,%d0.l),%a0
 moveq #0xd,%d0
 move.l %d0,(-0x14,%a0)
 move.w #4,(-0xe,%a0)

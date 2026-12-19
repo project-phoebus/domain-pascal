@@ -18,8 +18,9 @@ pea (-0x10,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d2,%d0
-add.w %d0,%d0
-move.w #5,(-0x10,%fp,%d0.w)
+ext.l %d0
+add.l %d0,%d0
+move.w #5,(-0x10,%fp,%d0.l)
 pea (-8,%fp)
 jsr (EXEC_$LOG_W).l
 move.l (-0x18,%fp),%d2
@@ -90,8 +91,9 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 jsr (EXEC_$CLOBBER).l
 move.w %d2,%d0
-add.w %d0,%d0
-lea (0,%a5,%d0.w),%a0
+ext.l %d0
+add.l %d0,%d0
+lea (0,%a5,%d0.l),%a0
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
@@ -102,8 +104,9 @@ movem.l %a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,%d1
-add.w %d1,%d1
-lea (0,%a5,%d1.w),%a2
+ext.l %d1
+add.l %d1,%d1
+lea (0,%a5,%d1.l),%a2
 jsr (EXEC_$CLOBBER).l
 movea.l %a2,%a0
 movem.l (-0xc,%fp),%a2/%a5
@@ -202,8 +205,9 @@ clr.l (0x10,%a5)
 bra.s 2f
 1:
 move.w %d0,%d1
-add.w %d1,%d1
-lea (0,%a5,%d1.w),%a0
+ext.l %d1
+add.l %d1,%d1
+lea (0,%a5,%d1.l),%a0
 move.l %a0,(0x10,%a5)
 2:
 pea (0x10,%a5)
@@ -231,10 +235,11 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
 move.w %d2,%d4
-add.w %d4,%d4
-clr.w (0,%a5,%d4.w)
-clr.w (2,%a5,%d4.w)
-lea (0,%a5,%d4.w),%a0
+ext.l %d4
+add.l %d4,%d4
+clr.w (0,%a5,%d4.l)
+clr.w (2,%a5,%d4.l)
+lea (0,%a5,%d4.l),%a0
 move.l %a0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$ID_P).l
@@ -266,13 +271,15 @@ addq.w #1,%d4
 cmpi.w #3,%d4
 blt.s 1b
 move.w %d2,%d0
-add.w %d0,%d0
-pea (0,%a5,%d0.w)
+ext.l %d0
+add.l %d0,%d0
+pea (0,%a5,%d0.l)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w %d2,%d0
-add.w %d0,%d0
-pea (2,%a5,%d0.w)
+ext.l %d0
+add.l %d0,%d0
+pea (2,%a5,%d0.l)
 jsr (EXEC_$LOG_W).l
 movem.l (-0x20,%fp),%d2-%d4/%a2/%a5
 unlk %fp

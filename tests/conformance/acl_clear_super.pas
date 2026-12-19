@@ -44,7 +44,7 @@ var
   pad2: integer;                          { +0xB74 }
   super_count: array[0..64] of integer;   { +0xB76 }
   locksmith_override: boolean;            { +0xBF8 }
-  proc1_$current: extern integer;
+  proc1_$current: extern 0..64;
   acl_$exclusion_lock: extern ml_$exclusion_t;
 
 procedure ml_$exclusion_stop(var excl: ml_$exclusion_t); extern;

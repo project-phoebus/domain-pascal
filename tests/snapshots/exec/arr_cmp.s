@@ -13,18 +13,20 @@ bra.s 2f
 move.w %d2,%d3
 move.w %d2,%d4
 ext.l %d3
-lsl.w #2,%d4
-move.l %d3,(4,%a5,%d4.w)
-move.w %d2,%d3
-ext.l %d3
-move.l %d3,(0x28,%a5,%d4.w)
+ext.l %d4
+lsl.l #2,%d3
+move.l %d4,(4,%a5,%d3.l)
+move.w %d2,%d4
+ext.l %d4
+move.l %d4,(0x28,%a5,%d3.l)
 addq.w #1,%d2
 2:
 cmpi.w #8,%d2
 blt.s 1b
 move.w %d0,%d2
-lsl.w #2,%d2
-move.l %d1,(0x28,%a5,%d2.w)
+ext.l %d2
+lsl.l #2,%d2
+move.l %d1,(0x28,%a5,%d2.l)
 lea (4,%a5),%a0
 lea (0x28,%a5),%a1
 moveq #7,%d0

@@ -19,6 +19,9 @@
   `link #-4' (MMAP_$AVAIL's).
   Read once and not across a call: data/elem_once (bead domain-pascal-1ibr). }
 module elad;
+
+type
+  idx_t = 0..63;
 type
   page_t = record
     wire_count: char;
@@ -42,7 +45,7 @@ procedure crash(in n: integer32); extern;
 procedure add_to_wsl(var page: page_t; vpn: integer32; wsl: integer;
                      head: boolean); options(val_param); extern;
 
-function find(index: integer): integer; options(val_param);
+function find(index: idx_t): integer; options(val_param);
 begin
   find := 0;
   with slots[index] do

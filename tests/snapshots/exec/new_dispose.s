@@ -9,9 +9,10 @@ move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.w (0x100,%a5),%d0
+ext.l %d0
 movea.l (8,%fp),%a1
-lsl.w #2,%d0
-lea (-4,%a5,%d0.w),%a0
+lsl.l #2,%d0
+lea (-4,%a5,%d0.l),%a0
 move.l %a0,(%a1)
 move.l %d2,%d0
 addq.l #3,%d0

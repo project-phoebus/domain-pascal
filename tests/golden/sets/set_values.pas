@@ -22,6 +22,9 @@
   - SUB: subset `x <= y' as `x - y = []', superset as `y - x = []';
   - CLEFT: `[2] = x' as `x = [2]'. }
 module set_values;
+
+type
+  idx_t = 0..63;
 type
   w_t = set of 0..15;
   l_t = set of 0..31;
@@ -53,7 +56,7 @@ begin
   s.blocked := (s.blocked - s.clear) + s.setm;
 end;
 
-procedure ovf(j: integer); options(val_param);
+procedure ovf(j: idx_t); options(val_param);
 begin
   slots[j].flags := slots[j].flags - [15];
 end;

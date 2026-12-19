@@ -173,6 +173,8 @@ pub struct Var {
     /// The routine whose frame holds it; `None` for unit-level and static
     /// variables.
     pub owner: Option<RoutineId>,
+    /// The routine that declares it `static` (ref 7.2).
+    pub static_in: Option<RoutineId>,
     /// Initial value of a static variable, as stores into the zeroed
     /// object (ref 3.2.2 p. 3-4, 3.9.2, 3.10.4, 3.11.1).
     pub init: Option<Vec<InitStore>>,

@@ -2249,7 +2249,7 @@ fn select_body_once(
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
     s.rev_8_89 = f.compiler_revision.as_deref() == Some("8.89");
-    s.exported_statics = f.exported_statics.clone();
+    s.open_statics = f.open_statics.clone();
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
     s.call_compare_scc = f.call_compare_scc;
@@ -11083,8 +11083,14 @@ pub struct Selector {
     /// The frame objects nested routines reach
     /// ([`Function::uplevel_refs`]): never held in a register.
     uplevel: Vec<(i32, u32)>,
-    /// [`Function::exported_statics`].
-    exported_statics: Vec<(i32, u32)>,
+    /// [`Function::open_statics`].
+    open_statics: Vec<(i32, u32)>,
+    /// The array of the element being addressed is one whose index is
+    /// shifted ([`Self::shifts_index`]).
+    shift_base: bool,
+    /// The element's address is formed, not its value
+    /// ([`Self::lea_into`]).
+    lea_element: bool,
     /// The `with` temporaries holding an address whose fields'
     /// [`Self::zero_is_moved`].
     moved_temps: Vec<i32>,
@@ -11490,7 +11496,9 @@ impl Selector {
             link: None,
             link_at_entry: None,
             uplevel: Vec::new(),
-            exported_statics: Vec::new(),
+            open_statics: Vec::new(),
+            shift_base: false,
+            lea_element: false,
             moved_temps: Vec::new(),
             result_web: false,
             web: None,
@@ -13919,6 +13927,34 @@ impl Selector {
         *self.out.last_mut().unwrap() = Insn::Move { size, src, dst };
     }
 
+    /// Whether an MC68020 index is shifted into a register of its own,
+    /// `lsl.l #2,D3; (0,A0,D3.l)`, not scaled by the operand, `(0,A0,
+    /// D3.l*4)` (codegen-patterns, "MC68020 scaled index"; bead
+    /// domain-pascal-9jvz):
+    ///
+    /// - when the array or the index is a variable private to the module
+    ///   as a whole ([`Self::zero_is_moved`]): neither exported nor the
+    ///   routine's own;
+    /// - for the address of an element (`lea`), ×2 and ×4 with a word
+    ///   index.
+    fn shifts_index(&self, base: &Addr, index: &Expr, scale: u32, lea: bool) -> bool {
+        let word = match index {
+            Expr::Load { ty, .. } => ty.width == Width::Word,
+            Expr::Convert { .. } => true,
+            _ => false,
+        };
+        lea && scale != 8 && word || self.zero_is_moved(base) || self.private_index(index)
+    }
+
+    /// Whether `index` is a private variable ([`Self::shifts_index`]).
+    fn private_index(&self, index: &Expr) -> bool {
+        match index {
+            Expr::Load { addr, .. } => self.zero_is_moved(addr),
+            Expr::Convert { value, .. } => self.private_index(value),
+            _ => false,
+        }
+    }
+
     /// Whether a 0 goes to `addr` as `move #0`, and a `true` as `move.b
     /// #-1` ([`Self::constant_by_move`]): no variable of cc.m68k is stored
     /// both ways, 208 of them off A5 and 355 in frames, nor has one `clr.b`
@@ -13937,7 +13973,7 @@ impl Selector {
     fn zero_is_moved(&self, addr: &Addr) -> bool {
         let within =
             |list: &[(i32, u32)], o: i32| list.iter().any(|&(b, n)| (b..b + n as i32).contains(&o));
-        let private = |o: i32| o >= 0 && !within(&self.exported_statics, o);
+        let private = |o: i32| o >= 0 && !within(&self.open_statics, o);
         match addr {
             Addr::Volatile { addr, .. } => self.zero_is_moved(addr),
             Addr::Static(o) => private(*o),
@@ -21562,7 +21598,7 @@ impl Selector {
             data_ptr_regs: _,
             label_flags: _,
             uplevel: _,
-            exported_statics: _,
+            open_statics: _,
             moved_temps: _,
             cse_plan: _,
             cse_next: _,
@@ -21578,6 +21614,8 @@ impl Selector {
             link_at_entry: _,
             loop_ids: _,
             last_loop: _,
+            shift_base: _,
+            lea_element: _,
         } = self;
         // The positions after an instruction recorded so far are at or
         // before the statement's start (the store's value and destination
@@ -23221,8 +23259,11 @@ impl Selector {
                         return Ok(p);
                     }
                 }
+                self.lea_element = true;
+                let ea = self.ea_of(a)?;
+                self.lea_element = false;
                 let (elem, d) =
-                    match self.ea_of(a)? {
+                    match ea {
                         Ea::Idx(d, ar, xr, long) => {
                             let e = self.alloc_a()?;
                             self.out.push(Insn::Lea {
@@ -23231,8 +23272,11 @@ impl Selector {
                             });
                             (e, d)
                         }
-                        // MC68020: the scale in the `lea` (best effort, not
-                        // byte-identical: no such call surveyed in SAU9).
+                        // MC68020: ×2 and ×4 of a word are shifted, as for
+                        // any `lea` ([`Self::shifts_index`];
+                        // DXM_$ADD_SIGNAL_CALLBACK on SAU9, 0x3C479B94
+                        // `lsl.w #2,D1; lea (0,A5,D1.w),A1; movea.l
+                        // (A1),A3`); ×8 scales (best effort, no site).
                         Ea::Idx2(d, ar, xr, long, s) => {
                             let e = self.alloc_a()?;
                             self.out.push(Insn::Lea {
@@ -29883,6 +29927,7 @@ impl Selector {
                     unreachable!()
                 };
                 let long = index.ty().width == Width::Long;
+                self.shift_base = self.shifts_index(base, index, *scale, true);
                 let x = self.index_reg(index, *scale)?;
                 let b = self.alloc_a()?;
                 let src = self.operand(pa)?;
@@ -29995,7 +30040,9 @@ impl Selector {
             _ => {
                 let split = self.split_base(a);
                 self.base_reused = false;
+                self.lea_element = matches!(a, Addr::Index { .. });
                 let src = self.ea_of(a)?;
+                self.lea_element = false;
                 if split && self.base_reused {
                     // Best effort (not byte-identical): the `lea` off the
                     // kept base into a register the allocator picks.
@@ -31827,6 +31874,7 @@ impl Selector {
         let held = |s: &Self, a: &Addr| matches!(a, Addr::Frame(o) if s.pinned(*o).is_some());
         let d;
         let dst;
+        let start = self.out.len();
         if boolean {
             if field.shift == 7 {
                 // Masked in place, no shift: the value as it is; a boolean
@@ -32056,10 +32104,59 @@ impl Selector {
                 });
             }
         }
+        if self.rev_8_89 {
+            return self.field_through_clear(start, d, dst, if boolean { Size::B } else { usize_ });
+        }
         self.out.push(Insn::AluToMem {
             op: AluOp::Or,
             size: if boolean { Size::B } else { usize_ },
             src: d,
+            dst,
+        });
+        Ok(())
+    }
+
+    /// Rev 8.89 (bead domain-pascal-ltjh): the field's
+    /// bits go into a cleared longword first, and the memory is masked
+    /// right before they are stored: `move.b (6,A1),D0; clr.l D1; lsr.b
+    /// #7,D0; lsl.b #6,D0; or.b D0,D1; andi.b #-65,(-78,A2); or.b
+    /// D1,(-78,A2)` (cc.m68k 0x4A3F6..0x4A408; all 260 value stores there
+    /// and all but 2 of 3848 in cc.a88k).  `start`: where the value's code
+    /// starts, which masks the memory `dst` itself as the kernel's does;
+    /// `d`: the register the shifted bits are in.
+    fn field_through_clear(&mut self, start: usize, d: RegNo, dst: Ea, size: Size) -> Res<()> {
+        let mask = (start..self.out.len())
+            .rev()
+            .find(|&k| matches!(&self.out[k], Insn::AluImm { op: AluOp::And, dst: m, .. } if *m == dst))
+            .expect("the field's memory is masked");
+        let and = self.out.remove(mask);
+        // A value computed before the mask: the clear follows it, its own
+        // `lsr.b #7` aside.
+        let mut at = mask;
+        while at > start
+            && matches!(&self.out[at - 1], Insn::Shift { op: ShiftOp::Lsr, size: Size::B, count: ShiftCount::Imm(7), dst } if *dst == d)
+        {
+            at -= 1;
+        }
+        let acc = self.alloc_d()?;
+        self.out.insert(
+            at,
+            Insn::Clr {
+                size: Size::L,
+                dst: Ea::Reg(Reg::D(acc)),
+            },
+        );
+        self.out.push(Insn::Alu {
+            op: AluOp::Or,
+            size,
+            src: Ea::Reg(Reg::D(d)),
+            dst: acc,
+        });
+        self.out.push(and);
+        self.out.push(Insn::AluToMem {
+            op: AluOp::Or,
+            size,
+            src: acc,
             dst,
         });
         Ok(())
@@ -34743,6 +34840,8 @@ impl Selector {
     ///   and `(d,Am)` (BAT_$GET_BAT_STEP 0xE3BB6E..0xE3BB72 `lea
     ///   (0,A5,D1.w),A0; move.w (-0x220,A0),D0`; ACL_$IN_SUBSYS 0xE470B2).
     fn index_ea(&mut self, base: &Addr, index: &Expr, scale: u32, offset: i32) -> Res<Ea> {
+        let lea = std::mem::take(&mut self.lea_element);
+        let shift = self.shifts_index(base, index, scale, lea);
         if let Some((p, o)) = self.stepped_array(base, index, scale) {
             // Through the `for` loop's stepped pointer ([`Self::for_`]):
             // `(d,Ap)`, the lower bound and field offsets in `d` (0xE177E8
@@ -34767,6 +34866,7 @@ impl Selector {
             }
             return Ok(Ea::Disp(offset, p));
         }
+        self.shift_base = shift;
         let (areg, disp0) = match base {
             // The unit's data addressed absolutely (`--a5-absolute`,
             // codegen-patterns 4), its first reference an element loaded,
@@ -34935,6 +35035,7 @@ impl Selector {
                 ))
             }
         };
+        self.shift_base = shift;
         // The test of an element whose address the `then` part's call
         // reads: `lea (0,A5,Dx),Am` and `(d,Am)` within a byte too
         // (IO_$ENABLE_DEVICE 0xE1A876 `lea (0,A5,D0.w),A2; tst.l
@@ -34951,6 +35052,7 @@ impl Selector {
                 s.element_ea(areg, x, index, disp0 + offset)
             });
         };
+        self.shift_base = true;
         let x = self.index_reg(index, scale)?;
         let disp = disp0 + offset;
         if (-0x8000..0x8000).contains(&disp) {
@@ -35088,24 +35190,14 @@ impl Selector {
         let w = index.ty().width;
         let mut called = false;
         // MC68020: a scale of 2, 4 or 8 goes to the operand's scale field
-        // ([`Self::element_ea`], `Ea::Idx2`; codegen-patterns 14) unless
-        // the scaled index is a computation held for reuse, or a reuse of
-        // one, which keeps the shifted value in its register as the
-        // MC68010 code does (SAU9 AREA_$FREE_ASID 0x3C4094BE `move.w
-        // D2,D3; lsl.w #2,D3; movea.l (0x4d8,A5,D3.w),A2`, D3 read again
-        // at the end; FIM_$GET_FIM_ADDR 0x3C40C390 `move.w
-        // PROC1_$AS_ID,D1; move.l (0x3c,A5,D1.w*4),D0`, read once).  A
-        // scale of 2 is always folded in the image (284 of 284 sites),
-        // reused or not (SAU6 MMAP_$FREE_WSL 0x7800D958 `move.w
-        // (0xa22,A5,D2.w*2),D3; clr.w (0xa22,A5,D2.w*2)`); 8 at 209 of
-        // 240 (MBUS_$INT 0x7800B3FE `move.l (A5,D0.w*8),D3; move.l
-        // (4,A5,D0.w*8),(-4,A6)`; not NETWORK_$GET_NET 0x7800FC72), 4 at
-        // 262 of 495, by a rule not found (bead domain-pascal-9jvz).  So
-        // 2 and 8 always fold, and 4 is held only for a variable not in
-        // a register already: of the variants tried the nearest to the
-        // SAU6 and SAU9 images that keeps the held sites of the oracle
-        // routines.
-        let fold = self.cpu.is_68020() && matches!(scale, 2 | 4 | 8);
+        // ([`Self::element_ea`], `Ea::Idx2`; codegen-patterns 14), never
+        // held for a reuse (SAU6 MMAP_$FREE_WSL 0x7800D958 `move.w
+        // (0xa22,A5,D2.w*2),D3; clr.w (0xa22,A5,D2.w*2)`; SAU9
+        // FIM_$INSTALL 0x3C40C362 `move.l (0x3c,A5,D0.w*4),D1`, the index
+        // loaded again for 0x3C40C36E `move.l (A0),(0x3c,A5,D2.w*4)`),
+        // unless [`Self::shifts_index`].
+        let shift = std::mem::take(&mut self.shift_base);
+        let fold = self.cpu.is_68020() && matches!(scale, 2 | 4 | 8) && !shift;
         let x = {
             let mut once = |s: &mut Self| -> Res<()> {
                 called = true;
@@ -35124,46 +35216,30 @@ impl Selector {
                 self.held_before_loop(&LoopValue::Scaled(index.clone(), scale)),
             ) {
                 d
-            } else if let Some(leaf) = match scale {
-                2 | 8 if fold => None,
-                4 if fold => self.cse_leaf(index),
-                _ => self.scaled_leaf(match index {
-                    // A word widened to a `.l` index (RIP_$NET_LOOKUP
-                    // 0xE15504 `moveq #44,D0; muls.w D1,D0; lea
-                    // (0,A5,D0.l),A0`, A0 read again at 0xE1554A).
-                    Expr::Convert { value, ty, .. }
-                        if ty.width == Width::Long && value.ty().width == Width::Word =>
-                    {
-                        value
-                    }
-                    _ => index,
-                }),
-            } {
+            } else if fold {
+                let d = self.unscaled_index(index, &mut once)?;
+                self.folded_scale.push((d, scale as u8));
+                d
+            } else if let Some(leaf) = self.scaled_leaf(match index {
+                // A word widened to a `.l` index (RIP_$NET_LOOKUP 0xE15504
+                // `moveq #44,D0; muls.w D1,D0; lea (0,A5,D0.l),A0`, A0 read
+                // again at 0xE1554A).
+                Expr::Convert { value, ty, .. }
+                    if ty.width == Width::Long && value.ty().width == Width::Word =>
+                {
+                    value
+                }
+                _ => index,
+            }) {
                 // A scaled index is a reusable computation (codegen-patterns
                 // 12.4 R7: FIM_$ACKNOWLEDGE's `PROC1_$AS_ID * 12`,
                 // 0xE0A972..0xE0A97E, indexes FIM_$QUIT_EC at 0xE0A994 and
                 // FIM_$DELIV_EC at 0xE0A9B0).
                 let key = CseKey::Scaled(index.clone(), scale as i64);
-                if fold && !self.cse_next_held() {
-                    // Recorded as a computation all the same, so the probe
-                    // finds its reuses and the hold selection shifts it.
-                    let d =
-                        match self.cse_value(key, leaf, |s| s.unscaled_index(index, &mut once))? {
-                            Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
-                            _ => unreachable!("an index is in a data register"),
-                        };
-                    self.folded_scale.push((d, scale as u8));
-                    d
-                } else {
-                    match self.cse_value(key, leaf, |s| s.scaled_index(index, scale, &mut once))? {
-                        Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
-                        _ => unreachable!("a scaled index is in a data register"),
-                    }
+                match self.cse_value(key, leaf, |s| s.scaled_index(index, scale, &mut once))? {
+                    Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
+                    _ => unreachable!("a scaled index is in a data register"),
                 }
-            } else if fold {
-                let d = self.unscaled_index(index, &mut once)?;
-                self.folded_scale.push((d, scale as u8));
-                d
             } else {
                 self.scaled_index(index, scale, &mut once)?
             }
@@ -35175,20 +35251,6 @@ impl Selector {
             self.want_before_loop(LoopValue::Scaled(index.clone(), scale));
         }
         Ok(x)
-    }
-
-    /// The scaling of [`Self::index_reg`], `between` called before it.
-    /// Whether the next reusable computation ([`Self::cse_value`]) is
-    /// held for a later reuse, or reuses an earlier one, under the hold
-    /// plan: then its register carries the computed (shifted) value, and
-    /// a scaled index is not folded ([`Self::index_reg_with`]).
-    fn cse_next_held(&self) -> bool {
-        match &self.cse_plan {
-            CsePlan::Probe => false,
-            CsePlan::Hold(hits) => hits
-                .iter()
-                .any(|h| h.at == self.cse_next || h.def == self.cse_next),
-        }
     }
 
     /// The index's value in a data register, unscaled, for an operand
@@ -35224,6 +35286,7 @@ impl Selector {
         }
     }
 
+    /// The scaling of [`Self::index_reg`], `between` called before it.
     fn scaled_index(
         &mut self,
         index: &Expr,
@@ -36452,7 +36515,7 @@ mod tests {
             compiler_date: None,
             section_cells: Vec::new(),
             compiler_revision: None,
-            exported_statics: Vec::new(),
+            open_statics: Vec::new(),
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,

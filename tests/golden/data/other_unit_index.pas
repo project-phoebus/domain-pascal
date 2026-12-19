@@ -24,20 +24,23 @@
   the pointer (KBD_$FETCH_KEY 0xE1CB8A `clr.w D0; movea.l (0x34,A4),A1;
   move.b (A2),D0; move.b (0,A1,D0.w),(A2)'): through_ptr. }
 module oui;
+
+type
+  idx_t = 0..63;
 type
   ec_t = record value: integer32; a, b: integer32; end;
   big_t = record x: integer32; pad: array[1..13] of integer32; end;
   ktt_t = array[char] of char;
   ktt_ptr_t = ^ktt_t;
 var
-  proc1_$as_id: extern integer;
+  proc1_$as_id: extern idx_t;
   proc1_$type: extern array[1..64] of integer;
   fim_$quit_ec: extern array[0..57] of ec_t;
   bigs: extern array[1..20] of big_t;
   smd_$ktt: extern ktt_t;
   ktt_ptr: extern ktt_ptr_t;
 
-function is_two(i: integer): boolean;
+function is_two(i: idx_t): boolean;
   options(val_param);
 begin
   is_two := proc1_$type[i] <> 2;
@@ -48,7 +51,7 @@ begin
   quit_ec_value := fim_$quit_ec[proc1_$as_id].value;
 end;
 
-function big(i: integer): integer32;
+function big(i: idx_t): integer32;
   options(val_param);
 begin
   big := bigs[i].x;

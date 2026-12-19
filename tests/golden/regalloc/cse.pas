@@ -32,7 +32,7 @@ type
     tail: integer32;
   end;
 var
-  proc1_$as_id: extern integer;
+  proc1_$as_id: extern 0..57;
   quit_ec: array[0..57] of ec_t;
   quit_inh: array[0..57] of boolean;
   deliv_ec: array[0..57] of ec_t;

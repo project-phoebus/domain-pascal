@@ -4,6 +4,9 @@
   register (Reported by domain-c: cc.a88k 0x23AA20 `lea (0,A5,D0.w),A1;
   tst.w (1728,A1); ble.w', then 0x23AA2C `lea (0,A5,D0.w),A1'). }
 module elem889;
+
+type
+  idx_t = 0..63;
 type
   r_t = record
     a: integer32;
@@ -17,7 +20,7 @@ var
   pad: array [0..99] of integer;
   regs: array [0..15] of r_t;
 
-procedure merge(i: integer; var x: r_t); options(val_param);
+procedure merge(i: idx_t; var x: r_t); options(val_param);
 begin
   if regs[i].c > x.c then
     if regs[i].d <> x.d then

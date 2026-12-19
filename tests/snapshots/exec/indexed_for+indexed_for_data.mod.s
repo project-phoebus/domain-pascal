@@ -10,8 +10,9 @@ bra.s 2f
 1:
 move.w %d0,%d1
 moveq #-1,%d2
-lsl.w #2,%d1
-move.l %d2,(-4,%a5,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+move.l %d2,(-4,%a5,%d1.l)
 addq.w #1,%d0
 2:
 cmpi.w #6,%d0

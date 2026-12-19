@@ -31,9 +31,9 @@ ELEMENT:
 link.w %fp,#0
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
+clr.l %d0
 move.w (0xa,%fp),%d0
 move.w (8,%fp),%d1
-ext.l %d0
 move.w %d1,%d2
 lsl.w #2,%d2
 add.l %d0,(0,%a5,%d2.w)

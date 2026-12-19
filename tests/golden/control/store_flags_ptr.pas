@@ -14,6 +14,9 @@
     next to its branch (BAT_$DISMOUNT 0xE3B92A `lea (0,A5,D0.w),A2; tst.b
     D3; bmi.w'). }
 module stflagp;
+
+type
+  idx_t = 0..63;
 type
   rec = record a, b: integer32; end;
   ent = record k: integer; v: array[1..9] of integer; end;
@@ -46,7 +49,7 @@ begin
   if (x <> 0) and then (x <= lim) then n := 1;
 end;
 
-procedure element(i: integer; b: boolean); val_param;
+procedure element(i: idx_t; b: boolean); val_param;
 begin
   with tab[i]: e do begin
     if not b then e.k := 0;

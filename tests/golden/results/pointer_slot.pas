@@ -36,6 +36,9 @@
   codegen-patterns 2, "Frame size", Uncertain) and the element offset
   that SIO_$I_GET_DESC reuses from the test (bead domain-pascal-gg57). }
 module ptrslot;
+
+type
+  idx_t = 0..63;
 type
   status_$t = record case integer of 1: (all: integer32); end;
   rec_t = record
@@ -60,7 +63,7 @@ function make(k: integer): rec_ptr; val_param; extern;
 function get_desc(line: integer; out status: status_$t): univ_ptr;
   val_param;
 var
-  k: integer;
+  k: idx_t;
 begin
   k := real_line(line, status);
   if status.all <> 0 then
@@ -72,7 +75,7 @@ begin
   get_desc := dtte[k].handler;
 end;
 
-function find(k: integer; var status: status_$t): univ_ptr; val_param;
+function find(k: idx_t; var status: status_$t): univ_ptr; val_param;
 begin
   if tab[k] = nil then begin
     status.all := 16#2B0003;
@@ -88,7 +91,7 @@ begin
   end;
 end;
 
-function framed(k: integer; var status: status_$t): rec_ptr; val_param;
+function framed(k: idx_t; var status: status_$t): rec_ptr; val_param;
 var
   p: rec_ptr;
   procedure forget; begin p := nil; end;

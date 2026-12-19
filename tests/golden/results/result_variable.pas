@@ -27,6 +27,9 @@
     slot, then loaded from it into A0 (module-local 0xE6AA38, also a
     conformance unit; SIO_$I_GET_DESC 0xE66808). }
 module results;
+
+type
+  idx_t = 0..63;
 type
   intp = ^integer;
 var
@@ -79,7 +82,7 @@ begin
   early := false;
 end;
 
-function in_if(i: integer): integer; options(val_param);
+function in_if(i: idx_t): integer; options(val_param);
 begin
   if i > 3 then in_if := table[i];
   tick;

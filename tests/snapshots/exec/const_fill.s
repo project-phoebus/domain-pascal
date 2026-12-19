@@ -232,8 +232,9 @@ bra.s 5f
 .balignw 4,0x2048
 4:
 move.w %d0,%d1
-add.w %d1,%d1
-move.w (0x4c,%a5,%d1.w),%d1
+ext.l %d1
+add.l %d1,%d1
+move.w (0x4c,%a5,%d1.l),%d1
 ext.l %d1
 add.l %d1,(-8,%fp)
 addq.w #1,%d0

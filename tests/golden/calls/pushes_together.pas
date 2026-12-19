@@ -6,12 +6,15 @@
 module pushes_together;
 
 type
+  idx_t = 0..63;
+
+type
   ec_t = record value: integer32; first, last: univ_ptr; end;
   bytes_t = packed record a: char; n: char; end;
 
 var
   quit_ec: extern array [0..57] of ec_t;
-  as_id: extern integer;
+  as_id: extern idx_t;
 
 procedure p(v: univ_ptr; a: integer32; b: integer32);
   options(val_param); extern;

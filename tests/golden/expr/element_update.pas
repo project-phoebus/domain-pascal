@@ -16,6 +16,9 @@
     element (AST_ 0xE00E2C `subq.b #1,(-4,A0,D0.l)', there with a `.l'
     index). }
 module element_update;
+
+type
+  idx_t = 0..63;
 type
   sbyte = [byte] -128..127;
   stats_t = record
@@ -28,7 +31,7 @@ var
   counts: array[1..64] of integer;         { +0x000 }
   pad: array[1..1000] of integer;          { +0x080 }
   far_counts: array[1..64] of integer;     { +0x850 }
-  proc1_$current: extern integer;
+  proc1_$current: extern idx_t;
   proc1_$stats: extern array[1..64] of stats_t;
   bvals: extern array[1..64] of sbyte;
 

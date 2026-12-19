@@ -24,6 +24,9 @@
     FIM_$QUIT_INH; there an `if ... else' whose parts load another
     array, here a `then' part alone). }
 module kept_base;
+
+type
+  idx_t = 0..63;
 type
   dtte_t = record
     ecs: array[1..9] of integer32;
@@ -41,7 +44,7 @@ var
   dtte: extern array[0..3] of dtte_t;
   last: extern univ_ptr;
   count: extern integer;
-  as_one, as_two: extern integer;
+  as_one, as_two: extern idx_t;
 
 procedure clear_two;
 begin
@@ -49,7 +52,7 @@ begin
   fim_$trace_sts[as_two] := 0;
 end;
 
-procedure handler(line: integer);
+procedure handler(line: idx_t);
   options(val_param);
 begin
   if dtte[line].tty_handler = nil then begin

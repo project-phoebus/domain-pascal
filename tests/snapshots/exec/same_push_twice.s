@@ -159,9 +159,10 @@ bsr.w TWICE
 addq.w #8,%sp
 move.w %d2,%d3
 moveq #0x16,%d0
-lsl.w #2,%d3
-move.l %d0,(0xc,%a5,%d3.w)
-pea (0xc,%a5,%d3.w)
+ext.l %d3
+lsl.l #2,%d3
+move.l %d0,(0xc,%a5,%d3.l)
+pea (0xc,%a5,%d3.l)
 move.l (%sp),-(%sp)
 bsr.w TWICE
 addq.w #8,%sp

@@ -27,9 +27,10 @@ bra.s 2f
 .balignw 4,0x2048
 1:
 move.w %d0,%d1
-lsl.w #2,%d1
-clr.l (0x28,%a5,%d1.w)
-clr.l (0x48,%a5,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+clr.l (0x28,%a5,%d1.l)
+clr.l (0x48,%a5,%d1.l)
 addq.w #1,%d0
 2:
 cmpi.w #7,%d0
@@ -75,15 +76,17 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 movea.l (0xa,%fp),%a0
 move.w %d0,%d1
-lsl.w #2,%d1
-tst.l (0x28,%a5,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+tst.l (0x28,%a5,%d1.l)
 bne.s 1f
 moveq #1,%d0
 bra.s 5f
 1:
 move.w %d0,%d1
-lsl.w #2,%d1
-movea.l (0x28,%a5,%d1.w),%a1
+ext.l %d1
+lsl.l #2,%d1
+movea.l (0x28,%a5,%d1.l),%a1
 tst.l (4,%a1)
 bne.s 3f
 moveq #2,%d0
@@ -94,8 +97,9 @@ bra.s 4f
 3:
 clr.l (%a0)
 move.w %d0,%d1
-lsl.w #2,%d1
-movea.l (0x28,%a5,%d1.w),%a0
+ext.l %d1
+lsl.l #2,%d1
+movea.l (0x28,%a5,%d1.l),%a0
 move.l (4,%a0),(-4,%fp)
 4:
 2:
@@ -185,12 +189,13 @@ cmpi.w #7,%d0
 sle %d2
 and.b %d2,%d1
 move.w %d0,%d2
-lsl.w #2,%d2
-tst.l (0x28,%a5,%d2.w)
+ext.l %d2
+lsl.l #2,%d2
+tst.l (0x28,%a5,%d2.l)
 sne %d0
 and.b %d0,%d1
 bpl.s 1f
-movea.l (0x28,%a5,%d2.w),%a0
+movea.l (0x28,%a5,%d2.l),%a0
 move.l (4,%a0),(-4,%fp)
 bra.s 2f
 1:
@@ -222,10 +227,11 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.l (0x6c,%a5)
 move.w %d0,%d1
-lsl.w #2,%d1
-tst.l (0x48,%a5,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+tst.l (0x48,%a5,%d1.l)
 beq.s 1f
-move.l (0x48,%a5,%d1.w),(-4,%fp)
+move.l (0x48,%a5,%d1.l),(-4,%fp)
 bra.s 2f
 1:
 clr.l (-4,%fp)
@@ -309,8 +315,9 @@ clr.l (0x6c,%a5)
 cmpi.w #5,%d0
 bgt.s 1f
 move.w %d0,%d1
-lsl.w #2,%d1
-move.l (0x60,%a5,%d1.w),(-4,%fp)
+ext.l %d1
+lsl.l #2,%d1
+move.l (0x60,%a5,%d1.l),(-4,%fp)
 1:
 movea.l (-4,%fp),%a0
 movea.l (-8,%fp),%a5

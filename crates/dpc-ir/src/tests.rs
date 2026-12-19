@@ -2762,8 +2762,8 @@ fn result_expr(src: &str) -> Expr {
 #[test]
 fn array_elements() {
     let src = "module m;
-type r = record a: integer32; b: integer; end;
-var rs: array[1..4] of r; i: extern integer;
+type idx_t = 0..63; r = record a: integer32; b: integer; end;
+var rs: array[1..4] of r; i: extern idx_t;
 function f: integer; internal;
 begin
   f := rs[i].b;

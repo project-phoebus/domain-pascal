@@ -6395,30 +6395,46 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       computed index is `.w` into an array that fits (39 visible sites;
       DISK above) and, at the one site into one that does not,
       zero-extended (AREA_ 0xE076C6, `id + 1` with `id` sign-extended).
-    - **The sign of a scaled index (Verified; beads domain-pascal-7c6g,
-      domain-pascal-2vyh).**  Where the scaling is a multiply, an index
-      variable of type `integer` (its range times the size does not fit in
-      16 bits) is `muls.w #c` and `.l`, into an array that fits too; a
-      non-negative subrange is `mulu.w` and `.w`.  With ../source's index
-      types (`4ad1423ef`, evidence/domain_os/index-types): 102 SAU2
-      routines nearer, 6 further, 6 newly exact; programs and libraries
-      11 and 1.  Scaling by shifts stays by the range (by the type: 144
-      nearer and 616 further with the declarations of 2026-12-18).  A
-      word product by a constant takes the type's sign too: SMD_$FREE_HDM
-      on SAU5 and SAU6, `(pos.column div 224) * 219` of an `integer`,
-      `muls.w #219` (Reported by ../source; bead domain-pascal-1ml5).  An
-      `integer` of the enclosing routine is `mulu.w` and `.w` in the
-      nested one (Reported by ../source: PROC2_$SUSPEND's index, `muls.w`
-      at 0xE4136A, `mulu.w #228` in suspend_try at 0xE4121E;
-      FILE_$PRIV_LOCK's new_entry); dpc takes one read through a pointer
-      the same (no site).  The `.l` index's scaled value is kept for the
-      next element at the same index as a `.w` one is (RIP_$NET_LOOKUP
-      0xE15504, 12.4 R7; SAU2 25 routines nearer, 1 further).  Scaled by
-      shifts the type probably decides too (RIP_$NET_LOOKUP 0xE15516
-      `ext.l; lsl.l #2`; with the later declarations 100 nearer and 123
-      further: bead domain-pascal-8cfh).  Golden `data/signed_products`, exec test
-      `signed_products`.
-    - *`dpc` (accepted code unchanged):* a word index is `.w` when every
+    - **The form of a scaled index: its type's range decides (Verified;
+      H1 above; beads domain-pascal-8cfh, domain-pascal-2vyh,
+      domain-pascal-7c6g).**  For an index variable held in a register, in
+      the frame or in static data, by its type alone, into an array that
+      fits too:
+
+      | Type | Shifts | Multiply | Used |
+      |---|---|---|---|
+      | every value times the size fits in 16 bits (`0..57`, `1..10`) | `lsl.w` | `mulu.w` | `.w` |
+      | `integer` | `ext.l; lsl.l` | `muls.w` | `.l` |
+      | an unsigned word whose products may not fit (`0..65535`) | `clr.l Dn; move.w x,Dn; lsl.l` | `mulu.w` | `.l` |
+
+      Sites: RIP_$NET_LOOKUP 0xE15516 `move.w D1,D0; ext.l D0; lsl.l
+      #2,D0; lea (0,A5,D0.l),A1`; AREA_$DELETE_FROM 0xE07DD2 `clr.l D1;
+      move.w D0,D1; lsl.l #2,D1; lea (0,A5,D1.l),A4`; PROC2's table as
+      above.  ×1 follows for the unsigned word (`clr.l`); an `integer` is
+      used as `.w` there.  One value that goes both ways by element size
+      (MMAP_$WS_SCAN, SMD_$INQ_DISP_INFO above) has a range between the
+      two.  The limit, 32767 and not 65535, is the one that is safe in a
+      sign-extended `.w`; no site tells (**Uncertain**).
+      Found with ../source (evidence/domain_os/index-types, shift_forms.py).
+      Measured on SAU2: see the entry's bead.
+      - *Through a pointer or from the enclosing frame* the array's bounds
+        decide, not the type: of some 430 such words loaded and used as
+        `.w` none is sign-extended, and an `integer` of the enclosing
+        routine's is `.w` (PCHIST_$UNWIRE_CLEANUP 0xE5CD38 `move.w
+        (-24,A2),D0; lsl.w #2,D0; lea (0,A3,D0.w),A0`; PROC2_$SUSPEND's
+        index, `muls.w` at 0xE4136A, `mulu.w #228` in suspend_try at
+        0xE4121E).  Taking an unsigned type's `clr.l` there too: 81 SAU2
+        routines further, 2 nearer.
+      - A word product by a constant takes the type's sign too:
+        SMD_$FREE_HDM on SAU5 and SAU6, `(pos.column div 224) * 219` of an
+        `integer`, `muls.w #219` (Reported by ../source; bead
+        domain-pascal-1ml5).
+      - The `.l` index's scaled value is kept for the next element at the
+        same index as a `.w` one is (RIP_$NET_LOOKUP 0xE15504, 12.4 R7).
+      - Goldens `data/signed_products`, `data/wide_index`; the goldens
+        that mirror `.w` sites declare a small subrange.
+    - *`dpc`, where the type does not decide (a computed index, one
+      through a pointer):* a word index is `.w` when every
       index × element size of the array's bounds fits in -32768..32767 (as
       before; review of bead domain-pascal-5aw.13: a `.w` index is
       sign-extended).  Where it does not (`dpc-ir` `wide_index`), a
@@ -6461,18 +6477,11 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       dealloc 0xF164; in the kernel, types unknown, three such values
       `mulu.w` or zero-extended, AST_$PURIFY 0xE05932, and one `muls.w`,
       SMD_$INQ_DISP_INFO 0xE7017E; the sign of such subranges elsewhere
-      stays bead domain-pascal-4x2's question).  Refused, each with its own message, besides: a variable
-      whose type's range fits (H1 `.w`, H2 `.l`); a computed index; a
-      byte index; a `for` loop's index (its stepped pointer is 7.4's).  Golden `data/wide_index`,
+      stays bead domain-pascal-4x2's question).  Refused, each with its own message, besides: a computed
+      index; a byte index; a `for` loop's index (its stepped pointer is 7.4's).  Golden `data/wide_index`,
       exec test `wide_index` (indices whose scaled values pass 32767, to
       68400), tests `crates/dpc-m68k/tests/expr.rs`
-      (`word_index_wider_than_16_bits`).  **Open:** accepted code follows
-      the array's bounds, which neither rule does: a variable of a type
-      wider than the array's index type into an array that fits is `.l`
-      in the image (PROC2_$ACKNOWLEDGE above) and `.w` in `dpc`; following
-      the index's type instead changes accepted output and needs
-      ../source's declarations to carry the narrow types the image's `.w`
-      sites imply (an `integer` × 2 is `.l` by H1).  The base's place
+      (`word_index_wider_than_16_bits`).  The base's place
       against a zero-extension read from memory, and with the `clr.l`
       apart from the copy, is not settled (above).
     - *A word variable into an array that fits: the rules against
@@ -10900,6 +10909,14 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   - arrays of char alike, in bytes (32 bytes 8 passes of 4, 0x887D2; 4
     written out, 0x86F08).
   Driver test `rev_8_89_block_copies`.
+- **Rev 8.89: a value into a packed field goes through a cleared register
+  (Verified by survey; implemented; bead domain-pascal-ltjh):** `move.b
+  (6,A1),D0; clr.l D1; lsr.b #7,D0; lsl.b #6,D0; or.b D0,D1; andi.b
+  #-65,(-78,A2); or.b D1,(-78,A2)`, cc.m68k 0x4A3F6..0x4A408: the
+  `clr.l` after a value that is computed or a boolean, before a variable's
+  load, and the memory masked right before the store.  All 260 sites of
+  cc.m68k, all but 2 of 3848 in cc.a88k, at the unit's size.  Driver test
+  `rev_8_89_stores_field_values_through_a_register`.
 - **Rev 8.89: a constant into a packed field goes through a register
   (Verified by survey; implemented; bead domain-pascal-3o9e):** `clr.l D0;
   ori.b #72,D0; andi.b #7,(36,A0); or.b D0,(36,A0)`, cc.m68k 0x111E8A, for
@@ -19945,7 +19962,7 @@ known: its register choices differ from the MC68010 code's in places
 (below, "Register choices"), which the instruction forms alone do not
 explain.
 
-### Scaled and base-displacement index operands (Verified; the fold rule Uncertain)
+### Scaled and base-displacement index operands (Verified)
 
 - A scale of 2, 4 or 8 goes into the operand instead of an `add.w
   Dn,Dn` / `lsl #k`: FIM_$GET_FIM_ADDR 0x3C40C390 `move.w
@@ -19965,37 +19982,36 @@ explain.
   the brief format with scale bits when the displacement fits a byte
   (`2035 143c`), the full format with a word displacement otherwise
   (`30b5 2320 0c42`, `4875 0120 12fc`).
-- **The fold rule (Uncertain; bead domain-pascal-9jvz).**  Over the
-  SAU9 image (scratch survey of every `Dn.s*k` operand and every
-  `lsl`/`add Dn,Dn` feeding an unscaled index): a scale of 2 is folded
-  at 284 of 284 `lsl`-free sites, but AUDIT_$IS_PROCESS_AUDITED
-  0x3C4787B2 keeps `add.w D0,D0; tst.w (-2,A5,D0.w)`; 4 at 262 of 495; 8
-  at 209 of 240.  The unfolded sites include every scaled index that is
-  reused (AREA_$FREE_ASID 0x3C4094BE `move.w D2,D3; lsl.w #2,D3;
-  movea.l (0x4d8,A5,D3.w),A2`, D3 read again at the end; AREA_$CREATE_FROM
-  0x3C409064) and `for` loops whose control variable is in memory
-  (PCHIST_$CNTL 0x3C463E38 `clr.l D1; move.w (-24,A6),D1; lsl.l #2,D1;
-  clr.l (0x216,A2,D1.l)`; MST_$INIT 0x3C436D04), but also single-use
-  indices (AREA_$CREATE_FROM 0x3C409214 `move.w (38,A2),D0; lsl.w #2,D0;
-  move.l (A2),(0x4d8,A5,D0.w)`), and folded sites include frame
-  variables (AREA_$TRANSFER 0x3C409FC8).  No surface feature of the
-  instruction stream separates the two classes.  A reused index of scale
-  2 or 8 is folded each time (SAU6 MMAP_$FREE_WSL 0x7800D958, VME_$INT
-  0x7800B616, MBUS_$DEFINE_INT 0x7800B3B8, PROC2_$NAME_TO_UID's x4
-  beside them; the x8 the other way in NETWORK_, 0x7800FC1E, and
-  DIR_$OLD_CREATE_DIRU 0x7805E706).  **dpc folds 2 and 8 always, and 4
-  unless the scaled index is a computation held for reuse or a reuse of
-  one (section 12.4 R7, `isel.rs` `index_reg_with`)**; an index in a
-  register already (a local held there, a variable through a held
-  pointer) does not count for that: holding those too, as the MC68010
-  code does, made the routines of SAU6 and SAU9 further (an ad-hoc
-  opcode comparison; AST_$UPDATE 0x7800234C holds one, MST_$UNTHREAD_PMAP
-  0x7800E97E does not).  The rule
-  before, holding every reused one, gave every
-  oracle routine's form; over the whole SAU9 tree the option turns 9
-  routines identical and 2 the other way (AUDIT_$IS_PROCESS_AUDITED
-  above; DISK_$GET_ERROR_INFO 0x3C472CB6, whose loop alignment moved
-  with the sizes of the routines before it).
+- **The fold rule (Verified on SAU6..SAU9; bead domain-pascal-9jvz).**  A
+  scale goes into the operand unless the array or the index is a variable
+  private to the module, or one shared with a nested routine; those are
+  shifted into a register of their own, `lsl.l #2,D3; (0,A0,D3.l)`:
+  - *A private array shifts:* SMD's table of units by asid, 19 of 19
+    operands; AUDIT's counts, 13 of 13 (AUDIT_$IS_PROCESS_AUDITED
+    0x3C4787B2 `add.w D0,D0; tst.w (-2,A5,D0.w)`); ATBUS_'s three tables,
+    19 of 19; AREA_'s free lists, 16 of 16 (AREA_$CREATE_FROM 0x3C409214
+    `lsl.w #2,D0; move.l (A2),(0x4d8,A5,D0.w)`); NETLOG's, 11 of 11.
+  - *An exported array folds*, as the unit's `define` says:
+    FIM_$USER_FIM_ADDR (above), PROC1_$TYPE, NAME_'s UIDs, ACL_'s counts
+    (ACL_$UP above).
+  - *A routine's own `static` folds*: the table of rights in the MST
+    module's object lookup, at +0x74c8 of its data.  One declared in
+    the module and used by one routine only goes both ways in the image
+    (20 of 53 fold), so some of those are the routine's own in Apollo's
+    source (**Uncertain** which; ../source declares them).
+  - A folded index is not held for a later element at the same index, each
+    operand scales it (SAU6 MMAP_$FREE_WSL 0x7800D958, VME_$INT
+    0x7800B616); a shifted one is held as on the MC68010 (AREA_$FREE_ASID
+    0x3C4094BE).
+  - *The address of an element by `lea`* shifts ×2 and ×4 when the index
+    is a word (DXM_$ADD_SIGNAL_CALLBACK 0x3C479B94 `lsl.w #2,D1; lea
+    (0,A5,D1.w),A1`; SAU9: 19 routines nearer, 5 further), ×8 folds
+    (NAME_$GET_NDIR_UID above), and so does a longword index: PBU_$INIT
+    on SAU7 (**Uncertain**: the form fits, the reason is not known).
+  - The table of private arrays is from the A5 displacements of the SAU9
+    image.  Of the rule's first part, SAU9: 85 routines nearer, 4 further;
+    the folded index not held, 5 and 1.
+  `isel.rs` `shifts_index`; golden `m68020/scaled_index`.
 - The split element forms of section 5.2 (`lea (0,An,Dx),Am`, the
   8-byte copies' slot loads) keep their instruction order; with no
   `lea` the slot's load is still scheduled into the index load's stall

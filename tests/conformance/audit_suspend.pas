@@ -25,7 +25,7 @@
 module audit;
 var
   audit_$suspend_count: array[1..64] of integer;   { 0x00..0x7F }
-  proc1_$current: extern integer;
+  proc1_$current: extern 0..64;
 
 procedure audit_$suspend;
 begin

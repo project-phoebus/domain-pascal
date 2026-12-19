@@ -25,6 +25,8 @@
   10 00 00 00 3A 14 20 5C 00 00 00 00') as a packed array of 0..255: one
   byte per element, initialised. }
 module pchist;
+type
+  idx_t = 0..63;
 var
   pchist_$lock: array[1..9] of integer;                    { +0x000 }
   unused_12: array[1..3] of integer;                       { +0x012 }
@@ -34,10 +36,10 @@ var
   pchist_$proc_profiling_count: integer;                   { +0x122 }
   frame_size: packed array[0..15] of 0..255 := [
     16#08, 16#08, 16#0C, 0, 16#10, 0, 0, 0, 16#3A, 16#14, 16#20, 16#5C, * of 0];
-  proc1_$current: extern integer;
+  proc1_$current: extern idx_t;
 
 procedure count(in mode: integer);
-var pid: integer;
+var pid: idx_t;
 begin
   pid := proc1_$current;
   if mode = 1 then

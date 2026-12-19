@@ -147,8 +147,9 @@ lea (2,%a5),%a0
 .balignw 4,0x2048
 2:
 move.w (0x3e,%a0),%d2
-add.w %d2,%d2
-move.w %d1,(0x4a,%a5,%d2.w)
+ext.l %d2
+add.l %d2,%d2
+move.w %d1,(0x4a,%a5,%d2.l)
 addq.w #1,%d1
 addq.l #2,%a0
 dbf %d0,2b

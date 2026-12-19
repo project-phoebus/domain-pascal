@@ -66,9 +66,9 @@ BX_SECT_$ELEM:
 link.w %fp,#0
 movea.l #.Ldata.BX_SECT_DATA,%a0
 move.w (8,%fp),%d0
-move.w %d0,%d1
-add.w %d1,%d1
-move.w (0xa,%fp),(8,%a0,%d1.w)
+ext.l %d0
+add.l %d0,%d0
+move.w (0xa,%fp),(8,%a0,%d0.l)
 unlk %fp
 rts
 .balignw 4,0x2048

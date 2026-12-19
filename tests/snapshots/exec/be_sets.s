@@ -7,13 +7,14 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 move.w %d0,%d2
-add.w %d2,%d2
-clr.w (-2,%a5,%d2.w)
+ext.l %d2
+add.l %d2,%d2
+clr.w (-2,%a5,%d2.l)
 cmpi.w #-0x8000,%d1
 bcs.s 1f
-move.w #-0x8000,(-2,%a5,%d2.w)
+move.w #-0x8000,(-2,%a5,%d2.l)
 1:
-move.w (-2,%a5,%d2.w),%d0
+move.w (-2,%a5,%d2.l),%d0
 btst #15,%d0
 beq.s 2f
 move.w #1,(6,%a5)

@@ -32,8 +32,9 @@ moveq #0xf,%d1
 .balignw 4,0x2048
 2:
 move.w %d1,%d2
-add.w %d2,%d2
-lea (0,%a0,%d2.w),%a1
+ext.l %d2
+add.l %d2,%d2
+lea (0,%a0,%d2.l),%a1
 adda.l #0x9c42,%a1
 cmpi.w #-1,(%a1)
 beq.s 4f
@@ -61,16 +62,18 @@ clr.w %d2
 2:
 move.w %d2,%d3
 movea.l (-4,%fp),%a0
-add.w %d3,%d3
-lea (0,%a0,%d3.w),%a0
+ext.l %d3
+add.l %d3,%d3
+lea (0,%a0,%d3.l),%a0
 adda.l #0x9c42,%a0
 move.w #-1,(%a0)
 addq.w #1,%d2
 dbf %d1,2b
 move.w %d0,%d1
 movea.l (-4,%fp),%a0
-add.w %d1,%d1
-lea (0,%a0,%d1.w),%a0
+ext.l %d1
+add.l %d1,%d1
+lea (0,%a0,%d1.l),%a0
 adda.l #0x9c42,%a0
 clr.w (%a0)
 move.l (-4,%fp),-(%sp)

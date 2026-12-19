@@ -27,9 +27,10 @@ tst.w %d2
 ble.s 1f
 move.w %d2,%d0
 move.w %d2,%d1
-add.w (8,%a0),%d0
-add.w %d1,%d1
-move.w %d0,(-0x12,%a0,%d1.w)
+ext.l %d0
+add.w (8,%a0),%d1
+add.l %d0,%d0
+move.w %d1,(-0x12,%a0,%d0.l)
 subq.l #2,%sp
 move.w %d2,%d0
 subq.w #1,%d0

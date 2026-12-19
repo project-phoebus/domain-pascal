@@ -5,16 +5,17 @@ movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d0
 move.b (0xa,%fp),%d1
 move.w %d0,%d2
-lsl.w #2,%d2
-move.l (0,%a5,%d2.w),%d0
+ext.l %d2
+lsl.l #2,%d2
+move.l (0,%a5,%d2.l),%d0
 add.l %d0,%d0
 move.l %d0,%d3
 lsl.l #2,%d3
 add.l %d3,%d0
-move.l %d0,(0,%a5,%d2.w)
+move.l %d0,(0,%a5,%d2.l)
 tst.b %d1
 bpl.s 1f
-addq.l #1,(0,%a5,%d2.w)
+addq.l #1,(0,%a5,%d2.l)
 1:
 movem.l (-0xc,%fp),%d2-%d3
 unlk %fp

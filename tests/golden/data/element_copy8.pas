@@ -24,6 +24,9 @@
     (A0)+,(-16,A6)' ×2; here the index a frame word, so loaded).
   The registers differ from the image's where its context holds others. }
 module elemcopy;
+
+type
+  idx_t = 0..63;
 type
   uid_$t = record high: integer32; low: integer32; end;
   status_$t = record all: integer32; end;
@@ -43,8 +46,8 @@ var
   lock_uid: array[0..57] of uid_$t;
   ndir_uid: array[0..57] of uid_$t;
   wdir_uid: array[0..57] of uid_$t;
-  proc1_$as_id: extern integer;
-  proc1_$current: extern integer;
+  proc1_$as_id: extern idx_t;
+  proc1_$current: extern idx_t;
 
 procedure bat(vol_idx: integer; out st: status_$t); options(val_param); extern;
 procedure unlock_it(in u: uid_$t); extern;
@@ -67,7 +70,7 @@ begin
   unlock_it(dir_uid);
 end;
 
-procedure get_info(vol_idx: integer; out u: uid_$t; out st: status_$t);
+procedure get_info(vol_idx: idx_t; out u: uid_$t; out st: status_$t);
   options(val_param);
 begin
   bat(vol_idx, st);

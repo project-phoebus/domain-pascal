@@ -1741,7 +1741,7 @@ mod tests {
             compiler_date: None,
             section_cells: Vec::new(),
             compiler_revision: None,
-            exported_statics: Vec::new(),
+            open_statics: Vec::new(),
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,

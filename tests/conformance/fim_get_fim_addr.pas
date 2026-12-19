@@ -45,7 +45,7 @@ var
   fim_$user_fim_addr: array[0..57] of integer32;         { 0x3C..0x123 }
   fim_frame_size: packed array[0..15] of 0..255 := [     { 0x124..0x133 }
     16#08, 16#08, 16#0C, 0, 16#10, 0, 0, 0, 16#3A, 16#14, 16#20, 16#5C, * of 0];
-  proc1_$as_id: extern integer;
+  proc1_$as_id: extern 0..57;
 function fim_$get_fim_addr: integer32;
 begin
   fim_$get_fim_addr := fim_$user_fim_addr[proc1_$as_id];

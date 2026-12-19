@@ -638,7 +638,8 @@ fn with_element_last_use_in_arguments() {
     let src = |body: &str| {
         format!(
             "module m;
-type ec_t = record value: integer32; waiters: integer; end;
+type ix_t = 0..63;
+  ec_t = record value: integer32; waiters: integer; end;
   rec_t = record ec: ec_t; count: integer32; end;
   rec_p = ^rec_t;
 var table: array[1..8] of rec_t;
@@ -647,7 +648,7 @@ var table: array[1..8] of rec_t;
   total: extern integer32;
 procedure wake(var e: ec_t); extern;
 procedure trim(n: integer32); options(val_param, extern);
-procedure m_$p(i: integer); options(val_param);
+procedure m_$p(i: ix_t); options(val_param);
 begin
 {body}
 end;
@@ -797,7 +798,7 @@ end;
     let src = "module m;
 var
   t: array[1..4] of integer;
-  i: extern integer;
+  i: extern 0..63;
 procedure m_$up;
 begin
   t[i] := t[i] + 1;
@@ -1736,7 +1737,7 @@ begin
   else f := tab[k];
 end;
 ",
-        "\tmovea.l\t(0,%a5,%d0.w),%a0\n2:\n",
+        "\tmovea.l\t(0,%a5,%d0.l),%a0\n2:\n",
     );
     // The same with `nil` on the other path: refused, as before.
     refused(
@@ -1908,7 +1909,7 @@ type pinteger = 0..65535;
 var
   g, h: integer32;
   gw: pinteger;
-  ext: extern integer;
+  ext: extern 0..63;
   arr: array[1..10] of integer32;
   gp: extern ^integer;
   done: extern boolean;
@@ -8744,21 +8745,21 @@ begin param := r.f + n.y; end;
 /// "A scaled index register"; beads domain-pascal-ga54, domain-pascal-9k9m).
 #[test]
 fn scaled_index_registers() {
-    let src = "module si;\ntype e_t = record a, b: integer32; end;\n\
+    let src = "module si;\ntype ix_t = 0..63; e_t = record a, b: integer32; end;\n\
                page_t = record n: integer32; link: integer; x: integer; y, z: integer32; end;\n\
-               big_t = array [1..40] of array [1..10] of e_t;\nbig_p = ^big_t;\nlist_t = array [1..8] of integer;\n\
+               big_t = array [1..40] of array [1..10] of e_t;\nbig_p = ^big_t;\nlist_t = array [1..8] of ix_t;\n\
                var t: array [0..9] of array [1..8] of e_t;\n\
                map: extern array [512..4095] of page_t;\n\
-               procedure rows(j: integer); options(val_param);\nvar i: integer;\nbegin\n\
+               procedure rows(j: ix_t); options(val_param);\nvar i: ix_t;\nbegin\n\
                for i := 1 to 8 do t[j][i].a := 0;\nend;\n\
                procedure nest(p: big_p; n: integer32); options(val_param);\n\
-               var i, j: integer;\nbegin\nfor i := 1 to 40 do for j := 1 to 10 do p^[i][j].b := n;\n\
+               var i, j: ix_t;\nbegin\nfor i := 1 to 40 do for j := 1 to 10 do p^[i][j].b := n;\n\
                end;\n\
                procedure encl;\nvar x: array [1..4] of integer32;\n\
-               procedure inner;\nvar i: integer;\nbegin\nfor i := 1 to 4 do x[i] := x[i] + 1;\nend;\n\
+               procedure inner;\nvar i: ix_t;\nbegin\nfor i := 1 to 4 do x[i] := x[i] + 1;\nend;\n\
                begin\ninner; inner;\nend;\n\
                procedure pages(var ps: list_t; var sum: integer32);\n\
-               var i: integer;\nbegin\nfor i := 1 to 8 do sum := sum + map[ps[i]].n;\nend;\n";
+               var i: ix_t;\nbegin\nfor i := 1 to 8 do sum := sum + map[ps[i]].n;\nend;\n";
     let asm = compile_default("si.pas", src, &[]).1.unwrap();
     let of = |name: &str| {
         let t = &asm[asm.find(&format!("\n{name}:")).unwrap()..];
@@ -8831,11 +8832,11 @@ fn rev889_loop_values() {
 /// 0x100C8); codegen-patterns 12.4 R7, bead domain-pascal-v4qg.
 #[test]
 fn rev87127_element_addresses() {
-    let src = "module ea;\ntype e_t = record a, b: integer; end;\nt_t = array [1..200] of e_t;\n\
+    let src = "module ea;\ntype ix_t = 0..63; e_t = record a, b: integer; end;\nt_t = array [1..200] of e_t;\n\
                var pad, g: t_t;\n\
-               procedure own(i: integer); options(val_param);\nbegin\n\
+               procedure own(i: ix_t); options(val_param);\nbegin\n\
                g[i].a := 1;\ng[i].b := 2;\nend;\n\
-               procedure loc(i: integer); options(val_param);\nvar l: t_t; j: integer;\nbegin\n\
+               procedure loc(i: ix_t); options(val_param);\nvar l: t_t; j: ix_t;\nbegin\n\
                j := i + 1;\nl[j].a := 1;\nl[j].b := 2;\nend;\n";
     let count = |asm: &str, base: &str| asm.matches(&format!("\tlea\t(0,{base},%d")).count();
     let asm = compile_default("ea.pas", src, &["--compiler-revision=8.7.127"]).1.unwrap();
@@ -8950,6 +8951,31 @@ fn rev_8_89_stores_field_constants_through_a_register() {
     for asm in [&new, &old] {
         assert!(asm.contains("\tandi.b\t#0xf8,(%a0)\n\tori.b\t#3,(1,%a0)\n"), "{asm}");
     }
+}
+
+/// Rev 8.89 stores a value into a packed field through a cleared register
+/// (bead domain-pascal-ltjh: cc.m68k 0x4A3F6), the memory masked last.
+#[test]
+fn rev_8_89_stores_field_values_through_a_register() {
+    let src = "module fieldv;\n\
+        type r_t = packed record a: 0..7; b: boolean; c: 0..15; end; rp = ^r_t;\n\
+        q_t = record z: boolean; x: 0..15; end; qp = ^q_t;\n\
+        procedure p(r: rp; q: qp); options(val_param);\n\
+        begin r^.b := q^.z; r^.c := q^.x; end;\n";
+    let code = |opts: &[&str]| compile_default("fieldv.pas", src, opts).1.unwrap();
+    let new = code(&["--compiler-revision=8.89"]);
+    assert!(
+        new.contains(
+            "\tlsr.b\t#7,%d0\n\tlsl.b\t#4,%d0\n\tor.b\t%d0,%d1\n\t\
+             andi.b\t#0xef,(%a0)\n\tor.b\t%d1,(%a0)\n"
+        ),
+        "{new}"
+    );
+    let old = code(&[]);
+    assert!(
+        old.contains("\tandi.b\t#0xef,(%a0)\n\tlsl.b\t#4,%d0\n\tor.b\t%d0,(%a0)\n"),
+        "{old}"
+    );
 }
 
 /// Rev 8.89's block copies (bead domain-pascal-i9vu; cc.m68k 0x45404,

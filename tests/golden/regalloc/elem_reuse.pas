@@ -9,6 +9,9 @@
   - held: the address across a call (FM_$WRITE 0xE3A4B2..0xE3A54E, there
     parked in D7). }
 module elem_reuse;
+
+type
+  idx_t = 0..63;
 type
   ent_t = record a: integer; pad: array[1..75] of integer; b: integer32;
                  c: integer; d: integer; end;         { 0xA0 }
@@ -33,7 +36,7 @@ begin
 end;
 
 procedure clear(n: integer); options(val_param);
-var i, k: integer;
+var i, k: idx_t;
 begin
   k := n;
   for i := 1 to 8 do begin
@@ -44,7 +47,7 @@ begin
 end;
 
 procedure held(n: integer); options(val_param);
-var k, m: integer;
+var k, m: idx_t;
 begin
   k := look(n);
   ents[k].c := 1;

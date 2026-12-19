@@ -14,6 +14,9 @@
   - a frame array, `(d,A6,Dn.w)'; a constant index folded into the
     displacement; a longword index, `.l'. }
 module index;
+
+type
+  idx_t = 0..63;
 type
   rec = record
     a: integer32;
@@ -24,7 +27,7 @@ var
   words: array[1..64] of integer;
   longs: array[0..15] of integer32;
   recs: array[1..4] of rec;
-  i: extern integer;
+  i: extern idx_t;
   j: extern integer32;
   w: extern integer;
 procedure p(var x: integer); options(extern);
@@ -36,7 +39,7 @@ function long_elem: integer32; internal;
 begin
   long_elem := longs[i];
 end;
-function rec_elem(k: integer): integer; internal;
+function rec_elem(k: idx_t): integer; internal;
 begin
   rec_elem := recs[k].b;
 end;
@@ -54,7 +57,7 @@ var
 begin
   frame_elem := local[i];
 end;
-procedure stores(k: integer); internal;
+procedure stores(k: idx_t); internal;
 begin
   w := k;
   longs[k] := 0;

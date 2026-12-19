@@ -25,10 +25,10 @@ move.w (8,%fp),%d1
 move.w (0x3e58,%a0),%d0
 move.w %d1,%d2
 mulu.w #0xe4,%d0
-muls.w #0xe4,%d2
+mulu.w #0xe4,%d2
 move.l (-4,%a5,%d0.w),%d0
 movea.l (0xa,%fp),%a0
-add.l (-4,%a5,%d2.l),%d0
+add.l (-4,%a5,%d2.w),%d0
 move.l %d0,(%a0)
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
