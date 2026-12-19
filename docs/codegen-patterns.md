@@ -1799,7 +1799,8 @@ module supplies the two run-time routines).
        #-4`, HINT_$ADD_NET leaves its `link #0`), and ../source's
        position-independent libraries by library: swtlib 23 routines
        nearer and 0 further, kslib 17/0, ftnlib 14/1, awslib 25/8, against
-       dialoglib 22/28 and dblib 12/15;
+       dialoglib 22/28 and dblib 12/15.  What the temporary does to the
+       code: section 5.2, "A pointer's `with` temporary";
     5. the **temporaries** of expressions passed by address (section
        1.5: TONE_$ENABLE 0xE1ACE8, the temporary at -8 below the status
        at -4), shared by the calls of the routine (implemented, bead
@@ -2056,8 +2057,9 @@ module supplies the two run-time routines).
       0xE00EB0 (`link #-12`: reserved slot, index, the `clr.l (A0)+`
       pointer) and VOLX_$SHUTDOWN, but HINT_$LOOKUP_CACHE 0xE49D06 and
       HINT_$ADD_CACHE 0xE49D88 (`link #-4`: the index's word only, though
-      A0 is stepped by `lea (12,A0),A0`, 0xE49D68, 0xE49DDC) refute it.  What the TTY_$K_ routines'
-      4 bytes (20 routines, ../source tty/k_flush.pas), ACL_$CLEAR_SUPER
+      A0 is stepped by `lea (12,A0),A0`, 0xE49D68, 0xE49DDC) refute it.  The TTY_$K_ routines'
+      4 bytes are a pointer's `with` temporary (section 5.2, "A pointer's
+      `with` temporary").  What ACL_$CLEAR_SUPER
       0xE46FF8 and EC2_$INIT 0xE42C60 (`link #-4`, nothing addressed, no
       `with`-shaped access) held is not known.  Nor what the 4 bytes above
       the xns_$os_open_opt_t local hold in APP_$STD_OPEN 0xE00B92,
@@ -7276,6 +7278,52 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   otherwise).  Refused: a `with` over a volatile record reached at run
   time; a `goto` into a `with` (ref p. 4-95; 7.5).  Golden `data/with`;
   exec test `withs`; dpc-ir test `with_statements`.
+- **A pointer's `with` temporary (Verified; under `--with-pointer-slots`
+  only; bead domain-pascal-w5vq).**  `with p^ do` copies `p` to a
+  temporary of its own, with the 4-byte slot of section 2 item 4, and
+  every reference to `p` in the body goes through the temporary.  So the
+  variable itself is only copied, and lives in a data register:
+  - a function's pointer result is parked: TTY_$K_FLUSH_OUTPUT 0xE1C0E6
+    `link #-12` (the pointer, a word at -6, the temporary), `jsr
+    TTY_$I_GET_DESC; addq.w #8,SP; move.l A0,D0; tst.l (A2); bne; movea.l
+    D0,A2`, then `pea (A2)` for `tty^` in the body.  26 of ../source's
+    27 TTY_$K_ routines (not TTY_$K_GET) rewritten in a scratch copy as
+    `tty := get(...); if status <> ok then return; with tty^ do ...`,
+    every made-up local removed (script not kept): 20 give the code and frame
+    that ../source's form gave with its made-up local, which are the
+    image's.  The others: TTY_$K_PUT, the `with` one statement later in
+    the image; TTY_$K_RESET 4 bytes short, TTY_$K_DRAIN_OUTPUT 4 bytes
+    short and TTY_$K_SIMULATE_TERMINAL_INPUT 4 too many, TTY_$K_SET_FLAG
+    and TTY_$K_INQ_FLAGS without the copy (no parking in the image);
+  - the variable's data register stays its own as far as the temporary's
+    last use before a call: the scratch values of TTY_$K_SET_INPUT_FLAG
+    0xE6768E are in D1 and D2 with D0 otherwise free; SR10.2 /lib/gprlib
+    linepts 0x54D8E `movea.l D1,A0`, then every scratch value in D2.  Not
+    so a computed pointer's register (APP_$RECEIVE 0xE008E0 `andi.w
+    #-1024,D1`, 0xE008E8 `move.w (994,A3),D1`);
+  - before an `if` whose condition is one test that does not read it, the
+    copy comes after the condition's address register load (0xE67684
+    `movea.l (16,A6),A1; movea.l D0,A0; tst.b (A1)`, as for a parked
+    local, 12.2), and first where the condition has none (SAU9
+    ethernet_arp_input, below);
+  - a value parameter whose one use is the `with` is loaded from its slot
+    there, not at entry (SR10.2 /lib/dblib xpstk_$get_pc 0x12170 `movea.l
+    (20,A6),A0; clr.l (A0); movea.l (8,A6),A0`); an integer one
+    taken as a pointer, `with p_t(hdr)^ do`, goes through D0 at entry
+    (SAU9 ethernet_arp_input 0x3C481790 `move.l (12,A6),D0; movea.l
+    D0,A3`, the same on SAU6 to 8);
+  - a `with p^` on a pointer the code holds in an address register makes a
+    register copy: /lib/gprlib gdm_$$dn580_text 0x31B60 `movea.l A4,A1`.
+
+  Measured on ../source's libraries that set the option, before -> after:
+  gprlib 75 routines nearer the image and 23 further, streams 15/5, kslib
+  2/2, swtlib 1/0.  Whether the kernel's units all have the slot is not
+  settled: with the option on every SAU2 unit of ../source's Pascal
+  (2026-12-18) 38 frames move toward the image's, 17 of them to it
+  (AREA_$TRANSFER, SMD_$ASSOC, SOCK_$GET, TERM_$ENQUEUE_TPAD, ...), and
+  24 away, 15 of them from it (HINT_$ADD_NET, FLP_$INT, four DIR_$OLD_
+  routines, ...); the latter may be no `with` in the original.  Driver test
+  `with_pointer_temporary`, exec test `with_pointer_temporary`.
 - **`addr(x)` as a value (ref "Addr", p. 4-13; Verified by survey;
   implemented, beads domain-pascal-5aw.19, domain-pascal-j28d).**
   Stored: `lea <ea>,An; move.l An,<dst>` (`lea X,An` directly followed by `move.l An,<mem>`:
@@ -14187,6 +14235,7 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | A single variable operand is pushed by value (`move.l v,-(SP)`) and taken by the `_v` word | /com/lst 0x8946 `sadd_v`, 0x91FC `smul_v`, 0x92E6 `sdiv_v`; /com/db 0x24530 `srdiv_v` |
 | A frame temporary is pushed by address (`pea`) and taken by the `_a` word | /com/lst 0x89AA `sdiv_a`; /com/lvolfs 0x88F0 |
 | A real constant is inline, a 4-byte single (`_i`): with a single, a real constant is a single (ref 3.3.3, p. 3-7, `dpc-sema`) | /com/lvolfs 0x88EA `smul_i 0x42C80000` (100.0); /com/db 0x24608 |
+| A real constant passed by address is a cell in the code, `pea (d,PC)`, one for equal values (Reported by ../source, bytes checked; bead domain-pascal-6mh9; a single's, 4 bytes, by analogy) | /lib/gprlib tri_decomp 0x70242, 0x7026A, 0x70DFE: 0.0 for an `in` double, eight zero bytes at 0x70288 |
 | The first load of a sequence is folded into the entry: a variable `fpp_$eslv`, a temporary `fpp_$esla` | /com/lst 0x92CA, 0x938E; /com/lvolfs 0x88E4; /com/lst 0x91F6 |
 | An integer is pushed by value as a longword and converted: `sfltu32_v` when unsigned (`linteger`, a sum or product of such, `dpc-ir` `unsigned_operand`), else `sflt32_v` | /com/lst 0x8944 (`nfiles * nfiles`), 0x93D6 (`max_lev + 1`); /com/db 0x24512; /com/lvolfs 0x8210 and /com/prf 0xCAEA (integer32) |
 | An integer computed with a call (an M$ARITH product) as the first operand is computed before the pushes and pushed last from D0 | /com/lst 0x892A..0x893C |
@@ -18709,7 +18758,13 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
       WIN_$DO_IO 0xE19958, NETBUF_$INIT 0xE2F658), the element's address
       first when longer (RIP_$NET_LOOKUP 0xE155A2); into an element of
       another unit's array, refused (bead domain-pascal-lnzy's rule; no
-      `moveq` site).  A `device` longword keeps `move.l #n` (no site).
+      `moveq` site).  A `device` longword has the `moveq` too
+      (/lib/gprlib gdm_$$dn580_validate 0x30AF2 `moveq #32,D0; move.l
+      D0,(12292,A1)`, 6 sites, Reported by ../source; SAU7
+      COLOR7_$IOINIT 0x3C43F20E `moveq #-1,D5`, COLOR7_$DISPLAY_LOGO
+      0x3C484900 `moveq #1,D0` for two stores, COLOR7_$LITES 0x3C48D380;
+      SAU6 ethernet/setup.pas 0x78086EC6 `moveq #-1,D1`;
+      bead domain-pascal-8rsx); its 0 is `move.l #0` (0x30E02).
     Word and byte constants are not affected: `move.w #n` 639 and `move.b
     #n` 300 times, and no `moveq` read by word or byte stores alone in
     straight-line code.  Nor pushes: `pea (n).w` 100 times (section 1.5),

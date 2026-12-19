@@ -84,22 +84,22 @@ unlk %fp
 rts
 .globl CA_$RUN
 CA_$RUN:
-link.w %fp,#-8
-movem.l %d2-%d5/%a5,-(%sp)
+link.w %fp,#-4
+pea (%a5)
 lea (.Ldata).l,%a5
 move.w #0x4d,(2,%a5)
 move.w #5,(%a5)
 move.w (%a5),%d0
 ext.l %d0
-move.l %d0,(-8,%fp)
-pea (-8,%fp)
+move.l %d0,(-4,%fp)
+pea (-4,%fp)
 bsr.w TAKE
 addq.w #4,%sp
 move.w #-0x8000,(%a5)
 move.w (%a5),%d0
 ext.l %d0
-move.l %d0,(-8,%fp)
-pea (-8,%fp)
+move.l %d0,(-4,%fp)
+pea (-4,%fp)
 bsr.w TAKE
 addq.w #4,%sp
 move.w #5,(%a5)
@@ -110,17 +110,17 @@ move.w #3,(%a5)
 pea (%a5)
 bsr.w TAKE_W
 addq.w #4,%sp
-pea (-4,%fp)
-jsr (FPP_$ESLC).l
-.short 0x4040,0x0000,0xff3e
-pea (-4,%fp)
 pea (.Lc0,%pc)
+pea (.Lc1,%pc)
 bsr.w REALS
-movem.l (-0x1c,%fp),%d2-%d5/%a5
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
-.Lc0:
+.Lc1:
 .short 0x0003
+.balignw 4,0x2048
+.Lc0:
+.short 0x4040,0x0000
 .balignw 4,0x2048
 .section ".bss.moddata.CONVERTED_ARGS","aw",@nobits
 .balign 4

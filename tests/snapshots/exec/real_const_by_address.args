@@ -1,0 +1,1 @@
+tests/exec/real_const_by_address.pas -I tests/exec

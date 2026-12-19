@@ -74,7 +74,8 @@ DEVICE_LONG:
 link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
-move.l #5,(0x10,%a5)
+moveq #5,%d0
+move.l %d0,(0x10,%a5)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

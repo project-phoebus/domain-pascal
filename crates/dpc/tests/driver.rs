@@ -470,14 +470,15 @@ end;
         asm.contains("\tmove.l\t#1,(8,%a5)\n\tclr.w\t(0xc,%a5)\n"),
         "{asm}"
     );
-    // A device record: `move.l #n`, whatever is next to it.
+    // A device record: `moveq` too (COLOR7_$DISPLAY_LOGO 0x3C484900).
     let asm = compile_with(
         "small_long_device",
         &src("  dv.l := 1;\n  dv.w := 1;\n  e := e + 1;"),
         &[],
     )
     .unwrap();
-    assert!(asm.contains("\tmove.l\t#1,"), "{asm}");
+    assert!(asm.contains("\tmoveq\t#1,%d0\n\tmove.l\t%d0,("), "{asm}");
+    assert!(!asm.contains("\tmove.l\t#1,"), "{asm}");
 }
 
 #[test]
@@ -6271,6 +6272,99 @@ end;
     assert!(!asm.contains("(-4,%fp)"), "{asm}");
 }
 
+/// `with p^` under `--with-pointer-slots` copies the pointer to a
+/// temporary of its own, which every reference to it in the body then
+/// uses (codegen-patterns 5.2, "`with`"; bead domain-pascal-w5vq): the
+/// pointer variable is parked in D0, which stays its own to the end of
+/// the `with`.  TTY_$K_FLUSH_OUTPUT 0xE1C0E6, TTY_$K_SET_INPUT_FLAG
+/// 0xE67656 and SR10.2 /lib/dblib xpstk_$get_pc 0x12166, each with the
+/// image's frame and no made-up local.
+#[test]
+fn with_pointer_temporary() {
+    let src = "module wp;
+type
+  st_t = integer32;
+  flag_t = 0..31;
+  flags_t = set of flag_t;
+  d_t = record a: integer32; b: boolean; flags: flags_t; end;
+  dp_t = ^d_t;
+function get(line: integer; out st: st_t): dp_t; options(extern, val_param);
+procedure flush(var d: d_t); options(extern);
+function lock(var l: integer): integer; options(extern);
+var (l$)
+  spin: extern integer;
+define k_flush, k_set, get_pc, arp;
+procedure k_flush(in line: integer; out st: st_t);
+var
+  tty: dp_t;
+  token: integer;
+begin
+  tty := get(line, st);
+  if st <> 0 then return;
+  with tty^ do begin
+    token := lock(spin);
+    flush(tty^);
+    if token = 1 then b := true;
+  end;
+end;
+procedure k_set(in line: integer; in flag: flag_t; in value: boolean;
+                out st: st_t);
+var
+  tty: dp_t;
+begin
+  tty := get(line, st);
+  if st <> 0 then return;
+  with tty^ do
+    if value then flags := flags + [flag] else flags := flags - [flag];
+end;
+procedure get_pc(in f: dp_t; out x: integer32; out v: boolean; out st: st_t);
+  options(val_param);
+begin
+  st := 0;
+  with f^ do begin
+    x := a;
+    v := b;
+  end;
+end;
+procedure arp(u: dp_t; hdr: integer32); options(val_param);
+begin
+  with dp_t(hdr)^ do
+    if u^.b then a := 1 else a := 2;
+end;
+";
+    let (_, asm, err) = compile_default("with_ptr_temp", src, &["--with-pointer-slots"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let routine = |n: &str| {
+        let t = &asm[asm.find(&format!("\n{n}:")).unwrap()..];
+        t[..t.find("\trts").unwrap()].to_string()
+    };
+    let t = routine("K_FLUSH");
+    assert!(t.contains("link.w\t%fp,#-0xc\n"), "{t}");
+    assert!(
+        t.contains("move.l\t%a0,%d0\n\ttst.l\t(%a2)\n\tbne.s\t1f\n\tmovea.l\t%d0,%a2\n"),
+        "{t}"
+    );
+    assert!(t.contains("pea\t(%a2)\n\tjsr\t(FLUSH).l"), "{t}");
+    let t = routine("K_SET");
+    assert!(t.contains("link.w\t%fp,#-8\n"), "{t}");
+    assert!(
+        t.contains("movea.l\t(0x10,%fp),%a1\n\tmovea.l\t%d0,%a0\n\ttst.b\t(%a1)\n"),
+        "{t}"
+    );
+    assert!(t.contains("clr.l\t%d1\n") && t.contains("bset\t%d2,%d1\n"), "{t}");
+    let t = routine("GET_PC");
+    assert!(t.contains("link.w\t%fp,#-4\n"), "{t}");
+    assert!(
+        t.contains("movea.l\t(0x14,%fp),%a0\n\tclr.l\t(%a0)\n\tmovea.l\t(8,%fp),%a0\n"),
+        "{t}"
+    );
+    // An integer parameter taken as a pointer: SAU9 ethernet_arp_input
+    // 0x3C481790.
+    let t = routine("ARP");
+    assert!(t.contains("move.l\t(0xc,%fp),%d0\n"), "{t}");
+    assert!(t.contains("movea.l\t%d0,%a1\n"), "{t}");
+}
+
 /// `f := nil` as a pointer function's only assignment, not its last
 /// statement: the result's frame slot cleared and reloaded into A0 at the
 /// end (Reported by ../source: SR10.2 /lib/swtlib aclm_$init 0x1569A
@@ -8352,6 +8446,23 @@ fn enumeration_beyond_a_longword_set_loaded_once() {
     assert!(asm.contains("\tcmp.w\t%d0,%d1\n\tbcs.s\t"), "{asm}");
     assert!(asm.contains("\tmove.l\t#0x78000000,%d1\n\tbtst\t%d0,%d1\n\tbls.s\t"), "{asm}");
     assert!(!err.contains("warning"), "{err}");
+}
+
+/// A real constant passed by address: `pea (d,PC)` of one cell for equal
+/// values, no temporary and no fpp_$ call (/lib/gprlib tri_decomp 0x70242,
+/// 0x7026A: 0.0 for an `in` double; gap 89).
+#[test]
+fn real_constant_passed_by_address() {
+    let src = "module m;
+procedure take(kind: integer; in y: double); options(val_param); extern;
+procedure p; begin take(1, 0.0); take(2, 0.0); take(3, 1.0) end;
+";
+    let (_, asm, err) = compile_default("m.pas", src, &["--strict"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert_eq!(asm.matches("\tpea\t(.Lc0,%pc)\n").count(), 2, "{asm}");
+    assert!(asm.contains(".Lc0:\n\t.short\t0x0000,0x0000,0x0000,0x0000\n"), "{asm}");
+    assert!(asm.contains("\t.short\t0x3ff0,0x0000,0x0000,0x0000\n"), "{asm}");
+    assert!(!asm.contains("FPP_$"), "{asm}");
 }
 
 /// Initialization data of an `extern` variable: "the data is ignored until

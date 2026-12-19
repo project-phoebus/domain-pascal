@@ -122,19 +122,17 @@ rts
 .short 0x0000,0x0000
 .globl CL_$REALS
 CL_$REALS:
-link.w %fp,#-4
-movem.l %d2-%d5,-(%sp)
-pea (-4,%fp)
-jsr (FPP_$ESLC).l
-.short 0x3f80,0x0000,0xff3e
-pea (-4,%fp)
+link.w %fp,#0
 pea (.Lc1,%pc)
+pea (.Lc2,%pc)
 bsr.w REALS_IN
-movem.l (-0x14,%fp),%d2-%d5
 unlk %fp
 rts
-.Lc1:
+.Lc2:
 .short 0x0005
+.balignw 4,0x2048
+.Lc1:
+.short 0x3f80,0x0000
 .globl IN_LOOPS
 IN_LOOPS:
 link.w %fp,#-0x40
@@ -310,7 +308,7 @@ bcc.s 26b
 pea (-0x38,%fp)
 bra.s 30f
 24:
-pea (.Lc2,%pc)
+pea (.Lc3,%pc)
 30:
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
@@ -351,22 +349,17 @@ movem.l (-0x5c,%fp),%d2-%d7/%a2
 unlk %fp
 rts
 .balignw 4,0x2048
-.Lc2:
+.Lc3:
 .short 0x0000,0x0001
 .globl CL_$INDICES
 CL_$INDICES:
-link.w %fp,#-4
-movem.l %d2-%d5,-(%sp)
-pea (-4,%fp)
-jsr (FPP_$ESLC).l
-.short 0x3f80,0x0000,0xff3e
-pea (-4,%fp)
-pea (.Lc3,%pc)
+link.w %fp,#0
+pea (.Lc1,%pc)
+pea (.Lc4,%pc)
 bsr.w IN_LOOPS
-movem.l (-0x14,%fp),%d2-%d5
 unlk %fp
 rts
-.Lc3:
+.Lc4:
 .short 0x0003
 .globl CL_$PARAMS
 CL_$PARAMS:

@@ -50,7 +50,8 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 move.w #0x3cef,(0xa,%a5)
 move.w #-0x3c3d,(0x10,%a5)
-move.l #-1,(0xc,%a5)
+moveq #-1,%d0
+move.l %d0,(0xc,%a5)
 andi.l #0x7fffffff,(0xc,%a5)
 andi.l #-2,(0xc,%a5)
 ori.l #1,(0xc,%a5)

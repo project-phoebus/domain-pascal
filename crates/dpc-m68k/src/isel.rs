@@ -2281,6 +2281,35 @@ fn select_body_once(
             }
         }
     }
+    // Likewise the data register of a pointer that a `with` statement's
+    // temporary copies (`with tty^ do` under `--with-pointer-slots`: the
+    // same sites, written so; /lib/gprlib linepts 0x54D8E `movea.l D1,A0`,
+    // every scratch value after it in D2).
+    for (at, insn) in s.out.iter().enumerate() {
+        let Insn::Movea {
+            src: Ea::Reg(Reg::D(d)),
+            dst: a,
+            ..
+        } = *insn
+        else {
+            continue;
+        };
+        // A variable's, not a computed pointer's (APP_$RECEIVE 0xE008E0
+        // `andi.w #-1024,D1`, the pointer, then 0xE008E8 `move.w
+        // (994,A3),D1`).
+        let held = local_regs.contains(&Reg::D(d)) || s.entry_regs.contains(&Reg::D(d));
+        if !held || !with_regs.contains(&Reg::A(a)) {
+            continue;
+        }
+        for (i, insn) in s.out.iter().enumerate().skip(at + 1) {
+            if matches!(insn, Insn::Jsr(_) | Insn::Bsr { .. }) {
+                break;
+            }
+            if crate::regs::access(insn).uses.contains(&Reg::A(a)) {
+                holds.push((i, Reg::D(d)));
+            }
+        }
+    }
     let (mut apart, mut late, prefix) = fresh_slot_loads(&s.out, &s.fresh);
     let (args_apart, args_soft, long_list) = argument_list_loads(&s.out, &s.call_stmts)?;
     // The prefix's slot loads, and those of an argument list longer than
@@ -3083,6 +3112,16 @@ fn select_body_once(
         else {
             unreachable!("a hoist is a movea.l")
         };
+        // It is the condition's load that comes first: with none, the move
+        // stays where it is (SAU9 ethernet_arp_input 0x3C481790 `move.l
+        // (12,A6),D0; movea.l D0,A3; cmpi.w #-32743,(114,A2)`, the same on
+        // SAU6 to 8).
+        let loads = out[m + 1..b].iter().any(|i| {
+            matches!(i, Insn::Movea { src, .. } if !matches!(src, Ea::Reg(_)))
+        });
+        if !loads {
+            continue;
+        }
         let touched = out[m + 1..b].iter().any(|i| {
             let a = crate::regs::access(i);
             matches!(
@@ -10829,6 +10868,7 @@ impl Selector {
                 StmtKind::Store { addr, value } => {
                     self.store(addr, value)?;
                     self.mark_assigned_move(addr);
+                    self.hoist_with(addr, rest);
                     self.wrote(addr, value.ty().bytes());
                 }
                 StmtKind::StoreBits {
@@ -11056,6 +11096,40 @@ impl Selector {
             self.for_regs.retain(|&(p, _)| p != o);
         }
         Ok(())
+    }
+
+    /// The `movea.l Dn,An` just selected for the `with` temporary `addr`,
+    /// before an `if` (`rest`'s first statement) whose condition is one
+    /// test that neither reads it nor calls: it goes after the condition's
+    /// address register load, if it has one, as a parked local's ([`Self::park_home`];
+    /// TTY_$K_SET_INPUT_FLAG 0xE67688, TTY_$K_ENABLE_FUNC, written `with
+    /// tty^ do if value then`).
+    fn hoist_with(&mut self, addr: &Addr, rest: &[Stmt]) {
+        let (
+            Addr::Frame(t),
+            Some(Insn::Movea {
+                src: Ea::Reg(Reg::D(_)),
+                ..
+            }),
+            Some(Stmt {
+                kind: StmtKind::If { cond, .. },
+                ..
+            }),
+        ) = (addr, self.out.last(), rest.first())
+        else {
+            return;
+        };
+        let mut reads = false;
+        walk_cond(cond, &mut |n| {
+            reads |= matches!(n, Node::Addr(Addr::Frame(o)) if o == t);
+        });
+        if *t <= dpc_ir::WITH_TEMP_BASE
+            && matches!(cond, IrCond::Test(_) | IrCond::Compare { .. })
+            && !reads
+            && !cond_has_call(cond)
+        {
+            self.hoist = Some(self.out.len() - 1);
+        }
     }
 
     /// Move a parked pointer local ([`Park`]) from its data register to an
@@ -16457,6 +16531,31 @@ impl Selector {
             } {
                 continue;
             }
+            // A pointer whose one use is a `with` statement's temporary is
+            // loaded from its slot there (SR10.2 /lib/dblib xpstk_$get_pc
+            // 0x12176 `movea.l (8,A6),A0`, after the status is cleared).  Not
+            // an integer taken as a pointer (`with p_t(hdr)^ do`): SAU9
+            // ethernet_arp_input 0x3C481790, the same on SAU6 to 8, `move.l
+            // (12,A6),D0; movea.l D0,A3`.
+            if ty.is_some_and(|t| t.pointer) && mine.len() == 1 && {
+                let mut found = false;
+                dpc_ir::visit_stmts(&f.body, &mut |s| {
+                    if let StmtKind::Store {
+                        addr: Addr::Frame(t),
+                        value:
+                            Expr::Load {
+                                addr: Addr::Frame(o),
+                                ..
+                            },
+                    } = &s.kind
+                    {
+                        found |= *t <= dpc_ir::WITH_TEMP_BASE && *o == offset;
+                    }
+                });
+                found
+            } {
+                continue;
+            }
             // A pointer that is also data is kept in a D register and
             // copied to an address register where it is dereferenced
             // ([`Self::eval_a`]; codegen-patterns 12.2, "Pointers in data
@@ -17537,7 +17636,18 @@ impl Selector {
         let (from, to) = if let Some((o, k)) = slot {
             // The source through a parked pointer local moved to its
             // address register at this statement's start ([`Self::park_home`]).
-            let parked = self.parked.iter().any(|p| {
+            // Or through a `with` temporary copied from a data register
+            // just before, the same shape (TTY_$K_INQ_PGROUP 0xE6796C
+            // `movea.l D0,A0; movea.l (0xc,A6),A3; lea (76,A0),A1`).
+            let copied = matches!(
+                (src, self.out.last()),
+                (
+                    Addr::Indirect { base, .. },
+                    Some(Insn::Movea { src: Ea::Reg(Reg::D(_)), .. })
+                ) if matches!(&**base, Expr::Load { addr: Addr::Frame(o), .. }
+                    if *o <= dpc_ir::WITH_TEMP_BASE)
+            );
+            let parked = copied || self.parked.iter().any(|p| {
                 let mut hit = false;
                 if matches!(p.home, Some((_, at)) if at >= self.stmt_start) {
                     walk_addr(src, &mut |n| {
@@ -19312,7 +19422,7 @@ impl Selector {
         // module-local 0xE13136 `moveq #1,D0; movea.l (-116,A6),A1`,
         // WIN_$DO_IO 0xE19958, NETBUF_$INIT 0xE2F658, NETWORK_$INIT
         // 0xE2F7C2).
-        let moveq = !device && self.const_form == ConstForm::Moveq && moveq_const(value);
+        let moveq = self.const_form == ConstForm::Moveq && moveq_const(value);
         let both = self.addr_needs_reg(addr) && (moveq || self.value_needs_reg(value));
         let mut select = false;
         let mut abs = false;
@@ -23448,7 +23558,9 @@ impl Selector {
             return Ok(ConstForm::Moveq);
         };
         if !moveq_const(value) || addr.unwrap_volatile().1.is_some_and(|a| a.device) {
-            // A `device` longword keeps `move.l #n` ([`Self::store`]).
+            // A `device` longword: the plain form, `moveq` and a store
+            // (/lib/gprlib gdm_$$dn580_validate 0x30AF2), not shared with
+            // other stores.
             return Ok(ConstForm::Moveq);
         }
         let Expr::Const { value: n, .. } = value else {
