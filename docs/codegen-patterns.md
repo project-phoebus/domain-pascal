@@ -4325,6 +4325,12 @@ variables.  Each module's static data is a data segment, addressed off
       a unit without static data (in the image such a unit's A5 points
       past a 4-byte block no code reads, which `dpc` does not lay out:
       not covered, nor are the DIR negative offsets).
+    - `tools/a5flags.py SAU ASMDIR` derives the `--a5-always` lists of the
+      kernel's modules from a SAU's image: 171 (SAU2) to 209 (SAU7) routines
+      in 18 to 22 modules that load A5 where `dpc` does not.  With them the
+      SAU2 routines with the image's opcode sequence go from 327 to 405 of
+      1660, none lost (2026-12-19).  33 to 46 more per SAU are refused, their
+      data section being without static data (bead domain-pascal-yoaq).
     - The conformance manifest records the options per unit as tokens
       (`a5-always-from=`, `a5-always=`, `a5-absolute=`), as it does
       `loop-align-off-from=`.  Byte-identical in `make conform`:
