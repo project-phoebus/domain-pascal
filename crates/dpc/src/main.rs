@@ -5,7 +5,7 @@
 //!            [--fragment-origin=SECTION=0xADDR [--fragment-ends-module=SECTION]]...
 //!            [--loop-align=on|off | --loop-align-off-from=ROUTINE,...]
 //!            [--a5-always-from=ROUTINE,...] [--a5-always=ROUTINE,...]
-//!            [--a5-absolute=ROUTINE,...] [--signed-index-products=ROUTINE,...]
+//!            [--a5-absolute=ROUTINE,...]
 //!            [--module-routine=[SECTION:]ROUTINE=0xADDR]...
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
@@ -63,11 +63,6 @@
 //! routines (`internal` ones too) load it.  `--a5-absolute=R,...`: these
 //! exported routines do not load it and address the data with `lea
 //! <area>.l,An`.  Names are matched case-insensitively.
-//!
-//! `--signed-index-products=R,...`: in these routines an index of type
-//! `integer` (a signed word whose range times the element size does not fit
-//! in 16 bits) whose scaling is a multiply is `muls.w` and `.l`, though the
-//! array's offsets fit in a word (codegen-patterns 5.2; PROC2_).
 //!
 //! `--module-routine=[SECTION:]R=0xADDR` (with `--fragment-origin`;
 //! repeatable): R, declared `extern` in the fragment, is a routine of the
@@ -157,14 +152,6 @@
 //! kept as given, for forms that split by revision rather than by date
 //! (../source tabulates it per /com unit, beside `--compiler-date`): the
 //! 8.7(10) word sums, the v2057 large-static threshold.
-//!
-//! `--bytes-in-place` (a per-unit build setting; 2026-12-19): a `[byte]`
-//! integer in memory is tested and compared with a constant or with
-//! another `[byte]` as the byte it is (`tst.b M`, `cmpi.b #k,M`,
-//! `cmp.b M,Dn`), and only a packed field of a word's type (`0..255`) is
-//! widened first, as the kernel and Rev 8.89 do; without it both are
-//! widened.  Every field of the image has one form, so it needs the
-//! sources' declarations to tell the two apart (bead domain-pascal-j1uy).
 //!
 //! `--redundant-zero-test` (a per-unit build setting; 2026-11-27): the
 //! load of a chain of comparisons of one variable is tested with a `tst`
@@ -280,14 +267,14 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--fragment-origin=SECTION=0xADDR [--fragment-ends-module=SECTION]]... \
                      [--loop-align=on|off | --loop-align-off-from=ROUTINE,...] \
                      [--a5-always-from=ROUTINE,...] [--a5-always=ROUTINE,...] \
-                     [--a5-absolute=ROUTINE,...] [--signed-index-products=ROUTINE,...] \
+                     [--a5-absolute=ROUTINE,...] \
                      [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
-                     [--redundant-zero-test] [--bytes-in-place] [--with-pointer-slots] [--pic] \
+                     [--redundant-zero-test] [--with-pointer-slots] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos \
                      (ILP32: 4-byte pointers)] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
@@ -341,8 +328,6 @@ struct Args {
     program_forms: bool,
     /// `--redundant-zero-test`: [`dpc_sema::Program::redundant_zero_test`].
     redundant_zero_test: bool,
-    /// `--bytes-in-place`: [`dpc_sema::Program::bytes_in_place`].
-    bytes_in_place: bool,
     /// `--with-pointer-slots`: [`dpc_sema::Program::with_pointer_slots`].
     with_pointer_slots: bool,
     /// `--compiler-revision=REV`: [`dpc_sema::Program::compiler_revision`].
@@ -523,7 +508,6 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut always_from = None;
     let mut always = None;
     let mut absolute = None;
-    let mut signed_products = None;
     let mut module_routines: Vec<ModuleRoutine> = Vec::new();
     let mut schedule = None;
     let mut data_bases: Vec<(String, String)> = Vec::new();
@@ -534,7 +518,6 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut compiler_date: Option<u32> = None;
     let mut program_forms = false;
     let mut redundant_zero_test = false;
-    let mut bytes_in_place = false;
     let mut with_pointer_slots = false;
     let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
@@ -636,15 +619,6 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 absolute = Some(routine_list("--a5-absolute", &s["--a5-absolute=".len()..])?);
             }
-            s if s.starts_with("--signed-index-products=") => {
-                if signed_products.is_some() {
-                    return Err("--signed-index-products given more than once".into());
-                }
-                signed_products = Some(routine_list(
-                    "--signed-index-products",
-                    &s["--signed-index-products=".len()..],
-                )?);
-            }
             s if s.starts_with("--module-routine=") => {
                 let v = &s["--module-routine=".len()..];
                 let bad = || format!("--module-routine: want [SECTION:]ROUTINE=0xADDR, got `{v}`");
@@ -745,12 +719,6 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                     return Err("--redundant-zero-test given more than once".into());
                 }
                 redundant_zero_test = true;
-            }
-            "--bytes-in-place" => {
-                if bytes_in_place {
-                    return Err("--bytes-in-place given more than once".into());
-                }
-                bytes_in_place = true;
             }
             "--with-pointer-slots" => {
                 if with_pointer_slots {
@@ -879,7 +847,6 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             always_from: always_from.unwrap_or_default(),
             always: always.unwrap_or_default(),
             absolute: absolute.unwrap_or_default(),
-            signed_products: signed_products.unwrap_or_default(),
         },
         module_routines,
         schedule: schedule.unwrap_or_default(),
@@ -891,7 +858,6 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         compiler_date,
         program_forms,
         redundant_zero_test,
-        bytes_in_place,
         with_pointer_slots,
         compiler_revision,
         size_class_layout,
@@ -963,7 +929,6 @@ fn compile(
     program.compiler_date = args.compiler_date;
     program.program_forms = args.program_forms;
     program.redundant_zero_test = args.redundant_zero_test;
-    program.bytes_in_place = args.bytes_in_place;
     program.with_pointer_slots = args.with_pointer_slots;
     program.compiler_revision = args.compiler_revision.clone();
     warnings.extend(program.warnings.iter().cloned());
@@ -1662,7 +1627,6 @@ mod tests {
             "--a5-always-from=smd_$busy_wait",
             "--a5-always=P,q_$x",
             "--a5-absolute=AUDIT_$SUSPEND",
-            "--signed-index-products=P",
             "m.pas",
         ])
         .unwrap();
@@ -1672,7 +1636,6 @@ mod tests {
                 always_from: vec!["smd_$busy_wait".into()],
                 always: vec!["P".into(), "q_$x".into()],
                 absolute: vec!["AUDIT_$SUSPEND".into()],
-                signed_products: vec!["P".into()],
             }
         );
         let a = args(&[
@@ -1912,9 +1875,6 @@ mod tests {
         assert!(args(&["--program-forms", "m.pas"]).unwrap().program_forms);
         assert!(args(&["--program-forms", "--program-forms", "m.pas"]).is_err());
         assert!(!args(&["m.pas"]).unwrap().redundant_zero_test);
-        assert!(!args(&["m.pas"]).unwrap().bytes_in_place);
-        assert!(args(&["--bytes-in-place", "m.pas"]).unwrap().bytes_in_place);
-        assert!(args(&["--bytes-in-place", "--bytes-in-place", "m.pas"]).is_err());
         assert!(!args(&["m.pas"]).unwrap().with_pointer_slots);
         assert!(args(&["--with-pointer-slots", "m.pas"]).unwrap().with_pointer_slots);
         assert!(args(&["--with-pointer-slots", "--with-pointer-slots", "m.pas"]).is_err());

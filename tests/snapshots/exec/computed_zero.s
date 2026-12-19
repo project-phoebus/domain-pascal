@@ -156,9 +156,7 @@ move.w #0x3d,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 3:
-clr.w %d0
-move.b (4,%a5),%d0
-tst.w %d0
+tst.b (4,%a5)
 bne.s 4f
 subq.l #2,%sp
 move.w #0x47,-(%sp)

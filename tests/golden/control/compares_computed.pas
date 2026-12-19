@@ -29,8 +29,7 @@ type
   uid_t = record high: integer32; low: integer32; end;
   drv_t = record a: integer; max_data_len: pinteger; end;
   drvp = ^drv_t;
-  byte_t = [byte] 0..255;
-  bytes_t = record b0: byte_t; b1: byte_t; end;
+  bytes_t = packed record b0: 0..255; b1: 0..255; end;    { widened: 7.1 }
 var
   r: integer;
   w0, w1, w2: integer32;

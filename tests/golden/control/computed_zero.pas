@@ -23,7 +23,7 @@
 module czero;
 type
   byte_t = [byte] 0..255;
-  brec = record a: integer; q: byte_t; end;
+  brec = packed record a: integer; q: 0..255; end;        { widened: 7.1 }
   brecp = ^brec;
 var
   w: integer;

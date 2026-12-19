@@ -33,17 +33,31 @@ move.l %d0,(%a0)
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts
+INNER:
+link.w %fp,#-4
+movea.l (%fp),%a0
+move.w (-2,%a0),%d0
+mulu.w #0xe4,%d0
+lea (0,%a5,%d0.w),%a0
+move.w #0x3e8,(-0xe2,%a0)
+unlk %fp
+rts
 .globl SP_$PLAIN
 SP_$PLAIN:
-link.w %fp,#0
+link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,%d1
-mulu.w #0xe4,%d1
-lea (0,%a5,%d1.w),%a0
-move.w #0x3e8,(-0xe2,%a0)
-movea.l (-4,%fp),%a5
+addq.w #1,%d1
+move.w %d1,(-2,%fp)
+bsr.s INNER
+bsr.s INNER
+move.w (-2,%fp),%d0
+muls.w #0xe4,%d0
+lea (0,%a5,%d0.l),%a0
+move.w #2,(-0xe2,%a0)
+movea.l (-8,%fp),%a5
 unlk %fp
 rts
 .balignw 4,0x2048

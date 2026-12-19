@@ -117,15 +117,13 @@ move.w (0x10,%fp),%d0
 move.w %d0,%d1
 lea (%a1),%a3
 muls.w #0x160,%d1
+moveq #0x1f,%d0
 lea (0,%a0,%d1.l),%a2
-moveq #0x1f,%d1
 lea (0xd8,%a2),%a2
 .balignw 4,0x2048
 1:
 move.l (%a3)+,(%a2)+
-dbf %d1,1b
-move.w %d0,%d1
-muls.w #0x160,%d1
+dbf %d0,1b
 clr.w (0,%a0,%d1.l)
 move.w (6,%a1),(2,%a0)
 movem.l (-8,%fp),%a2-%a3

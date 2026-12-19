@@ -1,9 +1,7 @@
 { Execution test (codegen-patterns 5.2; bead domain-pascal-7c6g):
-  --signed-index-products in the routines that use it, with negative and
-  positive indexes, a constant part, and the same index in a listed and an
-  unlisted routine.
+  `integer' indices scaled with `muls.w' into arrays whose offsets fit in
+  a word, with negative and positive indexes and a constant part.
 
-  dpc: --signed-index-products=SPX_$STORE,SPX_$LOAD
   call: SPX_$STORE w:-3 l:100000
   call: SPX_$STORE w:40 l:7
   call: SPX_$STORE w:0 l:-9

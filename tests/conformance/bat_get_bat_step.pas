@@ -28,6 +28,7 @@
 module bat_;
 type
   bat_$step_t = 0..65535;
+  bat_$vol_idx_t = 1..6;                 { a subrange: `mulu.w', 5.2 }
   bat_$volume_t = record
     header: array[1..10] of integer;     { 0x00..0x13 }
     bat_step: bat_$step_t;               { 0x14 }
@@ -35,7 +36,7 @@ type
   end;
 var
   bat_$volumes: array[1..6] of bat_$volume_t;   { 0x000..0xD37 }
-function bat_$get_bat_step(vol_idx: integer): bat_$step_t; options(val_param);
+function bat_$get_bat_step(vol_idx: bat_$vol_idx_t): bat_$step_t; options(val_param);
 begin
   bat_$get_bat_step := bat_$volumes[vol_idx].bat_step;
 end;

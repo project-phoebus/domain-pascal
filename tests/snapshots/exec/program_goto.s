@@ -114,7 +114,7 @@ addq.w #4,%sp
 .short 0x2a6e,0xfffc
 subq.l #2,%sp
 move.w (%a5),%d0
-mulu.w #0x3e8,%d0
+muls.w #0x3e8,%d0
 add.w (4,%a5),%d0
 move.w %d0,-(%sp)
 bsr.s OTHER

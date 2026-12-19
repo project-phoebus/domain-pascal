@@ -34,11 +34,7 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(%a5)
-clr.l %d0
-move.w (%a5),%d0
-move.l %d0,-(%sp)
-move.l %d0,-(%sp)
-jsr (M$MIS$LLL).l
+mulu.w (%a5),%d0
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

@@ -6381,18 +6381,29 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       computed index is `.w` into an array that fits (39 visible sites;
       DISK above) and, at the one site into one that does not,
       zero-extended (AREA_ 0xE076C6, `id + 1` with `id` sign-extended).
-    - *`--signed-index-products=ROUTINE,...`* (bead domain-pascal-7c6g): in
-      these routines a variable whose type has a negative lower bound and
-      whose range times the size does not fit (`integer`) is `muls.w #c`
-      and `.l` where the scaling is a multiply, into an array that fits
-      too.  Measured on SAU2 (2026-12-19): every scaling by the type (H1)
-      144 routines nearer and 616 further with ../source's declarations;
-      the multiplies alone 103 and 77, of them PROC2_ 57 and 6 and XPD_ 7
-      and 0; with the lists of `tools/mulflags.py` (68 routines, from the
-      image's `muls.w`) 62 and 3.  Where the lists leave a routine out
-      though its index is declared `integer`, the image's `mulu.w`/`.w`
-      says the original's type was narrower (RIP_, TPAD_, BAT_, ROUTE_).
-      Golden `data/signed_products`, exec test `signed_products`.
+    - **The sign of a scaled index (Verified; beads domain-pascal-7c6g,
+      domain-pascal-2vyh).**  Where the scaling is a multiply, an index
+      variable of type `integer` (its range times the size does not fit in
+      16 bits) is `muls.w #c` and `.l`, into an array that fits too; a
+      non-negative subrange is `mulu.w` and `.w`.  With ../source's index
+      types (`4ad1423ef`, evidence/domain_os/index-types): 102 SAU2
+      routines nearer, 6 further, 6 newly exact; programs and libraries
+      11 and 1.  Scaling by shifts stays by the range (by the type: 144
+      nearer and 616 further with the declarations of 2026-12-18).  A
+      word product by a constant takes the type's sign too: SMD_$FREE_HDM
+      on SAU5 and SAU6, `(pos.column div 224) * 219` of an `integer`,
+      `muls.w #219` (Reported by ../source; bead domain-pascal-1ml5).  An
+      `integer` of the enclosing routine is `mulu.w` and `.w` in the
+      nested one (Reported by ../source: PROC2_$SUSPEND's index, `muls.w`
+      at 0xE4136A, `mulu.w #228` in suspend_try at 0xE4121E;
+      FILE_$PRIV_LOCK's new_entry); dpc takes one read through a pointer
+      the same (no site).  The `.l` index's scaled value is kept for the
+      next element at the same index as a `.w` one is (RIP_$NET_LOOKUP
+      0xE15504, 12.4 R7; SAU2 25 routines nearer, 1 further).  Scaled by
+      shifts the type probably decides too (RIP_$NET_LOOKUP 0xE15516
+      `ext.l; lsl.l #2`; with the later declarations 100 nearer and 123
+      further: bead domain-pascal-8cfh).  Golden `data/signed_products`, exec test
+      `signed_products`.
     - *`dpc` (accepted code unchanged):* a word index is `.w` when every
       index × element size of the array's bounds fits in -32768..32767 (as
       before; review of bead domain-pascal-5aw.13: a `.w` index is
@@ -9878,8 +9889,7 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     seq`; 29 at that displacement, 18 in place, other fields among them).
     Against 0 the same, 31 of 32 displacements having one form only: `tst.b
     M` (+7, +18, 12 sites) or `clr.w; move.b; tst.w` (+0, +38, 14 sites).
-  - **Implemented** (`dpc-ir` `byte_in_place`): this rule under
-    `--compiler-revision=8.89`, widened otherwise.  A byte compared twice in
+  - **Implemented** (`dpc-ir` `byte_in_place`), for every revision.  A byte compared twice in
     a chain is loaded once, but as a byte (best effort: the image's is the
     word).
   - **The kernel has the same rule (Verified by survey for the split,
@@ -9890,10 +9900,9 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     counters too, AST_$UPDATE 0xE01718 `tst.b (190,A2)`).  Two such bytes
     are compared as bytes, unsigned: 0xE01E22 `move.b (16,A1),D0; cmp.b
     (16,A4),D0; bls.s`; one against a word is widened (MMAP_$RELEASE_PAGES
-    0xE0D050).  **Implemented** as the option `--bytes-in-place`, off by
-    default: ../source declares most of the widened fields `[byte]` too
-    (with the option 68 SAU2 routines further, 28 nearer, before they are
-    changed).
+    0xE0D050).  With ../source's fields declared by it (`0..255` in packed
+    records where widened, its 61fe6b83a) 17 to 20 routines are nearer on
+    each of the eight SAUs and none further (Reported).
   - A widened byte compared with a constant and, falling through, with
     another value is widened once (21 of 21 sites; ACL_$GET_OBJ_ACL_ATTRS
     0xE46104 `clr.w D0; move.b (1,A2),D0; cmpi.w #2,D0; beq.s; cmpi.w
@@ -10777,6 +10786,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   down (at most 0.009).  Not yet: tails that hold a loop (decode_type_
   uid's shared copy-and-fill loops), which the straight-line rule
   leaves apart.
+  Rev 8.89 merges only a tail with a call (Reported by domain-c: of the
+  groups of identical arms each ending in a `bra` to one place, the two
+  images of DOMAIN C 6.9 keep 510 without a call apart and 54 with one;
+  fetch_uc cc.m68k 0xEA276; the exceptions at `crossjump.rs`
+  `merge_tails`; bead domain-pascal-qlz1).
 - **Constants for reaching definitions (Verified at the SAU3 sites;
   implemented as a per-unit option, bead domain-pascal-pvy8).**  Ref
   6.4.24 (p. 6-28) lists for `-opt 2` "Substitutes constants for
@@ -14442,7 +14456,7 @@ widened with zeros: cc.m68k put_name 0xA7130 `clr.l D0; move.w
 (16,A2),D0`, and 26 such widenings of the same lengths (0x98A0C's and
 0x99132's word compares with an `integer` rule out `0..65535`, 0xD706C).
 The compares of 7.1 do the same at library sites (gprlib 0x21740).
-`dpc-ir` `read_unsigned`: in an argument, an assignment, a sum and a
+`dpc-ir` `widen`: in an argument, an assignment, a sum and a
 difference.  A factor handed to M$ARITH stays a word (db unwind_rfc
 0x48DC6).  Kernel: 2 routines nearer, 1 further.  A `div` of such a word
 is unsigned too: a set constant's length, compared with an `integer` as a

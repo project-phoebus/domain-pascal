@@ -21,8 +21,8 @@ link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
 moveq #0x2c,%d0
-mulu.w (0xce0,%a5),%d0
-move.w (-0x2c,%a5,%d0.w),%d0
+muls.w (0xce0,%a5),%d0
+move.w (-0x2c,%a5,%d0.l),%d0
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

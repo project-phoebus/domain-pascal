@@ -8327,13 +8327,10 @@ fn is_index(index: &Expr, off: i32) -> bool {
 ///   a variable of the unit or of another unit when the body neither
 ///   calls nor assigns it; a frame object a nested routine reaches,
 ///   `uplevel` ([`Function::uplevel_refs`]), only when the body makes no
-///   call: a nested routine called in the body may assign it);
-/// - an array of the enclosing routine's frame or through a pointer
-///   variable of it, and a row of another array at an index the loop
-///   leaves alone (the image steps a scaled index register, or the row's
-///   address, instead of a pointer: not implemented, beads
-///   domain-pascal-1ibr, domain-pascal-ga54; indexed since bead
-///   domain-pascal-trdz).
+///   call: a nested routine called in the body may assign it).  Such an
+///   array, one of or through the enclosing routine's frame and a row of
+///   another array step a scaled index register ([`LoopArrays::scaled`];
+///   bead domain-pascal-ga54).
 ///
 /// `Err` (a message for "... is not supported yet") when an element is
 /// reached in a way not implemented, met before the last of those: an
@@ -14126,6 +14123,46 @@ impl Selector {
                 Some(0) => {
                     s.out.push(Insn::Tst { size: dz, dst });
                     s.jump(Cond::Mi, exit);
+                    return;
+                }
+                // Unsigned, as from 1 in [`Self::for_`]: the bound tested,
+                // then the count (Reported by domain-c: cc.m68k
+                // check_dominators 0xDBE90 `tst.w (104,A5); beq.w; move.w
+                // (104,A5),D0; subq.w #1,D0`; both compilers `tst; beq` at
+                // 120 loops, `subq.w #1; bcs` at none).
+                Some(1) if !dsigned && dw == Width::Word => {
+                    if s.sets_flags(c, Width::Word) {
+                        // Just computed, its flags set (best effort).
+                        s.note_kept_flags();
+                        s.jump(Cond::Eq, exit);
+                        s.out.push(Insn::Subq { size: dz, value: 1, dst });
+                        return;
+                    }
+                    let mut at = s.out.len();
+                    let mut of = Ea::Reg(Reg::D(c));
+                    while let Some(Insn::Move { size, src, dst }) =
+                        at.checked_sub(1).map(|i| &s.out[i])
+                    {
+                        if *size != dz
+                            || *dst != of
+                            || after && of != Ea::Reg(Reg::D(c))
+                            || !(matches!(src, Ea::Reg(Reg::D(_))) || (!after
+                                    && matches!(
+                                        src,
+                                        Ea::Ind(_) | Ea::Disp(..) | Ea::AbsL(..) | Ea::AbsW(_)
+                                    )
+                                    && !s.volatile_eas.iter().any(|v| v.0 == *src)))
+                        {
+                            break;
+                        }
+                        of = src.clone();
+                        at -= 1;
+                    }
+                    let moves = s.out.split_off(at);
+                    s.out.push(Insn::Tst { size: dz, dst: of });
+                    s.jump(Cond::Eq, exit);
+                    s.out.extend(moves);
+                    s.out.push(Insn::Subq { size: dz, value: 1, dst });
                     return;
                 }
                 Some(k @ 1..=8) => s.out.push(Insn::Subq {
@@ -26888,7 +26925,7 @@ impl Selector {
             }
             if w == Width::Word || by_shifts(c) {
                 let d = self.eval_d(x)?;
-                self.mul_const(d, c, w)?;
+                self.mul_const(d, c, w, signed && x.ty().is_signed())?;
                 return Ok(d);
             }
             if (1..=0xffff).contains(&c) && !by_mul_insn(c) {
@@ -28418,14 +28455,16 @@ impl Selector {
     ///   constant of 1..=127 multiplies a variable with the constant first
     ///   ([`Self::mul_const_first`]); here it multiplies a zero-extended byte
     ///   (RIP_$BROADCAST 0xE872F8 `mulu.w #92,D5`; other computed values
-    ///   refused, [`in_place`]).  `mulu.w` at a word
-    ///   width only (the low word of the product is the same for both
-    ///   signs; 94 `mulu.w #c` feed a word index, 118 `muls.w #c` a
-    ///   longword one, codegen-patterns 5.2).
+    ///   refused, [`in_place`]).  At a word width only: `mulu.w` for an
+    ///   index (94 `mulu.w #c` feed a word index, 118 `muls.w #c` a
+    ///   longword one, codegen-patterns 5.2), by `signed` for a product
+    ///   (Reported by ../source: SMD_$FREE_HDM SAU5 and SAU6 `(pos.column
+    ///   div 224) * 219` of an `integer` `muls.w #219`; bead
+    ///   domain-pascal-1ml5).
     ///
     /// The partial product takes a new register (R8: D1 at 0xE68870, D3 at
     /// 0xE0CAAE).
-    fn mul_const(&mut self, d: RegNo, c: i64, w: Width) -> Res<()> {
+    fn mul_const(&mut self, d: RegNo, c: i64, w: Width, signed: bool) -> Res<()> {
         let size = size_of(w);
         let reg = Ea::Reg(Reg::D(d));
         // A longword times a power of two of 2^16 or more: `swap; clr.w`
@@ -28484,7 +28523,7 @@ impl Selector {
                 return self.mul_bits(d, s, m, w);
             }
             self.out.push(Insn::Mul {
-                signed: false,
+                signed,
                 src: Ea::Imm(c as i64),
                 dst: d,
             });
@@ -34724,7 +34763,17 @@ impl Selector {
             } else if let Some(leaf) = match scale {
                 2 | 8 if fold => None,
                 4 if fold => self.cse_leaf(index),
-                _ => self.scaled_leaf(index),
+                _ => self.scaled_leaf(match index {
+                    // A word widened to a `.l` index (RIP_$NET_LOOKUP
+                    // 0xE15504 `moveq #44,D0; muls.w D1,D0; lea
+                    // (0,A5,D0.l),A0`, A0 read again at 0xE1554A).
+                    Expr::Convert { value, ty, .. }
+                        if ty.width == Width::Long && value.ty().width == Width::Word =>
+                    {
+                        value
+                    }
+                    _ => index,
+                }),
             } {
                 // A scaled index is a reusable computation (codegen-patterns
                 // 12.4 R7: FIM_$ACKNOWLEDGE's `PROC1_$AS_ID * 12`,
@@ -34882,7 +34931,7 @@ impl Selector {
         }
         let d = self.in_tmp(v, w)?;
         between(self)?;
-        self.mul_const(d, scale as i64, w)?;
+        self.mul_const(d, scale as i64, w, false)?;
         Ok(d)
     }
 
@@ -39883,8 +39932,8 @@ mod tests {
             "{out:?}"
         );
         assert!(out.iter().any(|i| matches!(i, Insn::Dbf { .. })), "{out:?}");
-        // To `e - c` (`for_wide`, bead domain-pascal-1mtr): the count
-        // guarded unsigned with `bcs`, refused under `--strict`.
+        // To `e - c` (`for_wide`, bead domain-pascal-1mtr): the bound
+        // guarded unsigned with `beq`, refused under `--strict`.
         let g = func(
             4,
             None,
@@ -39916,7 +39965,7 @@ mod tests {
         let out = out.unwrap();
         assert!(
             out.iter()
-                .any(|i| matches!(i, Insn::Branch { cond: Cond::Cs, .. })),
+                .any(|i| matches!(i, Insn::Branch { cond: Cond::Eq, .. })),
             "{out:?}"
         );
         // An array of words indexed by the index: stepped pointers, only

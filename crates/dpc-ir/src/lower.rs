@@ -83,7 +83,6 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut errors = Vec::new();
     EXTERN_CELLS.with(|c| c.borrow_mut().clear());
-    SIGNED_PRODUCTS.with(|l| l.replace(db.signed_products.clone()));
     PIC_REGION.with(|r| *r.borrow_mut() = program.pic.then(|| pic::region(program)));
     let (mut data, overlays) = match data_area(program) {
         Ok(d) => d,
@@ -834,10 +833,6 @@ fn lower_tree(
     uplevel.sort_unstable();
     uplevel.dedup();
     OUTER_REFS.with(|o| o.borrow_mut().clear());
-    let products = SIGNED_PRODUCTS.with(|l| {
-        l.borrow().iter().any(|n| n.eq_ignore_ascii_case(&r.symbol))
-    });
-    IN_SIGNED_PRODUCTS.with(|c| c.set(products));
     match lower_routine(p, id, &uplevel) {
         Ok(mut f) => {
             // The labels the nested routines' non-local `goto`s reach: the
@@ -2878,12 +2873,9 @@ fn set_loads_data_base(
     let find = |name: &str| fsr.iter().position(|f| f.symbol.eq_ignore_ascii_case(name));
     let mut always = vec![false; fsr.len()];
     let mut absolute = vec![false; fsr.len()];
-    // Checked here, used by [`addr_of`].
-    let mut products = vec![false; fsr.len()];
     for (opt, names, set) in [
         ("--a5-always", &db.always, &mut always),
         ("--a5-absolute", &db.absolute, &mut absolute),
-        ("--signed-index-products", &db.signed_products, &mut products),
     ] {
         for name in names {
             match find(name) {
@@ -4802,14 +4794,6 @@ struct Cx<'a> {
     /// The body assigns its hidden-address result
     /// ([`hidden_result_assignment`]).
     hidden_assigned: std::cell::Cell<bool>,
-}
-
-thread_local! {
-    /// [`crate::DataBaseOptions::signed_products`], and whether the routine
-    /// being lowered is one of them.
-    static SIGNED_PRODUCTS: std::cell::RefCell<Vec<String>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    static IN_SIGNED_PRODUCTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 thread_local! {
@@ -7701,17 +7685,16 @@ fn rev_8_89(p: &Program) -> bool {
 }
 
 /// Whether the one-byte integer `v` is compared with the constant `other`
-/// in place, `cmpi.b #k,M`, rather than widened to a word first: under
-/// `--compiler-revision=8.89` (DOMAIN C 6.9, cc.a88k: 2654 compares
+/// in place, `cmpi.b #k,M`, rather than widened to a word first (DOMAIN C
+/// 6.9, cc.a88k: 2654 compares
 /// in place, chars and some data among them, by a linear disassembly; 57
 /// `clr.w Dn; move.b M,Dn; cmpi.w #k,Dn`, 24 of them using Dn again,
 /// 0x4F430 `cmpi.w #43,D0; beq.s; cmpi.w #45,D0`; e.g. `cmpi.b
-/// #19,(7,A2,D0.w)`, reported by domain-c).  The kernel's compiler and
-/// 8.7(127) widen (REM_FILE_$SERVER 0xE63722, AST_$UPDATE 0xE01B0A,
-/// /lib/gprlib 0xB4A6), but for the fields of the MMAP entry (MMAP_$AVAIL
-/// 0xE0CC84 `cmpi.b #69,(-8188,A2)`) and a few more: not settled, perhaps
-/// by the same rule as below, which ../source's declarations (all `[byte]`)
-/// do not show (bead domain-pascal-j1uy).
+/// #19,(7,A2,D0.w)`, reported by domain-c).  The kernel has both
+/// forms: widened REM_FILE_$SERVER 0xE63722, AST_$UPDATE 0xE01B0A
+/// (/lib/gprlib 0xB4A6); in place the MMAP entry's fields, MMAP_$AVAIL
+/// 0xE0CC84 `cmpi.b #69,(-8188,A2)`, and a few more (bead
+/// domain-pascal-j1uy).
 ///
 /// A `[byte]` type only: a field of a packed record whose own type is a
 /// word's (`0..255`), packed into a byte, is widened to it (cc.a88k, by
@@ -7725,9 +7708,9 @@ fn rev_8_89(p: &Program) -> bool {
 /// against 0: `tst.b M` 48 sites, the MMAP entry's (-8192) all 11 of its
 /// own, MMAP_$UNWIRE 0xE0CD3C; widened 75, SOCK_$CLOSE 0xE15FB8), and
 /// compares two such fields as bytes, unsigned (AST_$ALLOCATE_AOTE
-/// 0xE01E22 `move.b (16,A1),D0; cmp.b (16,A4),D0; bls.s`).  It is an
-/// option there, `--bytes-in-place`, until ../source's declarations tell
-/// the two apart.
+/// 0xE01E22 `move.b (16,A1),D0; cmp.b (16,A4),D0; bls.s`).  The default
+/// since ../source's declarations tell the two apart (its 61fe6b83a:
+/// nearer 17 to 20 routines on each of the eight SAUs, none further).
 fn byte_in_place(p: &Program, x: &SExpr, v: &Expr, other: &SExpr) -> bool {
     let byte = |x: &SExpr| match &x.kind {
         ExprKind::Field { base, name, .. } => match p.types.kind(p.types.canon(base.ty)) {
@@ -7736,14 +7719,13 @@ fn byte_in_place(p: &Program, x: &SExpr, v: &Expr, other: &SExpr) -> bool {
         },
         _ => true,
     };
-    if !(rev_8_89(p) || p.bytes_in_place) || !byte(x) || !matches!(v, Expr::Load { .. }) {
+    if !byte(x) || !matches!(v, Expr::Load { .. }) {
         return false;
     }
     match &other.value {
         Some(c) => c.ordinal().is_some_and(|c| fits(c, v.ty())),
         None => {
-            p.bytes_in_place
-                && p.types.is_integer(other.ty)
+            p.types.is_integer(other.ty)
                 && byte(other)
                 && matches!(value_of(p, other), Ok(w @ Expr::Load { .. }) if w.ty() == v.ty())
         }
@@ -10295,7 +10277,7 @@ fn assign_convert(p: &Program, e: &SExpr, v: Expr, ty: Scalar) -> Option<Expr> {
         return None;
     }
     if from < to {
-        return Some(convert(read_unsigned(p, e, v), ty));
+        return Some(widen(p, e, v, ty));
     }
     // 8.7(10): an unsigned word plus or minus a constant stays in 32 bits
     // and is narrowed only by the store (`clr.l D0; move.w; addq.l #1,D0;
@@ -13291,29 +13273,61 @@ fn non_negative_word(p: &Program, ty: TypeId) -> bool {
 /// and token strtk 0x99132 compare with an `integer` as a word (a
 /// `0..65535` one is widened there, 0xD706C); 26 such widenings, none with
 /// `ext.l`.
-fn read_unsigned(p: &Program, x: &SExpr, v: Expr) -> Expr {
+///
+/// A product of two such values, or of one and a constant, is an unsigned
+/// one, `mulu.w`: MST_$PRE_INIT's `asid * 30464` (Reported by ../source);
+/// with an `integer` it stays `muls.w`, both factors sign-extended (the
+/// values are the same).
+fn widen(p: &Program, x: &SExpr, v: Expr, ty: Scalar) -> Expr {
     let word = Scalar::signed(Width::Word);
+    let unsigned = Scalar::integer(Width::Word, Sign::Unsigned);
+    let plain = |x: &SExpr, v: &Expr| {
+        matches!(v, Expr::Load { .. }) && v.ty() == word && non_negative_word(p, x.ty)
+    };
+    if v.ty() != word || ty.width != Width::Long {
+        return convert(v, ty);
+    }
+    if plain(x, &v) {
+        return convert(reinterpret(v, unsigned), ty);
+    }
     match (v, &x.kind) {
-        (v @ Expr::Load { .. }, _)
-            if v.ty() == word && non_negative_word(p, x.ty) =>
-        {
-            reinterpret(v, Scalar::integer(Width::Word, Sign::Unsigned))
-        }
         (
             Expr::Binary {
-                op: op @ (IrBinOp::Add | IrBinOp::Sub | IrBinOp::Mul),
+                op: op @ (IrBinOp::Add | IrBinOp::Sub),
                 lhs,
                 rhs,
-                ty,
+                ..
             },
             ExprKind::Binary { lhs: a, rhs: b, .. },
-        ) if ty == word => Expr::Binary {
+        ) => Expr::Binary {
             op,
-            lhs: Box::new(read_unsigned(p, a, *lhs)),
-            rhs: Box::new(read_unsigned(p, b, *rhs)),
+            lhs: Box::new(widen(p, a, *lhs, ty)),
+            rhs: Box::new(widen(p, b, *rhs, ty)),
             ty,
         },
-        (v, _) => v,
+        (
+            Expr::Binary {
+                op: IrBinOp::Mul,
+                lhs,
+                rhs,
+                ..
+            },
+            ExprKind::Binary { lhs: a, rhs: b, .. },
+        ) if [(a, &lhs), (b, &rhs)].into_iter().all(|(x, v)| {
+            plain(x, v) || matches!(&**v, Expr::Const { value, .. } if *value >= 0)
+        }) =>
+        {
+            let long = Scalar::integer(Width::Long, Sign::Unsigned);
+            let side = |v: Expr| convert(reinterpret(v, unsigned), long);
+            let product = Expr::Binary {
+                op: IrBinOp::Mul,
+                lhs: Box::new(side(*lhs)),
+                rhs: Box::new(side(*rhs)),
+                ty: long,
+            };
+            reinterpret(product, ty)
+        }
+        (v, _) => convert(v, ty),
     }
 }
 
@@ -13496,7 +13510,7 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
             return Ok(Expr::Convert {
                 value: Box::new(Expr::Binary {
                     op,
-                    lhs: Box::new(convert(read_unsigned(p, lhs, value_of(p, lhs)?), lty)),
+                    lhs: Box::new(widen(p, lhs, value_of(p, lhs)?, lty)),
                     rhs: Box::new(operand(p, rhs, lty)?),
                     ty: lty,
                 }),
@@ -13618,7 +13632,7 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         if matches!(op, IrBinOp::Add | IrBinOp::Sub) && ty.width == Width::Long && x.value.is_none() {
             let v = value_of(p, x)?;
             if v.ty() == Scalar::signed(Width::Word) {
-                return Ok(convert(read_unsigned(p, x, v), ty));
+                return Ok(widen(p, x, v, ty));
             }
         }
         operand(p, x, ty)
@@ -15744,17 +15758,23 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                             ix = wide_index(p, index, ix, fits(p.types.ordinal_range(index.ty)))?;
                         }
                     }
-                } else if IN_SIGNED_PRODUCTS.with(|c| c.get())
-                    && matches!(ix, Expr::Load { .. })
+                } else if matches!(ix, Expr::Load { .. })
+                    && !loaded_through_pointer(&ix)
                     && p.types.size(index.ty) == 2
                     && p.types.ordinal_range(index.ty).is_some_and(|(l, _)| l < 0)
                     && !fits(p.types.ordinal_range(index.ty))
                     && crate::by_mul_insn(s)
                 {
-                    // `--signed-index-products`: by the type of the index
-                    // where the scaling is a multiply: `muls.w #228,D0; lea
+                    // By the type of the index where the scaling is a
+                    // multiply: an `integer` `muls.w #228,D0; lea
                     // (0,A0,D0.l),A3` of PROC2's table (module-local
-                    // 0xE3EBB2; codegen-patterns 5.2).
+                    // 0xE3EBB2; codegen-patterns 5.2), a subrange `mulu.w`
+                    // and `.w`.  One of the enclosing routine's is
+                    // `mulu.w` (Reported by ../source: PROC2_$SUSPEND's
+                    // index `muls.w` in its body, 0xE4136A, and `mulu.w
+                    // #228,D0` in suspend_try, 0xE4121E); one through a
+                    // pointer is taken the same (no site tells them apart;
+                    // the wide arrays' above are zero-extended).
                     ix = wide_index(p, index, ix, false)?;
                 }
             } else if !matches!(ix, Expr::Load { .. })

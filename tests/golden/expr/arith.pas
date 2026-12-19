@@ -5,8 +5,8 @@
   - `x - c': `subq' for 1..8 (0xE010D0), `subi' otherwise (0xE0B6E2);
     `c - x': the constant first, `sub.<s> x,Dn' (0xE08EE4, 0xE10114);
   - `x * c': shifts and adds for c = 2^s (2^k +- 1) (RIP_$PACKET_LENGTH
-    0xE6886C, x6; 0xE0A972, x12; PEB_$GET_FP 0xE5AEF6, x28), `mulu.w #c'
-    for other odd parts (BAT_$GET_BAT_STEP 0xE3BB6A, x564);
+    0xE6886C, x6; 0xE0A972, x12; PEB_$GET_FP 0xE5AEF6, x28), `muls.w #c'
+    of an `integer' for other odd parts (SMD_$FREE_HDM, SAU5, x219);
   - integer16 `div'/`mod' by a constant: `ext.l; divs.w #c' and `swap'
     for the remainder (0xE31156..0xE3115C, 0xE2F052..0xE2F058);
   - `-x', `~x': `neg', `not';

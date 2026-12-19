@@ -89,8 +89,8 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (%a5)
 move.w %d2,%d0
+beq.s 19f
 subq.w #1,%d0
-bcs.s 19f
 .balignw 4,0x2048
 20:
 addq.l #1,(%a5)
@@ -341,8 +341,8 @@ addq.w #4,%sp
 bsr.w FORUI_UP
 clr.l (%a5)
 move.w %d2,%d3
+beq.s 10f
 subq.w #1,%d3
-bcs.s 10f
 move.w #1,(-6,%fp)
 .balignw 4,0x2048
 11:
@@ -355,8 +355,8 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (%a5)
 move.w %d2,%d0
+beq.s 13f
 subq.w #1,%d0
-bcs.s 13f
 move.w #1,(6,%a5)
 .balignw 4,0x2048
 14:

@@ -8439,13 +8439,12 @@ begin if d.class in [1..15] then d.f7 := true end;
     }
 }
 
-/// A one-byte integer in memory against a constant: in place under Rev 8.89
-/// (DOMAIN C 6.9, Reported by domain-c, its gap 53), widened to a word by
-/// the kernel's compiler (REM_FILE_$SERVER 0xE63722) and 8.7(127).  A
-/// packed field of a word's type (`0..255`) is widened by all (cc.a88k
-/// 0x27C2B0; bead domain-pascal-j1uy).
+/// A one-byte integer in memory against a constant: a `[byte]` in place
+/// (MMAP_$AVAIL 0xE0CC84; Rev 8.89, Reported by domain-c, its gap 53), a
+/// packed field of a word's type (`0..255`) widened (REM_FILE_$SERVER
+/// 0xE63722; cc.a88k 0x27C2B0; bead domain-pascal-j1uy).
 #[test]
-fn byte_compared_in_place_under_8_89() {
+fn byte_compared_in_place() {
     let src = "module bc;
 type r = packed record a, b: [byte] 0..31; c, d: 0..255 end; pr = ^r;
 procedure q; extern;
@@ -8454,13 +8453,11 @@ procedure b(in x: pr); begin if x^.b = 0 then q end;
 procedure c(in x: pr); begin if x^.d = 4 then q end;
 ";
     let asm = |opts: &[&str]| compile_default("bc.pas", src, opts).1.unwrap();
-    let new = asm(&["--compiler-revision=8.89"]);
-    assert!(new.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{new}");
-    assert!(new.contains("\ttst.b\t(1,%a0)\n\tbne.s\t"), "{new}");
-    assert!(new.contains("\tmove.b\t(3,%a0),%d0\n\tcmpi.w\t#4,%d0\n"), "{new}");
-    for old in [asm(&[]), asm(&["--compiler-revision=8.7.127"])] {
-        assert!(old.contains("\tmove.b\t(1,%a0),%d0\n\tcmpi.w\t#3,%d0\n"), "{old}");
-        assert!(!old.contains("cmpi.b"), "{old}");
+    for opts in [&[][..], &["--compiler-revision=8.7.127"], &["--compiler-revision=8.89"]] {
+        let a = asm(opts);
+        assert!(a.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{a}");
+        assert!(a.contains("\ttst.b\t(1,%a0)\n\tbne.s\t"), "{a}");
+        assert!(a.contains("\tmove.b\t(3,%a0),%d0\n\tcmpi.w\t#4,%d0\n"), "{a}");
     }
 }
 
@@ -8878,4 +8875,45 @@ fn write_byte_integer_and_literal() {
                procedure one;\nbegin\nread(r.n);\nend;\n";
     let (_, _, e) = compile_default("rb.pas", src, &[]);
     assert!(e.contains("an integer stored in a byte"), "{e}");
+}
+
+/// A longword product of non-negative words is one `mulu.w`, not a call of
+/// M$ARITH (MST_$PRE_INIT's `asid * 30464`, Reported by ../source); with an
+/// `integer` `muls.w`.
+#[test]
+fn products_of_non_negative_words() {
+    let src = "module pn;\ntype a_t = 0..57;\n\
+               procedure a(x: a_t; var r: integer32); options(val_param);\nbegin\nr := x * 30464;\nend;\n\
+               procedure b(x, y: a_t; var r: integer32); options(val_param);\nbegin\nr := x * y + r;\nend;\n\
+               procedure c(x: a_t; y: integer; var r: integer32); options(val_param);\nbegin\nr := x * y;\nend;\n";
+    let asm = compile_default("pn.pas", src, &[]).1.unwrap();
+    assert_eq!((asm.matches("mulu.w").count(), asm.matches("muls.w").count()), (2, 1), "{asm}");
+    assert!(!asm.contains("M$MI"), "{asm}");
+}
+
+/// Rev 8.89 keeps identical arms without a call apart (Reported by
+/// domain-c, fetch_uc cc.m68k 0xEA276); the kernel's compiler merges them
+/// (codegen-patterns 7.1, "Identical ends of the two parts").  With a call
+/// both merge.
+#[test]
+fn identical_arms_apart_under_8_89() {
+    let src = "module ia;
+type r = record a, kind, uses: integer; v: integer32 end; pr = ^r;
+procedure q(x: integer); options(val_param); extern;
+procedure h(p: pr); options(val_param);
+begin
+  if p^.kind = 1 then p^.a := 5 else if p^.uses = 2 then p^.a := 5 else p^.a := 6;
+  p^.kind := 0
+end;
+procedure c(p: pr); options(val_param);
+begin
+  if p^.kind = 1 then q(5) else if p^.uses = 2 then q(5) else p^.a := 6;
+  p^.kind := 0
+end;
+";
+    for (opts, stores) in [(&["--compiler-revision=8.89"][..], 2), (&[][..], 1)] {
+        let asm = compile_default("arms8.pas", src, opts).1.unwrap();
+        assert_eq!(asm.matches("move.w\t#5,(%a0)").count(), stores, "{asm}");
+        assert_eq!(asm.matches("\tjsr\t").count(), 1, "{asm}");
+    }
 }

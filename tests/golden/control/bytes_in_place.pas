@@ -1,6 +1,6 @@
 { codegen-patterns 7.1 ("A one-byte integer in memory against a
   constant"; "Compared twice"); beads domain-pascal-j1uy,
-  domain-pascal-26my.  With `--bytes-in-place' a `[byte]' field is
+  domain-pascal-26my.  A `[byte]' field is
   compared as the byte it is, a packed `0..255' widened:
 
   - against 0: `tst.b M' (MMAP_$UNWIRE 0xE0CD3C), `clr.w; move.b; tst.w'

@@ -110,8 +110,9 @@ fn constant_multiplication_forms() {
             "add.w\t%d1,%d0"
         ]
     );
-    // x150 (0xE54E24 `mulu.w #150'): odd part 75, four bits.
-    assert_eq!(mul(150)[1], "mulu.w\t#0x96,%d0");
+    // x150: odd part 75, four bits; `muls.w` of an `integer` (Reported by
+    // ../source: SMD_$FREE_HDM, SAU5, `muls.w #219`).
+    assert_eq!(mul(150)[1], "muls.w\t#0x96,%d0");
 }
 
 #[test]
@@ -251,6 +252,7 @@ fn products_with_the_constant_first() {
         format!(
             "module m;
 type
+  ix_t = 0..7;
   c44 = record a: integer; pad: array[1..20] of integer; z: integer; end;
   c84 = record a: integer; pad: array[1..41] of integer; end;
   c26 = record a: integer; pad: array[1..12] of integer; end;
@@ -296,20 +298,21 @@ var
             "move.w\t(-2,%a5,%d0.w),%d0",
         ]
     );
-    // A unit variable (TPAD_$DATA 0xE691CA).
+    // A unit variable, an `integer`: `muls.w` and `.l` (TPAD_$DATA
+    // 0xE691CA).  The others here: a by-address or subrange index.
     assert_eq!(
         body("function t: integer;\nbegin\n  t := cfgs[k].a;\nend;\n")[2..],
         [
             "moveq\t#0x2c,%d0",
-            "mulu.w\t(0xf50,%a5),%d0",
-            "move.w\t(-0x2c,%a5,%d0.w),%d0",
+            "muls.w\t(0xf50,%a5),%d0",
+            "move.w\t(-0x2c,%a5,%d0.l),%d0",
         ]
     );
     // A by-value parameter, loaded first (module-local 0xE383B0 at
     // 0xE383C8 `move.w (12,A6),D2; moveq #100,D0; mulu.w D2,D0'); ×84,
     // odd part 21.
     assert_eq!(
-        body("function t(i: integer): integer;\n  options(val_param);\nbegin\n  t := c84s[i].a;\nend;\n")[2..],
+        body("function t(i: ix_t): integer;\n  options(val_param);\nbegin\n  t := c84s[i].a;\nend;\n")[2..],
         [
             "move.w\t(8,%fp),%d0",
             "moveq\t#0x54,%d1",
@@ -318,10 +321,10 @@ var
             "move.w\t(0x160,%a0),%d0",
         ]
     );
-    // ×336 (odd part 21): `mulu.w #c' on the loaded value.
+    // ×336 (odd part 21): `muls.w #c' on the loaded `integer`.
     assert_eq!(
         body("function t: integer;\nbegin\n  t := c336s[k].a;\nend;\n")[2..4],
-        ["move.w\t(0xf50,%a5),%d0", "mulu.w\t#0x150,%d0"]
+        ["move.w\t(0xf50,%a5),%d0", "muls.w\t#0x150,%d0"]
     );
     // A computed index (a zero-extended byte): in place (RIP_$BROADCAST
     // 0xE872F8 `mulu.w #92,D5').
@@ -678,7 +681,7 @@ type
 var
   bigs: extern array[0..7] of big_t;
   u1, u2: extern uid_t;
-  w: extern integer;
+  w: extern 0..7;
   l: extern integer32;
 ";
     let lines = compile(&format!(

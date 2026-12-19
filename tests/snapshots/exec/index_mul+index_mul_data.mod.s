@@ -11,8 +11,8 @@ bra.s 2f
 move.w %d0,%d1
 moveq #0x5c,%d2
 addi.w #0x1770,%d1
-mulu.w %d0,%d2
-move.w %d1,(-2,%a5,%d2.w)
+muls.w %d0,%d2
+move.w %d1,(-2,%a5,%d2.l)
 addq.w #1,%d0
 2:
 cmpi.w #8,%d0

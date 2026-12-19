@@ -67,7 +67,7 @@ rts
 TIMES564:
 link.w %fp,#-8
 move.w (8,%fp),%d0
-mulu.w #0x234,%d0
+muls.w #0x234,%d0
 unlk %fp
 rts
 QUOT:

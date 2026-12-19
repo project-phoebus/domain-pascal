@@ -1218,7 +1218,7 @@ end;
         ]
     );
     let b = body(
-        "type bt = [byte] 0..255; br = record a: integer; q: bt; end; brp = ^br;
+        "type bt = [byte] 0..255; br = packed record a: integer; q: 0..255; end; brp = ^br;
 procedure t(p: brp); val_param;
 begin
   if p^.q = 0 then r := 0;
