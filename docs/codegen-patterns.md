@@ -18427,6 +18427,11 @@ values live at once than there are registers"):
   Dn,-(SP)`, not `movea.l Dn,A0; pea (A0)`, a form the SAU2 image never
   has for such a push (EC2_$ADVANCE 0xE42CDA `move.l D0,-(SP)`; ../source
   /lib/streams ios_$put 0x37CB2; bead domain-pascal-nkfu);
+- an address in the frame, a parameter's or a spill slot's, is pushed
+  whole from there (Verified by survey, SAU2): `move.l (d,A6),-(SP)`,
+  VTOC_$ALLOCATE 0xE3890A, 1034 such pushes of a longword parameter
+  (values included) against 4 `movea.l (d,A6),An; pea (An)`; compared
+  with `nil` it is `tst.l (d,A6)` (bead domain-pascal-gsy6);
 - any other value gets a 4-byte frame slot of its own, below the
   locals' rounded `link` area (so the `link` grows by 4 per slot, and
   the save area moves down with it): `move.l Rn,(d,A6)` after each
