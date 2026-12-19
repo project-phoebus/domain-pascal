@@ -16,9 +16,7 @@ ext.l %d3
 lsl.w #2,%d4
 move.l %d3,(4,%a5,%d4.w)
 move.w %d2,%d3
-move.w %d2,%d4
 ext.l %d3
-lsl.w #2,%d4
 move.l %d3,(0x28,%a5,%d4.w)
 addq.w #1,%d2
 2:

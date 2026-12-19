@@ -1,0 +1,1 @@
+tests/exec/elem_reuse.pas -I tests/exec

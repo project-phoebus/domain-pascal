@@ -60,8 +60,6 @@ move.w (%a1),%d1
 add.w %d1,%d1
 cmp.w (0x12,%a0,%d1.w),%d0
 beq.s 11f
-move.w (%a1),%d1
-add.w %d1,%d1
 move.w %d0,(0x12,%a0,%d1.w)
 addi.l #0,(0xc,%a0)
 moveq #9,%d0

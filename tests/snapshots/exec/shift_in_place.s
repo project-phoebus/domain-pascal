@@ -79,11 +79,9 @@ add.w %d0,%d0
 move.w #0x50,(8,%a5,%d0.w)
 move.w (%a4),%d0
 add.w %d0,%d0
-move.w (%a4),%d1
-move.w (8,%a5,%d0.w),%d0
+move.w (8,%a5,%d0.w),%d1
 add.w %d1,%d1
-add.w %d0,%d0
-move.w %d0,(8,%a5,%d1.w)
+move.w %d1,(8,%a5,%d0.w)
 move.w (%a4),%d0
 add.w %d0,%d0
 move.w (8,%a5,%d0.w),%d0
