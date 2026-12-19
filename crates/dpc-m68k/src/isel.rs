@@ -1995,6 +1995,7 @@ fn select_body_once(
     }
     s.uplevel = f.uplevel_refs.clone();
     s.escaped = escaped_frame_objects(f);
+    s.escaped_symbols = escaped_symbols(f);
     s.address_slots = f.address_params.clone();
     s.section_cells = f.section_cells.clone();
     s.assigned_params = assigned_params(f);
@@ -7098,7 +7099,8 @@ fn may_write_frame(i: &Insn, o: i32, escaped: bool) -> bool {
 /// Whether a store of `wbytes` bytes at `w` may write the plain variable
 /// `l` of `lbytes` bytes ([`Selector::cse_valid`]; codegen-patterns 12.4
 /// R7).  `escaped`: some frame object's address escaped
-/// ([`escaped_frame_objects`]).
+/// ([`escaped_frame_objects`]), or, for another unit's variable, its own
+/// ([`escaped_symbols`]).
 fn store_may_write(w: &Addr, wbytes: u32, l: &Addr, lbytes: u32, escaped: bool) -> bool {
     /// What a write's address is rooted at, and whether its offset is
     /// exact (not an element at a run-time index).
@@ -7139,7 +7141,10 @@ fn store_may_write(w: &Addr, wbytes: u32, l: &Addr, lbytes: u32, escaped: bool) 
         // overlap; nor do two named objects of other units (0xE0A9A6, a
         // store to FIM_$QUIT_INH, does not end the reuse of `PROC1_$AS_ID
         // * 12` at 0xE0A9B0).
-        ((Root::Pointer, _), Addr::Frame(_)) => escaped,
+        // Another unit's variable, as DIR_$VALIDATE_HANDLE 0xE4B5F2, which
+        // reads the `PROC1_$AS_ID * 16` of 0xE4B5D8 after `move.w
+        // #3,(12,A2)`.
+        ((Root::Pointer, _), Addr::Frame(_) | Addr::Symbol { .. }) => escaped,
         ((Root::Pointer, _), _) => true,
         _ => false,
     }
@@ -7176,6 +7181,36 @@ fn escaped_frame_objects(f: &Function) -> Vec<i32> {
             | Addr::Symbol { .. }
             | Addr::Indirect { .. }
             | Addr::Const(_) => None,
+        }
+    }
+    let mut out = Vec::new();
+    walk(&f.body, &mut |n| match n {
+        Node::Call(c) => {
+            for a in &c.args {
+                if let Arg::Address {
+                    addr,
+                    writable: true,
+                    ..
+                } = a
+                {
+                    out.extend(root(addr));
+                }
+            }
+        }
+        Node::Expr(Expr::AddrOf(a)) => out.extend(root(a)),
+        Node::Expr(_) | Node::Addr(_) => {}
+    });
+    out
+}
+
+/// The other units' objects whose address `f`'s body takes, or passes to a
+/// parameter the callee may write.
+fn escaped_symbols(f: &Function) -> Vec<String> {
+    fn root(a: &Addr) -> Option<String> {
+        match a {
+            Addr::Symbol { name, .. } => Some(name.clone()),
+            Addr::Index { base, .. } | Addr::Volatile { addr: base, .. } => root(base),
+            _ => None,
         }
     }
     let mut out = Vec::new();
@@ -10619,6 +10654,8 @@ pub struct Selector {
     stored: Vec<(i32, Size, Reg, usize)>,
     /// [`escaped_frame_objects`] of the routine.
     escaped: Vec<i32>,
+    /// [`escaped_symbols`] of the routine.
+    escaped_symbols: Vec<String>,
     /// The slots of the routine's parameters passed by address
     /// ([`dpc_ir::Function::address_params`]).
     address_slots: Vec<i32>,
@@ -11044,6 +11081,7 @@ impl Selector {
             label_flags: None,
             stored: Vec::new(),
             escaped: Vec::new(),
+            escaped_symbols: Vec::new(),
             address_slots: Vec::new(),
             section_cells: Vec::new(),
             volatile_eas: Vec::new(),
@@ -20558,6 +20596,7 @@ impl Selector {
             slot_allowed: _,
             slot_wanted: _,
             escaped: _,
+            escaped_symbols: _,
             address_slots: _,
             section_cells: _,
             volatile_eas: _,
@@ -21092,7 +21131,10 @@ impl Selector {
                     && !(self.cse_regs.contains(&c.reg) && defs.contains(&Reg::D(c.reg)))
             });
         }
-        let escaped = !self.escaped.is_empty();
+        let escaped = match &c.leaf.0 {
+            Addr::Symbol { name, .. } => self.escaped_symbols.contains(name),
+            _ => !self.escaped.is_empty(),
+        };
         // A store statement since the computation that may write the
         // variable, whatever it emitted: one to a variable held in a
         // register writes no memory, but is recorded here all the same:
@@ -39828,11 +39870,12 @@ mod tests {
         assert!(w(&elem(Addr::Frame(-20)), &Addr::Frame(-4), false));
         assert!(w(&elem(Addr::Static(100)), &Addr::Static(2), false));
         assert!(w(&elem(sym("X", 0)), &sym("X", 8), false));
-        // Through a pointer: the unit's data and other units' objects
-        // always, the frame once some frame object's address escaped.
+        // Through a pointer: the unit's data always, the frame and other
+        // units' objects once an address escaped.
         let p = through(14, 0);
         assert!(w(&p, &Addr::Static(2), false));
-        assert!(w(&p, &sym("X", 0), false));
+        assert!(!w(&p, &sym("X", 0), false));
+        assert!(w(&p, &sym("X", 0), true));
         assert!(!w(&p, &Addr::Frame(-4), false));
         assert!(!w(&p, &Addr::Frame(12), false));
         assert!(w(&p, &Addr::Frame(-4), true));
