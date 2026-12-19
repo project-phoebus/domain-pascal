@@ -8355,6 +8355,23 @@ fn enumeration_beyond_a_longword_set_loaded_once() {
     assert!(!err.contains("warning"), "{err}");
 }
 
+/// A real constant passed by address: `pea (d,PC)` of one cell for equal
+/// values, no temporary and no fpp_$ call (/lib/gprlib tri_decomp 0x70242,
+/// 0x7026A: 0.0 for an `in` double; gap 89).
+#[test]
+fn real_constant_passed_by_address() {
+    let src = "module m;
+procedure take(kind: integer; in y: double); options(val_param); extern;
+procedure p; begin take(1, 0.0); take(2, 0.0); take(3, 1.0) end;
+";
+    let (_, asm, err) = compile_default("m.pas", src, &["--strict"]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert_eq!(asm.matches("\tpea\t(.Lc0,%pc)\n").count(), 2, "{asm}");
+    assert!(asm.contains(".Lc0:\n\t.short\t0x0000,0x0000,0x0000,0x0000\n"), "{asm}");
+    assert!(asm.contains("\t.short\t0x3ff0,0x0000,0x0000,0x0000\n"), "{asm}");
+    assert!(!asm.contains("FPP_$"), "{asm}");
+}
+
 /// Initialization data of an `extern` variable: "the data is ignored until
 /// the variable is defined in a file" (ref 7.2.2.1 p. 7-5); with a `define`
 /// before the `var` part it initializes (Method 3, 7.2.3 p. 7-6).

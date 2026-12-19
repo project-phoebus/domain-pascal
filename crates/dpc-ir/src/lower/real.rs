@@ -1421,8 +1421,12 @@ pub(super) fn result(
 }
 
 /// A real argument passed by address to a real parameter of precision
-/// `q` that is not a variable of that precision (an expression, an
-/// integer, the other precision, a constant): computed into a frame
+/// `q` that is not a variable of that precision.  A constant: its cell in
+/// the code, as any constant passed by address, one cell for equal values
+/// (/lib/gprlib tri_decomp 0x70242, 0x7026A, 0x70DFE `pea (d,PC)` of the
+/// eight zero bytes at 0x70288, 0.0 for an `in` double; gap 89, bead
+/// domain-pascal-6mh9).  Anything else (an expression, an integer, the
+/// other precision): computed into a frame
 /// temporary, whose address is passed ([`Arg::Call`]; the DOMAIN C
 /// compiler widens a single for an `in double` parameter with
 /// `FPP_$ESLV` into a temporary, reported: token.pas 0x073716; domain-c's
@@ -1430,6 +1434,28 @@ pub(super) fn result(
 pub(super) fn arg(p: &Program, x: &SExpr, q: Prec) -> Res<Option<Arg>> {
     if real_var(p, x, q) {
         return Ok(None);
+    }
+    if let Some(v) = number(x) {
+        let bytes = match (q, big_endian()) {
+            (Prec::S, true) => (v as f32).to_be_bytes().to_vec(),
+            (Prec::S, false) => (v as f32).to_le_bytes().to_vec(),
+            (Prec::D, true) => v.to_be_bytes().to_vec(),
+            (Prec::D, false) => v.to_le_bytes().to_vec(),
+        };
+        return Ok(Some(Arg::Address {
+            addr: Addr::Const(PoolConst {
+                bytes,
+                // Never shared with an integer's cell of equal bytes.
+                key: match q {
+                    Prec::S => u32::MAX - 1,
+                    Prec::D => u32::MAX - 2,
+                },
+                symbol: None,
+                text: None,
+            }),
+            slot: 4,
+            writable: false,
+        }));
     }
     let mut s = Seq::new(x.span, false);
     s.unseen("a real computed for a by-address parameter");

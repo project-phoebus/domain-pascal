@@ -14187,6 +14187,7 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | A single variable operand is pushed by value (`move.l v,-(SP)`) and taken by the `_v` word | /com/lst 0x8946 `sadd_v`, 0x91FC `smul_v`, 0x92E6 `sdiv_v`; /com/db 0x24530 `srdiv_v` |
 | A frame temporary is pushed by address (`pea`) and taken by the `_a` word | /com/lst 0x89AA `sdiv_a`; /com/lvolfs 0x88F0 |
 | A real constant is inline, a 4-byte single (`_i`): with a single, a real constant is a single (ref 3.3.3, p. 3-7, `dpc-sema`) | /com/lvolfs 0x88EA `smul_i 0x42C80000` (100.0); /com/db 0x24608 |
+| A real constant passed by address is a cell in the code, `pea (d,PC)`, one for equal values (Reported by ../source, bytes checked; bead domain-pascal-6mh9; a single's, 4 bytes, by analogy) | /lib/gprlib tri_decomp 0x70242, 0x7026A, 0x70DFE: 0.0 for an `in` double, eight zero bytes at 0x70288 |
 | The first load of a sequence is folded into the entry: a variable `fpp_$eslv`, a temporary `fpp_$esla` | /com/lst 0x92CA, 0x938E; /com/lvolfs 0x88E4; /com/lst 0x91F6 |
 | An integer is pushed by value as a longword and converted: `sfltu32_v` when unsigned (`linteger`, a sum or product of such, `dpc-ir` `unsigned_operand`), else `sflt32_v` | /com/lst 0x8944 (`nfiles * nfiles`), 0x93D6 (`max_lev + 1`); /com/db 0x24512; /com/lvolfs 0x8210 and /com/prf 0xCAEA (integer32) |
 | An integer computed with a call (an M$ARITH product) as the first operand is computed before the pushes and pushed last from D0 | /com/lst 0x892A..0x893C |
