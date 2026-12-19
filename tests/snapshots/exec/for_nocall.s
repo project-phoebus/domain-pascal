@@ -155,12 +155,12 @@ FORNC_$FIND1:
 link.w %fp,#-4
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
-move.l (0xa,%fp),%d2
 subq.l #2,%sp
-move.l %d2,%d0
+move.l (0xa,%fp),%d2
 move.w (8,%fp),-(%sp)
-addq.l #1,%d0
 pea (0xf0,%a5)
+move.l %d2,%d0
+addq.l #1,%d0
 move.l %d0,-(%sp)
 move.l %d2,-(%sp)
 bsr.w FORNC_$FIND1_IN

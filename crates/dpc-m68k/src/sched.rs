@@ -776,8 +776,16 @@ fn schedule_run(
         let pick = match policy {
             Schedule::Off => ready[0],
             Schedule::R11 { .. } => {
+                // A push does not wait for the push before it: no other
+                // instruction comes between two pushes of an argument list
+                // (12.4 R11, "A7 does not count"; TIME_$WAIT 0xE165C6,
+                // 0xE57A58; bead domain-pascal-tzx7).
                 let stalls = |j: usize| match prev {
-                    Some(p) => !nodes[p].last_defs.intersection(nodes[j].fx.uses).is_empty(),
+                    Some(p) => {
+                        let mut w = nodes[p].last_defs.intersection(nodes[j].fx.uses);
+                        w.remove(Reg::A(SP));
+                        !w.is_empty()
+                    }
                     None => false,
                 };
                 ready

@@ -21967,8 +21967,7 @@ impl Selector {
                     Expr::AddrOf(a @ (Addr::Symbol { .. } | Addr::Index { .. })) => {
                         // Checked after scheduling: TIME_$WAIT 0xE165C6
                         // and SMD_$EOF_WAIT 0xE6F42A keep the base's load
-                        // below the pushes before it, which `dpc` does not
-                        // always (bead domain-pascal-tzx7).
+                        // below the pushes before it.
                         self.elem_by_value = true;
                         let r = self.push(&Arg::Address {
                             addr: a.clone(),
@@ -37061,10 +37060,9 @@ mod tests {
             ["movea.l\t(-4,%fp),%a0", "pea\t(8,%a0)", "jsr\t(P).l"]
         );
         assert!(err(&target(0)).starts_with("`addr(p^)` by value of a pointer in memory"));
-        // `addr` of another unit's element by value: refused when the
-        // scheduler moves the element's base above an earlier push (bead
-        // domain-pascal-tzx7); after one push it stays below (TIME_$WAIT
-        // 0xE165C6..0xE165D2).
+        // `addr` of another unit's element by value: the element's base
+        // stays below the pushes before it (TIME_$WAIT
+        // 0xE165C6..0xE165D2; bead domain-pascal-tzx7).
         let elem = || {
             val(Expr::AddrOf(Addr::Index {
                 base: Box::new(sym("QUIT_EC")),
@@ -37075,8 +37073,18 @@ mod tests {
         };
         let long = |v| val(konst(v, long()));
         let f = proc_(0, vec![ext("P", vec![elem(), long(0x10000), long(0)], 0)]);
-        let msg = "`addr` of an element of another unit's array passed by value";
-        assert!(err(&f).starts_with(msg));
+        assert_eq!(
+            body_text(&f),
+            [
+                "clr.l\t-(%sp)",
+                "move.l\t#0x10000,-(%sp)",
+                "move.w\t(AS_ID).l,%d0",
+                "movea.l\t#QUIT_EC,%a0",
+                "lsl.w\t#2,%d0",
+                "pea\t(0,%a0,%d0.w)",
+                "jsr\t(P).l",
+            ]
+        );
         let f = proc_(0, vec![ext("P", vec![elem(), long(0)], 0)]);
         assert_eq!(
             body_text(&f),

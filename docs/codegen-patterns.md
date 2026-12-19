@@ -742,10 +742,10 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     and TIME_$WAIT 0xE165E0 `pea (0,A1,D3.w)` to EC_$WAIT (another
     unit's arrays of 12-byte eventcounts).  In both the index and the
     base are loaded after the pushes before them (0xE165CC..0xE165D2,
-    0xE6F430..0xE6F436); `dpc`'s scheduler moves the base's `movea.l
-    #sym,An` above an earlier push once two arguments precede it (bead
-    domain-pascal-tzx7), so `addr` of another unit's element by value is
-    refused where that happens (checked after scheduling;
+    0xE6F430..0xE6F436), in `dpc` too since a push does not wait for the
+    push before it (12.4 R11, bead domain-pascal-tzx7); `addr` of
+    another unit's element by value is refused if the base still goes
+    above an earlier push (checked after scheduling;
     the register choices there, D3/D4 and A1, are not checked either);
   - *inside another unit's object*, `pea (sym+d).l`, and the object at
     the symbol `move.l #sym,-(SP)`: DMA_$INIT 0xE0A36C, 0xE0A37C,
@@ -5476,9 +5476,9 @@ forms are the set forms of the word sets above):
   `subq.l #2,SP; pea (A3); clr.l D0`); at 0xE4306C and 0xE430AC the
   `clr.l` follows a push through an address register just loaded
   (`movea.l D3,A0; move.l (A0),-(SP)`), a stall it is not pulled into
-  either.  Without the unit, R11 (12.4) hoists the `clr` above every push
-  of such a chain, each push reading the SP the one before wrote (not
-  only into the pad's stall).  The 12 non-adjacent pushes are the
+  either.  Without the unit, R11 (12.4) hoisted the `clr` above every push
+  of such a chain, when each push still waited for the SP the one before
+  wrote.  The 12 non-adjacent pushes are the
   early-`clr.l` family (the `clr.l` before the pad or another
   instruction, NET 0xE5A13C; bead domain-pascal-sjzf), not
   counterexamples to the unit.  `dpc` makes the three one scheduling
@@ -17852,6 +17852,15 @@ survey).**
   placed; if there is none, the first whose predecessors are placed.
   Only the first *W* instructions not yet placed are candidates (a
   window).
+- *A7 does not count* (Verified by survey; implemented, bead
+  domain-pascal-tzx7): a push does not wait for the SP the push (or the
+  pad) before it wrote, so the arguments' other instructions are not
+  pulled between two pushes.  SAU2, after a push: 432 times the next
+  push follows at once with a register's load after it (0xE57A58 `pea; pea;
+  pea; pea; clr.w D1; move.b (16,A2),D1`, 0xE3D4DA `pea; pea; clr.w D1;
+  bset D3,D1`), and in no argument list does a load that the next push
+  does not use come between (the 60 places found are entry code,
+  `pea (A5); lea`, hand assembly, and the filler at 0xE66A36).
 - *Survey* (`tools/schedsurvey.py summary`, 1099 routines of
   0x30..0x150 bytes): for each adjacent pair where the second reads a
   register the first writes, is there another instruction that was ready
