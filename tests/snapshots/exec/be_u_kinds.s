@@ -889,7 +889,7 @@ dbf %d0,2b
 clr.l %d4
 move.w %d3,%d0
 sub.w %d2,%d0
-blt.s 4f
+bmi.s 4f
 move.w %d0,%d1
 move.w %d2,%d0
 .balignw 4,0x2048
@@ -939,7 +939,7 @@ addq.w #4,%sp
 clr.l %d4
 moveq #5,%d0
 sub.w %d2,%d0
-blt.s 13f
+bmi.s 13f
 move.w %d0,%d3
 move.w %d2,%d5
 .balignw 4,0x2048

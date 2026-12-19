@@ -9,7 +9,7 @@ move.w (0xa,%fp),%d1
 clr.w (%a5)
 move.w %d1,%d2
 sub.w %d0,%d2
-blt.s 1f
+bmi.s 1f
 move.w %d2,%d1
 move.w %d0,%d2
 .balignw 4,0x2048
@@ -34,7 +34,7 @@ move.w (0xa,%fp),%d1
 clr.l (0x44,%a5)
 move.w %d1,%d2
 sub.w %d0,%d2
-blt.s 1f
+bmi.s 1f
 move.w %d2,%d0
 .balignw 4,0x2048
 2:
@@ -54,7 +54,7 @@ move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 move.w %d1,%d2
 sub.w %d0,%d2
-blt.s 1f
+bmi.s 1f
 move.w %d2,%d3
 move.w %d0,%d2
 .balignw 4,0x2048
@@ -99,7 +99,7 @@ clr.w (%a5)
 clr.l (4,%a5)
 move.w %d3,%d0
 sub.w %d2,%d0
-blt.s 4f
+bmi.s 4f
 move.w %d0,%d1
 move.w %d2,%d0
 .balignw 4,0x2048
@@ -124,7 +124,7 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.w %d3,%d0
 sub.w %d2,%d0
-blt.s 7f
+bmi.s 7f
 move.w %d0,%d1
 move.w %d2,%d0
 .balignw 4,0x2048
@@ -161,7 +161,7 @@ moveq #5,%d1
 move.w %d0,%d2
 addq.w #1,%d2
 sub.w %d2,%d1
-blt.s 1f
+bmi.s 1f
 move.w %d1,%d0
 move.w %d2,%d1
 .balignw 4,0x2048
@@ -190,7 +190,7 @@ pea (8,%fp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
 sub.w %d0,%d3
-blt.s 1f
+bmi.s 1f
 move.w %d3,%d1
 move.w %d0,%d3
 .balignw 4,0x2048
@@ -207,7 +207,7 @@ clr.w (%a5)
 move.w %d2,%d0
 addq.w #1,%d0
 sub.w (0x38,%a5),%d0
-blt.s 4f
+bmi.s 4f
 move.w %d0,%d1
 .balignw 4,0x2048
 5:
@@ -236,7 +236,7 @@ lsl.w #2,%d1
 move.w (0x38,%a5,%d1.w),%d0
 subq.w #1,%d0
 sub.w (0x36,%a5,%d1.w),%d0
-blt.s 1f
+bmi.s 1f
 move.w %d0,%d2
 move.w (0x36,%a5,%d1.w),%d0
 .balignw 4,0x2048
@@ -281,7 +281,7 @@ move.w #0x64,(EXEC_$COUNTER).l
 moveq #0x67,%d0
 move.w (EXEC_$COUNTER).l,%d1
 sub.w %d1,%d0
-blt.s 1f
+bmi.s 1f
 move.w %d0,%d2
 move.w %d1,%d3
 .balignw 4,0x2048
