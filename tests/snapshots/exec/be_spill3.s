@@ -388,9 +388,7 @@ add.l %d5,%d0
 add.l (0x1c,%fp),%d0
 add.l (0x24,%fp),%d0
 bpl.s 6f
-move.l %d4,%d1
-neg.l %d1
-move.l %d1,%d4
+neg.l %d4
 6:
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l

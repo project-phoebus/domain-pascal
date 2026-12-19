@@ -11538,7 +11538,7 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
 ///   31); a longword element: refused (no site).
 fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Expr> {
     let set = value_of(p, rhs)?;
-    let mut elem = value_of(p, lhs)?;
+    let mut elem = member_value(p, lhs)?;
     let Expr::Const { value, .. } = set else {
         let guard = lhs.value.is_none() && leaves_set(p, lhs, last_member(p, rhs, set_width));
         return Ok(Expr::SetMember {
@@ -11657,12 +11657,81 @@ fn last_member(p: &Program, set: &SExpr, width: Width) -> i64 {
     }
 }
 
+/// The operand and the constant of a run-time `x & c`, c not negative.
+fn masked(e: &SExpr) -> Option<(&SExpr, i64)> {
+    let ExprKind::Binary {
+        op: BinOp::BitAnd,
+        lhs,
+        rhs,
+    } = &e.kind
+    else {
+        return None;
+    };
+    let mask = |c: &SExpr| c.value.as_ref()?.ordinal().filter(|&c| c >= 0);
+    match (mask(lhs), mask(rhs)) {
+        (None, Some(c)) => Some((lhs, c)),
+        (Some(c), None) => Some((rhs, c)),
+        _ => None,
+    }
+}
+
+/// The run-time element `e` of an `in` on a set of at most a longword: one
+/// masked by a word's constant is a word whatever its type (Reported by
+/// domain-c: a longword's low word, cc.a88k lir_main_$entry 0x249772
+/// `and.w D3,D4; cmp.w D4,D5; bcs`; a byte, at 0x26FF5E, `moveq #15,D0;
+/// move.w #8288,D3; and.b (10,A1),D0; btst D0,D3`; bead
+/// domain-pascal-r15z).
+fn member_value(p: &Program, e: &SExpr) -> Res<Expr> {
+    let v = value_of(p, e)?;
+    let word = Scalar::signed(Width::Word);
+    if !masked(e).is_some_and(|(_, c)| c <= 0x7fff) {
+        return Ok(v);
+    }
+    if v.ty().width == Width::Byte {
+        return Ok(convert(v, Scalar::unsigned(Width::Word)));
+    }
+    if v.ty().width != Width::Long {
+        return Ok(v);
+    }
+    if let Some(w) = narrow(&v, word) {
+        return Ok(w);
+    }
+    let low = |x: &Expr| match narrow(x, word) {
+        Some(w) => w,
+        None => Expr::Convert {
+            in_place: matches!(x, Expr::Load { addr, .. }
+                if !matches!(addr, Addr::Volatile { .. } | Addr::Frame(_))),
+            value: Box::new(x.clone()),
+            ty: word,
+        },
+    };
+    match &v {
+        Expr::Binary {
+            op: IrBinOp::And,
+            lhs,
+            rhs,
+            ..
+        } => Ok(Expr::Binary {
+            op: IrBinOp::And,
+            lhs: Box::new(low(lhs)),
+            rhs: Box::new(low(rhs)),
+            ty: word,
+        }),
+        _ => Ok(v),
+    }
+}
+
 /// Whether the run-time element `e` of an `in` has values
 /// outside 0..`top`, `top` the last member the set's type declares, which
 /// are no members (ref 3.9.3, p. 3-16) and which the register `btst` would
-/// take modulo 32: its type's range reaches beyond them, though a mask
-/// keeps it within them (Reported by domain-c: cc.m68k 0xDE078 `and.w
-/// D0,D4; cmp.w D4,D5; bcs.s` with 31 in both).  A `0..15` unit in a `set of 0..7` is checked
+/// take modulo 32: its type's range reaches beyond them.  A value of one or
+/// two bytes masked by a constant within them does not leave them, a
+/// masked longword is checked all the same (Reported by domain-c, DOMAIN C
+/// 6.9: `(x & 31) in` a longword set, 18 word sites bare, cc.a88k
+/// bv_$test 0x224D26 `moveq #31,D1; and.w (4,A1),D1; btst D1,D0; sne`,
+/// 353 masked bytes bare, 49 longwords checked, lir_main_$entry 0x249772
+/// `and.w D3,D4; cmp.w D4,D5; bcs`, cc.m68k 0xDE078; bead
+/// domain-pascal-r15z).  A `0..15` unit in a `set of 0..7` is checked
 /// (PBU_$DELETE_PPN, SAU4 0xF862694; against the storage's 15), in a `set
 /// of 0..15` it is not (SAU7 0x3C4B66E4).
 /// The image checks such elements, `moveq #31,Dx; cmp.w Dk,Dx; bcs`
@@ -11673,6 +11742,11 @@ fn last_member(p: &Program, set: &SExpr, width: Width) -> i64 {
 /// domain-pascal-h7ex.
 fn leaves_set(p: &Program, e: &SExpr, top: i64) -> bool {
     let within = |lo: i64, hi: i64| lo >= 0 && hi <= top;
+    if let Some((x, mask)) = masked(e) {
+        if p.types.size(x.ty) <= 2 && within(0, mask) {
+            return false;
+        }
+    }
     !p.types
         .ordinal_range(e.ty)
         .is_some_and(|(lo, hi)| within(lo, hi))
@@ -11776,7 +11850,7 @@ fn byte_set_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
                 "`in` on a one-byte set with a boolean element is",
             ));
         }
-        let mut elem = value_of(p, lhs)?;
+        let mut elem = member_value(p, lhs)?;
         if elem.ty().width == Width::Byte {
             elem = convert(elem, Scalar::unsigned(Width::Word));
         }
@@ -11849,7 +11923,7 @@ fn bit_field_member(p: &Program, lhs: &SExpr, rhs: &SExpr) -> Res<Expr> {
             "`in` on a packed set field with a boolean element is",
         ));
     }
-    let mut elem = value_of(p, lhs)?;
+    let mut elem = member_value(p, lhs)?;
     if elem.ty().width == Width::Byte {
         elem = convert(elem, Scalar::unsigned(Width::Word));
     }

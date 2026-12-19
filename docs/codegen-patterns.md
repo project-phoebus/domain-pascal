@@ -4465,10 +4465,16 @@ this pair.
   - The rule taken: checked when the element's type has values beyond the
     set's *declared* members (0..31 for a constant set), as `integer` and
     `0..65535` have; tested as it is when the type lies within them (an
-    enumeration, a subrange such as `0..10`).  A masked element is an
-    integer like any computed one (Reported by domain-c: cc.m68k 0xDE078,
-    0xDE122 `moveq #31,D4; moveq #31,D5; and.w D0,D4; cmp.w D4,D5;
-    bcs.s`).  The number compared with is the storage's last bit.  PBU_'s
+    enumeration, a subrange such as `0..10`).  A masked element `x & c`,
+    c within the members, is checked only when x is a longword, and then
+    as a word whatever x's type (Reported by domain-c, DOMAIN C 6.9, Rev
+    8.89; implemented, bead domain-pascal-r15z): a longword, 49 sites,
+    cc.a88k lir_main_$entry 0x249772 `and.w D3,D4; cmp.w D4,D5; bcs`,
+    cc.m68k 0xDE078, 0xDE122 `moveq #31,D4; moveq #31,D5; and.w D0,D4;
+    cmp.w D4,D5; bcs.s`; a word, 18 sites, none checked, bv_$test
+    0x224D26 `moveq #31,D1; and.w (4,A1),D1; btst D1,D0; sne`; a byte,
+    353 `and.b`, none checked, at 0x26FF5E `moveq #15,D0; move.w
+    #8288,D3; and.b (10,A1),D0; btst D0,D3; sne D0`.  The number compared with is the storage's last bit.  PBU_'s
     `unit in owners` (the survey Reported by ../source, checked here at the
     two sites): a `set of 0..7` on SAU3 and SAU4 is checked, against 15
     (SAU4 0xF862688..0xF862696 `clr.w D1; moveq #15,D3; move.b set,D1;
@@ -13055,7 +13061,8 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   place (Reported by ../source: /lib/gprlib circle_support arcpts,
   negate, init_arc; gprlib gap 70, bead domain-pascal-fta8; the kernel's
   compiled code has neither form: its one `neg.l (2,A0)`, 0xE817A0, is
-  OS_CAL_ASM).  `x := ~x` there, and `b := not b` of a boolean, is
+  OS_CAL_ASM); of one in a register too (/lib/gprlib intersect 0x37A10
+  `neg.w D3`, 0x37A1C; bead domain-pascal-j17a).  `x := ~x` in memory, and `b := not b` of a boolean, is
   `not.<s>` in place (Verified: 0xE3D0E8 `not.l (40,A0)`; no load, `not`
   and store of one object in the image; Reported: /lib/gprlib
   invert_bw_vdcs 0x68DB8, ten longwords, gpr_$$invert 0x110C4 `not.w

@@ -18558,6 +18558,24 @@ impl Selector {
                 self.min_max(*op, lhs, rhs, *bty, Some(web))?;
                 return Ok(());
             }
+            // `x := -x`: in x's register (Reported by ../source: /lib/gprlib
+            // intersect 0x37A10 `neg.w D3`, 0x37A1C `neg.w D4`, `if dx < 0
+            // then dx := -dx`; bead domain-pascal-j17a).
+            Expr::Unary {
+                op: UnOp::Neg,
+                operand,
+                ty: uty,
+            } if matches!(&**operand, Expr::Load { addr, ty } if *addr == me && ty == uty)
+                && matches!(w, Width::Word | Width::Long)
+                && !uty.pointer =>
+            {
+                self.out.push(Insn::Unary {
+                    op: UnaryOp::Neg,
+                    size,
+                    dst,
+                });
+                return Ok(());
+            }
             // A plain `and`/`or`: formed in a register of its own and moved
             // (0xE072B6..0xE072B8 `or.b D1,D0; move.b D0,D4`; 0xE11CA0..
             // 0xE11CA2 `or.b D1,D6; move.b D6,D5`; 0xE66024..0xE66028 `or.b

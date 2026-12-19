@@ -8209,6 +8209,51 @@ fn crowded_parameters_in_their_slots() {
     assert!(asm.contains("\tmove.w\t(8,%fp),%d"), "{asm}");
 }
 
+/// `x := -x` on a local in a register: in place (/lib/gprlib intersect
+/// 0x37A10 `neg.w D3`; bead domain-pascal-j17a).
+#[test]
+fn held_local_negated_in_place() {
+    let src = "module ng;\nprocedure q(i: integer); options(val_param); extern;\n\
+               procedure a(n, m: integer); options(val_param);\nvar x: integer;\nbegin\n  \
+               x := n - m;\n  if x < 0 then x := -x;\n  q(x);\n  q(x);\nend;\n";
+    let asm = compile_default("ng.pas", src, &[]).1.unwrap();
+    assert!(asm.contains("\tbpl.s\t1f\n\tneg.w\t%d2\n1:\n"), "{asm}");
+}
+
+/// A masked element of a longword set: a word or byte within the set's
+/// members is tested bare, a longword is checked, in words (Reported by
+/// domain-c, DOMAIN C 6.9's cc.a88k bv_$test 0x224D26, the routine at
+/// 0x26FF5E, lir_main_$entry 0x249772; bead domain-pascal-r15z).
+#[test]
+fn masked_set_elements() {
+    let src = "module me;\ntype w16 = 0..65535;\n  r = record a: w16; l: integer32; \
+               s: set of 0..31 end;\n  k = packed record u, v: 0..255 end;\n\
+               procedure q; extern;\n\
+               procedure a(in x: r); begin if (x.a & 31) in x.s then q; end;\n\
+               procedure b(in x: r); begin if (x.l & 31) in x.s then q; end;\n\
+               procedure c(in x: k); begin if (x.v & 15) in [5, 6, 13] then q; end;\n\
+               procedure d(in x: r); begin if (x.a & 63) in x.s then q; end;\n";
+    let asm = compile_default("me.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    let part = |a: &str, b: &str| {
+        let i = asm.find(&format!("\n{a}:\n")).unwrap();
+        let n = asm[i..].find(b).unwrap_or(asm.len() - i);
+        asm[i..i + n].to_string()
+    };
+    let a = part("A", "\nB:");
+    assert!(a.contains("\tmoveq\t#0x1f,%d0\n\tand.w\t(%a0),%d0\n\tmove.l\t"), "{a}");
+    assert!(!a.contains("cmp"), "{a}");
+    let b = part("B", "\nC:");
+    assert!(b.contains("\tand.w\t(4,%a0),%d0\n\tcmp.w\t%d0,%d1\n\tbcs.s\t1f\n"), "{b}");
+    let c = part("C", "\nD:");
+    assert!(
+        c.contains("\tand.b\t(1,%a0),%d0\n\tmove.w\t#0x2060,%d1\n\tbtst\t%d0,%d1\n"),
+        "{c}"
+    );
+    // A mask beyond the set's members keeps the check.
+    let d = part("D", "\tjsr");
+    assert!(d.contains("\tbcs.s\t"), "{d}");
+}
+
 /// A longword parameter passed on for an integer by reference: an `in`
 /// one in place (/com/edsd put_sd_info 0x909C `movea.l (12,A6),A0; pea
 /// (2,A0)`), a value one, held in a register from the entry, through a
