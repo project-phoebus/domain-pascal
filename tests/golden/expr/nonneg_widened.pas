@@ -18,3 +18,11 @@ procedure nw_$both(in n, m: plane_t; out a: boolean);
 begin
   a := m <> n + 1;
 end;
+
+{ Beside a constant both are never negative: unsigned, cc.m68k print_char
+  0x7E90C `addq.l #1,D0; cmpi.l #256,D0; bcs' (domain-c's gap 65, bead
+  domain-pascal-4cqm). }
+procedure nw_$constant(in n: plane_t; out a: boolean);
+begin
+  a := n + 1 >= 16;
+end;

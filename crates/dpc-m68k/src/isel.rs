@@ -8216,7 +8216,7 @@ fn for_wide_loop(l: &ForLoop) -> bool {
         || [&l.from, &l.to]
             .iter()
             .any(|e| !matches!(e, Expr::Const { .. }) && e.ty().bytes() > l.index.ty.bytes())
-        || for_domain(l.index.ty, &l.from, &l.to, false).width != l.index.ty.width
+        || for_domain(l.index.ty, &l.from, &l.to).width != l.index.ty.width
 }
 
 /// `c` of a bound `e - c`, `c` a constant.
@@ -8244,24 +8244,23 @@ fn sub_const(e: &Expr) -> Option<i64> {
 ///   image guards a `0..65535` index against an `integer` bound unsigned
 ///   (PCHIST_$CNTL's nested 0xE5CD1A `tst.w; beq`).  Except an unsigned
 ///   longword index (`0..2147483647`, all of whose values a signed
-///   longword holds) with a signed bound: signed; and a signed word index
-///   whose run-time bound is an unsigned word, the other bound a
-///   non-negative constant: unsigned (ref 4.3.3, pp. 4-6..4-7, an unsigned
-///   run-time value against a constant of the positive subrange;
-///   flp_format_track 0xE3DC9E, [`Selector::for_`]; bead
-///   domain-pascal-3iws).
+///   longword holds) with a signed bound: signed.  An `integer` index is
+///   guarded signed, in words, whatever the bounds: NAME_$VALIDATE_LEAF
+///   0xE54478 `subq.w #2,D1; move.w D1,D0; bmi`, ROUTE_$INCOMING 0xE8796C
+///   to `pinteger` bounds; ast_$read_area_pages 0xE02C00 `sub.w D1,D0;
+///   bmi`, AST_$PURIFY 0xE05782, cc.m68k 0x7F9D4 with an `integer` and a
+///   `pinteger` (domain-c's gap 66, bead domain-pascal-741l).
 /// - Otherwise the widest bound's width, unsigned when the index and the
 ///   bounds all are, else signed, a longword when an unsigned type of
 ///   that width would not fit (best effort: no site looked at).
 ///
-/// `program` (a program's routine, or a library's under --pic: /lib/gprlib
-/// 0x1924C, bead domain-pascal-v14u): the signed word index's own type even
-/// with an unsigned word bound (Reported by ../source,
-/// evidence/com/subrange-survey.txt: Apollo-typed `for` loops whose
-/// `integer` index runs to a `pinteger` bound guard with `bmi`, emt
-/// parse_hex 0x8E82 and do_command's 7, ctnode 0x87D0 `ent^.entlen`; the
-/// kernel's flp_format_track index type is ../source's reconstruction).
-fn for_domain(index: Scalar, from: &Expr, to: &Expr, program: bool) -> Scalar {
+/// Apollo-typed programs show the same (Reported by ../source,
+/// evidence/com/subrange-survey.txt: emt parse_hex 0x8E82 and do_command's
+/// 7, ctnode 0x87D0 `ent^.entlen`, `integer` indices to `pinteger` bounds
+/// guarded with `bmi`; /lib/gprlib 0x1924C, bead domain-pascal-v14u; cc.m68k
+/// pds's file count, `subq.w #1,D0; bmi.s` at 5 of 5 loops, 0x6D7AE, and
+/// `tst.w; beq` in the same unit, 0x6D40C).
+fn for_domain(index: Scalar, from: &Expr, to: &Expr) -> Scalar {
     let bounds: Vec<Scalar> = [from, to]
         .into_iter()
         .filter(|e| !matches!(e, Expr::Const { .. }))
@@ -8274,29 +8273,6 @@ fn for_domain(index: Scalar, from: &Expr, to: &Expr, program: bool) -> Scalar {
         );
     let any_signed = index.is_signed() || bounds.iter().any(|t| t.is_signed());
     if width == index.width {
-        let unsigned_bound = width == Width::Word
-            && !program
-            && index.is_signed()
-            && !bounds.is_empty()
-            && bounds.iter().all(|t| !t.is_signed() && !t.pointer)
-            && [from, to].into_iter().all(|e| match e {
-                Expr::Const { value, .. } => *value >= 0,
-                _ => true,
-            });
-        if unsigned_bound {
-            return Scalar::unsigned(Width::Word);
-        }
-        // A signed word index whose run-time bounds mix an unsigned word
-        // with a signed value (`a to n`, a: `0..65535`, n: `integer`): no
-        // word type holds both, so the longword (bead
-        // domain-pascal-3iws; best effort, no site looked at).
-        if width == Width::Word
-            && index.is_signed()
-            && bounds.iter().any(|t| !t.is_signed() && !t.pointer)
-            && bounds.iter().any(|t| t.is_signed())
-        {
-            return Scalar::signed(Width::Long);
-        }
         return if width == Width::Long && any_signed {
             Scalar::signed(Width::Long)
         } else {
@@ -13104,7 +13080,7 @@ impl Selector {
         // A run-time bound wider than the loop's domain ([`for_domain`]: a
         // word index's unsigned longword bound): its low word, narrowed as
         // an assignment narrows (/com/lst `for nest := 0 to max_lev`).
-        let dom = for_domain(l.index.ty, &l.from, &l.to, self.index_decides_guard());
+        let dom = for_domain(l.index.ty, &l.from, &l.to);
         let narrow = |e: &Expr| -> Option<Expr> {
             (!matches!(e, Expr::Const { .. }) && e.ty().width.bytes() > dom.width.bytes()).then(|| {
                 Expr::Convert {
@@ -13300,46 +13276,27 @@ impl Selector {
                     e => (e, 0),
                 };
                 let k = from + c;
-                // An unsigned word bound (`pinteger`, a `0..65535`-style
-                // subrange) from a non-negative constant: `from <= to`
-                // compares an unsigned run-time value with a constant of
-                // the positive subrange, unsigned (ref 4.3.3, pp. 4-6..4-7;
-                // reference-clarifications question 32), so the guard is
-                // unsigned and a bound above 16#7FFF runs its passes as the
-                // image's do: flp_format_track 0xE3DC9E..0xE3DCA8 `tst.w
-                // (0x20,A0); beq.b; move.w (0x20,A0),D0; subq.w #1,D0`, an
-                // `integer` index to a `pinteger` field (bead
-                // domain-pascal-3iws).  The signed `subq.w; bmi` would run
-                // no pass for such a bound.
-                // An unsigned word index compares in its own type, an
-                // `integer` bound too (PCHIST_$CNTL's nested 0xE5CD1A
-                // `tst.w; beq`, [`for_domain`]): MMAP_$RELEASE_PAGES
-                // 0xE0D01A..0xE0D028 `tst.w D1; beq.w; move.w D1,D3; ...;
-                // subq.w #1,D3` for `for i := 1 to count`, both `pinteger`
-                // (bead domain-pascal-e9gw).
-                // A program's guard takes the index's signedness, not the
-                // bound's ([`for_domain`]'s `program`; ../source's
-                // subrange survey: emt parse_hex 0x8E82, `integer` index,
-                // `pinteger` bound, `bmi`).  A library's too (--pic):
-                // /lib/gprlib gpr_mem_clear 0x1924C `move.w (36,A2),D0;
-                // bmi.s` for `for p := 0 to` a `pinteger` field (gprlib gap
-                // 39, bead domain-pascal-v14u), where the kernel's three
-                // from 0 to an unsigned bound have no guard (0xE53AE2,
-                // 0xE53D50, ASKNODE_ 0xE6533E).  From 0 the sign is tested
-                // whatever the index: gpr_circle_filled 0x53CF6 `move.w
-                // (36,A2),D1; bmi.w`, 0x53D90, 0x53E54, a `pinteger` index
-                // (gap 39's second form, bead domain-pascal-hvrx).
-                let own_sign = self.index_decides_guard();
-                let unsigned_to = from >= 0 && !(own_sign && k == 0) && {
-                    let t = e.ty();
-                    t.width == Width::Word
-                        && !t.pointer
-                        && if own_sign {
-                            !l.index.ty.is_signed()
-                        } else {
-                            !t.is_signed() || !l.index.ty.is_signed()
-                        }
-                };
+                // The index's type decides the guard, not the bound's
+                // ([`for_domain`]): an `integer`'s is signed, NAME_$
+                // VALIDATE_LEAF 0xE54478 `subq.w #2,D1; move.w D1,D0; bmi`;
+                // an unsigned word's unsigned, so that a bound above
+                // 16#7FFF runs its passes: flp_format_track 0xE3DC9E..
+                // 0xE3DCA8 `tst.w (0x20,A0); beq.b; move.w (0x20,A0),D0;
+                // subq.w #1,D0`, MMAP_$RELEASE_PAGES 0xE0D01A..0xE0D028
+                // (beads domain-pascal-3iws, domain-pascal-e9gw), an
+                // `integer` bound's too (PCHIST_$CNTL's nested 0xE5CD1A
+                // `tst.w; beq`).  From 0 the kernel has no guard for it
+                // (0xE53AE2, 0xE53D50, ASKNODE_ 0xE6533E); a library or
+                // program tests the sign whatever the index: gprlib
+                // gpr_circle_filled 0x53CF6 `move.w (36,A2),D1; bmi.w`,
+                // 0x53D90, 0x53E54, a `pinteger` index (gap 39's second
+                // form, bead domain-pascal-hvrx).
+                let from_zero_tested = self.in_program || self.pic || self.rev_8_89;
+                let unsigned_to = from >= 0
+                    && !(from_zero_tested && k == 0)
+                    && !l.index.ty.is_signed()
+                    && e.ty().width == Width::Word
+                    && !e.ty().pointer;
                 let count = if k == 0 {
                     self.for_count_tested(e, exit, &mut setup, !unsigned_to)?
                 } else {
@@ -13599,7 +13556,7 @@ impl Selector {
                 });
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
-                let signed = for_domain(l.index.ty, &l.from, &l.to, self.index_decides_guard()).is_signed();
+                let signed = for_domain(l.index.ty, &l.from, &l.to).is_signed();
                 if signed {
                     // `bmi`: 56 sites of SAU2, no `blt` (0xE010B6, AREA_$RESIZE
                     // 0xE088E4, 0xE08A5A, 0xE08B5A; bead domain-pascal-w28b);
@@ -13907,16 +13864,6 @@ impl Selector {
         let n = if begun { self.next_values.pop() } else { None }?;
         let (r, at) = n.def?;
         self.reaches(n.start, at).then_some(r)
-    }
-
-    /// Whether a `for` loop's guard takes the index's signedness, not the
-    /// bound's: in programs and libraries (below, `own_sign`), and in Pascal
-    /// Rev 8.89 (Reported by domain-c: cc.m68k pds's file count, a word
-    /// zero-extended elsewhere, guarded `move.w (76,A5),D0; subq.w #1,D0;
-    /// ...; bmi.s` at 5 of 5 loops, 0x6D7AE, 0x70920, 0x70AF4, 0x70D86,
-    /// 0x70EA2, and `tst.w; beq` in the same unit, 0x6D40C).
-    fn index_decides_guard(&self) -> bool {
-        self.in_program || self.pic || self.rev_8_89
     }
 
     /// Form the values the plan has before the loop about to start
@@ -14394,7 +14341,7 @@ impl Selector {
             && !l.down
             && konst(&l.from) == Some(0);
         // The type the guard and the count are computed in ([`for_domain`]).
-        let dom = for_domain(l.index.ty, &l.from, &l.to, self.index_decides_guard());
+        let dom = for_domain(l.index.ty, &l.from, &l.to);
         // A `linteger` count from 1: the bound against 0, `beq`, then the
         // count in a register of its own, `move.l; subq.l #1` (MST_$WIRE_AREA
         // 0xE44BDA..0xE44BE0, MMAP_$TRIM_WSL 0xE0C7AE `tst.l (48,A0); beq.w;
