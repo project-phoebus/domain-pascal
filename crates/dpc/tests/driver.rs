@@ -8312,20 +8312,23 @@ begin if d.class in [1..15] then d.f7 := true end;
 
 /// A one-byte integer in memory against a constant: in place under Rev 8.89
 /// (DOMAIN C 6.9, Reported by domain-c, its gap 53), widened to a word by
-/// the kernel's compiler (REM_FILE_$SERVER 0xE63722) and 8.7(127); against
-/// 0 widened by all (bead domain-pascal-j1uy).
+/// the kernel's compiler (REM_FILE_$SERVER 0xE63722) and 8.7(127).  A
+/// packed field of a word's type (`0..255`) is widened by all (cc.a88k
+/// 0x27C2B0; bead domain-pascal-j1uy).
 #[test]
 fn byte_compared_in_place_under_8_89() {
     let src = "module bc;
-type r = record a, b: [byte] 0..31 end; pr = ^r;
+type r = packed record a, b: [byte] 0..31; c, d: 0..255 end; pr = ^r;
 procedure q; extern;
 procedure a(in x: pr); begin if x^.b > 3 then q end;
 procedure b(in x: pr); begin if x^.b = 0 then q end;
+procedure c(in x: pr); begin if x^.d = 4 then q end;
 ";
     let asm = |opts: &[&str]| compile_default("bc.pas", src, opts).1.unwrap();
     let new = asm(&["--compiler-revision=8.89"]);
     assert!(new.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{new}");
-    assert!(new.contains("\tmove.b\t(1,%a0),%d0\n\ttst.w\t%d0\n"), "{new}");
+    assert!(new.contains("\ttst.b\t(1,%a0)\n\tbne.s\t"), "{new}");
+    assert!(new.contains("\tmove.b\t(3,%a0),%d0\n\tcmpi.w\t#4,%d0\n"), "{new}");
     for old in [asm(&[]), asm(&["--compiler-revision=8.7.127"])] {
         assert!(old.contains("\tmove.b\t(1,%a0),%d0\n\tcmpi.w\t#3,%d0\n"), "{old}");
         assert!(!old.contains("cmpi.b"), "{old}");

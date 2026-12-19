@@ -9713,12 +9713,23 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     0x64ED4, 0x64EDC).
   - DOMAIN C 6.9 (8.89; a linear disassembly, some data among the sites): in
     place 2654 in cc.a88k, widened 57, 24 of these with Dn used again
-    (0x4F430 `cmpi.w #43,D0; beq.s; cmpi.w #45,D0`); against 0 both forms
-    (`clr.w; move.b; tst.w` 24 and 28 in the two images), not settled.
-  - **Implemented** (`dpc-ir` `byte_in_place`): in place under
-    `--compiler-revision=8.89` for a constant other than 0, widened
-    otherwise.  A byte compared twice in a chain is loaded once, but as a
-    byte (best effort: the image's is the word).
+    (0x4F430 `cmpi.w #43,D0; beq.s; cmpi.w #45,D0`).  **The field's
+    declaration separates the two** (domain-c's declarations; Reported): a
+    `[byte]` type is compared as the byte it is, `class: [byte] ...` at +7
+    in place 150 times, widened 14 (7 with Dn used again); a field of a
+    packed record whose type is a word's, `num: 0..255` at +0, is widened
+    (IS_BASE_OPERAND 0x27C2B0 `clr.w D0; move.b (A1),D0; cmpi.w #2,D0;
+    seq`; 29 at that displacement, 18 in place, other fields among them).
+    Against 0 the same, 31 of 32 displacements having one form only: `tst.b
+    M` (+7, +18, 12 sites) or `clr.w; move.b; tst.w` (+0, +38, 14 sites).
+  - **Implemented** (`dpc-ir` `byte_in_place`): this rule under
+    `--compiler-revision=8.89`, widened otherwise.  A byte compared twice in
+    a chain is loaded once, but as a byte (best effort: the image's is the
+    word).
+  - **Open:** whether the kernel's compiler has the same rule, the MMAP
+    entry's bytes being `[byte]` and the widened ones packed `0..255`
+    fields; gprlib's two in-place fields are packed `0..255` in ../source's
+    reading.
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not
   shown to be booleans), 134 other `cmpi.b` and 16 `cmp.b`, which chars

@@ -7391,17 +7391,33 @@ fn rev_8_89(p: &Program) -> bool {
 /// #19,(7,A2,D0.w)`, reported by domain-c).  The kernel's compiler and
 /// 8.7(127) widen (REM_FILE_$SERVER 0xE63722, AST_$UPDATE 0xE01B0A,
 /// /lib/gprlib 0xB4A6), but for the fields of the MMAP entry (MMAP_$AVAIL
-/// 0xE0CC84 `cmpi.b #69,(-8188,A2)`) and a few more: not settled.  Against
-/// 0: both forms in the 8.89 images, not settled, widened (bead
-/// domain-pascal-j1uy).
-fn byte_in_place(p: &Program, v: &Expr, other: &SExpr) -> bool {
+/// 0xE0CC84 `cmpi.b #69,(-8188,A2)`) and a few more: not settled, perhaps
+/// by the same rule as below, which ../source's declarations (all `[byte]`)
+/// do not show (bead domain-pascal-j1uy).
+///
+/// A `[byte]` type only: a field of a packed record whose own type is a
+/// word's (`0..255`), packed into a byte, is widened to it (cc.a88k, by
+/// domain-c's declarations: `class: [byte] ...` at +7 in place 150 of 164
+/// times, `opnd_hdr_t.num: 0..255` at +0 widened, IS_BASE_OPERAND 0x27C2B0
+/// `clr.w D0; move.b (A1),D0; cmpi.w #2,D0; seq`).  Against 0 the same:
+/// 31 of 32 displacements have one form only, `tst.b M` (the two `[byte]`
+/// classes, +7 and +18, 12 sites) or `clr.w; move.b; tst.w` (+0, +38).
+fn byte_in_place(p: &Program, x: &SExpr, v: &Expr, other: &SExpr) -> bool {
+    let packed_word = match &x.kind {
+        ExprKind::Field { base, name, .. } => match p.types.kind(p.types.canon(base.ty)) {
+            TypeKind::Record(r) => r.field(name).is_some_and(|f| p.types.size(f.ty) > 1),
+            _ => false,
+        },
+        _ => false,
+    };
     rev_8_89(p)
+        && !packed_word
         && matches!(v, Expr::Load { .. })
         && other
             .value
             .as_ref()
             .and_then(|c| c.ordinal())
-            .is_some_and(|c| c != 0 && fits(c, v.ty()))
+            .is_some_and(|c| fits(c, v.ty()))
 }
 
 fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Cond> {
@@ -7540,13 +7556,13 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
             // unsigned byte against a constant; `../source`'s Pascal type).
             // **Uncertain:** a byte compared with another byte or a
             // variable is not catalogued; the same widening is applied.
-            // Rev 8.89 compares a byte in memory with a constant other than
-            // 0 in place ([`byte_in_place`]).
+            // Rev 8.89 compares a `[byte]` in memory with a constant in
+            // place ([`byte_in_place`]).
             (None, _) => {
                 let v = value_of(p, x)?;
                 if v.ty().width == Width::Byte && p.types.is_integer(x.ty) {
                     let other = if std::ptr::eq(x, lhs) { rhs } else { lhs };
-                    if byte_in_place(p, &v, other) {
+                    if byte_in_place(p, x, &v, other) {
                         return Ok(v);
                     }
                     Ok(convert(v, Scalar::signed(Width::Word)))
