@@ -349,25 +349,27 @@ addq.w #4,%sp
 22:
 clr.l (-8,%fp)
 clr.l (-0xc,%fp)
-move.w %d6,%d7
-subq.w #1,%d7
+move.w %d6,%d0
+subq.w #1,%d0
 bmi.s 23f
-move.w #1,(-2,%fp)
+move.w %d0,(-0xe,%fp)
+moveq #1,%d6
 .balignw 4,0x2048
 24:
-move.w (-2,%fp),%d6
+move.w %d6,%d7
 pea (-0x18,%fp)
-add.w %d6,%d6
+add.w %d7,%d7
 move.l (-0xc,%fp),-(%sp)
-move.w (-2,%fp),-(%sp)
+move.w %d6,-(%sp)
 jsr (FPP_$).l
 .short 0x0054,0x0000,0xff3e
 move.l (-0x18,%fp),(-0xc,%fp)
-move.w %d6,%d0
+move.w %d7,%d0
 ext.l %d0
 add.l %d0,(-8,%fp)
-addq.w #1,(-2,%fp)
-dbf %d7,24b
+addq.w #1,%d6
+subq.w #1,(-0xe,%fp)
+bcc.s 24b
 23:
 move.l (-0xc,%fp),-(%sp)
 jsr (FPP_$ESLV).l

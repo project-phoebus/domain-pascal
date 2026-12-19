@@ -1973,6 +1973,15 @@ module supplies the two run-time routines).
       inner (0xE4ECCC `clr.w (-0x7a,A6)`, 0xE4ECD6 `move.w
       #31,(-0x7c,A6)`), SMD_$COPY_FONT_TO_MD_HDM and
       DIR_$COPY_NAME_CROSS_PAGE two loops on one word each.
+    - *dpc* counts there where the registers run out and the counter is
+      the value that gives its up (`spill.rs` `crowded_local`, its `dbf`
+      weighed as three references; `isel.rs` `count_in_frame`; best
+      effort; bead domain-pascal-mc2p; exec test `counter_in_frame`).
+      SAU2: MST_$FORK, VTOC_$FREE_INDIRECT and PMAP_$FILL_WRITE_QBLKS
+      nearer the image, DIR_$DO_OP_FIX_DIR further by 0.002; DOMAIN C
+      6.9: 16 routines nearer, 3 further.  The other routines of the
+      image that count in the frame compile without running out
+      (DIR_$ALLOC_SPLIT_PAGE, AST_$GET_SEG_MAP, AREA_$COPY): not settled.
     - *Room for it*: of the 403 routines with a `link` and a counted loop
       one has none, 0xE6B074 (`link #0`, the VFMT segment start no `bsr`
       calls); a word for every `dbf` would be refuted by 17

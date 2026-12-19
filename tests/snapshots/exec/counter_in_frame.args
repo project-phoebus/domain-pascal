@@ -1,0 +1,1 @@
+tests/exec/counter_in_frame.pas -I tests/exec

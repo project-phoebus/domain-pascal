@@ -187,6 +187,10 @@ thread_local! {
     /// being selected that stay in their frame slots because the body did
     /// not colour with them held.
     static DROPPED_PTRS: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The counted loops, by number, of the routine being selected whose
+    /// pass counter lies in its word of the frame, as [`DROPPED_PTRS`]
+    /// ([`Selector::count_in_frame`]).
+    static DROPPED_COUNTS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The data locals held in a register ([`register_locals`]) of the
     /// routine being selected that stay in their frame slots, as
     /// [`DROPPED_PTRS`].
@@ -1552,6 +1556,7 @@ fn select_body_in_unit(
     let plain = f;
     DROPPED_PTRS.with(|d| d.borrow_mut().clear());
     DROPPED_DATA.with(|d| d.borrow_mut().clear());
+    DROPPED_COUNTS.with(|d| d.borrow_mut().clear());
     NO_DROP.with(|n| n.set(false));
     loop {
         let in_frame = kept_results(plain, &kept, cpu);
@@ -1825,6 +1830,7 @@ fn select_body_hoisted(
             DROPPED_PTRS.with(|d| d.borrow().clone()),
             DROPPED_DATA.with(|d| d.borrow().clone()),
             NO_DROP.with(|n| n.get()),
+            DROPPED_COUNTS.with(|d| d.borrow().clone()),
         )
     };
     let before = state();
@@ -1839,6 +1845,7 @@ fn select_body_hoisted(
                 DROPPED_PTRS.with(|d| *d.borrow_mut() = before.0.clone());
                 DROPPED_DATA.with(|d| *d.borrow_mut() = before.1.clone());
                 NO_DROP.with(|n| n.set(before.2));
+                DROPPED_COUNTS.with(|d| *d.borrow_mut() = before.3.clone());
                 plan.pop();
             }
         }
@@ -2221,6 +2228,7 @@ fn select_body_once(
 ) -> Result<Selected, Diagnostic> {
     let mut s = Selector::new(f.span);
     s.in_program = f.in_program;
+    s.counters_below = f.counters_below;
     s.compiler_date = f.compiler_date;
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
@@ -3177,9 +3185,18 @@ fn select_body_once(
                             .filter(|(o, _)| !f.body_statics.iter().any(|b| b.local == Some(*o)))
                             .map(|&(o, d)| (o, Reg::D(d))),
                     );
-                    let regs: Vec<Reg> = at.iter().map(|&(_, r)| r).collect();
+                    let mut regs: Vec<Reg> = at.iter().map(|&(_, r)| r).collect();
+                    // A loop's pass counter, in its word of the frame
+                    // ([`Selector::count_in_frame`]).
+                    regs.extend(s.counters.iter().map(|&(_, c)| Reg::D(c)));
                     let crowded =
                         crate::spill::crowded_local(&pre, exit, &s.colour_coalesce, &regs);
+                    if let Some(&(id, _)) =
+                        s.counters.iter().find(|&&(_, c)| Some(Reg::D(c)) == crowded)
+                    {
+                        DROPPED_COUNTS.with(|d| d.borrow_mut().push(id));
+                        return Err(unsupported(f.span, DROP_DATA));
+                    }
                     if let Some(&(o, _)) = at.iter().find(|&&(_, r)| Some(r) == crowded) {
                         DROPPED_DATA.with(|d| d.borrow_mut().push(o));
                         return Err(unsupported(f.span, DROP_DATA));
@@ -10754,6 +10771,14 @@ pub struct Selector {
     /// The register of every `for` index the body holds in one, kept
     /// after its loop (for [`crate::spill::crowded_local`]).
     index_regs: Vec<(i32, RegNo)>,
+    /// The counted loops whose pass counter could be kept in its word of
+    /// the frame, by number, and the counter's register
+    /// ([`Selector::count_in_frame`]).
+    counters: Vec<(u32, RegNo)>,
+    /// The counted loops around the statement being selected.
+    loop_depth: i32,
+    /// [`Function::counters_below`].
+    counters_below: i32,
     /// The `for` loops being selected, outermost first.
     for_bases: Vec<ForAround>,
     /// The values formed in a `for` loop that leaves them alone, with the
@@ -11428,6 +11453,9 @@ impl Selector {
             for_regs: Vec::new(),
             next_values: Vec::new(),
             index_regs: Vec::new(),
+            counters: Vec::new(),
+            loop_depth: 0,
+            counters_below: 0,
             scaled_indices: 0,
             for_bases: Vec::new(),
             loop_wants: Vec::new(),
@@ -12042,7 +12070,10 @@ impl Selector {
                 StmtKind::While { cond, body } => self.while_(f, cond, body)?,
                 StmtKind::For(l) => {
                     let after = l.home.is_none() && read_after_loop(rest, l.index.offset);
-                    self.for_(f, l, after)?
+                    self.loop_depth += 1;
+                    let done = self.for_(f, l, after);
+                    self.loop_depth -= 1;
+                    done?
                 }
                 StmtKind::Exit | StmtKind::Next => {
                     let exit = matches!(st.kind, StmtKind::Exit);
@@ -13068,6 +13099,7 @@ impl Selector {
             )?;
             return self.for_wide(f, l, after);
         }
+        let loop_start = (self.last_loop + 1, self.out.len());
         let off = l.index.offset;
         let arrays =
             stepped_arrays(&l.body, off, &f.uplevel_refs).map_err(|m| unsupported(span, m))?;
@@ -13713,8 +13745,69 @@ impl Selector {
             label: head,
             until: None,
         });
+        self.count_in_frame(count, loop_start);
         self.place(exit);
         Ok(())
+    }
+
+    /// The pass counter `count` of the loop just selected, its `dbf` the last
+    /// instruction: noted as one that can lie in its word of the frame
+    /// where the registers run out, and put there where it gave its
+    /// register up ([`DROPPED_COUNTS`]): `move.w #31,(-124,A6)` or `clr.w
+    /// (-122,A6)` before the loop, `subq.w #1,(-122,A6); bcc` at its end
+    /// (DIR_$ALLOC_SPLIT_PAGE 0xE4ECD6, 0xE4ECCC; codegen-patterns 2, "A
+    /// loop's counter"; bead domain-pascal-mc2p).  Only a counter set once,
+    /// by an instruction that can write the frame, and not read but by the
+    /// `dbf`.  `(id, from)`: the loop's number and first instruction.
+    fn count_in_frame(&mut self, count: RegNo, (id, from): (u32, usize)) {
+        let c = Reg::D(count);
+        let last = self.out.len() - 1;
+        let named: Vec<usize> = (from..last)
+            .filter(|&k| {
+                let a = crate::regs::access(&self.out[k]);
+                a.uses.contains(&c) || a.defs.contains(&c)
+            })
+            .collect();
+        let &[at] = &named[..] else {
+            return;
+        };
+        if crate::regs::access(&self.out[at]).uses.contains(&c) {
+            return;
+        }
+        let place = Ea::Disp(self.counters_below - 2 * self.loop_depth, crate::frame::FP);
+        let set = match &self.out[at] {
+            Insn::Moveq { value, .. } => Insn::Move {
+                size: Size::W,
+                src: Ea::Imm(imm(*value as i64, Width::Word)),
+                dst: place.clone(),
+            },
+            Insn::Clr { size: Size::W, .. } => Insn::Clr {
+                size: Size::W,
+                dst: place.clone(),
+            },
+            Insn::Move {
+                size: Size::W, src, ..
+            } => Insn::Move {
+                size: Size::W,
+                src: src.clone(),
+                dst: place.clone(),
+            },
+            _ => return,
+        };
+        let Insn::Dbf { label, .. } = self.out[last] else {
+            return;
+        };
+        if !DROPPED_COUNTS.with(|d| d.borrow().contains(&id)) {
+            self.counters.push((id, count));
+            return;
+        }
+        self.out[at] = set;
+        self.out[last] = Insn::Subq {
+            size: Size::W,
+            value: 1,
+            dst: place,
+        };
+        self.jump(Cond::Cc, label);
     }
 
     /// Whether every path from `start` to here passes `at`: no branch from
@@ -14186,6 +14279,7 @@ impl Selector {
     /// 4-90); a constant one emits nothing but the index's initial value
     /// when the statements after the loop read it.
     fn for_wide(&mut self, f: &Function, l: &ForLoop, after: bool) -> Res<()> {
+        let loop_start = (self.last_loop + 1, self.out.len());
         let span = self.span;
         let off = l.index.offset;
         let w = l.index.ty.width;
@@ -14711,6 +14805,9 @@ impl Selector {
             label: head,
             until: None,
         });
+        if !long {
+            self.count_in_frame(count, loop_start);
+        }
         if long {
             // A longword count: its high word counted down too (MST_$WIRE_
             // AREA 0xE44C24 `dbf D2; clr.w D2; subq.l #1,D2; bcc`).
@@ -21529,6 +21626,9 @@ impl Selector {
             for_regs: _,
             next_values: _,
             index_regs: _,
+            counters: _,
+            loop_depth: _,
+            counters_below: _,
             scaled_indices: _,
             for_bases: _,
             loop_wants: _,
@@ -36468,6 +36568,7 @@ mod tests {
 
     fn func(frame_size: u32, result: Option<ResultSpec>, body: Vec<StmtKind>) -> Function {
         Function {
+            counters_below: 0,
             symbol: "F".into(),
             global: true,
             code_section: ".text".into(),

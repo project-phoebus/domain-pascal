@@ -8054,8 +8054,8 @@ fn pic_calls_that_write_callee_saved_registers() {
 
 /// More values live across the interpreter's calls than D6 and D7 hold: a
 /// local is worked on in its own frame place, with no slot below the
-/// variables, and the loops' counts keep their registers (/lib/gprlib
-/// spline gpr_$spline_cubic_x 0x77B2A; gap 167, bead domain-pascal-7glq).  An integer
+/// variables (/lib/gprlib spline gpr_$spline_cubic_x 0x77B2A, where the
+/// loops' counts keep their registers; gap 167, bead domain-pascal-7glq).  An integer
 /// expression of constants for a single is computed as one (gdm_debug
 /// 0x46AB6 `sflt16_v; smul_i`, gap 172), and of two products added the
 /// right one is first (spline 0x7665C, gap 176).
@@ -8067,9 +8067,19 @@ fn crowded_locals_at_home() {
                k := idx;\n      idx := idx - 1;\n      if idx < 0 then idx := 39;\n      \
                v := v / a[k];\n      a[idx] := v;\n      a[j] := v;\n    end;\n  r := v;\nend;\n";
     let asm = compile_default("cl.pas", src, &[]).1.unwrap();
+    // The outer loop's pass counter, named least, in its word of the frame
+    // (codegen-patterns 2, "A loop's counter"; DIR_$ALLOC_SPLIT_PAGE
+    // 0xE4ECD6; bead domain-pascal-mc2p).
     assert!(asm.contains("\tlink.w\t%fp,#-0xb4\n"), "{asm}");
-    assert!(asm.contains("\tsubq.w\t#1,(-0x"), "{asm}");
-    assert!(asm.contains("\tmove.w\t#0x27,(-0x"), "{asm}");
+    assert!(asm.contains("\tsubq.w\t#1,(-0xac,%fp)\n\tbcc"), "{asm}");
+    assert!(asm.contains("\tmoveq\t#0x27,%d6"), "{asm}");
+    assert!(asm.contains("\tdbf\t%d7,"), "{asm}");
+    // No outer counter: a local.
+    let src = src
+        .replace("for j := 1 to n do\n", "j := 1;\n  while j <= n do begin\n")
+        .replace("end;\n  r := v;", "end;\n    j := j + 1;\n  end;\n  r := v;");
+    let asm = compile_default("cw.pas", &src, &[]).1.unwrap();
+    assert!(asm.contains("\taddq.w\t#1,(-0x"), "{asm}");
     assert!(asm.contains("\tdbf\t%d7,"), "{asm}");
     let src = "module lo;\nprocedure s(in n: integer; out r: real);\nbegin\n  r := n * 0.5;\nend;\n\
                procedure t(in x, y: real; out r: real);\nbegin\n  r := y * y + x * x;\nend;\n";

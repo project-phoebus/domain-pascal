@@ -2657,6 +2657,7 @@ fn lower_routine_in_context(
         global: r.global,
         code_section: r.code_section.clone(),
         data_section,
+        counters_below: -((r.frame_size.div_ceil(2) * 2) as i32),
         frame_size,
         big_locals: r.big_locals.clone(),
         big_bytes: r.big_bytes,

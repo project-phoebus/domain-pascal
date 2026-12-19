@@ -161,7 +161,8 @@ pub fn allocate_spilling(
     }
 }
 
-/// The local of `locals` (the registers of locals that have a frame place)
+/// The local of `locals` (the registers of locals that have a frame place,
+/// and of pass counters)
 /// that gives its register up where `body` does not colour: of those live
 /// where the value that found no register is (across a call that writes
 /// D2-D5 or more, where there is one), the one live longest per reference,
@@ -176,7 +177,13 @@ pub fn allocate_spilling(
 /// nearer the image, 23 further; with unweighted references, or the fewest
 /// references, as many but less near.  A parameter's load at entry counts
 /// (SMD_$LOC_EVENT alone changes without it in the SAU2 kernel, away from
-/// the image: its local stays in the frame there).  On a tie the later one
+/// the image: its local stays in the frame there).  The pass counter of a
+/// counted loop competes too, its `dbf` as three references: it goes where
+/// little but the loop itself uses a register (MST_$FORK, VTOC_$FREE_INDIRECT
+/// and PMAP_$FILL_WRITE_QBLKS nearer the image, DIR_$DO_OP_FIX_DIR further by
+/// 0.002), but gdm_dn560 load_lut 0x26344 keeps its counter and works on
+/// `first` in the frame, which two references would lose (bead
+/// domain-pascal-mc2p).  On a tie the later one
 /// (NETLOG_$LOG_IT 0xE71BFC, 0xE71C02: the last two of six parameters).
 pub fn crowded_local(
     body: &[Insn],
@@ -207,7 +214,10 @@ pub fn crowded_local(
             live += live_out[j].contains(&RegKey(r)) as u64;
             let a = access(insn);
             if a.uses.contains(&r) || a.defs.contains(&r) {
-                refs += 10u64.pow(depth[j].min(4));
+                // A pass counter in the frame is read, written and followed
+                // by a branch of its own (`subq.w #1,(d,A6); bcc`).
+                let w = if matches!(insn, Insn::Dbf { .. }) { 3 } else { 1 };
+                refs += w * 10u64.pow(depth[j].min(4));
             }
         }
         (live, refs.max(1))
