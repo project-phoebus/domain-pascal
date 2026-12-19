@@ -856,9 +856,7 @@ move.w %d3,-(%sp)
 move.l %d2,-(%sp)
 jsr (M$OIS$WLW).l
 addq.w #8,%sp
-move.w %d0,%d1
-ext.l %d1
-tst.l %d1
+tst.w %d0
 beq.s 1f
 addi.l #0xf4240,%d4
 1:

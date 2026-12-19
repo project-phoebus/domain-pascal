@@ -1565,7 +1565,7 @@ end;
 ";
     let s = compile_with("pointer_call_value", src, &[]).unwrap();
     assert!(s.contains("jsr\t(SECOND).l\n\tmove.l\t%a0,(%a5)\n"), "{s}");
-    // Passed as an argument: no compiled site.
+    // Passed as an argument: pushed from A0 (bead domain-pascal-d8vc).
     let src = "module m;
 type intp = ^integer;
 function second: intp; extern;
@@ -1575,18 +1575,8 @@ begin
   take(second);
 end;
 ";
-    // Passed as an argument (bead domain-pascal-ogf8, best effort: no
-    // compiled site): parked in D0 as an integer `a0_return` result is
-    // in an expression (PROC2_$GET_CR_REC 0xE40186), then pushed.
-    let (_, e) = compile_with("pointer_call_argument", src, &[]).unwrap_err();
-    assert!(e.contains("value of a pointer function"), "{e}");
-    let (_, s, e) = compile_default("pointer_call_argument_be", src, &[]);
-    assert!(e.contains("warning: best effort"), "{e}");
-    let s = s.unwrap();
-    assert!(
-        s.contains("jsr\t(SECOND).l\n\tmove.l\t%a0,%d0\n\tmove.l\t%d0,-(%sp)\n"),
-        "{s}"
-    );
+    let s = compile_with("pointer_call_argument", src, &[]).unwrap();
+    assert!(s.contains("jsr\t(SECOND).l\n\tpea\t(%a0)\n"), "{s}");
 }
 
 #[test]
@@ -8995,4 +8985,112 @@ fn rev_8_89_block_copies() {
     assert_eq!(copy(31, &new), ["moveq #4,%d0", l, l, l, "dbf %d0,1b", "move.w (%a0),(%a1)"]);
     assert_eq!(copy(32, &new), ["moveq #3,%d0", l, l, l, l, "dbf %d0,1b"]);
     assert_eq!(copy(20, &[]), ["moveq #9,%d0", l, "dbf %d0,1b"]);
+}
+
+/// Rev 8.89 tests a packed boolean in its byte, where the kernel reads the
+/// word's sign or loads the word (bead domain-pascal-ygrz; cc.m68k 0x47C66).
+#[test]
+fn rev_8_89_tests_packed_booleans_in_their_byte() {
+    let src = "module pbyte;\n\
+        type r = packed record a: boolean; b: boolean; c: 0..16383; end;\n\
+        var other: extern r; hit: extern integer;\n\
+        procedure p;\n\
+        begin if other.a then hit := 1; if other.b then hit := 2; end;\n";
+    let new = compile_default("pbyte.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert!(new.contains("\ttst.b\t(OTHER).l\n") && new.contains("\tbtst\t#6,(OTHER).l\n"), "{new}");
+    let old = compile_default("pbyte.pas", src, &[]).1.unwrap();
+    assert!(old.contains("\ttst.w\t(OTHER).l\n") && old.contains("\tbtst\t#14,%d0\n"), "{old}");
+}
+
+/// Rev 8.89 reaches the standard output through the module's cell, held in
+/// a register through a `for` loop, and other externals by their addresses
+/// (bead domain-pascal-8c4h; cc.m68k 0x58FF6, 0x96F6E).
+#[test]
+fn rev_8_89_reaches_output_through_its_cell() {
+    let src = "module outcell;\n\
+        var other: extern integer;\n\
+        procedure p(n: integer); options(val_param);\n\
+        var i: integer;\n\
+        begin write('a'); other := 1; for i := 1 to n do begin write('a'); write('b'); end; end;\n";
+    let asm = compile_default(
+        "outcell.pas",
+        src,
+        &["--compiler-revision=8.89", "--rev889-format-words"],
+    )
+    .1
+    .unwrap();
+    assert!(asm.contains("\tmove.l\t(-4,%a5),-(%sp)\n"), "{asm}");
+    assert!(asm.contains("\tmovea.l\t(-4,%a5),%a2\n"), "{asm}");
+    assert_eq!(asm.matches("\tpea\t(%a2)\n").count(), 2, "{asm}");
+    assert!(asm.contains("\tmove.w\t#1,(OTHER).l\n"), "{asm}");
+}
+
+/// A pointer function's result passed on is `pea (A0)`, a field beyond a
+/// 16-bit displacement is reached by `adda.l`, and under Rev 8.89 through
+/// a data register (beads domain-pascal-d8vc, domain-pascal-z64c).
+#[test]
+fn pointer_result_pushed_and_far_field() {
+    let src = "module ptrpush;\n\
+        type r = record gap: array [0..19999] of integer; x: integer; end; p = ^r;\n\
+        function f(i: integer): p; options(val_param); extern;\n\
+        procedure g(q: p); options(val_param); extern;\n\
+        procedure a; begin g(f(1)); end;\n\
+        procedure b(q: p); options(val_param); begin q^.x := 5; end;\n";
+    let (code, asm, err) = compile_default("ptrpush.pas", src, &[]);
+    let asm = asm.unwrap();
+    assert_eq!((code, err.as_str()), (Some(0), ""));
+    assert!(asm.contains("\tpea\t(%a0)\n") && !asm.contains("\tmove.l\t%a0,%d0\n"), "{asm}");
+    assert!(asm.contains("\tadda.l\t#0x9c40,%a0\n\tmove.w\t#5,(%a0)\n"), "{asm}");
+    let new = compile_default("ptrpush.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert!(new.contains("\tmove.l\t#0x9c40,%d0\n"), "{new}");
+}
+
+/// Rev 8.89 stores 0 by `move #0` in the module's private variables and in
+/// what a nested routine shares, by `clr` elsewhere (bead
+/// domain-pascal-hha4; cc.m68k 0x97676, 0x968E4, 0x554D2, 0x601D0).
+#[test]
+fn rev_8_89_zero_stores_go_by_the_variable() {
+    let src = "module zeros;\n\
+        define shown;\n\
+        type r = record a, b: integer; end; p = ^r;\n\
+        var hid: integer; shown: extern integer; recs: array [1..9] of record f: boolean; g: integer; end;\n\
+        procedure see(var z: r); extern;\n\
+        procedure q(x: p); options(val_param);\n\
+        var up: integer; box: r;\n\
+        procedure inner; begin up := 0; end;\n\
+        procedure e(i: integer); options(val_param); begin with recs[i] do begin f := true; g := 0; end; end;\n\
+        begin hid := 0; shown := 0; x^.b := 0; up := 0; box.b := 0; inner; see(box); end;\n";
+    let new = compile_default("zeros.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    let q = routine(&new, "Q");
+    let moves = q.matches("\tmove.w\t#0,").count();
+    let clears = q.matches("\tclr.w\t").count();
+    assert_eq!((moves, clears), (2, 3), "{q}");
+    assert!(q.contains("\tmove.w\t#0,(%a5)\n") && q.contains("\tclr.w\t(2,%a5)\n"), "{q}");
+    assert!(new.contains("\tmove.w\t#0,(-2,%a6)\n") || new.contains("\tmove.w\t#0,(-"), "{new}");
+    let e = routine(&new, "E");
+    assert!(e.contains("\tmove.b\t#-1,(") && e.contains("\tmove.w\t#0,("), "{e}");
+    let old = compile_default("zeros.pas", src, &[]).1.unwrap();
+    assert!(!old.contains("\tmove.w\t#0,"), "{old}");
+}
+
+/// Rev 8.89 shares the same last two instructions of two arms, and leaves
+/// the emptied arm's `bra` (bead domain-pascal-acbl; cc.m68k 0xE732A), not
+/// one instruction (0xEA276) nor a boolean value's own branch (0xB6952).
+#[test]
+fn rev_8_89_shares_tails_of_two() {
+    let src = "module tails;\n\
+        type r = record a, b: integer; end; p = ^r;\n\
+        procedure q(x: p; k: integer); options(val_param);\n\
+        begin\n\
+        if k = 1 then begin x^.a := 5; x^.b := 7; end\n\
+        else if k = 2 then begin x^.a := 6; x^.b := 9; end\n\
+        else begin x^.a := 5; x^.b := 7; end;\n\
+        end;\n\
+        procedure w(x: p; k: integer); options(val_param);\n\
+        begin\n\
+        if k = 1 then x^.b := 7 else if k = 2 then x^.a := 6 else x^.b := 7;\n\
+        end;\n";
+    let new = compile_default("tails.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert_eq!(routine(&new, "Q").matches("\tmove.w\t#5,").count(), 1, "{new}");
+    assert_eq!(routine(&new, "W").matches("\tmove.w\t#7,").count(), 2, "{new}");
 }

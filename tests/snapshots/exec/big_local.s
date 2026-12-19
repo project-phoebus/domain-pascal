@@ -107,8 +107,8 @@ move.l (%a0),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 movea.l (-4,%fp),%a0
-move.l #0x9c3c,%d0
-move.l (0,%a0,%d0.l),-(%sp)
+adda.l #0x9c3c,%a0
+move.l (%a0),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.w %d2,%d0
@@ -137,8 +137,8 @@ move.w #0x270e,-(%sp)
 bsr.w POKE
 addq.w #4,%sp
 movea.l (-4,%fp),%a0
-move.l #0x9c38,%d0
-move.l (0,%a0,%d0.l),-(%sp)
+adda.l #0x9c38,%a0
+move.l (%a0),-(%sp)
 jsr (EXEC_$LOGV_L).l
 movea.l %fp,%a1
 adda.l #-0x9c50,%a1

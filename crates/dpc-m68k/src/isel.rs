@@ -1677,6 +1677,9 @@ fn select_body_moded(
 enum LoopValue {
     /// Another unit's symbol's address, `movea.l #sym,An`.
     Symbol(String),
+    /// An external's address from its cell below the unit's data,
+    /// `movea.l (-4,A5),An`.
+    Cell(i32),
     /// A variable times an element size, the index of a row.
     Scaled(Expr, u32),
     /// The address of a row, an element that is itself indexed
@@ -1714,7 +1717,7 @@ impl ForAround {
             }
         };
         match v {
-            LoopValue::Symbol(_) => {}
+            LoopValue::Symbol(_) | LoopValue::Cell(_) => {}
             LoopValue::Scaled(e, _) => walk_expr(e, &mut see),
             LoopValue::Row(a) => walk_addr(a, &mut see),
         }
@@ -2246,6 +2249,7 @@ fn select_body_once(
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
     s.rev_8_89 = f.compiler_revision.as_deref() == Some("8.89");
+    s.exported_statics = f.exported_statics.clone();
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
     s.call_compare_scc = f.call_compare_scc;
@@ -11079,6 +11083,11 @@ pub struct Selector {
     /// The frame objects nested routines reach
     /// ([`Function::uplevel_refs`]): never held in a register.
     uplevel: Vec<(i32, u32)>,
+    /// [`Function::exported_statics`].
+    exported_statics: Vec<(i32, u32)>,
+    /// The `with` temporaries holding an address whose fields'
+    /// [`Self::zero_is_moved`].
+    moved_temps: Vec<i32>,
     /// Which computed values to hold for reuse ([`select_body`]).
     cse_plan: CsePlan,
     /// The computed values that may be reused ([`Self::cse_value`]).
@@ -11481,6 +11490,8 @@ impl Selector {
             link: None,
             link_at_entry: None,
             uplevel: Vec::new(),
+            exported_statics: Vec::new(),
+            moved_temps: Vec::new(),
             result_web: false,
             web: None,
             web_a: None,
@@ -11914,6 +11925,15 @@ impl Selector {
                 StmtKind::SetResult(e) => self.set_result(f, e)?,
                 StmtKind::Store { addr, value } => {
                     self.store(addr, value)?;
+                    match value {
+                        Expr::Const { .. } => self.constant_by_move(addr, start),
+                        Expr::AddrOf(a) if self.rev_8_89 => {
+                            if let (Addr::Frame(o), true) = (addr, self.zero_is_moved(a)) {
+                                self.moved_temps.push(*o);
+                            }
+                        }
+                        _ => {}
+                    }
                     self.mark_assigned_move(addr);
                     self.hoist_with(addr, rest);
                     self.wrote(addr, value.ty().bytes());
@@ -13786,6 +13806,15 @@ impl Selector {
                 });
                 (Reg::A(a), 0)
             }
+            LoopValue::Cell(o) => {
+                let a = self.alloc_a()?;
+                self.out.push(Insn::Movea {
+                    size: Size::L,
+                    src: Ea::Disp(*o, DATA_BASE_A),
+                    dst: a,
+                });
+                (Reg::A(a), 0)
+            }
             LoopValue::Scaled(index, scale) => {
                 (Reg::D(self.scaled_index(index, *scale, &mut |_| Ok(()))?), 0)
             }
@@ -13823,7 +13852,7 @@ impl Selector {
         let stays = self.rev_8_89
             && match &v {
                 LoopValue::Symbol(_) => self.behind_branch(),
-                LoopValue::Scaled(..) => false,
+                LoopValue::Scaled(..) | LoopValue::Cell(_) => false,
                 LoopValue::Row(row) => in_own_data(row),
             };
         if stays {
@@ -13861,6 +13890,85 @@ impl Selector {
     /// form so.
     fn loop_base(&mut self, name: &str) -> Option<RegNo> {
         let v = LoopValue::Symbol(name.to_string());
+        match self.held_before_loop(&v) {
+            Some((Reg::A(a), _)) => Some(a),
+            _ => {
+                self.want_before_loop(v);
+                None
+            }
+        }
+    }
+
+    /// Rev 8.89: the 0 or `true` just stored at `addr` by the instructions
+    /// from `start` as `move.<s> #0,M` or `move.b #-1,M`, not `clr.<s> M`
+    /// or `st M`.
+    fn constant_by_move(&mut self, addr: &Addr, start: usize) {
+        if !self.rev_8_89 || self.out.len() <= start || !self.zero_is_moved(addr) {
+            return;
+        }
+        let moved = match self.out.last() {
+            Some(Insn::Clr { size, dst }) if !matches!(dst, Ea::Reg(_)) => {
+                (*size, Ea::Imm(0), dst.clone())
+            }
+            Some(Insn::Scc { cond: Cond::T, dst }) if !matches!(dst, Ea::Reg(_)) => {
+                (Size::B, Ea::Imm(-1), dst.clone())
+            }
+            _ => return,
+        };
+        let (size, src, dst) = moved;
+        *self.out.last_mut().unwrap() = Insn::Move { size, src, dst };
+    }
+
+    /// Whether a 0 goes to `addr` as `move #0`, and a `true` as `move.b
+    /// #-1` ([`Self::constant_by_move`]): no variable of cc.m68k is stored
+    /// both ways, 208 of them off A5 and 355 in frames, nor has one `clr.b`
+    /// and `move.b #-1` (bead domain-pascal-hha4).
+    ///
+    /// - The module's own variables, but not the exported ones (prfpkg's
+    ///   line 0x97676 `move.w #0,(2000,A5)`, its exported counts 0x968E4
+    ///   `clr.l (2296,A5)`), elements through a pointer among them
+    ///   (opt_reachdef 0xE3964 `move.l #0,(0,A0,D6.w)`) and what a pointer
+    ///   read from such an element points at (0xE46D6 `move.w #0,(A1)`),
+    ///   not what a plain pointer variable does (0xE4BE6 `clr.w (A0)`).
+    ///   The same through a `with` record's address (perfinit 0x968F0).
+    /// - A frame's variables that a nested routine names, on both sides
+    ///   (0x554D2 `move.w #0,(-26,A6)`; 0x601D0 `move.w #0,(-264,A2)`);
+    ///   the routine's other locals are `clr`.
+    fn zero_is_moved(&self, addr: &Addr) -> bool {
+        let within =
+            |list: &[(i32, u32)], o: i32| list.iter().any(|&(b, n)| (b..b + n as i32).contains(&o));
+        let private = |o: i32| o >= 0 && !within(&self.exported_statics, o);
+        match addr {
+            Addr::Volatile { addr, .. } => self.zero_is_moved(addr),
+            Addr::Static(o) => private(*o),
+            Addr::Frame(o) => within(&self.uplevel, *o),
+            Addr::Enclosing(_) => true,
+            Addr::Indirect { base, .. } => match &**base {
+                Expr::Load { addr: Addr::Frame(t), .. } => self.moved_temps.contains(t),
+                Expr::Load { addr: a @ Addr::Index { .. }, .. } => self.zero_is_moved(a),
+                _ => false,
+            },
+            Addr::Index { base, .. } => match &**base {
+                Addr::Indirect { base, .. } => {
+                    matches!(&**base, Expr::Load { addr: Addr::Static(o), .. } if private(*o))
+                }
+                b => self.zero_is_moved(b),
+            },
+            _ => false,
+        }
+    }
+
+    /// The register holding the address an external's cell `o` below the
+    /// unit's data has, loaded before a `for` loop around here, behind a
+    /// branch in it too; where none does, the cell is noted as one to load
+    /// so.  Rev 8.89 (bead domain-pascal-8c4h; cc.m68k 0x96F6E `movea.l
+    /// (-4,A5),A2`, then `pea (A2)` for each of the loop's 59 writes, the
+    /// first behind a `bmi`; 0x594F2, 11 writes).
+    fn loop_cell(&mut self, o: i32) -> Option<RegNo> {
+        if !self.rev_8_89 {
+            return None;
+        }
+        let v = LoopValue::Cell(o);
         match self.held_before_loop(&v) {
             Some((Reg::A(a), _)) => Some(a),
             _ => {
@@ -21454,6 +21562,8 @@ impl Selector {
             data_ptr_regs: _,
             label_flags: _,
             uplevel: _,
+            exported_statics: _,
+            moved_temps: _,
             cse_plan: _,
             cse_next: _,
             cse_hits: _,
@@ -23339,6 +23449,26 @@ impl Selector {
                             dst,
                         }),
                     },
+                    // A pointer function's result passed on is pushed as the
+                    // address it is (DOMAIN C's cc.m68k 0x45464 `pea (A0)`,
+                    // 386 sites there and 3279 in cc.a88k, none through a
+                    // data register; bead domain-pascal-d8vc).
+                    Expr::Call {
+                        reg: ResultClass::Address,
+                        call,
+                        ty,
+                    } if ty.pointer => {
+                        self.call_value(call)?;
+                        self.out.push(Insn::Pea(Ea::Ind(0)));
+                    }
+                    // An external's cell held before the loop around here
+                    // (cc.m68k 0x96F8A `pea (A2)`; [`Self::loop_cell`]).
+                    Expr::Load { addr: Addr::Static(o), ty }
+                        if *o < 0 && ty.pointer && self.loop_cell(*o).is_some() =>
+                    {
+                        let a = self.loop_cell(*o).expect("just found");
+                        self.out.push(Insn::Pea(Ea::Ind(a)));
+                    }
                     Expr::Load { addr, ty } => {
                         let src = match addr {
                             Addr::Frame(o) if self.pinned(*o).is_some() => {
@@ -23634,6 +23764,15 @@ impl Selector {
                     let Expr::Load { addr, .. } = &**base else {
                         unreachable!()
                     };
+                    // An external's cell held before the loop around here.
+                    if let Addr::Static(o) = addr {
+                        if *o < 0 {
+                            if let Some(a) = self.loop_cell(*o) {
+                                self.out.push(Insn::Pea(Ea::Ind(a)));
+                                return Ok(());
+                            }
+                        }
+                    }
                     let src = self.ea_of(addr)?;
                     self.out.push(Insn::Move {
                         size: Size::L,
@@ -24747,6 +24886,13 @@ impl Selector {
                 addr: Addr::Frame(o),
                 ..
             } if self.pinned(*o).is_some() => Ok(Val::Reg(self.pinned(*o).unwrap())),
+            Expr::Load {
+                addr: Addr::Static(o),
+                ty,
+            } if *o < 0 && ty.pointer => Ok(match self.loop_cell(*o) {
+                Some(a) => Val::Reg(Reg::A(a)),
+                None => Val::Mem(self.ea_of(&Addr::Static(*o))?),
+            }),
             Expr::Load { addr, .. } => Ok(Val::Mem(self.ea_of(addr)?)),
             Expr::Bits { addr, field, ty } => Ok(Val::Tmp(self.bits_value(addr, *field, *ty)?)),
             Expr::Binary {
@@ -24828,8 +24974,8 @@ impl Selector {
                     // integer result is.
                     best_effort(
                         self.span,
-                        "this use of the value of a pointer function (passed as an argument, \
-                         or in an expression: no compiled site, codegen-patterns 3) is",
+                        "this use of the value of a pointer function (in an expression: no \
+                         compiled site, codegen-patterns 3) is",
                     )?;
                 }
                 self.call_value(call)?;
@@ -36031,6 +36177,38 @@ impl Selector {
             // (LOG_$READ 0xE17814 `move.w (A0),-(SP)`).
             Addr::Indirect { base, offset } => {
                 if !(-0x8000..0x8000).contains(offset) {
+                    if !self.rev_8_89 {
+                        // Beyond 16 bits: added to the pointer just loaded,
+                        // or to a copy of one that is held: /lib/gprlib's
+                        // real_init 0x0A03A `adda.l #65532,A0; tst.w (A0)`,
+                        // 0x0A066 `adda.l #65528,A4; move.w (A4),(28,A3)`
+                        // (Reported by ../source; the element's form at
+                        // SMD_$RESET_UNIT_DISPLAY 0xE6D7B0; bead
+                        // domain-pascal-z64c).
+                        let from = self.out.len();
+                        let mut a = self.eval_a(base)?;
+                        let own = !matches!(&**base, Expr::Load { addr: Addr::Static(o), .. } if *o < 0)
+                            && self.out.len() > from
+                            && matches!(self.out.last(),
+                                Some(Insn::Movea { dst, src: Ea::Disp(..) | Ea::Ind(_) | Ea::AbsL(..), .. })
+                                    if *dst == a);
+                        if !own {
+                            let b = self.alloc_a()?;
+                            self.out.push(Insn::Movea {
+                                size: Size::L,
+                                src: Ea::Reg(Reg::A(a)),
+                                dst: b,
+                            });
+                            a = b;
+                        }
+                        self.out.push(Insn::AluImm {
+                            op: AluOp::Add,
+                            size: Size::L,
+                            imm: *offset as i64,
+                            dst: Ea::Reg(Reg::A(a)),
+                        });
+                        return Ok(Ea::Ind(a));
+                    }
                     // Beyond 16 bits: the displacement in a data register,
                     // `(0,An,Dn.l)`, as the DOMAIN C compiler's
                     // mu_$alloc_tle (reported: cc.m68k 0x05983A `move.l
@@ -36274,6 +36452,7 @@ mod tests {
             compiler_date: None,
             section_cells: Vec::new(),
             compiler_revision: None,
+            exported_statics: Vec::new(),
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,

@@ -2674,6 +2674,7 @@ fn lower_routine_in_context(
         compiler_date: p.compiler_date,
         section_cells: pic_section_cells(p),
         compiler_revision: p.compiler_revision.clone(),
+        exported_statics: exported_statics(p, r),
         redundant_zero_test: p.redundant_zero_test,
         call_compare_scc: p.is_program || p.program_forms,
         pic: p.pic,
@@ -3761,6 +3762,25 @@ fn scalar_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<ValueP
                 return None;
             }
             Some(ValueParam { offset, ty })
+        })
+        .collect()
+}
+
+/// [`Function::exported_statics`].
+fn exported_statics(p: &Program, r: &Routine) -> Vec<(i32, u32)> {
+    if !rev_8_89(p) {
+        return Vec::new();
+    }
+    p.vars
+        .iter()
+        .filter_map(|v| match &v.storage {
+            Storage::Static {
+                global: true,
+                section,
+                offset,
+                ..
+            } if *section == r.data_section => Some((*offset as i32, p.types.size(v.ty))),
+            _ => None,
         })
         .collect()
 }
@@ -6753,7 +6773,22 @@ impl Cx<'_> {
             // data register (TTY_$K_FLUSH_OUTPUT 0xE1C10A `move.l A0,D0;
             // tst.l (A2); bne; movea.l D0,A2`, `link #-12`: the pointer, a
             // word, the temporary; bead domain-pascal-w5vq).
-            let bound = if self.with_static(&a) || (!own && self.with_stable(rec, body)) {
+            // `with x do`, `x` another unit's record: its address in a
+            // temporary too, held in an address register, with a frame slot
+            // (PEB_$ASSOC 0xE5AD38 `link #-4; movea.l #0xE24C78,A0`, then
+            // `(20,A0)` for PEB_$INFO's fields, PEB_$DISSOC 0xE5ADA4,
+            // PEB_$TOUCH 0xE70870, PCHIST_$COUNT 0xE1A1A0; the DOMAIN C
+            // compiler's perfsummary cc.m68k 0x97A56), where 213 routines
+            // of cc.m68k that name the same record without a `with` use
+            // absolute operands, one 73 times.  Not a constant element:
+            // RING_$SETUP_RX_DMA's `with dma[0]` stays absolute.  Bead
+            // domain-pascal-mkub.
+            let symbol = matches!(a, Addr::Symbol { .. })
+                && matches!(rec.kind, ExprKind::Var { .. });
+            if symbol {
+                self.with_elem_temps.set(self.with_elem_temps.get() + 1);
+            }
+            let bound = if !symbol && (self.with_static(&a) || (!own && self.with_stable(rec, body))) {
                 a
             } else {
                 if volatile_access(p, rec).is_some() {
@@ -6886,6 +6921,7 @@ impl Cx<'_> {
                             offset,
                         )
                     }
+                    a @ Addr::Symbol { .. } => (Expr::AddrOf(a), 0),
                     _ => return Err(unsupported(rec.span, "this `with` record is")),
                 };
                 let mut temps = self.with_temps.borrow_mut();
@@ -14788,6 +14824,13 @@ fn word_sign_field(p: &Program, e: &SExpr, addr: &Addr, field: BitField, ty: Sca
     };
     let even_byte = field.unit == Width::Byte && (b.bit / 8) % 2 == 0;
     let absolute = matches!(addr, Addr::Symbol { .. });
+    // Rev 8.89 keeps the byte (the DOMAIN C 6.9 compiler: `btst #k` of an
+    // even absolute byte 222 in cc.m68k, 0x47C66, and 666 in cc.a88k, none
+    // through a register; its sign `tst.b` 72 and 1138, `tst.w` 1 each;
+    // bead domain-pascal-ygrz).
+    if rev_8_89(p) {
+        return field;
+    }
     if ty != Scalar::BOOLEAN
         || field.width != 1
         || !even_byte
@@ -16293,7 +16336,13 @@ fn extern_addr(p: &Program, symbol: &str) -> Addr {
         }
     }
     let own = DATA_SECTION.with(|d| d.borrow().as_deref() == Some(&p.data_section));
-    if (p.is_program || p.module_extern_cells) && own && p.extern_cells {
+    // Rev 8.89: a separately compiled module reaches the standard files so,
+    // and other units' variables by their absolute addresses (cc.m68k
+    // 0x96F6E `movea.l (-4,A5),A2 ... pea (A2)`, 0x58FF6 `move.l (-4,A5),-(SP)`; all 111 writes,
+    // in routines that use both, 0xDB07C; bead domain-pascal-8c4h).
+    let standard_file = rev_8_89(p)
+        && (symbol.eq_ignore_ascii_case("pas_$output") || symbol.eq_ignore_ascii_case("pas_$input"));
+    if (p.is_program || p.module_extern_cells || standard_file) && own && p.extern_cells {
         return extern_cell(symbol);
     }
     Addr::Symbol {

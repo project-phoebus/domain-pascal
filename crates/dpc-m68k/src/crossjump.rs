@@ -64,18 +64,21 @@ use crate::insn::{Cond, Ea, Insn, Reg, Size};
 /// to it); the code falling into the head from before the loop is no
 /// arm of it.
 ///
-/// `calls` (Rev 8.89): only tails with a call are merged.  DOMAIN C 6.9's
-/// images keep 510 groups of identical arms without one apart, each arm's
-/// `bra` to the same place, and 54 with one (Reported by domain-c:
-/// fetch_uc cc.m68k 0xEA276 `move.w (16,A0),D0; bra.s` four times,
-/// il_node_has_integer_value cc.a88k 0x21224E `st D0; bra.s` twice; merged
-/// obj_$open_t 0x89974 into 0x89A3C).  Uncertain: write_unwind_info_rec
-/// 0x7AFE0 shares a tail after its call; the pds routines at 0x6E096 and
-/// 0x71854 keep arms with a call (bead domain-pascal-qlz1).
+/// `calls` (Rev 8.89): a tail without a call is merged from two
+/// instructions up, and only without a push.  DOMAIN C 6.9's images leave
+/// a tail of one instruction repeated 2744 times and one of two or more 53
+/// times (Reported by domain-c: fetch_uc cc.m68k 0xEA276 `move.w
+/// (16,A0),D0; bra.s` four times; usewalk's six arms `movea.l D5,A0;
+/// move.b #-1,(-20,A0)` one copy at 0xE739C; merged obj_$open_t 0x89974
+/// into 0x89A3C, a call).  An arm that was nothing but the tail leaves its
+/// `bra` (0xE732A `bne next; bra 0xE739C`; 19 such in cc.m68k, 30 in
+/// cc.a88k), where the kernel inverts the condition.  Uncertain: the 53,
+/// many with the last copy falling into the join (0xA0384, 0xA03B4; beads
+/// domain-pascal-qlz1, domain-pascal-acbl).
 pub fn merge_tails(out: &mut Vec<Insn>, last: bool, back: bool, calls: bool) {
     let (mut emptied, mut fresh) = (Vec::new(), Vec::new());
     while merge_one(out, last || back, calls, &mut emptied, &mut fresh) {}
-    invert_over_bra(out, &emptied);
+    invert_over_bra(out, &emptied, calls);
     if last {
         drop_bra_to_next(out);
     }
@@ -276,8 +279,9 @@ fn drop_bra_to_next(out: &mut Vec<Insn>) {
 /// shared tail, entered by falling through its condition's branch) is
 /// `b<!cc> L2` (SIO_$K_SET_PARAM 0xE68258 `cmpi.w #3,(20,A2); bhi.s
 /// 0xE682D4`, the three `in_range` checks sharing one status store;
-/// LOG_$ADD 0xE176C8 `beq.s 0xE176D2`).
-fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
+/// LOG_$ADD 0xE176C8 `beq.s 0xE176D2`).  `left` (Rev 8.89): not for an arm
+/// the merge emptied ([`merge_tails`]).
+fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32], left: bool) {
     let mut k = 0;
     while k + 2 < out.len() {
         // Labels no branch names may stand between the two branches: an
@@ -311,6 +315,7 @@ fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
             if *cond != Cond::T
                 && (j == k + 1 && over || l1 == l && emptied.contains(l))
                 && (j == k + 1 || no_exit_before(out, j + 1, *l2))
+                && !(left && emptied.contains(l1))
             {
                 let (c, l2) = (cond.negate(), *l2);
                 out[k] = Insn::Branch {
@@ -527,8 +532,27 @@ fn merge_one(
         let shared = |a: usize, b: usize| {
             let k = common_suffix(out, &canon, a, b);
             let call = |i: &Insn| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. });
-            if calls && !out[a - k..a].iter().any(call) {
-                0
+            let push = |i: &Insn| {
+                matches!(i, Insn::Pea(_)) || i.eas().iter().any(|e| matches!(e, Ea::PreDec(7)))
+            };
+            let tail = &out[a - k..a];
+            if calls && !tail.iter().any(call) {
+                // The branch inside a boolean value's own code is no part
+                // of a tail: `size in [1, 2, 4]` assigned in two arms keeps
+                // both `bne end; st D0` (chk_sz_restr cc.m68k 0xB6952,
+                // 0xB696A).
+                let value = |i: usize| {
+                    matches!(tail[i], Insn::Branch { .. })
+                        && matches!(tail.get(i + 1), Some(Insn::Scc { cond: Cond::T, dst: Ea::Reg(_) }
+                            | Insn::Clr { size: Size::B, dst: Ea::Reg(_) }))
+                };
+                let k = (0..k).rev().find(|&i| value(i)).map_or(k, |i| k - i - 1);
+                let tail = &out[a - k..a];
+                if k < 2 || tail.iter().any(push) {
+                    0
+                } else {
+                    k
+                }
             } else {
                 k
             }

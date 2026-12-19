@@ -401,6 +401,11 @@ pub struct Function {
     /// [`dpc_sema::Program::compiler_revision`]: the Apollo compiler
     /// revision the unit's forms follow (`--compiler-revision`).
     pub compiler_revision: Option<String>,
+    /// With [`Self::compiler_revision`] `8.89` (empty otherwise), the
+    /// exported variables of the routine's data section (`define`, ref
+    /// 7.2): offset and size.  How a 0 is stored goes by them (bead
+    /// domain-pascal-hha4).
+    pub exported_statics: Vec<(i32, u32)>,
     /// A program of Apollo's 8.7(10) compiler (`--compiler-revision=
     /// 8.7.10`): a word variable plus or minus a constant is computed in 32
     /// bits (lowering's `binary`), except for one held in a register.

@@ -1748,9 +1748,14 @@ module supplies the two run-time routines).
   `frame.rs` `prologue_with`, `epilogue`); a nested routine reaches the
   object through its parent's slot.  Refused under `--strict`.  Exec
   test `big_local`.  An offset into such an object (or any through a
-  pointer) beyond 16 bits is `move.l #d,Dn; (0,An,Dn.l)`, as the C
-  compiler's mu_$alloc_tle (reported: cc.m68k 0x05983A `move.l
-  #134148,D0; tst.b (0,A0,D0.l)`; domain-c's gap 5, best effort).
+  pointer) beyond 16 bits is added to the pointer just loaded, or to a
+  copy of one held in a register: /lib/gprlib real_init 0x0A03A `adda.l
+  #65532,A0; tst.w (A0)`, 0x0A066 `adda.l #65528,A4; move.w (A4),
+  (28,A3)` (Reported by ../source, gap 79; the kernel's one form is an
+  element's, SMD_$RESET_UNIT_DISPLAY 0xE6D7B0; bead domain-pascal-z64c;
+  exec test `far_field`).  Rev 8.89 has `move.l #d,Dn; (0,An,Dn.l)`
+  instead, the C compiler's mu_$alloc_tle (reported: cc.m68k 0x05983A
+  `move.l #134148,D0; tst.b (0,A0,D0.l)`; domain-c's gap 5, best effort).
 
 - **Prologue:** `link A6,#-locals`.
   - `link.w` is always used.  No `link.l` appears in the kernel image.
@@ -1991,10 +1996,9 @@ module supplies the two run-time routines).
       ../source's finding 35 (`link #-4`, nothing addressed; TPAD_$SET_UNIT,
       the same code without the record, `link #0`).  PEB_$ASSOC 0xE5AD38 and
       PEB_$DISSOC 0xE5ADA4 (`link #-4`) load another unit's record's
-      address into an address register (`movea.l #0xE24C78,A0`) where
-      `dpc` binds a `with` over a variable to its absolute address with
-      no temporary (section 5.2), so their code differs as well as their
-      frame (bead domain-pascal-mkub).  Shared element addresses that are
+      address into an address register (`movea.l #0xE24C78,A0`), the
+      temporary of a `with` over another unit's record (section 5.2;
+      implemented, both byte-identical; bead domain-pascal-mkub).  Shared element addresses that are
       not `with` records cost nothing (PROC2_$GET_TTY_DATA 0xE41BB8
       `link #0`: ../source finding 35's review), so the rule is about
       the source construct, which the image cannot show directly; and
@@ -2947,7 +2951,11 @@ module supplies the two run-time routines).
   - A0 as a base 8: `tst.w (A0)` (the DIR module-local 0xE4E960 at
     0xE4E990), `clr.w (A0)` (0xE4EA0E), `move.w (2,A0),D7` (VFMT_$MAIN
     0xE6AD10), `move.l (A0),(28,A2)` (OS_PROC_WIRED 0xE008F8);
-  - never pushed as an argument (no `move.l A0,-(SP)` or `pea (A0)`);
+  - never pushed as an argument (no `move.l A0,-(SP)` or `pea (A0)`) in
+    the kernel.  Elsewhere it is always `pea (A0)`, after the pop: 7 sites
+    in SR10.2 /sys/debug/dde (file offset 0x197AC), one in /lib/dialoglib,
+    386 in the DOMAIN C compiler's cc.m68k (0x45464) and 3279 in cc.a88k,
+    none through a data register (implemented; bead domain-pascal-d8vc);
   - 3 others are false positives (a `movea.l A0,A0` filler, 0xE649E6,
     0xE101AA; a `suba.l A0,A0` after a procedure, 0xE0236C).
   **Implemented** (`dpc-ir`: `Expr::Call`'s `reg`; `isel.rs`, `call_a0`
@@ -7295,6 +7303,16 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   - a variable, a field or constant-indexed element of one, a `var`
     parameter's record through its slot: bound to that address, no code
     (`with v : r` binds `r` the same way);
+  - but **another unit's record**, a whole variable (Verified; bead
+    domain-pascal-mkub): its address in a temporary with a 4-byte frame
+    slot, `link #-4; movea.l #PEB_$INFO,A0`, the fields `(d,A0)`:
+    PEB_$ASSOC 0xE5AD38, PEB_$DISSOC 0xE5ADA4 and PEB_$PROC_CLEANUP are
+    byte-identical with it; PEB_$TOUCH 0xE70870, PCHIST_$COUNT 0xE1A1A0.
+    Without a `with` each field is an absolute operand (the DOMAIN C
+    compiler's options record in cc.m68k: 213 routines, one with 73
+    references; the `with` in perfsummary 0x97A56 `movea.l #sym,A2`).  A
+    constant element stays absolute (RING_$SETUP_RX_DMA's `with dma[0]`).
+    Golden `data/with_extern`;
   - `v^` (or a field of it) for a pointer local or by-value parameter
     of the routine that the body does not write, whose address the
     routine never takes or passes, and that no nested routine reaches:
@@ -10816,11 +10834,53 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   down (at most 0.009).  Not yet: tails that hold a loop (decode_type_
   uid's shared copy-and-fill loops), which the straight-line rule
   leaves apart.
-  Rev 8.89 merges only a tail with a call (Reported by domain-c: of the
+  Rev 8.89 merges a tail of one instruction only with a call (Reported by
+  domain-c, "Rev 8.89 shares tails of two instructions" below: of the
   groups of identical arms each ending in a `bra` to one place, the two
   images of DOMAIN C 6.9 keep 510 without a call apart and 54 with one;
   fetch_uc cc.m68k 0xEA276; the exceptions at `crossjump.rs`
   `merge_tails`; bead domain-pascal-qlz1).
+- **Rev 8.89 stores 0 and `true` by the variable (Verified by survey of
+  cc.m68k and cc.a88k; implemented; bead domain-pascal-hha4):** `move.<s>
+  #0,M` and `move.b #-1,M`, or `clr.<s> M` and `st M`.  No variable has
+  both forms (cc.m68k: 208 off A5, 355 in frames).  The moves are for
+  - the module's private variables (0x97676 `move.w #0,(2000,A5)`), not
+    the exported ones (0x968E4 `clr.l (2296,A5)`), so the form tells
+    which of a unit's variables its original exported;
+  - elements through a private pointer and what a pointer read from one
+    points at (0xE3964 `move.l #0,(0,A0,D6.w)`, 0xE46D6 `move.w
+    #0,(A1)`), and the same through a `with` (perfinit 0x968F0), not
+    through a plain pointer variable (0xE4BE6 `clr.w (A0)`);
+  - a frame's variables that a nested routine names, in both routines
+    (0x554D2 `move.w #0,(-26,A6)`, 0x601D0 `move.w #0,(-264,A2)`); other
+    locals are `clr`.
+  SAU2 has `clr` 2181 times and `move #0` 33.  Driver test
+  `rev_8_89_zero_stores_go_by_the_variable`.
+- **Rev 8.89 shares tails of two instructions (Reported by domain-c;
+  implemented; bead domain-pascal-acbl):** 7.1's merge without a call
+  needs two instructions and no push: tails of one are left repeated 2744
+  times in its images, of two or more 53 times.  A conditional branch
+  counts as one (`beq; addq.l #1,D4` shared eight times, cc.a88k
+  0x279820), but not the branch inside a boolean's value (chk_sz_restr
+  0xB6952 and 0xB696A keep `bne end; st D0` each).  An arm that was
+  nothing but the tail leaves `b<cc> next; bra kept` (usewalk 0xE732A; 19
+  in cc.m68k, 30 in cc.a88k).  Driver test
+  `rev_8_89_shares_tails_of_two`.
+- **Rev 8.89 tests a packed boolean in its byte (Verified by survey;
+  implemented; bead domain-pascal-ygrz):** `btst #k,M` of an even absolute
+  byte 222 times in cc.m68k (0x47C66) and 666 in cc.a88k, never through a
+  register, and the top bit `tst.b M` 72 and 1138 times against one
+  `tst.w` each; 5.3's word forms ("Boolean field, test") are the kernels'.
+  Driver test `rev_8_89_tests_packed_booleans_in_their_byte`.
+- **Rev 8.89 reaches the standard output through the module's cell
+  (Verified at the sites; implemented for PAS_$OUTPUT and PAS_$INPUT; bead
+  domain-pascal-8c4h):** `move.l (-4,A5),-(SP)` (cc.m68k 0x58FF6,
+  0xDB07C), without `--module-extern-cells`; the compiler's own externals
+  keep their absolute addresses.  Other libraries' variables (UID_$NIL,
+  0x8E3E8) go through cells too: not done, nothing in a unit tells them
+  from the compiler's.  A `for` loop holds the cell's address in a
+  register (0x96F6E `movea.l (-4,A5),An`, then `pea (An)`).  Driver test
+  `rev_8_89_reaches_output_through_its_cell`.
 - **Rev 8.89's block copies (Verified by survey of cc.m68k and cc.a88k;
   implemented; bead domain-pascal-i9vu):** against 5.2's forms, which
   SAU2 always has,
