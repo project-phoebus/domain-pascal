@@ -1611,6 +1611,7 @@ fn select_body_moded(
     // in its frame slot when one assignment reads memory, found for a
     // local only when selection sees it in the frame
     // ([`pointer_result_in_slot`]): the body is selected again so.
+    let before = dpc_syntax::diag::take_best_effort();
     let mut slot = SlotMode::Auto;
     let mut first = select_body_with(f, CsePlan::Probe, sched, &[], overlays, slot, modes, cpu)?;
     while let Selected::Reslot(mode) = first {
@@ -1630,18 +1631,25 @@ fn select_body_moded(
         Selected::Reslot(..) => unreachable!("selected again until settled"),
         Selected::Predefine(..) => unreachable!("selected again by select_body_with"),
     };
-    if hits.is_empty() {
-        return Ok(body);
-    }
+    let probe = dpc_syntax::diag::take_best_effort();
+    let used = |warnings: Vec<Diagnostic>| {
+        dpc_syntax::diag::restore_best_effort(warnings);
+        dpc_syntax::diag::restore_best_effort(before);
+    };
     let spill = body.spill;
+    // Without the values `dropped`, one more at each try: a hold is only
+    // used when it costs the body nothing.  Only the body used leaves its
+    // warnings.
     let mut dropped: Vec<u32> = Vec::new();
-    let mut lost = 0;
     loop {
         let plan = held_hits(&hits, &dropped);
-        if plan.is_empty() {
+        // The one held longest is computed again, when the values take
+        // registers the body needs.
+        let Some(longest) = plan.iter().max_by_key(|h| h.at - h.def).copied() else {
+            used(probe);
             return Ok(body);
-        }
-        let Selected::Body(held, again) = select_body_with(
+        };
+        let tried = select_body_with(
             f,
             CsePlan::Hold(plan.clone()),
             sched,
@@ -1650,35 +1658,26 @@ fn select_body_moded(
             slot,
             modes,
             cpu,
-        )?
-        else {
-            unreachable!("an A0-held local is not found again")
-        };
-        if again != plan {
-            // A value some user changed in its register, or one computed
-            // inside a computation that is now reused: without it.
-            lost += 1;
-            let gone = plan.iter().find(|h| !again.contains(h));
-            if let (Some(h), true) = (gone, lost < 64) {
-                dropped.push(h.def);
-                continue;
+        );
+        let warnings = dpc_syntax::diag::take_best_effort();
+        let drop = match tried {
+            Ok(Selected::Body(held, again)) => {
+                // A value some user changed in its register, or one
+                // computed inside a computation that is now reused.
+                match plan.iter().find(|h| !again.contains(h)) {
+                    Some(gone) => gone.def,
+                    None if held.spill > spill => longest.def,
+                    None => {
+                        used(warnings);
+                        return Ok(held);
+                    }
+                }
             }
-            best_effort(
-                f.span,
-                "a body whose reusable computed values change when they are held \
-                 (codegen-patterns 12.4 R7) is",
-            )?;
-        }
-        if held.spill <= spill {
-            return Ok(held);
-        }
-        // Holding the values takes registers the body needs: the one held
-        // longest is computed again instead.
-        let longest = plan
-            .iter()
-            .max_by_key(|h| h.at - h.def)
-            .expect("a plan that is not empty");
-        dropped.push(longest.def);
+            Ok(_) => unreachable!("an A0-held local is not found again"),
+            Err(refusal) if dpc_syntax::diag::is_strict() => return Err(refusal),
+            Err(_) => longest.def,
+        };
+        dropped.push(drop);
     }
 }
 
@@ -16493,6 +16492,18 @@ impl Selector {
                 let shared = self.run_const(lhs, *value, ty.width)?;
                 let mut ea = self.operand(addr)?;
                 if let Some(dst) = shared {
+                    if let Ea::Reg(Reg::D(x)) = ea {
+                        // An object in a register is the destination:
+                        // cc.m68k 0xDD18C, 0xDD1D2 `cmp.w D0,D1`, the
+                        // constant in D0 (Reported by domain-c; bead
+                        // domain-pascal-ms6w).
+                        self.out.push(Insn::Cmp {
+                            size,
+                            src: Ea::Reg(Reg::D(dst)),
+                            dst: x,
+                        });
+                        return Ok(rel_cond(op, signed));
+                    }
                     self.out.push(Insn::Cmp { size, src: ea, dst });
                     return Ok(rel_cond(swap_rel(op), signed));
                 }
@@ -33862,59 +33873,53 @@ impl Selector {
                 ))
             }
         };
-        if self
+        // The test of an element whose address the `then` part's call
+        // reads: `lea (0,A5,Dx),Am` and `(d,Am)` within a byte too
+        // (IO_$ENABLE_DEVICE 0xE1A876 `lea (0,A5,D0.w),A2; tst.l
+        // (0x70,A2)`; [`Self::elem_hold`]).
+        let hold = self
             .elem_hold_req
             .as_ref()
-            .is_none_or(|h| h.base != *base || h.index != *index || h.scale != scale)
-        {
+            .filter(|h| h.base == *base && h.index == *index && h.scale == scale)
+            .cloned();
+        let Some(h) = hold else {
             let key = ElemBase::Reg(self.cse_elem_reg(areg));
             return self.cse_elem(key, index, scale, disp0 + offset, |s| {
                 let x = s.index_reg(index, scale)?;
                 s.element_ea(areg, x, index, disp0 + offset)
             });
-        }
+        };
         let x = self.index_reg(index, scale)?;
-        // The test of an element whose address the `then` part's call
-        // reads: `lea (0,A5,Dx),Am` and `(d,Am)` within a byte too
-        // (IO_$ENABLE_DEVICE 0xE1A876 `lea (0,A5,D0.w),A2; tst.l
-        // (0x70,A2)`; [`Self::elem_hold`]).
-        if let Some(h) = self
-            .elem_hold_req
-            .as_ref()
-            .filter(|h| h.base == *base && h.index == *index && h.scale == scale)
-            .cloned()
-        {
-            let disp = disp0 + offset;
-            if (-0x8000..0x8000).contains(&disp) {
-                let a = self.alloc_a()?;
-                self.out.push(Insn::Lea {
-                    src: Ea::Idx(0, areg, x, index.ty().width == Width::Long),
-                    dst: a,
-                });
-                self.held_elem = Some(HeldElem {
-                    elem: h,
-                    reg: a,
-                    at: self.out.len() - 1,
-                });
-                // Coloured before the address an enclosing `with` holds
-                // for an element: A2, the `with`'s A3 (IO_$ENABLE_DEVICE
-                // 0xE1A866/0xE1A876, IO_$DISABLE_DEVICE 0xE1A810/0xE1A820,
-                // IO_$RELEASE 0xE1A6F6/0xE1A706).
-                let withs: Vec<RegNo> = self
-                    .ptr_locals
-                    .iter()
-                    .filter(|(o, _)| self.elem_ptrs.contains(o))
-                    .filter_map(|&(_, r)| r)
-                    .collect();
-                for w in withs {
-                    self.colour_after.push((Reg::A(a), Reg::A(w)));
-                }
-                return Ok(if disp == 0 {
-                    Ea::Ind(a)
-                } else {
-                    Ea::Disp(disp, a)
-                });
+        let disp = disp0 + offset;
+        if (-0x8000..0x8000).contains(&disp) {
+            let a = self.alloc_a()?;
+            self.out.push(Insn::Lea {
+                src: Ea::Idx(0, areg, x, index.ty().width == Width::Long),
+                dst: a,
+            });
+            self.held_elem = Some(HeldElem {
+                elem: h,
+                reg: a,
+                at: self.out.len() - 1,
+            });
+            // Coloured before the address an enclosing `with` holds
+            // for an element: A2, the `with`'s A3 (IO_$ENABLE_DEVICE
+            // 0xE1A866/0xE1A876, IO_$DISABLE_DEVICE 0xE1A810/0xE1A820,
+            // IO_$RELEASE 0xE1A6F6/0xE1A706).
+            let withs: Vec<RegNo> = self
+                .ptr_locals
+                .iter()
+                .filter(|(o, _)| self.elem_ptrs.contains(o))
+                .filter_map(|&(_, r)| r)
+                .collect();
+            for w in withs {
+                self.colour_after.push((Reg::A(a), Reg::A(w)));
             }
+            return Ok(if disp == 0 {
+                Ea::Ind(a)
+            } else {
+                Ea::Disp(disp, a)
+            });
         }
         self.element_ea(areg, x, index, disp0 + offset)
     }

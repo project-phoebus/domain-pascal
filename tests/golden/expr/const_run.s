@@ -75,4 +75,28 @@ move.w #1,(%a1)
 1:
 unlk %fp
 rts
+.globl CR_$ORDER
+CR_$ORDER:
+link.w %fp,#0
+pea (%a2)
+movea.l (8,%fp),%a2
+moveq #0x6d,%d0
+movea.l (0xc,%fp),%a0
+cmp.w (2,%a2),%d0
+bne.s 1f
+movea.l (4,%a0),%a0
+move.w (2,%a0),%d1
+cmp.w %d0,%d1
+beq.s 2f
+cmpi.w #0x91,%d1
+beq.s 2f
+cmpi.w #0x93,%d1
+bne.s 1f
+2:
+pea (%a2)
+jsr (USE).l
+1:
+movea.l (-4,%fp),%a2
+unlk %fp
+rts
 .balignw 4,0x2048

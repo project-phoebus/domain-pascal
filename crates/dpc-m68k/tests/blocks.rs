@@ -280,12 +280,6 @@ fn unsettled_element_blocks() {
         // The element second through a held pointer, unrolled (only `dbf`
         // copies seen: VTOCE_$WRITE 0xE3977C).
         ("pr^[i] := r; pr^[1].a := 0;", "only `dbf` copies seen"),
-        // The count hoisted above the element's `lea` (VTOC_$MOUNT
-        // 0xE38616..0xE3861A keeps it after).
-        (
-            "t32[i] := q; fl[i] := t32[i].a <> 0;",
-            "would be scheduled above the element's",
-        ),
         // Arrays of char (no byte copy with an element).
         ("names[i] := nm;", "a copy of an array of char"),
     ];

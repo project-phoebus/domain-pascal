@@ -5,7 +5,10 @@
   cmp.w (6,A0),D1; bne.s'; 0xE51B98 `move.w #255,D0; cmp.w (A0),D0; bcs.s;
   cmp.w (A4),D0; bcc.s'; 0xE4DA2E `moveq #46,D1; cmp.b (A1),D1; bne.s;
   cmp.b (1,A1),D1'.  Not over another comparison (0xE49E8C, 0xE49E9A), nor
-  where the second may run without the first. }
+  where the second may run without the first.
+  - order: an object already in a register is the destination (bead
+    domain-pascal-ms6w): cc.m68k 0xDD178 `moveq #109,D0; cmp.w (2,A3),D0'
+    and 0xDD18C `cmp.w D0,D1'. }
 module const_run;
 
 type
@@ -15,6 +18,14 @@ type
     a, b, c: pinteger;
   end;
   name_t = array[1..4] of char;
+  kp = ^k_t;
+  k_t = record
+    x0: integer;
+    kind: integer;
+    p: kp;
+  end;
+
+procedure use(p: kp); options(val_param); extern;
 
 function cr_$all_ones(in x: addr_t): boolean;
 begin
@@ -45,4 +56,11 @@ procedure cr_$skipped(in x: addr_t; out r: integer);
 begin
   if ((x.net = 0) or else (x.a = 300)) and then (x.b = 300) then
     r := 1;
+end;
+
+procedure cr_$order(a, b: kp); options(val_param);
+begin
+  if (a^.kind = 109) and then
+     ((b^.p^.kind = 109) or else (b^.p^.kind = 145) or else (b^.p^.kind = 147)) then
+    use(a);
 end;
