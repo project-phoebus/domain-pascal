@@ -1,7 +1,7 @@
 .text
 .globl FWB_$RUN
 FWB_$RUN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4,-(%sp)
 move.l (8,%fp),%d0
 move.l (0xc,%fp),%d2
@@ -37,7 +37,7 @@ bcc.s 5b
 4:
 move.l %d3,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x18,%fp),%d2-%d4
+movem.l (-0x1c,%fp),%d2-%d4
 unlk %fp
 rts
 .balignw 4,0x2048

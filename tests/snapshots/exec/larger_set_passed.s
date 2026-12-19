@@ -1,7 +1,7 @@
 .text
 .globl BITS
 BITS:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3,-(%sp)
 movea.l (8,%fp),%a0
 clr.l %d0
@@ -22,7 +22,7 @@ addq.l #1,%d0
 4:
 subq.w #1,%d2
 dbf %d1,2b
-movem.l (-0x14,%fp),%d2-%d3
+movem.l (-0x18,%fp),%d2-%d3
 unlk %fp
 rts
 .globl BY_VALUE

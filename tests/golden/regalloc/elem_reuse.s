@@ -42,7 +42,7 @@ unlk %fp
 rts
 .globl CLEAR
 CLEAR:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -62,7 +62,7 @@ move.w %d1,%d2
 add.w (0x9e,%a0),%d2
 move.w %d2,%d1
 dbf %d0,2b
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl HELD

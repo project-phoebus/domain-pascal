@@ -193,7 +193,7 @@ unlk %fp
 rts
 .globl ODD_COMPUTED_$RUN
 ODD_COMPUTED_$RUN:
-link.w %fp,#-0x18
+link.w %fp,#-0x1c
 movem.l %d2-%d3,-(%sp)
 subq.l #2,%sp
 clr.w -(%sp)
@@ -310,8 +310,8 @@ lsr.b #1,%d0
 scs %d0
 ext.w %d0
 andi.w #1,%d0
-move.w %d0,(-0x18,%fp)
-pea (-0x18,%fp)
+move.w %d0,(-0x1a,%fp)
+pea (-0x1a,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
@@ -348,7 +348,7 @@ subq.l #2,%sp
 move.w #0x7800,-(%sp)
 pea (-0xc,%fp)
 bsr.w BYTES
-movem.l (-0x20,%fp),%d2-%d3
+movem.l (-0x24,%fp),%d2-%d3
 unlk %fp
 rts
 .balignw 4,0x2048

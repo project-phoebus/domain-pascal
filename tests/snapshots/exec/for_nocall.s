@@ -1,6 +1,6 @@
 .text
 FORNC_$FIND_IN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 move.l %d2,-(%sp)
 move.l (8,%fp),%d0
 move.w (0x10,%fp),%d1
@@ -27,11 +27,11 @@ dbf %d1,2b
 1:
 moveq #-1,%d0
 5:
-move.l (-0x10,%fp),%d2
+move.l (-0x14,%fp),%d2
 unlk %fp
 rts
 FORNC_$FIND1_IN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3,-(%sp)
 move.l (8,%fp),%d0
 move.l (0xc,%fp),%d1
@@ -59,7 +59,7 @@ dbf %d2,2b
 1:
 clr.w %d0
 5:
-movem.l (-0x14,%fp),%d2-%d3
+movem.l (-0x18,%fp),%d2-%d3
 unlk %fp
 rts
 .globl FORNC_$SETUP
@@ -159,7 +159,7 @@ movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 FORNC_$FILL_IN:
-link.w %fp,#-0x18
+link.w %fp,#-0x1c
 move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.l (0xa,%fp),%d1
@@ -183,7 +183,7 @@ move.l (-0x18,%fp),(%a0)
 move.l (-0x14,%fp),(0xc,%a0)
 move.l (-0x10,%fp),(0x18,%a0)
 move.l (-0xc,%fp),(0x24,%a0)
-move.l (-0x1c,%fp),%d2
+move.l (-0x20,%fp),%d2
 unlk %fp
 rts
 .globl FORNC_$FILLS

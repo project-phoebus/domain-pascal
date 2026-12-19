@@ -1,7 +1,7 @@
 .text
 .globl INIT_PAD_NEGLOOP_$RUN
 INIT_PAD_NEGLOOP_$RUN:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 subq.l #2,%sp
@@ -75,7 +75,7 @@ dbf %d0,5b
 subq.l #2,%sp
 move.w %d2,-(%sp)
 jsr (EXEC_$LOGV_W).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

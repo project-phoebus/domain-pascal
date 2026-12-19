@@ -81,7 +81,7 @@ rts
 .section ".text.SOF.WIRED_PROC","ax",@progbits
 .globl SOF_$SHOW
 SOF_$SHOW:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata.WIRED_DATA).l,%a5
 move.l (%a5),%d0
@@ -115,7 +115,7 @@ moveq #0x64,%d0
 muls.w (0x50,%a5),%d0
 add.l %d0,%d1
 move.l %d1,%d0
-movem.l (-0x14,%fp),%d2/%a5
+movem.l (-0x18,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SOF_$SETUP
@@ -170,7 +170,7 @@ unlk %fp
 rts
 .globl SOF_$SUMREC_IN
 SOF_$SUMREC_IN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 move.l %d2,-(%sp)
 movea.l (8,%fp),%a0
 clr.l %d0
@@ -208,7 +208,7 @@ lea (4,%a0),%a1
 add.l (0x2a,%a1),%d0
 addq.l #4,%a1
 dbf %d1,11b
-move.l (-0x10,%fp),%d2
+move.l (-0x14,%fp),%d2
 unlk %fp
 rts
 .globl SOF_$SUMREC
@@ -223,7 +223,7 @@ unlk %fp
 rts
 .globl SOF_$WITHREC_IN
 SOF_$WITHREC_IN:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d3,-(%sp)
 clr.l %d0
 moveq #4,%d1
@@ -246,7 +246,7 @@ addq.l #6,%a1
 move.l %d3,%d0
 addi.l #0x10,%d0
 dbf %d1,2b
-movem.l (-0x18,%fp),%d2-%d3
+movem.l (-0x1c,%fp),%d2-%d3
 unlk %fp
 rts
 .globl SOF_$WITHREC
@@ -297,7 +297,7 @@ unlk %fp
 rts
 .globl SOF_$DOWNREC_IN
 SOF_$DOWNREC_IN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 move.l %d2,-(%sp)
 clr.l %d0
 moveq #3,%d1
@@ -317,7 +317,7 @@ add.l %d0,%d2
 move.l %d2,%d0
 dbf %d1,2b
 subi.l #0x457,%d0
-move.l (-0x10,%fp),%d2
+move.l (-0x14,%fp),%d2
 unlk %fp
 rts
 .globl SOF_$DOWNREC
@@ -332,7 +332,7 @@ unlk %fp
 rts
 .globl SOF_$PTRSUM_IN
 SOF_$PTRSUM_IN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3,-(%sp)
 movea.l (8,%fp),%a0
 clr.l %d0
@@ -348,7 +348,7 @@ addq.l #6,%a1
 add.l %d3,%d2
 add.l %d2,%d0
 dbf %d1,2b
-movem.l (-0x14,%fp),%d2-%d3
+movem.l (-0x18,%fp),%d2-%d3
 unlk %fp
 rts
 .globl SOF_$PTRSUM

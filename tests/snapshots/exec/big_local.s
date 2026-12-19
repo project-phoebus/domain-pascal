@@ -23,7 +23,7 @@ unlk %fp
 rts
 .globl SCAN
 SCAN:
-link.w %fp,#-4
+link.w %fp,#-8
 move.l %d2,-(%sp)
 movea.l (8,%fp),%a0
 move.w #-1,(-4,%fp)
@@ -45,7 +45,7 @@ dbf %d0,2b
 subq.l #2,%sp
 move.w (-4,%fp),-(%sp)
 jsr (EXEC_$LOGV_W).l
-move.l (-8,%fp),%d2
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl BIG_LOCAL_$FAR

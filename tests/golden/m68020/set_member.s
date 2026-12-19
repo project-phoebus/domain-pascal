@@ -2,7 +2,7 @@
 .text
 .globl ALLOC
 ALLOC:
-link.w %fp,#-4
+link.w %fp,#-8
 move.l %d2,-(%sp)
 movea.l (8,%fp),%a0
 moveq #0x39,%d0
@@ -22,7 +22,7 @@ addq.w #1,%d1
 dbf %d0,2b
 moveq #-1,%d0
 5:
-move.l (-8,%fp),%d2
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl DRAINED

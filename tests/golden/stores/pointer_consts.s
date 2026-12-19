@@ -1,7 +1,7 @@
 .text
 .globl PTRK_$ACQUIRE
 PTRK_$ACQUIRE:
-link.w %fp,#-0x48
+link.w %fp,#-0x4c
 moveq #0xf,%d0
 lea (%fp),%a0
 .balignw 4,0x2048

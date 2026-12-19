@@ -8,7 +8,7 @@ unlk %fp
 rts
 .globl SUM
 SUM:
-link.w %fp,#-0x18
+link.w %fp,#-0x1c
 movem.l %d2-%d7/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (0xa,%fp),%d3
@@ -71,12 +71,12 @@ addq.w #1,(-6,%fp)
 dbf %d6,2b
 1:
 move.l (-0x18,%fp),%d0
-movem.l (-0x34,%fp),%d2-%d7/%a5
+movem.l (-0x38,%fp),%d2-%d7/%a5
 unlk %fp
 rts
 .globl PICK
 PICK:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d3/%a2-%a3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -130,12 +130,12 @@ move.l %d0,(%a2)
 addq.w #1,%d3
 dbf %d2,2b
 1:
-movem.l (-0x1c,%fp),%d2-%d3/%a2-%a3/%a5
+movem.l (-0x20,%fp),%d2-%d3/%a2-%a3/%a5
 unlk %fp
 rts
 .globl FF_$RUN
 FF_$RUN:
-link.w %fp,#-0x4c
+link.w %fp,#-0x50
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #3,%d0
@@ -160,8 +160,8 @@ move.l #0x20003,-(%sp)
 move.l #0x20001,-(%sp)
 bsr.w SUM
 lea (0x10,%sp),%sp
-move.l %d0,(-0x4c,%fp)
-pea (-0x4c,%fp)
+move.l %d0,(-0x50,%fp)
+pea (-0x50,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (%a5)
@@ -183,8 +183,8 @@ move.l #0x20003,-(%sp)
 move.l #0x60001,-(%sp)
 bsr.w SUM
 lea (0x10,%sp),%sp
-move.l %d0,(-0x4c,%fp)
-pea (-0x4c,%fp)
+move.l %d0,(-0x50,%fp)
+pea (-0x50,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (%a5)
@@ -213,7 +213,7 @@ bsr.w PICK
 lea (0x18,%sp),%sp
 pea (-0x48,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x54,%fp),%d2/%a5
+movem.l (-0x58,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

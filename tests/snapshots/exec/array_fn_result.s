@@ -1,7 +1,7 @@
 .text
 .globl SWAP_CASE
 SWAP_CASE:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d3,-(%sp)
 movea.l (0xc,%fp),%a0
 moveq #7,%d0
@@ -52,7 +52,7 @@ moveq #7,%d0
 10:
 move.b (%a0)+,(%a1)+
 dbf %d0,10b
-movem.l (-0x18,%fp),%d2-%d3
+movem.l (-0x1c,%fp),%d2-%d3
 unlk %fp
 rts
 .balignw 4,0x2048
@@ -62,7 +62,7 @@ rts
 .short 0x07ff,0xfffe,0x0000,0x0000,0x0000,0x0000
 .globl COUNT_UP
 COUNT_UP:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 moveq #5,%d0
 moveq #1,%d1
 lea (2,%fp),%a0

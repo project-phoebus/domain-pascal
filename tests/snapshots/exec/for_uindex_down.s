@@ -1,7 +1,7 @@
 .text
 .globl FUD_$A
 FUD_$A:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -25,12 +25,12 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.l %d3,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x1c,%fp),%d2-%d4/%a5
+movem.l (-0x20,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl FUD_$B
 FUD_$B:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d5/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -59,7 +59,7 @@ tst.w %d2
 bne.s 4f
 move.w %d5,(%a5)
 4:
-movem.l (-0x1c,%fp),%d2-%d5/%a5
+movem.l (-0x20,%fp),%d2-%d5/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

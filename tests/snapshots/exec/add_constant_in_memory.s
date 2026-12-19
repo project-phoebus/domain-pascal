@@ -146,8 +146,8 @@ lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 clr.w %d0
 move.b (0xc,%a5),%d0
-move.w %d0,(-0x1a,%fp)
-pea (-0x1a,%fp)
+move.w %d0,(-0x1c,%fp)
+pea (-0x1c,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l

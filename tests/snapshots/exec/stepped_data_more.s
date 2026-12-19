@@ -80,7 +80,7 @@ unlk %fp
 rts
 .globl SDM_$NEG
 SDM_$NEG:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.l %d1
@@ -96,12 +96,12 @@ move.w #0x3e8,-(%sp)
 move.l (%a5),-(%sp)
 jsr (M$MIS$LLW).l
 add.l %d1,%d0
-movea.l (-0x10,%fp),%a5
+movea.l (-0x14,%fp),%a5
 unlk %fp
 rts
 .globl SDM_$SUM6
 SDM_$SUM6:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d2
@@ -121,12 +121,12 @@ addq.l #6,%a2
 dbf %d3,2b
 1:
 move.l %d2,%d0
-movem.l (-0x1c,%fp),%d2-%d3/%a2/%a5
+movem.l (-0x20,%fp),%d2-%d3/%a2/%a5
 unlk %fp
 rts
 .globl SDM_$PART
 SDM_$PART:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
@@ -139,7 +139,7 @@ addq.l #6,%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,2b
-movem.l (-0x14,%fp),%d2/%a5
+movem.l (-0x18,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SDM_$DOWN
@@ -164,7 +164,7 @@ unlk %fp
 rts
 .globl SDM_$NESTWITH
 SDM_$NESTWITH:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #4,%d0
@@ -190,12 +190,12 @@ addq.l #6,%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,5b
-movem.l (-0x18,%fp),%d2/%a5
+movem.l (-0x1c,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SDM_$NESTED
 SDM_$NESTED:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #4,%d0
@@ -222,12 +222,12 @@ addq.l #6,%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,8b
-movem.l (-0x14,%fp),%d2/%a5
+movem.l (-0x18,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SDM_$EXITNEXT
 SDM_$EXITNEXT:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
@@ -250,12 +250,12 @@ add.l %d2,%d0
 addq.l #6,%a0
 dbf %d1,2b
 1:
-movem.l (-0x18,%fp),%d2-%d3/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SDM_$WITHLOOP
 SDM_$WITHLOOP:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #2,%d2
@@ -286,12 +286,12 @@ addq.l #6,%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,8b
-movem.l (-0x1c,%fp),%d2/%a2/%a5
+movem.l (-0x20,%fp),%d2/%a2/%a5
 unlk %fp
 rts
 .globl SDM_$FAR
 SDM_$FAR:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d3/%a2-%a3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
@@ -335,12 +335,12 @@ lea (0xa,%a2),%a2
 dbf %d3,5b
 4:
 move.l %d2,%d0
-movem.l (-0x24,%fp),%d2-%d3/%a2-%a3/%a5
+movem.l (-0x28,%fp),%d2-%d3/%a2-%a3/%a5
 unlk %fp
 rts
 .globl SDM_$FRAME
 SDM_$FRAME:
-link.w %fp,#-0xc4
+link.w %fp,#-0xc8
 movem.l %d2-%d3/%a2-%a3,-(%sp)
 movea.l (8,%fp),%a2
 moveq #5,%d0
@@ -404,12 +404,12 @@ addq.l #4,%a2
 dbf %d3,11b
 10:
 move.l %d2,%d0
-movem.l (-0xd4,%fp),%d2-%d3/%a2-%a3
+movem.l (-0xd8,%fp),%d2-%d3/%a2-%a3
 unlk %fp
 rts
 .globl SDM_$EXTDOWN
 SDM_$EXTDOWN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3/%a2,-(%sp)
 clr.l %d2
 movea.l #SDM_$X,%a2
@@ -427,7 +427,7 @@ subq.l #6,%a2
 add.l %d0,%d2
 dbf %d3,2b
 move.l %d2,%d0
-movem.l (-0x18,%fp),%d2-%d3/%a2
+movem.l (-0x1c,%fp),%d2-%d3/%a2
 unlk %fp
 rts
 .globl SDM_$RESET
@@ -456,7 +456,7 @@ unlk %fp
 rts
 .globl SDM_$INNERWITH
 SDM_$INNERWITH:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
@@ -481,12 +481,12 @@ addq.l #6,%a0
 add.l %d0,%d2
 move.l %d2,%d0
 dbf %d1,2b
-movem.l (-0x1c,%fp),%d2-%d3/%a5
+movem.l (-0x20,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SDM_$MIXED
 SDM_$MIXED:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
@@ -503,12 +503,12 @@ addq.l #6,%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,2b
-movem.l (-0x18,%fp),%d2/%a5
+movem.l (-0x1c,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SDM_$FARDOWN
 SDM_$FARDOWN:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
@@ -534,12 +534,12 @@ addq.w #1,%d2
 add.l %d3,%d0
 lea (0xa,%a0),%a0
 dbf %d1,5b
-movem.l (-0x1c,%fp),%d2-%d3/%a5
+movem.l (-0x20,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SDM_$K12
 SDM_$K12:
-link.w %fp,#-0xac
+link.w %fp,#-0xb0
 move.l %d2,-(%sp)
 moveq #0x21,%d0
 movea.l %fp,%a0
@@ -562,12 +562,12 @@ lea (0xc,%a0),%a0
 add.l (-0xa4,%a0),%d0
 addq.l #4,%a0
 dbf %d1,5b
-move.l (-0xb0,%fp),%d2
+move.l (-0xb4,%fp),%d2
 unlk %fp
 rts
 .globl SDM_$RUNIDX
 SDM_$RUNIDX:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4/%a2-%a3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
@@ -603,12 +603,12 @@ lea (0xa,%a2),%a2
 dbf %d3,5b
 4:
 move.l %d2,%d0
-movem.l (-0x24,%fp),%d2-%d4/%a2-%a3/%a5
+movem.l (-0x28,%fp),%d2-%d4/%a2-%a3/%a5
 unlk %fp
 rts
 .globl SDM_$ONE_PASS
 SDM_$ONE_PASS:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
@@ -621,12 +621,12 @@ addq.l #6,%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,2b
-movem.l (-0x14,%fp),%d2/%a5
+movem.l (-0x18,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SDM_$TWOWITH
 SDM_$TWOWITH:
-link.w %fp,#-0x14
+link.w %fp,#-0x18
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d0
@@ -644,7 +644,7 @@ addq.l #6,%a0
 ext.l %d2
 add.l %d2,%d0
 dbf %d1,2b
-movem.l (-0x1c,%fp),%d2/%a5
+movem.l (-0x20,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

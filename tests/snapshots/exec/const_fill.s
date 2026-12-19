@@ -203,7 +203,7 @@ unlk %fp
 rts
 .globl CFL_$BIGW
 CFL_$BIGW:
-link.w %fp,#-8
+link.w %fp,#-0xc
 pea (%a5)
 lea (.Ldata).l,%a5
 subq.l #2,%sp
@@ -243,7 +243,7 @@ cmpi.w #0x12c,%d0
 ble.s 4b
 pea (-8,%fp)
 jsr (EXEC_$LOG_L).l
-movea.l (-0xc,%fp),%a5
+movea.l (-0x10,%fp),%a5
 unlk %fp
 rts
 .Lc1:
@@ -317,7 +317,7 @@ rts
 .short 0x0003
 .globl CFL_$FRAME
 CFL_$FRAME:
-link.w %fp,#-0x28
+link.w %fp,#-0x2c
 subq.l #2,%sp
 move.w #0x24,-(%sp)
 pea (-0x28,%fp)
@@ -360,7 +360,7 @@ rts
 .short 0x0024
 .globl CFL_$FRAMEL
 CFL_$FRAMEL:
-link.w %fp,#-0x20
+link.w %fp,#-0x24
 subq.l #2,%sp
 move.w #0x18,-(%sp)
 pea (-0x20,%fp)

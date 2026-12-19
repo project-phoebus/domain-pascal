@@ -1,7 +1,7 @@
 .text
 .globl FORWD_$LCONST
 FORWD_$LCONST:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l (4,%a5)
@@ -24,12 +24,12 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 subq.l #1,%d3
 dbf %d2,5b
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl FORWD_$LBIG
 FORWD_$LBIG:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.l (%a5)
@@ -43,12 +43,12 @@ subq.l #1,%d0
 bcc.s 2b
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl FORWD_$LRUN
 FORWD_$LRUN:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d2
@@ -97,12 +97,12 @@ bcc.s 6b
 5:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl FORWD_$LUPTO
 FORWD_$LUPTO:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d2
@@ -184,12 +184,12 @@ bcc.s 14b
 13:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .globl FORWD_$UUPTO
 FORWD_$UUPTO:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d2
@@ -237,12 +237,12 @@ bcc.s 8b
 7:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .globl FORWD_$WIRE
 FORWD_$WIRE:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d3,-(%sp)
 move.l (8,%fp),%d0
 move.l (0xc,%fp),%d1
@@ -269,12 +269,12 @@ clr.w %d2
 subq.l #1,%d2
 bcc.s 2b
 1:
-movem.l (-0x10,%fp),%d2-%d3
+movem.l (-0x14,%fp),%d2-%d3
 unlk %fp
 rts
 .globl FORWD_$ONCE
 FORWD_$ONCE:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 moveq #3,%d0
@@ -293,7 +293,7 @@ bcc.s 2b
 1:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl FORWD_$BYTES

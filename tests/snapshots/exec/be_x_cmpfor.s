@@ -106,7 +106,7 @@ unlk %fp
 rts
 .globl BX_CMPFOR_$NOCALL
 BX_CMPFOR_$NOCALL:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -125,7 +125,7 @@ dbf %d0,2b
 subq.l #2,%sp
 move.w %d2,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

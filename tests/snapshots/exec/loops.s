@@ -68,7 +68,7 @@ unlk %fp
 rts
 .globl LOOPS_$EXIT_NEXT
 LOOPS_$EXIT_NEXT:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -96,7 +96,7 @@ dbf %d2,2b
 subq.l #2,%sp
 move.w #0x64,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl LOOPS_$WHILE

@@ -27,7 +27,7 @@ unlk %fp
 rts
 .globl SD_$FIND
 SD_$FIND:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w %d0
@@ -46,7 +46,7 @@ addq.w #1,%d2
 lea (0xc,%a0),%a0
 dbf %d1,2b
 5:
-movem.l (-0x10,%fp),%d2/%a5
+movem.l (-0x14,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SD_$CLEAR

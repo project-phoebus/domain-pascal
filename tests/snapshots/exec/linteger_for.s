@@ -1,7 +1,7 @@
 .text
 .globl BOUND
 BOUND:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.l (%a5)
@@ -20,12 +20,12 @@ bcc.s 2b
 1:
 pea (%a5)
 jsr (EXEC_$LOG_L).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl WORDS
 WORDS:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.l (%a5)
@@ -47,12 +47,12 @@ bcc.s 2b
 1:
 pea (%a5)
 jsr (EXEC_$LOG_L).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl SUM
 SUM:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.l (%a5)
@@ -72,12 +72,12 @@ bcc.s 2b
 1:
 pea (%a5)
 jsr (EXEC_$LOG_L).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl PRODUCT
 PRODUCT:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.l (%a5)
@@ -98,7 +98,7 @@ bcc.s 2b
 1:
 pea (%a5)
 jsr (EXEC_$LOG_L).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .globl LF_$RUN

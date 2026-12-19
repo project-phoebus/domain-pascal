@@ -1796,6 +1796,8 @@ module supplies the two run-time routines).
        ("Where the compiler's objects go" below);
     3. a function's **result variable**, placed among item 2's objects
        by the same rule;
+    3a. the **word of each counted loop's counter** ("A loop's counter"
+       below), right under the locals;
     4. a **4-byte slot for each `with` temporary of an array element's
        address** (section 5.2, "`with`"), longword aligned, though the
        code mostly holds the temporary in an address register and never
@@ -1958,6 +1960,47 @@ module supplies the two run-time routines).
     `acl_clear_super.pas` 4 (no `with` there: EC2_$INIT's record is its
     `out` parameter's, reached through the slot without a temporary in
     `dpc`; ACL_$CLEAR_SUPER's element is a word).
+  - **A loop's counter (Verified; implemented; bead
+    domain-pascal-2aso).**  The pass counter of a counted loop (`for`,
+    and a loop that clears an array, section 7.4) has a word of the
+    frame right below the locals and above the temporaries, whether the
+    code counts in a register with `dbf` (nearly always) or there.
+    Loops that follow each other use the same word; a loop in a loop has
+    the next one down.
+    - *Where the image counts in it* (`subq.w #1,(d,A6); bcc`):
+      VTOC_$FREE_INDIRECT -68 (66 bytes of locals; temporaries at -76 and
+      -80), DIR_$ALLOC_SPLIT_PAGE -122 for the outer loop and -124 for the
+      inner (0xE4ECCC `clr.w (-0x7a,A6)`, 0xE4ECD6 `move.w
+      #31,(-0x7c,A6)`), SMD_$COPY_FONT_TO_MD_HDM and
+      DIR_$COPY_NAME_CROSS_PAGE two loops on one word each.
+    - *Room for it*: of the 403 routines with a `link` and a counted loop
+      one has none, 0xE6B074 (`link #0`, the VFMT segment start no `bsr`
+      calls); a word for every `dbf` would be refuted by 17
+      (`tools/framesurvey.py hidden`, `count`).  OSINFO_$GET_SEG_TABLE
+      has `link #-4` for a word of locals and two loops.
+    - *The frames*, ../source's Pascal at 0433dcc0d, routines without
+      stand-in locals and with one `for`: where dpc's frame was a
+      multiple of 4 the image's was 4 larger in 33 and equal in 16, where
+      it had a word to spare equal in 49 and 4 larger in 23.  Eleven of
+      the routines that were equal and have no room for the word in any
+      order of their locals declare a local the image doesn't show
+      (DISK_$UNASSIGN_ALL's `vol`, now without it in
+      `tests/conformance/disk_unassign_all.pas`).  SMD_$INQ_KBD_TYPE
+      (`link #-124`: a 120-byte buffer, a length, an index) is not
+      explained.
+    - *Rev 8.89* too: cc.m68k and cc.a88k, 4588 routines, 437 frames
+      nearer and 192 further, equal 2257 to 2316.
+    - A pointer stepped by a loop has no slot: with the word,
+      HINT_$LOOKUP_CACHE 0xE49D06 and HINT_$ADD_CACHE (`link #-4`, index
+      and counter) and RING_$FIND_PKT_TYPE are met; of 72
+      routines with one stepped pointer 34 are equal, 15 short of 4 bytes.  In SMD_$DEL_TRK_RECT
+      (0xE6E676 `move.l A1,(-0x14,A6)`, 0xE6E6B4 `addq.l #8,(-0x14,A6)`)
+      the pointer is out of registers.
+    - Not explained: about a quarter of the routines with a loop are
+      still 4 bytes short, a tenth of those without.
+    `dpc-ir` `counter_slots`, test `loop_counters_keep_frame_words`.
+    dpc keeps the count in a register where the image runs out of them
+    (bead domain-pascal-mc2p).
   - **Frame bytes no instruction addresses (survey; the `with` rule
     Verified on ../source's Pascal and implemented, the rest not
     settled; beads domain-pascal-s9g0, -kwu, -nda).**  Which objects the
@@ -2050,7 +2093,7 @@ module supplies the two run-time routines).
       | (nothing; the one "refuted" addresses its reserved slot, 0xE70396) | 0 | 1 | 0 | 0 / 106 | 412 |
       | element address formed as a value (`lea (d,An,Xn),Am`) | 622 | 116 | 43 | 15 | 280 |
       | ... once per routine | 622 | 43 | 37 | 21 | 280 |
-      | `dbf` loop (2 bytes instead: 17 refuted, 12, 12) | 522 | 24 | 15 | 10 | 314 |
+      | `dbf` loop (2 bytes instead: 17 refuted, 12, 12; a word for all counted loops: 1, "A loop's counter") | 522 | 24 | 15 | 10 | 314 |
       | by-address slot read in place (a value parameter's copy kept in a register; its own size instead: 90 refuted, 29, 31) | 475 | 106 | 37 | 25 | 319 |
       | saved register D2-D7/A2-A4 | 1295 | 626 | 53 | 22 | 107 |
       | saved address register | 1171 | 273 | 66 | 28 | 145 |
@@ -2079,8 +2122,7 @@ module supplies the two run-time routines).
       remainder, exclude the routines whose other-SAU copies explain the
       bytes.  A slot
       per stepped pointer, tried in `dpc` like the `with` slots, fits
-      0xE00EB0 (`link #-12`: reserved slot, index, the `clr.l (A0)+`
-      pointer) and VOLX_$SHUTDOWN, but HINT_$LOOKUP_CACHE 0xE49D06 and
+      VOLX_$SHUTDOWN, but HINT_$LOOKUP_CACHE 0xE49D06 and
       HINT_$ADD_CACHE 0xE49D88 (`link #-4`: the index's word only, though
       A0 is stepped by `lea (12,A0),A0`, 0xE49D68, 0xE49DDC) refute it.  The TTY_$K_ routines'
       4 bytes are a pointer's `with` temporary (section 5.2, "A pointer's
@@ -2459,34 +2501,12 @@ module supplies the two run-time routines).
     module-local 0xE1CA62, and two-loop routines too (MEM_$PARITY_LOG
     0xE0ADB0, OS_DISK_PROC 0xE3824C, ACL_$SET_PROJ_LIST 0xE480F4).  But
     PKT_$DUMP_DATA 0xE127E6 has `link #-4` for a loop whose index it
-    keeps in D3, and MMAP_$SET_WS_INDEX 0xE0D1C8 `#-4`.  Two hypotheses
-    remain: (a) the source declared locals that never reached memory
-    (any routine's frame can be unused, above); (b) a `for` loop costs
-    hidden frame slots (a saved limit or count?).  (b) does not fit the
-    two `#-4` routines unless their loops are not `for` loops; both leave
-    their loop early (PKT_$DUMP_DATA 0xE12814 `ble`, MMAP_$SET_WS_INDEX
-    0xE0D212 `bra`), but so does the KBD module-local 0xE1CA62 (0xE1CA78
-    `bra`), which has 12.  The C reconstructions in `../source`
-    (`net_io/free_asid.c`, `flp/shutdown.c`, `pkt/dump_data.c`,
-    `mmap/set_ws_index.c`) declare only register-held locals and cannot
-    tell.  Not settled; `dpc` gives a `for` loop no hidden slot (as
-    (a)), and `tests/conformance/ast_page_zero.pas` declares a 4-byte
-    stand-in local for the part of 0xE00EB0's 12 bytes that the frame-size
-    model leaves unexplained (its header and the declaration say so).  If
-    (b) is confirmed, that stand-in goes.  Evidence gathered for
-    bead domain-pascal-nda in section 7.4 ("Hidden frame cost"): five
-    one-loop routines have no frame bytes beyond their locals, and three
-    routines of one loop shape have `link #-8`, `#-12` and `#-16`, so a
-    `for` loop costs no hidden slot of 4 bytes or more; (a) is favoured.
-    The unnamed routines among these (0xE00EB0, the KBD module-local
-    0xE1CA62, ...) have 4 bytes fewer to explain: their frames start
-    with the reserved slot ("Frame size" above).  A slot per `dbf` loop
-    (4 or 2 bytes) and per stepped pointer are refuted by routines
-    without room for them ("Frame bytes no instruction addresses"
-    above: 24 (17 for 2 bytes) and 20 routines; HINT_$LOOKUP_CACHE 0xE49D06, a stepped
-    pointer in `link #-4` with its index); 0xE00EB0's 4 bytes would be
-    its `clr.l (A0)+` pointer's slot under the second, so its stand-in
-    stays.
+    keeps in D3, and MMAP_$SET_WS_INDEX 0xE0D1C8 `#-4`.  The loop's
+    counter takes a word of it ("A loop's counter" above): those two are
+    the index and the counter.  Of 0xE00EB0's 12 bytes the reserved slot,
+    `i` and the counter are 8; `tests/conformance/ast_page_zero.pas`
+    declares a 4-byte stand-in for the rest (its header and the
+    declaration say so).
 - **Register save:** straight after `link`, only the callee-saved
   registers the routine uses.  The instruction depends on how many there
   are (Verified, sweep of every `link` at 0xE00800..0xE88834; details and
@@ -12684,27 +12704,14 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
   result causes the boolean form is not known: one site (lead:
   ../source pascal-translation-notes finding 38; bead
   domain-pascal-b8dz).
-- **Hidden frame cost of a `for` loop** (bead domain-pascal-nda; evidence
-  only, nothing implemented): five routines with one `for` loop have no
-  frame bytes beyond their locals: DTTY_$WRITE_STRING `link #-4` (the
-  index), PKT_$DUMP_DATA `link #-4` (the index), HINT_$INIT_CACHE and
-  DIR_$OLD_INIT `link #-4`, DISK_$UNASSIGN_ALL `link #-8` (a 4-byte status
-  at -4, a word at -6, the index).  So a loop costs no hidden slot of 4
-  bytes or more; a 2-byte one would still round away in all five except
-  DISK_$UNASSIGN_ALL read with a separate `vol` local.  Routines of the
-  same loop shape differ: DISK_$UNASSIGN_ALL `#-8`, MSG_$FREE_ASID
-  0xE74E2C `#-12`, SMD_$FREE_ASID 0xE75250 `#-16`, each with a status at
-  -4 and the index stored to -6.  This favours hypothesis (a) of
-  section 2 (declared locals the compiler kept out of memory) over (b).
-  (The DISK_ module-local 0xE3CCCE, `while`, one 4-byte local held in
-  A1, `link #-8`, once counted here as unused space, is explained by the
-  reserved slot of a routine that is not a global symbol: section 2,
-  "Frame size".)  A slot per `dbf` loop or per stepped pointer does not
-  fit either (section 2, "Frame bytes no instruction addresses": 24
-  routines have no room for 4 bytes per `dbf` loop, 20 for 4 bytes per
-  stepped address register; HINT_$LOOKUP_CACHE 0xE49D06 and HINT_$ADD_CACHE
-  0xE49D88, a pointer stepped by `lea (12,A0),A0` and `link #-4`, the
-  index's word; bead domain-pascal-s9g0).
+- **Frame cost of a `for` loop** (Verified; section 2, "A loop's
+  counter"; bead domain-pascal-2aso): the index's slot and a word for the
+  counter, though both stay in registers.  DTTY_$WRITE_STRING,
+  PKT_$DUMP_DATA, HINT_$INIT_CACHE and DIR_$OLD_INIT `link #-4` (index
+  and counter); DISK_$UNASSIGN_ALL `link #-8` (a 4-byte status at -4, the
+  index at -6, stored there to be passed by address, the counter).
+  Routines of the same loop shape differ (MSG_$FREE_ASID 0xE74E2C `#-12`,
+  SMD_$FREE_ASID 0xE75250 `#-16`), by locals or temporaries not known.
 - **`exit` and `next`** (ref pp. 4-77, 4-123): a jump to the loop's exit
   (after `dbf` or after the bottom test) or to its continuation (the
   `for` step, the `while`/`repeat` test).  The image cannot tell them

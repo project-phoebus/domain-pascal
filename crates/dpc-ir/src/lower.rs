@@ -2209,6 +2209,29 @@ fn body_has_temps(body: &[Stmt]) -> bool {
         .any(|c| c.args.iter().any(|a| matches!(a, Arg::Temp { .. })))
 }
 
+/// The frame with the pass counters of `body`'s counted loops: a word
+/// right below the locals for each loop, nested loops one below the
+/// other, loops that follow each other in the same word, whether or not
+/// the code keeps the count in a register (codegen-patterns 2, "A loop's
+/// counter"; OSINFO_$GET_SEG_TABLE `link #-4` with a word of locals and
+/// two loops; in memory VTOC_$FREE_INDIRECT's at -68, DIR_$ALLOC_SPLIT_PAGE
+/// 0xE4ECCC and 0xE4ECD6 the outer loop's at -122, the inner's at -124;
+/// bead domain-pascal-2aso).
+fn counter_slots(frame: u32, body: &[Stmt]) -> u32 {
+    let mut low = frame;
+    for s in body {
+        let here = match &s.kind {
+            StmtKind::For(_) | StmtKind::Fill { .. } => frame.div_ceil(2) * 2 + 2,
+            _ => frame,
+        };
+        low = low.max(here);
+        for b in s.kind.bodies() {
+            low = low.max(counter_slots(here, b));
+        }
+    }
+    low
+}
+
 pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
     if n == 0 {
         frame
@@ -2562,7 +2585,8 @@ fn lower_routine_in_context(
     settle_transfers(&mut body);
     drop_transfer_marks(&mut body);
     keep::keep_values(&mut body, uplevel);
-    let frame = real::place_temps(&mut body, with_slots(r.frame_size, elem_temps));
+    let counted = counter_slots(r.frame_size, &body);
+    let frame = real::place_temps(&mut body, with_slots(counted, elem_temps));
     // Before August 1988 (`--compiler-date`) no call reuses another's
     // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16
     // which build changed it is not known.

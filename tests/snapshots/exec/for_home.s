@@ -33,7 +33,7 @@ unlk %fp
 rts
 .globl FORHM_$GLOBAL
 FORHM_$GLOBAL:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -72,12 +72,12 @@ move.w #0x63,-(%sp)
 9:
 jsr (EXEC_$MARK).l
 8:
-movem.l (-0x10,%fp),%d2-%d4/%a5
+movem.l (-0x14,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl FORHM_$LONG
 FORHM_$LONG:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d0
@@ -97,12 +97,12 @@ subq.l #1,%d3
 bcc.s 2b
 1:
 bsr.w FORHM_$SHOWL
-movem.l (-0xc,%fp),%d2-%d3/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl FORHM_$CHARS
 FORHM_$CHARS:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l (0xc,%a5)
@@ -127,11 +127,11 @@ bsr.w FORHM_$SHOWC
 addq.b #1,(8,%a5)
 dbf %d2,6b
 bsr.w FORHM_$SHOWC
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 INNER:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a2,-(%sp)
 movea.l (%fp),%a2
 move.w (8,%a2),%d2
@@ -147,7 +147,7 @@ addq.w #4,%sp
 addq.w #1,(-2,%a2)
 dbf %d2,2b
 1:
-movem.l (-0xc,%fp),%d2/%a2
+movem.l (-0x10,%fp),%d2/%a2
 unlk %fp
 rts
 .globl FORHM_$NESTED
@@ -194,7 +194,7 @@ unlk %fp
 rts
 .globl FORHM_$VARPARAM
 FORHM_$VARPARAM:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2/%a2,-(%sp)
 movea.l (8,%fp),%a2
 moveq #2,%d2
@@ -216,12 +216,12 @@ beq.s 4f
 addq.w #1,(%a2)
 dbf %d0,5b
 4:
-movem.l (-8,%fp),%d2/%a2
+movem.l (-0xc,%fp),%d2/%a2
 unlk %fp
 rts
 .globl FORHM_$SKIP
 FORHM_$SKIP:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #3,%d2
@@ -251,12 +251,12 @@ move.w #1,(%a5)
 bsr.w FORHM_$SHOW
 addq.w #1,(%a5)
 dbf %d2,8b
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl FORHM_$TOHOME
 FORHM_$TOHOME:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w #0xa,(%a5)
@@ -279,12 +279,12 @@ dbf %d2,2b
 subq.l #2,%sp
 move.w #0x63,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl FORHM_$DOWNHOME
 FORHM_$DOWNHOME:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
@@ -309,14 +309,14 @@ dbf %d3,2b
 subq.l #2,%sp
 move.w #0x63,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2-%d3/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .Lc0:
 .short 0x0005
 .globl FORHM_$GRID
 FORHM_$GRID:
-link.w %fp,#0
+link.w %fp,#-4
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #1,%d2
@@ -348,11 +348,11 @@ addq.w #4,%sp
 subq.l #2,%sp
 move.w (0x10,%a5),-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2-%d3/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 GRID:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3/%a2,-(%sp)
 movea.l (%fp),%a2
 move.w (8,%a2),%d2
@@ -383,7 +383,7 @@ dbf %d3,5b
 addq.w #1,(-2,%a2)
 dbf %d2,2b
 1:
-movem.l (-0x10,%fp),%d2-%d3/%a2
+movem.l (-0x14,%fp),%d2-%d3/%a2
 unlk %fp
 rts
 .globl FORHM_$NESTGRID

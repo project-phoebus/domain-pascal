@@ -61,7 +61,7 @@ unlk %fp
 rts
 .globl BE_L_OPS_$INDEX
 BE_L_OPS_$INDEX:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.b (8,%fp),%d0
@@ -83,7 +83,7 @@ move.b %d0,%d1
 ext.w %d1
 add.w %d1,%d1
 move.w (6,%a5,%d1.w),%d0
-movem.l (-0x14,%fp),%d2-%d4/%a5
+movem.l (-0x18,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl TWO

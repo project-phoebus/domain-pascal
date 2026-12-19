@@ -16,28 +16,23 @@
   this fragment: the manifest's `module-routines=' token, dpc
   --module-routine).
 
-  Reconstructed (not known from the original): the names `status', `vol'
-  and `i'; `vol := i' as a statement of its own (the C's `vol_idx', a
-  frame word at -6 stored from D3 before each call: `move.w D3,(-6,A6)'
-  at 0xE6BE28).  The image cannot tell this from the index itself being
-  stored to its frame slot before it is passed by address; dpc keeps a
-  `for' index in a register only and refuses its address.  The frame:
-  `link #-8' fits the three locals here (4 + 2 + 2 bytes), with `vol' at
-  -6 and `status' at -4 as the image addresses them. }
+  Reconstructed (not known from the original): the names `status' and
+  `i'; `vol' an `in' parameter of DISK_$UNASSIGN.  The index is passed by
+  address, so it is stored to its frame word first (`move.w D3,(-6,A6)'
+  at 0xE6BE28).  The frame, `link #-8': `status' at -4, `i' at -6 and the
+  word of the loop's counter (section 2, "A loop's counter"), which
+  stays in D2. }
 module disk_;
 type
   status_$t = integer32;
 
-procedure disk_$unassign(var vol: integer; var status: status_$t); extern;
+procedure disk_$unassign(in vol: integer; var status: status_$t); extern;
 
 procedure disk_$unassign_all;
 var
   status: status_$t;
-  vol: integer;
   i: integer;
 begin
-  for i := 1 to 10 do begin
-    vol := i;
-    disk_$unassign(vol, status);
-  end;
+  for i := 1 to 10 do
+    disk_$unassign(i, status);
 end;

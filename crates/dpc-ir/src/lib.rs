@@ -301,7 +301,9 @@ pub struct Function {
     /// inherits.
     pub data_section: String,
     /// Bytes of frame used below the frame pointer, raw (not rounded):
-    /// `dpc_sema::Routine::frame_size`, then the slots of the `with`
+    /// `dpc_sema::Routine::frame_size`, then the words of the counted
+    /// loops' counters (codegen-patterns 2, "A loop's counter"), the
+    /// slots of the `with`
     /// temporaries ([`Self::with_temps`]) and of the temporaries passed
     /// by address ([`Arg::Temp`]).
     pub frame_size: u32,

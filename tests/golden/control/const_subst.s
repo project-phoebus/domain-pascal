@@ -1,7 +1,7 @@
 .text
 .globl P
 P:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
@@ -56,7 +56,7 @@ addq.w #1,%d4
 dbf %d3,5b
 2:
 clr.l (0x14,%a5)
-movem.l (-0x1c,%fp),%d2-%d4/%a5
+movem.l (-0x20,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

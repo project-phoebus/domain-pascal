@@ -8,7 +8,7 @@ unlk %fp
 rts
 .globl MS_$RUN
 MS_$RUN:
-link.w %fp,#-0x14
+link.w %fp,#-0x18
 movem.l %d2-%d4,-(%sp)
 clr.l (-8,%fp)
 clr.l (-0xc,%fp)
@@ -106,7 +106,7 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (-0x10,%fp)
 jsr (EXEC_$LOG_L).l
-movem.l (-0x20,%fp),%d2-%d4
+movem.l (-0x24,%fp),%d2-%d4
 unlk %fp
 rts
 .balignw 4,0x2048

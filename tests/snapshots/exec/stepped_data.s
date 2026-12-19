@@ -1,7 +1,7 @@
 .text
 .globl SDX_$SETUP
 SDX_$SETUP:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w #8,(0x70,%a5)
@@ -53,12 +53,12 @@ move.w %d2,(-2,%a0)
 addq.w #1,%d2
 addq.l #6,%a0
 dbf %d1,11b
-movem.l (-0x18,%fp),%d2-%d3/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SDX_$SUM
 SDX_$SUM:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d3/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l %d2
@@ -80,12 +80,12 @@ lea (0xc,%a2),%a2
 dbf %d3,2b
 1:
 move.l %d2,%d0
-movem.l (-0x20,%fp),%d2-%d3/%a2/%a5
+movem.l (-0x24,%fp),%d2-%d3/%a2/%a5
 unlk %fp
 rts
 .globl SDX_$FIND
 SDX_$FIND:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d3/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
@@ -106,7 +106,7 @@ addq.w #1,%d2
 lea (0xc,%a1),%a1
 dbf %d1,2b
 5:
-movem.l (-0x18,%fp),%d2-%d3/%a2/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a2/%a5
 unlk %fp
 rts
 .globl SDX_$CLEAR_FLAGS
@@ -142,7 +142,7 @@ unlk %fp
 rts
 .globl SDX_$FAR
 SDX_$FAR:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l %a5,%a0
@@ -167,12 +167,12 @@ lea (0x14,%a0),%a0
 add.l (0xa0,%a0),%d0
 lea (0x14,%a0),%a0
 dbf %d1,5b
-movem.l (-0x14,%fp),%d2/%a5
+movem.l (-0x18,%fp),%d2/%a5
 unlk %fp
 rts
 .globl SDX_$FRAME
 SDX_$FRAME:
-link.w %fp,#-0xbc
+link.w %fp,#-0xc0
 pea (%a5)
 lea (.Ldata).l,%a5
 movea.l %fp,%a0
@@ -206,12 +206,12 @@ lea (4,%fp),%a0
 add.l (-0x24,%a0),%d0
 addq.l #4,%a0
 dbf %d1,11b
-movea.l (-0xc0,%fp),%a5
+movea.l (-0xc4,%fp),%a5
 unlk %fp
 rts
 .globl SDX_$EXT_SUM
 SDX_$EXT_SUM:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 move.l %d2,-(%sp)
 clr.l %d0
 movea.l #SDX_$EXT,%a0
@@ -232,7 +232,7 @@ addq.l #6,%a0
 ext.l %d2
 sub.l %d2,%d0
 dbf %d1,5b
-move.l (-0x10,%fp),%d2
+move.l (-0x14,%fp),%d2
 unlk %fp
 rts
 .balignw 4,0x2048

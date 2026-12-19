@@ -103,7 +103,7 @@ unlk %fp
 rts
 .globl ELEMS
 ELEMS:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 moveq #3,%d0
@@ -128,7 +128,7 @@ jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (0x20,%a5)
 jsr (EXEC_$LOG_W).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .Lc0:
