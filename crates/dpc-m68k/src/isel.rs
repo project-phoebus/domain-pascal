@@ -31005,28 +31005,37 @@ impl Selector {
     ///   then a branch; 7 after an M$ARITH call, 0xE14C02 `tst.l D0`),
     ///   anything else: `tst` (a load into `d`: refused by [`Self::tst`]).
     ///
-    /// Refused (no site either way): `>`, `<=` after an and, or, shift,
-    /// `not` or multiply (their V is clear, the original's choice is not
-    /// seen); a `muls.w`/`mulu.w` product tested as a word (the two
-    /// branches after a `muls.w`, 0xE69626 and 0xE69630, are `abs` of a
-    /// word product reading the 32-bit flags, no `tst.w`); any test after
-    /// an eor, a `neg`, an `ext` or a `swap` tested
-    /// as a longword (no branch or `tst` follows one in compiled code;
-    /// bead domain-pascal-bkoz).
+    /// - `>`, `<=` after an and, or, shift, `not` or `ext` (V clear, so the
+    ///   flags are those of a `tst`), and every relation after an `ext`,
+    ///   an eor or a `neg` (`=`, `<>`, `<`, `>=`): the operation's flags
+    ///   (bead domain-pascal-3a6j; the DOMAIN C 6.9 compiler, no kernel
+    ///   site): cc.m68k 0x102D94 `asr.l #2,D3; ble.s`, 0xFFEFC `and.l
+    ///   D0,D3; ble.s`; after `ext` 37 there and 42 in cc.a88k, none with a
+    ///   `tst` (0x9B55C `ext.w D1; ble.s`, 0x76A4C `ext.l D2; bgt.s`,
+    ///   0x68EC0 `swap D3; ext.l D3; beq.s`, 0x74FFA `bmi.s`); cc.a88k
+    ///   0x24BE7C `eor.l D0,D5; beq.s`; cc.m68k 0x4C81E `neg.l D0; bmi.s`.
+    ///
+    /// Refused (no site either way): `>`, `<=` after a `neg`; a
+    /// `muls.w`/`mulu.w` product tested as a word (the two branches after
+    /// a `muls.w`, 0xE69626 and 0xE69630, are `abs` of a word product
+    /// reading the 32-bit flags, no `tst.w`); any test after a `swap` as a
+    /// longword (bead domain-pascal-bkoz).
     fn flags_test(&self, d: RegNo, size: Size, cc: Cond) -> Res<bool> {
         #[derive(PartialEq)]
         enum Op {
             /// Add or subtract: N and Z trusted, V not.
             AddSub,
-            /// And, or, shift, `not`, multiply: N and Z trusted.
+            /// And, or, eor, shift, `not`, `ext`, multiply: N and Z
+            /// trusted, V clear.
             Nz,
+            /// `neg`: N and Z trusted; `>` and `<=`, which read V, not seen.
+            Neg,
             /// No branch after one seen.
             Unseen,
         }
         let alu = |op: AluOp| match op {
             AluOp::Add | AluOp::Sub => Op::AddSub,
-            AluOp::And | AluOp::Or => Op::Nz,
-            AluOp::Eor => Op::Unseen,
+            AluOp::And | AluOp::Or | AluOp::Eor => Op::Nz,
         };
         let reg = Ea::Reg(Reg::D(d));
         let (op, s) = match self.out.last() {
@@ -31046,7 +31055,7 @@ impl Selector {
                 if *op == UnaryOp::Not {
                     Op::Nz
                 } else {
-                    Op::Unseen
+                    Op::Neg
                 },
                 *s,
             ),
@@ -31064,14 +31073,17 @@ impl Selector {
                 (Op::Nz, Size::L)
             }
             Some(Insn::Swap(r)) if *r == d => (Op::Unseen, Size::L),
-            Some(Insn::Ext { size: s, dst }) if *dst == d => (Op::Unseen, *s),
+            Some(Insn::Ext { size: s, dst }) if *dst == d => (Op::Nz, *s),
             _ => return Ok(true),
         };
         if s != size {
             return Ok(true);
         }
         match (op, cc) {
-            (Op::AddSub | Op::Nz, Cond::Eq | Cond::Ne | Cond::Mi | Cond::Pl) => Ok(false),
+            (Op::AddSub | Op::Nz | Op::Neg, Cond::Eq | Cond::Ne | Cond::Mi | Cond::Pl) => {
+                Ok(false)
+            }
+            (Op::Nz, Cond::Le | Cond::Gt) => Ok(false),
             (Op::AddSub, Cond::Le | Cond::Gt) => Ok(true),
             // Best effort (bead domain-pascal-5kgg): a `tst` (N and Z of
             // the value, V and C clear), right for every relation with 0.

@@ -10298,6 +10298,18 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     NETWORK_$WRITE 0xE0FBF6, NETWORK_$READ_AHEAD 0xE1018A,
     PKT_$COPY_TO_PA 0xE125E0, SHAKE 0xE3E4CC, LOG_$ADD 0xE1766A `addq.w
     #4,D2; tst.w D2; ble.w`.
+  - `>`, `<=` after an operation that clears V (and, or, eor, a shift,
+    `not`, `ext`), and any relation after an `ext`, `eor` or `neg` but
+    `>`/`<=` after a `neg`: the operation's flags (Verified in the DOMAIN
+    C 6.9 compiler's images, no kernel site; bead domain-pascal-3a6j):
+    cc.m68k 0x102D94 `asr.l #2,D3; ble.s`, 0xFFEFC `and.l D0,D3; ble.s`,
+    0x9B55C `ext.w D1; ble.s`, 0x76A4C `ext.l D2; bgt.s`, 0x4C81E `neg.l
+    D0; bmi.s`, cc.a88k 0x24BE7C `eor.l D0,D5; beq.s`; after `ext` 79 in
+    the two, none with a `tst`.
+  - A longword's `mod` by a word is the word it fits, against 0 too:
+    `jsr M$OIS$WLW; addq.w #8,SP; tst.w D0; beq.s` (Verified by survey,
+    4 of 4: 0xE16950, 0xE3BC8C, 0xE0874A, 0xE0FF96; bead
+    domain-pascal-4r33; exec test `zero_tests_flags`).
   - At another size than the operation (an `and.b` tested as a word,
     0xE0A544 `moveq #7,D1; and.b (-64,A6),D1; tst.w D1; bne.s`; `and.w`
     as a longword, 0xE3EE6E; `lsr.l`, `asr.l`, `swap` as a word,

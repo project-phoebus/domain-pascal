@@ -7903,15 +7903,16 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     // gdm_$$debug_p_load_lut 0x45C48 `jsr M$OIS$WLW; addq.w #8,SP; move.w
     // D0,D1; cmpi.w #1,D1; beq.s; cmpi.w #2,D1`; gap 174, bead
     // domain-pascal-6urx; of SAU2's 16 M$OIS$WLW results every one is used
-    // as a word).
+    // as a word), and with 0 (bead domain-pascal-4r33: TIME_
+    // $ADJUST_TIME_OF_DAY 0xE16950 `jsr M$OIS$WLW; addq.w #8,SP; tst.w D0;
+    // beq.s`, DISK_$GROW_QBLK_POOL 0xE3BC8C, 0xE0874A, 0xE0FF96: all 4).
     let (l, r) = match (l, r) {
         (
             l @ Expr::Binary {
                 op: IrBinOp::Mod, ..
             },
             Expr::Const { value: c, ty },
-        ) if c != 0
-            && ty == Scalar::signed(Width::Long)
+        ) if ty == Scalar::signed(Width::Long)
             && l.ty() == ty
             && fits(c, Scalar::signed(Width::Word))
             && word_divisor(&l) =>
