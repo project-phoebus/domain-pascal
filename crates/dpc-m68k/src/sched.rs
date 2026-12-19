@@ -882,9 +882,29 @@ fn schedule_run(
     if policy != Schedule::Off {
         constants_first(&nodes, &preds, &mut seq);
     }
-    seq.iter()
+    let mut out: Vec<usize> = seq
+        .iter()
         .flat_map(|&k| nodes[k].first..=nodes[k].last)
-        .collect()
+        .collect();
+    if policy != Schedule::Off {
+        // The `clr` a zero-extended argument's unit starts with, too: the
+        // instruction before the unit goes into the unit, after the `clr`
+        // (a block copy that starts with an address constant stays whole).
+        for q in 0..out.len().saturating_sub(2) {
+            let (a, x, y) = (out[q], out[q + 1], out[q + 2]);
+            let unit = head[x] == x && head[y] == x && x + 1 == y && head[a] != x;
+            if unit
+                && fills_after_constant(&fxs[a], &fxs[x], &fxs[y])
+                && (0..8).any(|d| fxs[x].defs.contains(Reg::D(d)))
+                && !fxs[a].cc_use
+                && !(x..end).any(|m| head[m] == x && fxs[m].cc_use)
+                && !depends(&fxs[a], &fxs[x], RegSet::EMPTY)
+            {
+                out.swap(q, q + 1);
+            }
+        }
+    }
+    out
 }
 
 /// A constant (`clr`, `moveq`, `move #`, `movea #`) whose next instruction
@@ -897,29 +917,30 @@ fn schedule_run(
 fn constants_first(nodes: &[Node], preds: &[Vec<usize>], seq: &mut [usize]) {
     for q in 0..seq.len().saturating_sub(2) {
         let (a, x, y) = (seq[q], seq[q + 1], seq[q + 2]);
-        let (fa, fx, fy) = (&nodes[a].fx, &nodes[x].fx, &nodes[y].fx);
-        let constant = |k: usize| {
-            let f = &nodes[k].fx;
-            f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty()
-        };
-        if constant(x)
-            && !constant(a)
-            && !fx.defs.intersection(fy.uses).is_empty()
-            && fa.stores.is_empty()
-            && !fa.defs.is_empty()
-            && fa.defs.intersection(fy.uses).is_empty()
-            && !same_base(fa, fy, RegSet::EMPTY)
-            && match fa.address {
-                None => true,
-                Some(Address::Copy) => !fy.loads.is_empty() || !fy.stores.is_empty(),
-                Some(Address::Formed) => fy.loads.is_empty() && fy.stores.is_empty(),
-                Some(Address::Plain) => false,
-            }
-            && !preds[x].contains(&a)
+        if fills_after_constant(&nodes[a].fx, &nodes[x].fx, &nodes[y].fx) && !preds[x].contains(&a)
         {
             seq.swap(q, q + 1);
         }
     }
+}
+
+/// Whether `a`, placed before the constant `x`, is one of the instructions
+/// that fill the stall of `y`, which waits for `x` ([`constants_first`]).
+fn fills_after_constant(a: &Fx, x: &Fx, y: &Fx) -> bool {
+    let constant = |f: &Fx| f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty();
+    constant(x)
+        && !constant(a)
+        && !x.defs.intersection(y.uses).is_empty()
+        && a.stores.is_empty()
+        && !a.defs.is_empty()
+        && a.defs.intersection(y.uses).is_empty()
+        && !same_base(a, y, RegSet::EMPTY)
+        && match a.address {
+            None => true,
+            Some(Address::Copy) => !y.loads.is_empty() || !y.stores.is_empty(),
+            Some(Address::Formed) => y.loads.is_empty() && y.stores.is_empty(),
+            Some(Address::Plain) => false,
+        }
 }
 
 #[cfg(test)]
@@ -1988,5 +2009,9 @@ mod tests {
         assert_eq!(order(&g(store), &[], R11), vec![0, 1, 2]);
         let same = vec![load, clr(), mv(Size::W, Ea::Disp(4, 2), dr(1))];
         assert_eq!(order(&same, &[], R11), vec![0, 1, 2]);
+        // Into a zero-extended argument's unit, after its `clr`.
+        let mut arg = g(pad());
+        arg.push(mv(Size::L, dr(1), Ea::PreDec(7)));
+        assert_eq!(order(&arg, &[(1, 4)], R11), vec![1, 0, 2, 3]);
     }
 }

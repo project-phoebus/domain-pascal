@@ -103,8 +103,8 @@ NW_$WIDEN:
 link.w %fp,#0
 pea (%a2)
 movea.l (8,%fp),%a2
-subq.l #2,%sp
 clr.l %d0
+subq.l #2,%sp
 move.w (0x1c,%a2),%d0
 move.l %d0,-(%sp)
 move.w #1,-(%sp)

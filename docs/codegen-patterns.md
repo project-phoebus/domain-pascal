@@ -5480,8 +5480,8 @@ forms are the set forms of the word sets above):
   of such a chain, when each push still waited for the SP the one before
   wrote.  The 12 non-adjacent pushes are the
   early-`clr.l` family (the `clr.l` before the pad or another
-  instruction, NET 0xE5A13C; bead domain-pascal-sjzf), not
-  counterexamples to the unit.  `dpc` makes the three one scheduling
+  instruction, NET 0xE5A13C; 12.4 R11, "Constants first"; bead
+  domain-pascal-sjzf), not counterexamples to the unit.  `dpc` makes the three one scheduling
   unit (`isel.rs`, `zero_extension_unit`; no golden, conformance unit or
   test changes).
 
@@ -14058,10 +14058,10 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     `clr.w Dn; move.b x,Dn; move.w Dn,-(SP)` for a `[byte] 0..255` (20;
     SOCK_$CLOSE 0xE16008..0xE1600E).  No `andi.l #0xffff` or `ext.w`
     before a push.  The zero-extension's three instructions are one
-    scheduling unit (12.4 R10; 5.1, "One-byte sets", "Argument order").  **Uncertain** (bead domain-pascal-sjzf): the pad is
-    scheduled after the `clr.l` at NET's module-local 0xE5A128 at
-    0xE5A13C (`clr.l D0; subq.l #2,SP; move.w D2,D0; move.l D0,-(SP)`);
-    `dpc` emits the pad first (R11).
+    scheduling unit (12.4 R10; 5.1, "One-byte sets", "Argument order"), and
+    the pad goes after its `clr.l` (NET's module-local 0xE5A128 at
+    0xE5A13C `clr.l D0; subq.l #2,SP; move.w D2,D0; move.l D0,-(SP)`;
+    12.4 R11, "Constants first"; bead domain-pascal-sjzf).
   - *Narrowing a variable* (a variable, a parameter, a field of one):
     its low bytes read in place.  In memory, at the higher address
     (big-endian): APP_$DEMUX 0xE00AF6 `move.w (0x1a,A0),(-0x14,A6)` (a
@@ -17887,6 +17887,9 @@ survey).**
     `lea abs` stay;
   - *pushes and stores* are not passed: SAU2 3 and 112 for pushes, 5 and
     268 for stores before a reference of memory, 16 and 70 before none.
+  The `clr` of a zero-extended argument (`clr; move; push`, one unit, R10)
+  takes part: the pad goes into the unit, after the `clr` (0xE0D846,
+  0xE0E274, 0xE5A13C).  A push before the unit stays before it (25 of 25).
   The entry-load rules below are the same order at a routine's start.
 - *A7 does not count* (Verified by survey; implemented, bead
   domain-pascal-tzx7): a push does not wait for the SP the push (or the
@@ -18049,7 +18052,8 @@ survey).**
   A zero-extended argument, `clr; move; push`, is one unit too (54 of
   the image's 66 adjacent, 25 right after another push, where R11 would
   pull the `clr` above the pushes; the other 12 the early-`clr.l` family
-  of bead domain-pascal-sjzf: 5.1, "One-byte sets", "Argument order";
+  of bead domain-pascal-sjzf, "Constants first" below: 5.1, "One-byte
+  sets", "Argument order";
   bead domain-pascal-tq8w).
 
 **Stores whose destination and value both need a register (survey

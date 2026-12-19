@@ -22003,7 +22003,7 @@ impl Selector {
     /// clr.w D0; move.b (0x18,A4),D0; move.w D0,-(SP)`, ×6; 0xE02A06); R11
     /// alone would hoist the `clr` above every push of such a chain.  The
     /// other 12 are the early-`clr.l` family (NET's module-local 0xE5A13C;
-    /// bead domain-pascal-sjzf, not reproduced).
+    /// bead domain-pascal-sjzf): the scheduler puts the pad after the `clr`.
     fn zero_extension_unit(&mut self, start: usize, src: &Ea) {
         let Ea::Reg(Reg::D(d)) = *src else {
             return;
