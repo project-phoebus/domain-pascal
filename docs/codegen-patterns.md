@@ -17822,6 +17822,15 @@ survey).**
     (8,A6),A0` 0xE1B1DE, 0xE120CA; the other way at 0xE0F28A, 0xE0F2DC) it
     is not settled; `dpc` applies the rule.
   - `pea` and `lea` read nothing.
+  - *An index doubled with `add.w Dn,Dn`* counts as a second read through
+    the base it was loaded through, for a pointer's load only (Verified by
+    survey, ad-hoc script; implemented): DIR_$REFIND_ENTRY 0xE4D8C2
+    `move.w (-268,A2),D0; add.w D0,D0; movea.l (-244,A2),A0`.  Same base,
+    the pointer after the doubling at 77 sites and between at 4 (SAU2 8
+    and 0); another base 1 and 23.  Not for a doubled value that is no
+    index (`2 * x`), for the load of a data register (between at 20 of 20)
+    or for an index scaled with a shift: DXM_$SCAN_QUEUE 0xE17178 `move.w
+    (A2),D0; movea.l (24,A2),A0; lsl.w #4,D0` (bead domain-pascal-nqg1).
 - Pushes are not interleaved with the loads of later arguments
   (0xE00D26 `move.w (-8,A4),-(SP)` before 0xE00D2A `movea.l
   (-0x10,A4),A0`, which nothing else orders).
@@ -17914,6 +17923,16 @@ survey).**
   bottom-up; interlocks `raw`, `mem`, `rawmem`; W = 2, 3, all) found no
   variant that reproduces more than 15 of the 263 blocks the order needs
   to change.
+- *An absolute load and the last entry load* (Verified by survey, ad-hoc
+  script; implemented, bead domain-pascal-u1jw): when the first statement
+  starts with an absolute load into a data register and the next
+  instruction waits for it, it goes above the routine's last parameter
+  load, not above the ones before it: NAME_$SET_WDIRUS 0xE5867E `movea.l
+  (8,A6),A2; move.w (PROC1_$AS_ID).l,D0; movea.l (12,A6),A3; lsl.w #3,D0`.
+  27 of 27 places.  Not where the next instruction does not read it
+  (0xE4AFB8 `move.l (14,A6),D7; move.w (PROC1_$CURRENT).l,D0; movea.l
+  #,A0`), nor for a load through A5 (0xE3E27A and 6 more) or of the static
+  link (0xE4EED2).  Golden `regalloc/first_absolute`.
 - *The pad and the last entry load* (Verified by survey; implemented,
   bead domain-pascal-dfjh).  The pad part of the paragraph above has a
   rule of its own.  When the first statement starts with a call's pad

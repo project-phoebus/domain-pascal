@@ -3418,6 +3418,7 @@ fn select_body_once(
     crate::sched::schedule(&mut out, &units, &volatile_insns, sched);
     if let Some(last) = &entry_tail {
         pad_above_entry_load(&mut out, last);
+        absolute_above_entry_load(&mut out, last);
     }
     if !suba_spans.is_empty() {
         // A `nil` right before a call's pad: the image has it after the
@@ -5655,6 +5656,51 @@ fn pad_above_entry_load(out: &mut [Insn], last: &Insn) {
     );
     if push && !crate::regs::access(&out[p + 1]).uses.contains(&loaded) {
         out.swap(p - 1, p);
+    }
+}
+
+/// An absolute load the first statement starts with goes above the
+/// routine's last entry load, which then fills the stall before the
+/// instruction that waits for it (codegen-patterns 12.4 R11, "An absolute
+/// load and the last entry load"; bead domain-pascal-u1jw): NAME_$SET_WDIRUS
+/// 0xE5867E `movea.l (8,A6),A2; move.w (PROC1_$AS_ID).l,D0; movea.l
+/// (12,A6),A3; lsl.w #3,D0`.  All 27 such places of SAU2 have it, none the
+/// other order.  It stays below where the next instruction does not read it
+/// (0xE4AFB8), and so does a load through A5 (0xE3E27A).  A next
+/// instruction that reads the parameter too is not seen there: left alone.
+fn absolute_above_entry_load(out: &mut [Insn], last: &Insn) {
+    let Some(p) = out.iter().take(16).position(|i| i == last) else {
+        return;
+    };
+    if p + 2 >= out.len() {
+        return;
+    }
+    let (
+        Insn::Move {
+            src: Ea::Disp(d, 6),
+            ..
+        }
+        | Insn::Movea {
+            src: Ea::Disp(d, 6),
+            ..
+        },
+        Insn::Move {
+            src: Ea::AbsL(..),
+            dst: Ea::Reg(r @ Reg::D(_)),
+            ..
+        },
+    ) = (&out[p], &out[p + 1])
+    else {
+        return;
+    };
+    let entry = crate::regs::access(&out[p]);
+    let next = crate::regs::access(&out[p + 2]);
+    if *d > 0
+        && !entry.defs.contains(r)
+        && next.uses.contains(r)
+        && !entry.defs.iter().any(|e| next.uses.contains(e))
+    {
+        out.swap(p, p + 1);
     }
 }
 

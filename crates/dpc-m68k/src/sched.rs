@@ -53,7 +53,7 @@
 //!
 //! **Policy** (R11, Uncertain): see [`Schedule`].
 
-use crate::insn::{Cond, Ea, Insn, Reg, RegNo, RegSet, Size};
+use crate::insn::{AluOp, Cond, Ea, Insn, Reg, RegNo, RegSet, Size};
 
 /// Which scheduling policy to apply.  The default is R11 with a window
 /// of 3 (codegen-patterns 12.4 R11).
@@ -167,6 +167,11 @@ struct Fx {
     boundary: bool,
     /// References a volatile object (marked by the selector).
     volatile: bool,
+    /// For the `add.w Dn,Dn` of an index by 2, the word it doubles as it
+    /// was read ([`doubled_indices`]).
+    again: Vec<Loc>,
+    /// A load of an address register.
+    pointer: bool,
     /// Its `loads` are addresses taken (`pea`, `lea`), not reads.
     address_only: bool,
 }
@@ -303,6 +308,7 @@ fn fx(insn: &Insn) -> Fx {
             f.cc_set = true;
         }
         Insn::Movea { size, src, dst } => {
+            f.pointer = true;
             f.src(src, *size);
             f.def(Reg::A(*dst));
         }
@@ -515,6 +521,50 @@ fn depends(i: &Fx, j: &Fx, between_defs: RegSet) -> bool {
     i.stores.iter().chain(&j.stores).any(|s| *s != Loc::Stack)
 }
 
+/// Mark the `add.w Dn,Dn` that scales an index by 2 with the memory word
+/// it doubles: it is scheduled as a second read of that word, `add.w
+/// (d,An),Dn`, would be (codegen-patterns 12.4 R10, "Two reads through one
+/// base": DIR_$REFIND_ENTRY 0xE4D8C2 `move.w (-268,A2),D0; add.w D0,D0;
+/// movea.l (-244,A2),A0`; bead domain-pascal-dqtn).
+fn doubled_indices(body: &[Insn], fxs: &mut [Fx]) {
+    for k in 0..body.len() {
+        let Insn::Alu {
+            op: AluOp::Add,
+            src: Ea::Reg(Reg::D(n)),
+            dst,
+            ..
+        } = &body[k]
+        else {
+            continue;
+        };
+        if n != dst {
+            continue;
+        }
+        let r = Reg::D(*n);
+        let Some(i) = (0..k)
+            .rev()
+            .take_while(|&i| !fxs[i].boundary && !fxs[i].barrier)
+            .find(|&i| fxs[i].defs.contains(r))
+        else {
+            continue;
+        };
+        if !matches!(body[i], Insn::Move { .. }) || fxs[i].loads.is_empty() {
+            continue;
+        }
+        let index = (k + 1..body.len())
+            .take_while(|&j| !fxs[j].boundary)
+            .find(|&j| fxs[j].uses.contains(r))
+            .is_some_and(|j| {
+                body[j].eas().iter().any(
+                    |e| matches!(e, Ea::Idx(_, _, x, _) | Ea::Idx2(_, _, x, ..) if x == n),
+                )
+            });
+        if index {
+            fxs[k].again = fxs[i].loads.clone();
+        }
+    }
+}
+
 /// Whether `i` and `j` read memory through the same base register: the
 /// later read does not pass the earlier one (codegen-patterns 12.4 R10,
 /// "Two reads through one base"; bead domain-pascal-dqtn).  Kept: SR10.2
@@ -525,7 +575,10 @@ fn same_base(i: &Fx, j: &Fx, between_defs: RegSet) -> bool {
     if i.address_only || j.address_only {
         return false;
     }
-    i.loads.iter().any(|a| {
+    // A pointer's load does not pass the doubling of an index read through
+    // its base either ([`doubled_indices`]).
+    let again: &[Loc] = if j.pointer { &i.again } else { &[] };
+    i.loads.iter().chain(again).any(|a| {
         j.loads.iter().any(|b| match (a, b) {
             (Loc::Frame(_), Loc::Frame(_)) | (Loc::Static(_), Loc::Static(_)) => true,
             (Loc::Ptr(x, _), Loc::Ptr(y, _)) => x == y && !between_defs.contains(Reg::A(*x)),
@@ -592,6 +645,7 @@ pub fn schedule(body: &mut Vec<Insn>, units: &[Unit], volatile: &[usize], policy
             f.volatile = true;
         }
     }
+    doubled_indices(body, &mut fxs);
     // A nested routine's static link, `movea.l An,A1`, stays right before
     // its `bsr` (all 34 calls in the image that pass one in A1, 33 of
     // them `movea.l An,A1`; codegen-patterns 12.4 R10), and a
@@ -709,6 +763,8 @@ fn schedule_run(
             f.cc_use |= x.cc_use;
             f.volatile |= x.volatile;
             f.address_only |= x.address_only;
+            f.again.extend(x.again.iter().cloned());
+            f.pointer |= x.pointer;
         }
         nodes.push(Node {
             first: k,
@@ -805,7 +861,7 @@ fn schedule_run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::insn::{AluOp, ShiftCount, ShiftOp};
+    use crate::insn::{ShiftCount, ShiftOp};
 
     const R11: Schedule = Schedule::R11 { window: 0 };
     const R11W3: Schedule = Schedule::R11 { window: 3 };
@@ -1818,5 +1874,27 @@ mod tests {
         let mut g = g;
         g[1] = Insn::Label(3);
         assert_eq!(order(&g, &[], R11), vec![0, 1, 2, 4, 3, 5, 6]);
+    }
+
+    /// A pointer read through the base an index was read through stays
+    /// behind the index's doubling, DIR_$REFIND_ENTRY 0xE4D8C2 `move.w
+    /// (-268,A2),D0; add.w D0,D0; movea.l (-244,A2),A0`; one read through
+    /// another base fills the stall (codegen-patterns 12.4 R10).
+    #[test]
+    fn doubled_index_and_its_pointer() {
+        let g = |base| {
+            vec![
+                mv(Size::W, Ea::Disp(-268, 2), dr(0)),
+                alu(AluOp::Add, Size::W, dr(0), 0),
+                Insn::Movea {
+                    size: Size::L,
+                    src: Ea::Disp(-244, base),
+                    dst: 0,
+                },
+                mv(Size::W, Ea::Idx(0, 0, 0, false), dr(1)),
+            ]
+        };
+        assert_eq!(order(&g(2), &[], R11), vec![0, 1, 2, 3]);
+        assert_eq!(order(&g(3), &[], R11), vec![0, 2, 1, 3]);
     }
 }
