@@ -35,7 +35,7 @@ const
 var
   pad1: array[1..16#5bb] of integer;      { +0x000 }
   super_count: array[0..64] of integer;   { +0xB76 }
-  proc1_$current: extern integer;
+  proc1_$current: extern 0..64;
 
 procedure crash_system(in status: univ status_$t); extern;
 

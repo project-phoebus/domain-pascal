@@ -401,6 +401,13 @@ pub struct Function {
     /// [`dpc_sema::Program::compiler_revision`]: the Apollo compiler
     /// revision the unit's forms follow (`--compiler-revision`).
     pub compiler_revision: Option<String>,
+    /// The variables of the routine's data section that are not private to
+    /// the module as a whole: the exported ones (`define`, ref 7.2) and
+    /// (not under Rev 8.89, where no site tells) those a routine declares
+    /// `static`: offset and size.  How a 0 is stored under Rev 8.89 goes
+    /// by them (bead domain-pascal-hha4), and whether an MC68020 operand
+    /// scales its index (bead domain-pascal-9jvz).
+    pub open_statics: Vec<(i32, u32)>,
     /// A program of Apollo's 8.7(10) compiler (`--compiler-revision=
     /// 8.7.10`): a word variable plus or minus a constant is computed in 32
     /// bits (lowering's `binary`), except for one held in a register.
@@ -1555,10 +1562,13 @@ pub enum Expr {
     /// when every value of the element's type is a member of the set's
     /// range, so no range check is needed (codegen-patterns 5.1).  The
     /// result is a boolean.
+    ///
+    /// `small`: every value of the element's type lies in 0..32767.
     SetMemberAt {
         elem: Box<Expr>,
         set: Addr,
         bytes: u32,
+        small: bool,
     },
     /// A set operator on register-sized sets (one word or one longword,
     /// ref 3.9.3) of type `ty` (unsigned, the set's width): union `+`,

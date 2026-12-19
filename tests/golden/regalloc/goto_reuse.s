@@ -70,7 +70,7 @@ lsl.w #2,%d0
 move.l (4,%a5,%d0.w),(0x30,%a5)
 addq.w #1,(%a5)
 cmpi.w #5,(%a5)
-blt.s 1b
+bcs.s 1b
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

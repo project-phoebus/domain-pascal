@@ -159,9 +159,10 @@ move.l (0xe,%fp),-(%sp)
 pea (8,%fp)
 jsr (PARK_INT_$GETD).l
 move.w %d2,%d0
-lsl.w #2,%d0
-move.l (%a0),(0x40,%a5,%d0.w)
-move.l (0x44,%a5,%d0.w),(4,%a0)
+ext.l %d0
+lsl.l #2,%d0
+move.l (%a0),(0x40,%a5,%d0.l)
+move.l (0x44,%a5,%d0.l),(4,%a0)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
@@ -383,8 +384,9 @@ bra.s 2f
 .balignw 4,0x2048
 1:
 move.w %d0,%d1
-lsl.w #2,%d1
-move.l (0x40,%a5,%d1.w),%d1
+ext.l %d1
+lsl.l #2,%d1
+move.l (0x40,%a5,%d1.l),%d1
 add.l %d1,(%a0)
 addq.w #1,%d0
 2:

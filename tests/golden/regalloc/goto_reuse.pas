@@ -13,11 +13,14 @@
     the second (cse_fwd), reused when the `goto' comes after it and
     skips only a store to another variable (cse_after). }
 module goto_reuse;
+
+type
+  idx_t = 0..63;
 var
   lock: extern integer32;
   counter: extern integer;
   b: extern boolean;
-  w: integer;
+  w: idx_t;
   tab: array[0..9] of integer32;
   last, last2: integer32;
 

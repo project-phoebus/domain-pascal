@@ -42,11 +42,12 @@ link.w %fp,#0
 movem.l %a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
-move.w %d0,%d1
-lsl.w #2,%d1
-lea (0,%a5,%d1.w),%a0
-move.w %d0,%d1
+ext.l %d0
+lsl.l #2,%d0
+lea (0,%a5,%d0.l),%a0
 move.l (0x2d8,%a0),-(%sp)
+move.w (8,%fp),%d0
+move.w %d0,%d1
 muls.w #0xb0,%d1
 lea (0,%a5,%d1.l),%a1
 movea.l (0x18,%a1),%a2
@@ -86,8 +87,9 @@ move.l %d0,(%a0)
 bra.s 4f
 1:
 move.w %d0,%d1
-add.w %d1,%d1
-tst.w (0x10,%a5,%d1.w)
+ext.l %d1
+add.l %d1,%d1
+tst.w (0x10,%a5,%d1.l)
 bne.s 3f
 moveq #2,%d0
 move.l %d0,(%a0)
@@ -113,8 +115,9 @@ addq.w #8,%sp
 tst.b %d0
 bpl.s 1f
 move.w %d2,%d0
-lsl.w #2,%d0
-lea (0,%a5,%d0.w),%a0
+ext.l %d0
+lsl.l #2,%d0
+lea (0,%a5,%d0.l),%a0
 move.w %d2,%d0
 pea (0x2d8,%a0)
 muls.w #0xb0,%d0
@@ -143,8 +146,9 @@ muls.w #0xb0,%d0
 lea (0,%a5,%d0.l),%a0
 pea (0xa,%fp)
 move.w %d2,%d0
-add.w %d0,%d0
-move.w (0x10,%a5,%d0.w),%d0
+ext.l %d0
+add.l %d0,%d0
+move.w (0x10,%a5,%d0.l),%d0
 muls.w #0xb0,%d0
 lea (0,%a5,%d0.l),%a0
 movea.l (0x20,%a0),%a1

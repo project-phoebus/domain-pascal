@@ -2,35 +2,37 @@
 .globl FORTL_$ROW
 FORTL_$ROW:
 link.w %fp,#-4
-movem.l %d2-%d5/%a2/%a5,-(%sp)
+movem.l %d2-%d6/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 moveq #3,%d1
 moveq #1,%d2
 move.w %d0,%d3
-lsl.w #4,%d3
-lea (-0x10,%a5,%d3.w),%a0
-moveq #4,%d3
+ext.l %d3
+move.l %d3,%d4
+lsl.l #4,%d4
+lea (-0x10,%a5,%d4.l),%a0
+moveq #4,%d4
 .balignw 4,0x2048
 2:
-move.w %d0,%d4
-ext.l %d4
-add.l %d4,%d4
-move.l %d4,%d5
-lsl.l #2,%d5
-add.l %d5,%d4
-move.w %d2,%d5
+move.w %d0,%d5
 ext.l %d5
-add.l %d5,%d4
-move.l %d4,(-4,%a0,%d3.l)
+add.l %d5,%d5
+move.l %d5,%d6
+lsl.l #2,%d6
+add.l %d6,%d5
+move.w %d2,%d6
+ext.l %d6
+add.l %d6,%d5
+move.l %d5,(-4,%a0,%d4.l)
 addq.w #1,%d2
-addq.l #4,%d3
+addq.l #4,%d4
 dbf %d1,2b
 moveq #3,%d2
-move.w %d0,%d1
+move.l %d3,%d0
 moveq #4,%d3
-lsl.w #4,%d1
-lea (-0x10,%a5,%d1.w),%a2
+lsl.l #4,%d0
+lea (-0x10,%a5,%d0.l),%a2
 .balignw 4,0x2048
 5:
 move.l (-4,%a2,%d3.l),-(%sp)
@@ -38,7 +40,7 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 addq.l #4,%d3
 dbf %d2,5b
-movem.l (-0x1c,%fp),%d2-%d5/%a2/%a5
+movem.l (-0x20,%fp),%d2-%d6/%a2/%a5
 unlk %fp
 rts
 .globl FORTL_$FROW
@@ -61,9 +63,10 @@ dbf %d0,2b
 moveq #3,%d2
 moveq #1,%d3
 move.w %d1,%d0
+ext.l %d0
 moveq #4,%d4
-lsl.w #4,%d0
-lea (-0x40,%fp,%d0.w),%a1
+lsl.l #4,%d0
+lea (-0x40,%fp,%d0.l),%a1
 .balignw 4,0x2048
 6:
 move.w %d3,%d0
@@ -584,8 +587,9 @@ move.w %d1,%d3
 add.w %d3,%d3
 add.w %d3,%d1
 move.w (-2,%fp),%d3
-add.w %d3,%d3
-move.w %d1,(0x34,%a5,%d3.w)
+ext.l %d3
+add.l %d3,%d3
+move.w %d1,(0x34,%a5,%d3.l)
 addq.w #1,(-2,%fp)
 dbf %d0,2b
 pea (8,%fp)
@@ -598,8 +602,9 @@ move.w #1,(-2,%fp)
 .balignw 4,0x2048
 6:
 move.w (-2,%fp),%d1
-add.w %d1,%d1
-cmp.w (0x34,%a5,%d1.w),%d2
+ext.l %d1
+add.l %d1,%d1
+cmp.w (0x34,%a5,%d1.l),%d2
 beq.s 5f
 addq.w #1,(-2,%fp)
 dbf %d0,6b
@@ -801,8 +806,9 @@ bmi.s 2f
 .balignw 4,0x2048
 3:
 move.w %d1,%d2
-add.w %d2,%d2
-move.w #7,(0x34,%a5,%d2.w)
+ext.l %d2
+add.l %d2,%d2
+move.w #7,(0x34,%a5,%d2.l)
 subq.w #1,%d1
 dbf %d0,3b
 2:

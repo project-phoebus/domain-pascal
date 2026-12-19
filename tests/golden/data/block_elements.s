@@ -116,7 +116,7 @@ movea.l (0xc,%fp),%a1
 move.w (0x10,%fp),%d0
 move.w %d0,%d1
 lea (%a1),%a3
-muls.w #0x160,%d1
+mulu.w #0x160,%d1
 moveq #0x1f,%d0
 lea (0,%a0,%d1.l),%a2
 lea (0xd8,%a2),%a2

@@ -22,14 +22,17 @@
   - 3    the comparison as a boolean result, `sne D1; move.b D1,D0'.
 
   Reconstruction notes: the routine is `internal' because the map does
-  not name it; the array's bound (64) is a stand-in (any upper bound
-  whose products fit a word index gives the same code); the C's int8_t
+  not name it; pid is 1..64, a range whose products fit the word index
+  the image has (codegen-patterns 5.2, "The form of a scaled index");
+  the C's int8_t
   result -1/0 is the boolean's representation (ref 3.5.3). }
 module acl_;
+type
+  pid_t = 1..64;
 var
   proc1_$type: extern array[1..64] of integer;
 
-function acl_$is_process_type_2(pid: integer): boolean; internal;
+function acl_$is_process_type_2(pid: pid_t): boolean; internal;
 begin
   acl_$is_process_type_2 := proc1_$type[pid] <> 2;
 end;

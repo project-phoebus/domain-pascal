@@ -13,6 +13,9 @@
     integer32 local passed by value to the module-local 0xE09A6A
     (tf_$word's argument). }
 module tf;
+
+type
+  idx_t = 0..63;
 type
   args_t = record
     stack_size: integer;
@@ -59,7 +62,7 @@ begin
   tf_$use(t, stack);
 end;
 
-procedure tf_$word(u: uid_$t; var r: uid_$t; i: integer);
+procedure tf_$word(u: uid_$t; var r: uid_$t; i: idx_t);
 var
   h: integer32;
 begin

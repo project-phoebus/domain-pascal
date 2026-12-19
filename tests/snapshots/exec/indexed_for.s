@@ -10,9 +10,10 @@ bra.s 2f
 .balignw 4,0x2048
 1:
 move.w %d0,%d2
-add.w %d2,%d2
-move.w %d0,(-2,%a5,%d2.w)
-move.w %d1,(0x12,%a5,%d2.w)
+ext.l %d2
+add.l %d2,%d2
+move.w %d0,(-2,%a5,%d2.l)
+move.w %d1,(0x12,%a5,%d2.l)
 addq.w #1,%d0
 addq.w #1,%d1
 2:
@@ -24,9 +25,10 @@ bra.s 5f
 .balignw 4,0x2048
 4:
 move.w %d0,%d2
-lsl.w #2,%d2
-clr.l (0x24,%a5,%d2.w)
-clr.l (0x5c,%a5,%d2.w)
+ext.l %d2
+lsl.l #2,%d2
+clr.l (0x24,%a5,%d2.l)
+clr.l (0x5c,%a5,%d2.l)
 lea (0,%a5,%d0.w),%a0
 move.b %d1,(0x83,%a0)
 addq.w #1,%d0
@@ -303,10 +305,12 @@ moveq #1,%d1
 2:
 move.w %d1,%d2
 add.w %d2,%d2
-move.w %d2,%d3
-sub.w %d1,%d3
-add.w %d3,%d3
-move.w (0x12,%a5,%d2.w),(0,%a5,%d3.w)
+move.w %d1,%d3
+sub.w %d1,%d2
+ext.l %d3
+add.w %d2,%d2
+add.l %d3,%d3
+move.w (0x12,%a5,%d3.l),(0,%a5,%d2.w)
 addq.w #1,%d1
 dbf %d0,2b
 pea (.Lc4,%pc)
@@ -370,8 +374,9 @@ bra.s 2f
 1:
 move.w %d0,%d1
 moveq #-1,%d2
-lsl.w #2,%d1
-move.l %d2,(-0x1c,%fp,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+move.l %d2,(-0x1c,%fp,%d1.l)
 addq.w #1,%d0
 2:
 cmpi.w #5,%d0

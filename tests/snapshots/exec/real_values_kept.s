@@ -252,8 +252,9 @@ move.w #1,(-0x1a,%fp)
 .balignw 4,0x2048
 2:
 move.w (-0x1a,%fp),%d1
-lsl.w #2,%d1
-move.l #0x41100000,(-0x14,%fp,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+move.l #0x41100000,(-0x14,%fp,%d1.l)
 addq.w #1,(-0x1a,%fp)
 dbf %d0,2b
 move.w %d6,(-0x1a,%fp)
@@ -263,8 +264,9 @@ jsr (FPP_$ESLV).l
 .short 0x002c,0x4000,0x0000,0xff3e
 move.l (-0x20,%fp),(-0x14,%fp)
 move.w %d6,%d0
-lsl.w #2,%d0
-move.l #0x41700000,(-0x14,%fp,%d0.w)
+ext.l %d0
+lsl.l #2,%d0
+move.l #0x41700000,(-0x14,%fp,%d0.l)
 pea (-0x20,%fp)
 move.l (-0x14,%fp),-(%sp)
 pea (-0x20,%fp)

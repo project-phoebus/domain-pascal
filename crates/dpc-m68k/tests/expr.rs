@@ -28,6 +28,7 @@ fn compile(src: &str) -> Result<Vec<String>, Vec<String>> {
 const DECLS: &str = "module m;
 type
   pinteger = 0..65535;
+  idx_t = 0..63;
   rec = record a: integer32; b: integer; end;
   s16 = set of 0..15;
   cbuf = array[1..8] of char;
@@ -36,6 +37,7 @@ type
 var
   ss: extern s16;
   w: extern integer;
+  wi, wi2: extern idx_t;
   l: extern integer32;
   u: extern pinteger;
   ws: array[1..8] of integer;
@@ -120,9 +122,9 @@ fn record_array_elements() {
     // 6-byte records: x6 = 2 x 3; the array's offset (16), the field's (4)
     // and the lower bound (-6) folded into the displacement.
     assert_eq!(
-        body("function t: integer; internal;\nbegin\n  t := rs[w].b;\nend;\n"),
+        body("function t: integer; internal;\nbegin\n  t := rs[wi].b;\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "add.w\t%d0,%d0",
             "move.w\t%d0,%d1",
             "add.w\t%d1,%d1",
@@ -265,6 +267,7 @@ var
   c336s: array[0..7] of c336;
   k: integer;
   pk: pinteger;
+  kx: 0..63;
   cs: array[0..255] of c44;
   ks: array[1..4] of integer;
 {routine}"
@@ -348,11 +351,11 @@ var
     // ×26 (odd part 13): bit by bit, the image's form at NETLOG_$LOG_IT
     // 0xE71BBA..0xE71BC4 (bead domain-pascal-h4ba).
     assert_eq!(
-        body("function t: integer;\nbegin\n  t := c26s[k].a;\nend;\n"),
+        body("function t: integer;\nbegin\n  t := c26s[kx].a;\nend;\n"),
         [
             "pea\t(%a5)",
             "lea\t(.Ldata).l,%a5",
-            "move.w\t(0xf50,%a5),%d0",
+            "move.w\t(0xf54,%a5),%d0",
             "add.w\t%d0,%d0",
             "move.w\t%d0,%d1",
             "lsl.w\t#2,%d1",
@@ -401,9 +404,9 @@ var
 #[test]
 fn other_units_array_elements() {
     assert_eq!(
-        body("function t: integer32; internal;\nbegin\n  t := xs[w];\nend;\n"),
+        body("function t: integer32; internal;\nbegin\n  t := xs[wi];\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XS,%a0",
             "add.w\t%d0,%d0",
             "move.w\t(-2,%a0,%d0.w),%d0",
@@ -412,9 +415,9 @@ fn other_units_array_elements() {
     );
     // ×12 (TTY_$I_WAIT 0xE1C24A for ×4, 0xE1C22E for ×12).
     assert_eq!(
-        body("function t: integer32; internal;\nbegin\n  t := xrs[w].a;\nend;\n"),
+        body("function t: integer32; internal;\nbegin\n  t := xrs[wi].a;\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XRS,%a0",
             "lsl.w\t#2,%d0",
             "move.w\t%d0,%d1",
@@ -425,9 +428,9 @@ fn other_units_array_elements() {
     );
     // ×56: the base generated after the scaling (0xE1AA50..0xE1AA62).
     assert_eq!(
-        body("function t: integer32; internal;\nbegin\n  t := xbs[w].a;\nend;\n"),
+        body("function t: integer32; internal;\nbegin\n  t := xbs[wi].a;\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "lsl.w\t#3,%d0",
             "move.w\t%d0,%d1",
             "neg.w\t%d0",
@@ -439,7 +442,7 @@ fn other_units_array_elements() {
     );
     // Refused: in a loop (loaded in the loop or held from before it,
     // TTY_$K_DRAIN_OUTPUT 0xE67AF0).
-    let e = error("procedure t; internal;\nbegin\n  while w > 0 do l := xs[w];\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  while w > 0 do l := xs[wi];\nend;\n");
     assert!(e.contains("another unit's array in a loop"), "{e}");
     // A displacement beyond a byte: `lea (0,An,Dx),Am`, then `(d,Am)`; the
     // base in A0 and A1 free and never written, the address in A1
@@ -447,9 +450,9 @@ fn other_units_array_elements() {
     // lea (0,A0,D3.l),A1; move.w (806,A5),(-8186,A1)`; bead
     // domain-pascal-1ibr, [`element_addresses_as_values`]).
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  l := xh[w];\nend;\n"),
+        body("procedure t; internal;\nbegin\n  l := xh[wi];\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XH,%a0",
             "add.w\t%d0,%d0",
             "lea\t(0,%a0,%d0.w),%a1",
@@ -464,15 +467,15 @@ fn other_units_array_elements() {
     // domain-pascal-lnzy, `tools/basesurvey.py pairs`), also after an
     // `if` its load dominates (KBD_$GET_DESC 0xE1AA74).
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  l := xs[w];\n  l := xs[u];\nend;\n"),
+        body("procedure t; internal;\nbegin\n  l := xs[wi];\n  l := xs[wi2];\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XS,%a0",
             "add.w\t%d0,%d0",
             "move.w\t(-2,%a0,%d0.w),%d0",
             "ext.l\t%d0",
             "move.l\t%d0,(L).l",
-            "move.w\t(U).l,%d0",
+            "move.w\t(WI2).l,%d0",
             "add.w\t%d0,%d0",
             "move.w\t(-2,%a0,%d0.w),%d0",
             "ext.l\t%d0",
@@ -480,7 +483,7 @@ fn other_units_array_elements() {
         ]
     );
     let held =
-        body("procedure t; internal;\nbegin\n  if xs[w] = 0 then l := 0;\n  l := xs[u];\nend;\n");
+        body("procedure t; internal;\nbegin\n  if xs[wi] = 0 then l := 0;\n  l := xs[wi2];\nend;\n");
     assert_eq!(
         held.iter()
             .filter(|i| i.starts_with("movea.l\t#XS,"))
@@ -492,11 +495,11 @@ fn other_units_array_elements() {
     // earlier element through `lea (0,An,Dx),Am` (49 reloads against 75
     // bases kept); a `lea` from the kept base (8 sites, not settled).
     let e =
-        error("procedure t; internal;\nbegin\n  if w = 0 then l := xs[w];\n  l := xs[u];\nend;\n");
+        error("procedure t; internal;\nbegin\n  if w = 0 then l := xs[wi];\n  l := xs[wi2];\nend;\n");
     assert!(e.contains("does not dominate"), "{e}");
-    let e = error("procedure t; internal;\nbegin\n  l := xh[w];\n  l := xh[u];\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  l := xh[wi];\n  l := xh[wi2];\nend;\n");
     assert!(e.contains("after the earlier element's `lea"), "{e}");
-    let e = error("procedure t; internal;\nbegin\n  l := xs[w];\n  pp := addr(xs[u]);\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  l := xs[wi];\n  pp := addr(xs[wi2]);\nend;\n");
     assert!(e.contains("from the kept base"), "{e}");
     // Refused: the later element a call's argument, pushed or by address
     // (its last read a push: 12.4 R4(c) would give the base a
@@ -505,18 +508,18 @@ fn other_units_array_elements() {
     // address register given a value between (0xE12F5A, SIO2681_$INIT
     // 0xE33432).
     for routine in [
-        "procedure t; internal;\nbegin\n  l := xs[w];\n  g(xs[u], w);\nend;\n",
-        "procedure t; internal;\nbegin\n  l := xs[w];\n  g(w, xs[u]);\nend;\n",
+        "procedure t; internal;\nbegin\n  l := xs[wi];\n  g(xs[wi2], w);\nend;\n",
+        "procedure t; internal;\nbegin\n  l := xs[wi];\n  g(w, xs[wi2]);\nend;\n",
     ] {
         let e = error(routine);
         assert!(e.contains("as an argument of a call"), "{routine}: {e}");
     }
     let e = error(
-        "procedure t; internal;\nbegin\n  l := xs[w];\n  while w > 0 do w := w - 1;\n  l := xs[u];\nend;\n",
+        "procedure t; internal;\nbegin\n  l := xs[wi];\n  while w > 0 do w := w - 1;\n  l := xs[wi2];\nend;\n",
     );
     assert!(e.contains("past a loop"), "{e}");
     let e = error(
-        "procedure t; internal;\nbegin\n  l := xs[w];\n  w := ip^[2];\n  l := xs[u];\nend;\n",
+        "procedure t; internal;\nbegin\n  l := xs[wi];\n  w := ip^[2];\n  l := xs[wi2];\nend;\n",
     );
     assert!(
         e.contains("an address register given a value between"),
@@ -528,15 +531,15 @@ fn other_units_array_elements() {
     // after a pad (NAME_$FREE_ASID 0xE74DDE).
     let e = error("procedure t; internal;\nbegin\n  if xsr.a[xsr.n] = 0 then l := 0;\nend;\n");
     assert!(e.contains("read from the same variable"), "{e}");
-    let e = error("procedure t; internal;\nbegin\n  xsr.n := xsr.a[w];\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  xsr.n := xsr.a[wi];\nend;\n");
     assert!(e.contains("another part of the same variable"), "{e}");
-    let e = error("procedure t; internal;\nbegin\n  xs[w] := pb^.n;\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  xs[wi] := pb^.n;\nend;\n");
     assert!(e.contains("whose value needs a register set up"), "{e}");
-    let e = error("procedure t; internal;\nbegin\n  g(w, xs[u]);\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  g(w, xs[wi2]);\nend;\n");
     assert!(e.contains("a call with a pad"), "{e}");
     // A call between: the base loaded again (27 reloads after a call).
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  l := xs[w];\n  w := f(w);\n  l := xs[u];\nend;\n")
+        body("procedure t; internal;\nbegin\n  l := xs[wi];\n  w := f(w);\n  l := xs[wi2];\nend;\n")
             .iter()
             .filter(|i| i.starts_with("movea.l\t#XS,"))
             .count(),
@@ -564,9 +567,9 @@ fn other_units_array_elements() {
 #[test]
 fn element_addresses_as_values() {
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  with xrs[w] do begin\n    a := l;\n    c := b;\n  end;\nend;\n"),
+        body("procedure t; internal;\nbegin\n  with xrs[wi] do begin\n    a := l;\n    c := b;\n  end;\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XRS,%a0",
             "lsl.w\t#2,%d0",
             "move.w\t%d0,%d1",
@@ -578,10 +581,10 @@ fn element_addresses_as_values() {
         ]
     );
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  with xws[w] do begin\n    g(w, a);\n    b := 0;\n  end;\nend;\n"),
+        body("procedure t; internal;\nbegin\n  with xws[wi] do begin\n    g(w, a);\n    b := 0;\n  end;\nend;\n"),
         [
             "pea\t(%a2)",
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XWS,%a0",
             "lsl.w\t#2,%d0",
             "subq.l\t#2,%sp",
@@ -600,10 +603,10 @@ fn element_addresses_as_values() {
     // 0xE0CB62 `lea (0,A0,D0.l),A2; move.w (-8182,A2),D2; ...; pea
     // (-8192,A2); bsr.w`).
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  with xws[w] do begin\n    w := b;\n    g(w, a);\n  end;\nend;\n"),
+        body("procedure t; internal;\nbegin\n  with xws[wi] do begin\n    w := b;\n    g(w, a);\n  end;\nend;\n"),
         [
             "pea\t(%a2)",
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XWS,%a0",
             "lsl.w\t#2,%d0",
             "lea\t(0,%a0,%d0.w),%a2",
@@ -620,9 +623,9 @@ fn element_addresses_as_values() {
     // after a call (A1 last
     // written by the call: 0xE01244 `lea (0,A0,D5.l),A1; move.l A1,D6`).
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  pp := addr(xs[w]);\nend;\n"),
+        body("procedure t; internal;\nbegin\n  pp := addr(xs[wi]);\nend;\n"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XS,%a0",
             "add.w\t%d0,%d0",
             "lea\t(-2,%a0,%d0.w),%a1",
@@ -630,37 +633,37 @@ fn element_addresses_as_values() {
         ]
     );
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  with xrs[w] do b := 0;\nend;\n")[6..],
+        body("procedure t; internal;\nbegin\n  with xrs[wi] do b := 0;\nend;\n")[6..],
         ["lea\t(0,%a0,%d0.w),%a1", "clr.l\t(-8,%a1)"]
     );
-    // (`w` read from D0, which its store left holding it: the register
+    // (`wi` read from D0, which its store left holding it: the register
     // model's store cache, `crate::cache`.)
     assert_eq!(
-        body("procedure t; internal;\nbegin\n  w := f(w);\n  pp := addr(xrs[w]);\nend;\n")[9..],
+        body("procedure t; internal;\nbegin\n  wi := f(wi);\n  pp := addr(xrs[wi]);\nend;\n")[9..],
         ["lea\t(-0xc,%a0,%d0.w),%a1", "move.l\t%a1,(PP).l"]
     );
     // A1 dirty on every path (the first statement's address): A0 itself
     // (0xE32CD6, A1 holding a dead `lea`).
     let b =
-        body("procedure t; internal;\nbegin\n  pp := addr(xs[w]);\n  pp := addr(xrs[w]);\nend;\n");
+        body("procedure t; internal;\nbegin\n  pp := addr(xs[wi]);\n  pp := addr(xrs[wi]);\nend;\n");
     assert_eq!(b[3..5], ["lea\t(-2,%a0,%d0.w),%a1", "move.l\t%a1,(PP).l"]);
     assert_eq!(b[11..], ["lea\t(-0xc,%a0,%d0.w),%a0", "move.l\t%a0,(PP).l"]);
     // Refused: A1 dirty on some paths only (6 sites into A1, 6 into A0);
     // the base in another register (A0 held for a `with`); the read not
     // the next instruction (a store through a parameter's pointer).
-    let e = error("procedure t; internal;\nbegin\n  if w > 0 then pp := addr(xs[w]);\n  pp := addr(xrs[w]);\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  if w > 0 then pp := addr(xs[wi]);\n  pp := addr(xrs[wi]);\nend;\n");
     assert!(e.contains("on some paths only"), "{e}");
-    let e = error("procedure t; internal;\nbegin\n  with pb^ do begin\n    l := xh[w];\n    n := 0;\n  end;\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  with pb^ do begin\n    l := xh[wi];\n    n := 0;\n  end;\nend;\n");
     assert!(e.contains("from a base other than A0"), "{e}");
-    let e = error("procedure t(var c: integer); internal;\nbegin\n  c := xh[w];\nend;\n");
+    let e = error("procedure t(var c: integer); internal;\nbegin\n  c := xh[wi];\nend;\n");
     assert!(e.contains("other than by the next instruction"), "{e}");
     // A base in A0 loaded from absolute memory (no such site in A0; the
     // two of the image, 0xE4999E and 0xE49A6C, are in A1).
-    let e = error("procedure t; internal;\nbegin\n  pp := addr(cp^[w]);\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  pp := addr(cp^[wi]);\nend;\n");
     assert!(e.contains("from a symbol, a parameter's slot"), "{e}");
     // Wider elements through a loaded pointer stay refused (bead
     // domain-pascal-nqg1).
-    let e = error("procedure t; internal;\nbegin\n  pp := addr(ip^[w]);\nend;\n");
+    let e = error("procedure t; internal;\nbegin\n  pp := addr(ip^[wi]);\nend;\n");
     assert!(e.contains("more than 1 byte"), "{e}");
 }
 
@@ -821,7 +824,7 @@ fn word_arithmetic_widened_is_done_in_32_bits() {
 }
 
 /// `(d,An,Dn.w)' sign-extends the index register: a word index is only
-/// used as a `.w` one when every index x size of the array's bounds fits
+/// used as a `.w` one when every index x size of its type or of the array's bounds fits
 /// in 16 bits.  Otherwise a variable whose type's range does not fit
 /// either is widened by its sign and used as a `.l` index
 /// (codegen-patterns 5.2, "Word indices used as `.l`"; bead
@@ -925,20 +928,19 @@ var bs: extern big; ws2: extern wide; xr: extern array[1..300] of r228;
     assert!(got.contains(&"lea\t(0xe4,%a0),%a0".to_string()), "{got:?}");
     for (stmt, msg) in [
         ("t := ws2[n];", "a zero-extended `.l` index of another unit's array read from memory"),
-        ("bs[w + 1] := 'a';", "a computed word index"),
+        ("ws2[w + 1] := 1;", "a computed word index"),
         (
             "bs[u] := 'a';",
             "a zero-extended `.l` index of another unit's array read from memory",
-        ),
-        (
-            "bs[s] := 'a';",
-            "whose type's range times the element size fits",
         ),
         ("t32 := cr[c].a;", "a byte index"),
     ] {
         let e = t(stmt).unwrap_err();
         assert!(e[0].contains(msg), "{stmt}: {e:?}");
     }
+    // A type whose range times the size fits keeps the word.
+    let out = t("bs[s] := 'a';").unwrap();
+    assert!(out.iter().any(|l| l.ends_with("%d0.w)")), "{out:?}");
 }
 
 /// `btst #k,Dn' takes k mod 32: an element beyond the set's bits is refused.
@@ -1234,9 +1236,9 @@ fn element_updates() {
     // A word of the unit's data indexed by another unit's word, within a
     // byte: loaded, changed, stored (AUDIT_$CONTROL 0xE715CC..0xE715DA).
     assert_eq!(
-        t("ws[w] := ws[w] + 1;"),
+        t("ws[wi] := ws[wi] + 1;"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "add.w\t%d0,%d0",
             "move.w\t(-2,%a5,%d0.w),%d1",
             "addq.w\t#1,%d1",
@@ -1245,9 +1247,9 @@ fn element_updates() {
     );
     // Another unit's array: in place (PMAP_ 0xE13146..0xE13154).
     assert_eq!(
-        t("xs[w] := xs[w] - 1;"),
+        t("xs[wi] := xs[wi] - 1;"),
         [
-            "move.w\t(W).l,%d0",
+            "move.w\t(WI).l,%d0",
             "movea.l\t#XS,%a0",
             "add.w\t%d0,%d0",
             "subq.w\t#1,(-2,%a0,%d0.w)",
@@ -1260,28 +1262,28 @@ fn element_updates() {
             "other than a word of a word array indexed by another unit's word variable",
         ),
         (
-            "rs[w].a := rs[w].a + 1;",
+            "rs[wi].a := rs[wi].a + 1;",
             "other than a word of a word array indexed by another unit's word variable",
         ),
         // Through a pointer: both forms.
-        ("ip^[w] := ip^[w] + 1;", "of the frame or through a pointer"),
+        ("ip^[wi] := ip^[wi] + 1;", "of the frame or through a pointer"),
         // Constants other than 1, operations other than `+`/`-`: not seen.
         (
-            "ws[w] := ws[w] + 2;",
+            "ws[wi] := ws[wi] + 2;",
             "other than by adding or subtracting 1 ",
         ),
         (
-            "xs[w] := xs[w] & 3;",
+            "xs[wi] := xs[wi] & 3;",
             "other than by adding or subtracting 1 ",
         ),
         // Another unit's array beyond a byte (bead domain-pascal-1ibr;
         // PCHIST_$COUNT 0xE1A1DC).
         (
-            "xh[w] := xh[w] + 1;",
+            "xh[wi] := xh[wi] + 1;",
             "another unit's array at a displacement beyond a byte",
         ),
         // A volatile element: not seen.
-        ("vs[w] := vs[w] + 1;", "volatile array"),
+        ("vs[wi] := vs[wi] + 1;", "volatile array"),
     ];
     for (stmt, want) in refused {
         let e = error(&format!("procedure t; internal;\nbegin\n  {stmt}\nend;\n"));

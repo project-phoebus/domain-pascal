@@ -86,7 +86,6 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 moveq #7,%d1
 and.w %d0,%d1
-tst.w %d1
 ble.s 1f
 move.w #1,(2,%a5)
 bra.s 2f

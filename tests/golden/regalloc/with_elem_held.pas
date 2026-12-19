@@ -21,6 +21,9 @@
   use outside a call's arguments on another path, and a `with' record
   reached through a loaded pointer. }
 module regalloc;
+
+type
+  idx_t = 0..63;
 type
   ec_t = record
     value: integer32;
@@ -39,7 +42,7 @@ var
 procedure wake(var e: ec_t); extern;
 procedure trim(n: integer32); options(val_param, extern);
 
-procedure push_in_else(i: integer); options(val_param);
+procedure push_in_else(i: idx_t); options(val_param);
 begin
   with table[i] do
     if ec.waiters = 0 then
@@ -48,14 +51,14 @@ begin
       wake(ec);
 end;
 
-procedure feed(i: integer); options(val_param);
+procedure feed(i: idx_t); options(val_param);
 begin
   with table[i] do
     if count > limit then
       trim(count - limit);
 end;
 
-procedure target(i: integer); options(val_param);
+procedure target(i: idx_t); options(val_param);
 begin
   with table[i] do
     if handler <> nil then

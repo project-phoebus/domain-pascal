@@ -287,6 +287,7 @@ fn unsettled_element_blocks() {
         let e = compile(&format!(
             "module m;
 type
+  idx_t = 0..63;
   rec12 = record a, b, c: integer32; end;
   rec36 = record a: integer32; b: array[1..8] of integer32; end;
   rec32 = record a: integer32; b: array[1..7] of integer32; end;
@@ -302,11 +303,11 @@ var
   t36: array[1..10] of rec36;
   fl: array[1..10] of boolean;
   names: array[1..10] of name_t;
-  cur: integer;
+  cur: idx_t;
   pad: array[1..100] of integer32;
   big: tab32;
   ext: extern tab_t;
-procedure t(i, j: integer; c: char; in out r: rec12; in out q: rec32;
+procedure t(i, j: idx_t; c: char; in out r: rec12; in out q: rec32;
             in out q36: rec36; p: tab32p; pr: tabp; in out nm: name_t);
             options(val_param);
 var loc: tab_t;
@@ -431,12 +432,13 @@ end;
 fn held_index_reused_by_element_copies8() {
     let asm = compile(
         "module m;
-type uid_t = record high, low: integer32; end;
+type idx_t = 0..63;
+  uid_t = record high, low: integer32; end;
   ent_t = record dev: integer32; a, b: uid_t; end;
 var tbl: array[1..6] of ent_t;
 procedure ext1(i: integer); options(val_param); extern;
 procedure show(in u: uid_t); extern;
-procedure t(i: integer); options(val_param);
+procedure t(i: idx_t); options(val_param);
 var a, b: uid_t;
 begin
   ext1(i);

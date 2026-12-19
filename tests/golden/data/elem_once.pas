@@ -24,6 +24,7 @@
     lea (78,A0,D3.l),A0; move.l A0,(-8,A6)'). }
 module elon;
 type
+  idx_t = 0..63;
   page_t = record
     link: integer32;
     count: integer;
@@ -40,10 +41,10 @@ var
   pages: extern array[1..8] of page_t;
   ecs: extern array[1..64] of ec_t;
   quits: extern array[1..64] of ec_t;
-  as_id: extern integer;
+  as_id: extern idx_t;
   saved: extern ^ec_t;
   other: extern ^ec_t;
-  cnt: integer;
+  cnt: idx_t;
 
 function f(x: integer): integer; options(val_param, extern);
 

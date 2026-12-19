@@ -10,19 +10,22 @@
     nested one (PROC2_$SUSPEND's index, `muls.w' at 0xE4136A, `mulu.w
     #228,D0' in suspend_try, 0xE4121E). }
 module signed_products;
+
+type
+  idx_t = 0..63;
 type
   pinteger = 0..65535;
   ent_t = record a, b: integer; pad: array[1..110] of integer; c: integer32; end; { 228 }
 var
   ents: array[1..70] of ent_t;
-  map: array[0..64] of pinteger;
+  map: array[0..64] of idx_t;
 
 procedure sp_$set(i: integer); options(val_param);
 begin
   ents[i].b := 1000;
 end;
 
-procedure sp_$both(i: integer; var r: integer32); options(val_param);
+procedure sp_$both(i: idx_t; var r: integer32); options(val_param);
 begin
   r := ents[map[i]].c + ents[i].c;
 end;

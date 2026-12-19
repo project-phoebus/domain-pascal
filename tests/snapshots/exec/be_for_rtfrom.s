@@ -105,12 +105,14 @@ move.w %d2,%d0
 .balignw 4,0x2048
 5:
 move.w %d0,%d4
-add.w %d4,%d4
-move.w (6,%a5,%d4.w),%d4
+ext.l %d4
+add.l %d4,%d4
+move.w (6,%a5,%d4.l),%d4
 add.w %d4,(%a5)
 move.w %d0,%d4
-lsl.w #2,%d4
-move.l (0x14,%a5,%d4.w),%d4
+ext.l %d4
+lsl.l #2,%d4
+move.l (0x14,%a5,%d4.l),%d4
 add.l %d4,(4,%a5)
 addq.w #1,%d0
 dbf %d1,5b
@@ -135,8 +137,9 @@ move.w %d2,%d3
 lsl.w #2,%d3
 add.w %d3,%d2
 move.w %d0,%d3
-add.w %d3,%d3
-move.w %d2,(6,%a5,%d3.w)
+ext.l %d3
+add.l %d3,%d3
+move.w %d2,(6,%a5,%d3.l)
 addq.w #1,%d0
 dbf %d1,8b
 7:
@@ -232,13 +235,14 @@ move.w #2,(0x3e,%a5)
 move.w #4,(0x40,%a5)
 clr.w (%a5)
 move.w %d0,%d1
-lsl.w #2,%d1
-move.w (0x38,%a5,%d1.w),%d0
+ext.l %d1
+lsl.l #2,%d1
+move.w (0x38,%a5,%d1.l),%d0
 subq.w #1,%d0
-sub.w (0x36,%a5,%d1.w),%d0
+sub.w (0x36,%a5,%d1.l),%d0
 bmi.s 1f
 move.w %d0,%d2
-move.w (0x36,%a5,%d1.w),%d0
+move.w (0x36,%a5,%d1.l),%d0
 .balignw 4,0x2048
 2:
 add.w %d0,(%a5)

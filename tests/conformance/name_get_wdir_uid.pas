@@ -25,7 +25,7 @@ type
     low: integer32;
   end;
 var
-  proc1_$as_id: extern integer;
+  proc1_$as_id: extern 0..57;
   standin1: array[0..247] of integer32;   { +0x000..+0x3DF }
   ndir_uid: array[0..57] of uid_$t;       { +0x3E0 }
   standin2: array[0..231] of integer32;   { +0x5B0..+0x94F }

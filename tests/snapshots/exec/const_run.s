@@ -199,4 +199,103 @@ move.w (-0xa,%fp),-(%sp)
 jsr (EXEC_$MARK).l
 unlk %fp
 rts
+.globl NEST
+NEST:
+link.w %fp,#0
+pea (%a2)
+movea.l (0xc,%fp),%a0
+movea.l (0x10,%fp),%a1
+moveq #-1,%d0
+movea.l (8,%fp),%a2
+cmp.w (%a2),%d0
+bne.s 1f
+cmp.w (%a0),%d0
+bne.s 2f
+cmp.w (2,%a0),%d0
+bne.s 3f
+move.w #2,(%a1)
+bra.s 6f
+3:
+move.w #1,(%a1)
+bra.s 6f
+2:
+move.w #3,(%a1)
+bra.s 6f
+1:
+cmp.w (%a0),%d0
+beq.s 7f
+move.w #4,(%a1)
+bra.s 8f
+7:
+move.w #5,(%a1)
+8:
+6:
+movea.l (-4,%fp),%a2
+unlk %fp
+rts
+.globl CRX_$NEST
+CRX_$NEST:
+link.w %fp,#-0x10
+move.l %d2,-(%sp)
+move.w (8,%fp),%d0
+move.w (0xa,%fp),%d1
+move.w (0xc,%fp),%d2
+move.w %d0,(-6,%fp)
+move.w %d1,(-0xc,%fp)
+move.w %d2,(-0xa,%fp)
+pea (-0xe,%fp)
+pea (-0xc,%fp)
+pea (-6,%fp)
+bsr.s NEST
+lea (0xc,%sp),%sp
+subq.l #2,%sp
+move.w (-0xe,%fp),-(%sp)
+jsr (EXEC_$MARK).l
+move.l (-0x14,%fp),%d2
+unlk %fp
+rts
+.globl BOTH
+BOTH:
+link.w %fp,#0
+movea.l (8,%fp),%a0
+movea.l (0xc,%fp),%a1
+tst.w (2,%a0)
+beq.s 1f
+moveq #4,%d0
+cmp.w (%a0),%d0
+bne.s 1f
+cmp.w (2,%a0),%d0
+bne.s 2f
+move.w #1,(%a1)
+bra.s 4f
+2:
+move.w #2,(%a1)
+bra.s 4f
+1:
+cmpi.w #4,(2,%a0)
+bne.s 5f
+move.w #3,(%a1)
+bra.s 6f
+5:
+move.w #4,(%a1)
+6:
+4:
+unlk %fp
+rts
+.globl CRX_$BOTH
+CRX_$BOTH:
+link.w %fp,#-8
+move.w (8,%fp),%d0
+move.w (0xa,%fp),%d1
+move.w %d0,(-6,%fp)
+move.w %d1,(-4,%fp)
+pea (-8,%fp)
+pea (-6,%fp)
+bsr.s BOTH
+addq.w #8,%sp
+subq.l #2,%sp
+move.w (-8,%fp),-(%sp)
+jsr (EXEC_$MARK).l
+unlk %fp
+rts
 .balignw 4,0x2048

@@ -5,8 +5,11 @@
   domain-pascal-u1jw. }
 module first_absolute;
 
+type
+  idx_t = 0..63;
+
 var
-  as_id: extern integer;
+  as_id: extern idx_t;
   counts: array [0..57] of integer32;
 
 define get_count;

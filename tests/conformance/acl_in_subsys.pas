@@ -35,7 +35,7 @@ var (acl_$data)
   pad_high: array[1..4] of integer32;              { +0xAD88 }
 var
   block: array[1..16#5FE] of integer;              { the ACL_ block }
-  proc1_$current: extern integer;
+  proc1_$current: extern 0..64;
 
 function acl_$in_subsys: boolean;
 begin

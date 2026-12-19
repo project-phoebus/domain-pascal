@@ -24,6 +24,9 @@
   the one statement `f := nil', `nil' right before a call's pad (bead
   domain-pascal-ncac). }
 module nilres;
+
+type
+  idx_t = 0..63;
 type
   status_$t = record case integer of 1: (all: integer32); end;
   rec_t = record
@@ -66,7 +69,7 @@ begin
     end;
 end;
 
-function locked(k: integer): rec_ptr; val_param;
+function locked(k: idx_t): rec_ptr; val_param;
 begin
   ml_$lock(6);
   if tab[k] = nil then begin
@@ -78,7 +81,7 @@ begin
   ml_$unlock(6);
 end;
 
-function returned(k: integer): rec_ptr; val_param;
+function returned(k: idx_t): rec_ptr; val_param;
 begin
   if k <> 0 then begin
     count := k;

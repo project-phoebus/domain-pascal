@@ -24,6 +24,9 @@
     #-3,(0xa,A2,D0.l)' and RINGLOG_$CNTL 0xE722A6 `andi.w
     #-5,(0xa,A0,D1.l)' clear such a boolean word-wide on the even word. }
 module bool_unreduced;
+
+type
+  idx_t = 0..63;
 type
   hdr_t = packed record
     top: boolean;                    { byte 0, bit 7 }
@@ -48,17 +51,17 @@ var
   x_$hdr: extern hdr_t;
   entries: array[0..3] of entry_t;
 
-procedure entry_clear(i: integer); options(val_param);
+procedure entry_clear(i: idx_t); options(val_param);
 begin
   entries[i].hdr.in_use := false;
 end;
 
-procedure entry_set(i: integer); options(val_param);
+procedure entry_set(i: idx_t); options(val_param);
 begin
   entries[i].hdr.in_use := true;
 end;
 
-procedure entry_low(i: integer); options(val_param);
+procedure entry_low(i: idx_t); options(val_param);
 begin
   entries[i].hdr.read_only := false;
 end;

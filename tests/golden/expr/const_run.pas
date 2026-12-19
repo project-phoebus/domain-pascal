@@ -8,7 +8,12 @@
   where the second may run without the first.
   - order: an object already in a register is the destination (bead
     domain-pascal-ms6w): cc.m68k 0xDD178 `moveq #109,D0; cmp.w (2,A3),D0'
-    and 0xDD18C `cmp.w D0,D1'. }
+    and 0xDD18C `cmp.w D0,D1'.
+  - two_n: another unit's variables, ROUTE_$DECREMENT_PORT 0xE69E9C
+    `moveq #2,D0; cmp.w sym,D0; ble.s; cmp.w sym2,D0' (bead
+    domain-pascal-y6fe).
+  - edges: over an `if' and the `if's its parts begin with, Reported by
+    ../source (its gprlib gap 93), tri_decomp edge_pair 0x702DC. }
 module const_run;
 
 type
@@ -63,4 +68,22 @@ begin
   if (a^.kind = 109) and then
      ((b^.p^.kind = 109) or else (b^.p^.kind = 145) or else (b^.p^.kind = 147)) then
     use(a);
+end;
+
+var
+  n1: extern integer;
+  n2: extern integer;
+
+procedure cr_$two_n(out r: integer);
+begin
+  if (n1 > 2) and then (n2 > 2) then
+    r := 1;
+end;
+
+procedure cr_$edges(a, b: kp); options(val_param);
+begin
+  if a^.kind = 1 then begin
+    if b^.kind = 1 then use(a);
+  end
+  else if b^.kind <> 1 then use(b);
 end;

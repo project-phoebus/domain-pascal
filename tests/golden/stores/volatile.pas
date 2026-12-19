@@ -18,6 +18,9 @@
     (no test of the store's flags, 7.1).
   - atomic: `x := x + c' as one instruction (ref 3.15.2, Table 3-6). }
 module volatile;
+
+type
+  idx_t = 0..63;
 type
   ec_t = record
     value: integer32;
@@ -27,7 +30,7 @@ type
   dev_word = [device] integer16;
   dev_flag = [device] boolean;
 var
-  proc1_$as_id: extern [volatile] integer;
+  proc1_$as_id: extern [volatile] idx_t;
   quit_ec: array[0..57] of ec_t;
   quit_inh: array[0..57] of boolean;
   deliv_ec: array[0..57] of ec_t;

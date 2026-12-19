@@ -5,9 +5,9 @@ link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
-move.w %d0,%d1
-lsl.w #2,%d1
-move.l (-4,%a5,%d1.w),(-4,%fp)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-4,%a5,%d0.l),(-4,%fp)
 movea.l (-4,%fp),%a0
 movea.l (-8,%fp),%a5
 unlk %fp
@@ -22,8 +22,9 @@ suba.l %a0,%a0
 cmpi.w #3,%d0
 bgt.s 1f
 move.w %d0,%d1
-lsl.w #2,%d1
-move.l (-4,%a5,%d1.w),%d0
+ext.l %d1
+lsl.l #2,%d1
+move.l (-4,%a5,%d1.l),%d0
 movea.l %d0,%a0
 1:
 movea.l (-0xc,%fp),%a5
@@ -71,9 +72,9 @@ link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
-move.w %d0,%d1
-lsl.w #2,%d1
-move.l (-4,%a5,%d1.w),(-4,%fp)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-4,%a5,%d0.l),(-4,%fp)
 movea.l (-4,%fp),%a0
 movea.l (-8,%fp),%a5
 unlk %fp
@@ -88,8 +89,9 @@ suba.l %a0,%a0
 cmpi.w #3,%d0
 bgt.s 1f
 move.w %d0,%d1
-lsl.w #2,%d1
-move.l (-4,%a5,%d1.w),%d0
+ext.l %d1
+lsl.l #2,%d1
+move.l (-4,%a5,%d1.l),%d0
 movea.l %d0,%a0
 1:
 movea.l (-0xc,%fp),%a5
@@ -255,8 +257,9 @@ beq.s 1f
 cmpi.w #3,%d0
 bgt.s 1f
 move.w %d0,%d2
-lsl.w #2,%d2
-lea (8,%a5,%d2.w),%a0
+ext.l %d2
+lsl.l #2,%d2
+lea (8,%a5,%d2.l),%a0
 cmp.l (%a0),%d1
 beq.s 6f
 2:

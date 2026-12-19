@@ -30,6 +30,7 @@ module ipg;
 type
   linteger = 0..2147483647;
   pinteger = 0..65535;
+  idx_t = 0..63;
   r48 = record z: integer32; pad: array[1..22] of integer; end;
   r12 = record a, b, c: integer32; end;
 var
@@ -67,19 +68,19 @@ begin
   ip_$lv := ip_$tbl[l];
 end;
 
-function ip_$wp1(i: integer): integer;
+function ip_$wp1(i: idx_t): integer;
   options(val_param);
 begin
   ip_$wp1 := ip_$w8[i + 1];
 end;
 
-function ip_$wk(i: integer): integer;
+function ip_$wk(i: idx_t): integer;
   options(val_param);
 begin
   ip_$wk := ip_$w8[3 + i];
 end;
 
-function ip_$wm2(i: integer): integer;
+function ip_$wm2(i: idx_t): integer;
   options(val_param);
 begin
   ip_$wm2 := ip_$w8[i - 2];

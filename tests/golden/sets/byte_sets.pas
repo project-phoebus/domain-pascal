@@ -29,6 +29,9 @@
     memory read in place (acl_$find_acl_slot 0xE45F24 `move.b
     (2061,A2),(27,A1)'). }
 module byte_sets;
+
+type
+  idx_t = 0..63;
 type
   uid_t = record high: integer32; low: integer32 end;
   rights_t = set of 0..7;
@@ -122,7 +125,7 @@ begin
   gx := mask(prot.group_rights, acl_type);
 end;
 
-procedure narrow(in u: uid_t; slot: integer);
+procedure narrow(in u: uid_t; slot: idx_t);
 begin
   gprot.world_rights := rights_t(convert(16#2000000, u));
   gprot.subsys_rights := rights_t(dirs[slot].world_rights);

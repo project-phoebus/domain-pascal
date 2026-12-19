@@ -33,6 +33,10 @@
     `.l'").  The registers differ from the image's where its context
     holds others. }
 module blkelem;
+
+type
+  idx_t = 0..63;
+  pinteger = 0..65535;
 type
   volx_$t = 0..10;                        { a subrange: `mulu.w', 5.2 }
   uid_$t = record high: integer32; low: integer32; end;
@@ -67,7 +71,7 @@ var
   mounted: array[1..10] of boolean;
   wdir: array[0..63] of uid_$t;
   uid_$nil: extern uid_$t;
-  cur: extern integer;
+  cur: extern idx_t;
 
 function get_block(i: integer): labp; extern;
 procedure get_uid(out u: uid_$t); extern;
@@ -88,7 +92,7 @@ begin
   lp^.version := 0;
 end;
 
-procedure vdm(vol_idx: integer; out st: integer32); options(val_param);
+procedure vdm(vol_idx: idx_t; out st: integer32); options(val_param);
 var lv: uid_$t;
 begin
   get_uid(lv);
@@ -105,7 +109,7 @@ begin
   end;
 end;
 
-procedure fm_write(in out t: tbl_t; in b: blk_t; i: integer); options(val_param);
+procedure fm_write(in out t: tbl_t; in b: blk_t; i: pinteger); options(val_param);
 begin
   t[i].b := b;
   t[i].pad[1] := 0;

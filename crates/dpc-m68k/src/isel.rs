@@ -575,7 +575,11 @@ fn leading_pair(c: &IrCond) -> Option<(Addr, Scalar)> {
 /// whose compare falls into another of the same byte, ACL_$GET_OBJ_ACL_ATTRS
 /// 0xE46104 `clr.w D0; move.b (1,A2),D0; cmpi.w #2,D0; beq.s; cmpi.w
 /// #1,D0; bne.s`; codegen-patterns 7.1, "Compared twice"; bead
-/// domain-pascal-26my).
+/// domain-pascal-26my).  So is the unsigned word of neighbouring `in_range`s
+/// (Reported by domain-c, its entry 56, Rev 8.89: REVERSECOND cc.m68k
+/// 0x10B8A2 `clr.l D0; move.w (48,A0),D0; move.l D0,D1; subi.l #140,D1; ...;
+/// move.l D0,D1; subi.l #154,D1`, also 0x10A59E, 0x10D81A; none in SAU2 or
+/// /lib; bead domain-pascal-yyh0).
 fn chain_byte(c: &IrCond) -> Option<Expr> {
     fn byte(e: &Expr) -> bool {
         matches!(e, Expr::Convert { value, ty, .. }
@@ -607,6 +611,25 @@ fn chain_byte(c: &IrCond) -> Option<Expr> {
     else {
         return None;
     };
+    // `in_range` of an unsigned word: the word widened to a longword, less
+    // the range's first.
+    fn ranged(e: &Expr) -> Option<&Expr> {
+        match e {
+            Expr::Binary { op: BinOp::Sub, lhs, rhs, .. }
+                if matches!(**rhs, Expr::Const { .. })
+                    && matches!(&**lhs, Expr::Convert { value, ty, .. }
+                        if ty.width == Width::Long && !ty.pointer
+                            && matches!(&**value, Expr::Load { addr, ty }
+                                if ty.width == Width::Word && !matches!(addr, Addr::Volatile { .. }))) =>
+            {
+                Some(lhs)
+            }
+            _ => None,
+        }
+    }
+    if let (Some(x), Some(y)) = (ranged(lhs), ranged(again)) {
+        return same_widening(x, y).then(|| x.clone());
+    }
     (byte(lhs) && same_widening(lhs, again)).then(|| lhs.clone())
 }
 
@@ -1654,6 +1677,9 @@ fn select_body_moded(
 enum LoopValue {
     /// Another unit's symbol's address, `movea.l #sym,An`.
     Symbol(String),
+    /// An external's address from its cell below the unit's data,
+    /// `movea.l (-4,A5),An`.
+    Cell(i32),
     /// A variable times an element size, the index of a row.
     Scaled(Expr, u32),
     /// The address of a row, an element that is itself indexed
@@ -1691,7 +1717,7 @@ impl ForAround {
             }
         };
         match v {
-            LoopValue::Symbol(_) => {}
+            LoopValue::Symbol(_) | LoopValue::Cell(_) => {}
             LoopValue::Scaled(e, _) => walk_expr(e, &mut see),
             LoopValue::Row(a) => walk_addr(a, &mut see),
         }
@@ -2223,6 +2249,7 @@ fn select_body_once(
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
     s.rev_8_89 = f.compiler_revision.as_deref() == Some("8.89");
+    s.open_statics = f.open_statics.clone();
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
     s.call_compare_scc = f.call_compare_scc;
@@ -10573,6 +10600,10 @@ pub struct Selector {
     const_runs: Vec<(*const Expr, usize, bool)>,
     /// The run being selected, with the register of its constant.
     const_run: Option<(usize, RegNo)>,
+    /// The same over an `if` and the `if`s its parts begin with
+    /// ([`Self::plan_nested_run`]): the comparisons' left operands and, once
+    /// the first is selected, the register.
+    nested_runs: Vec<(Vec<*const Expr>, Option<RegNo>)>,
     /// Inside a jumping condition whose runs are planned.
     in_jumping: bool,
     /// Whether a later update of the run takes the constant of the one
@@ -11052,6 +11083,17 @@ pub struct Selector {
     /// The frame objects nested routines reach
     /// ([`Function::uplevel_refs`]): never held in a register.
     uplevel: Vec<(i32, u32)>,
+    /// [`Function::open_statics`].
+    open_statics: Vec<(i32, u32)>,
+    /// The array of the element being addressed is one whose index is
+    /// shifted ([`Self::shifts_index`]).
+    shift_base: bool,
+    /// The element's address is formed, not its value
+    /// ([`Self::lea_into`]).
+    lea_element: bool,
+    /// The `with` temporaries holding an address whose fields'
+    /// [`Self::zero_is_moved`].
+    moved_temps: Vec<i32>,
     /// Which computed values to hold for reuse ([`select_body`]).
     cse_plan: CsePlan,
     /// The computed values that may be reused ([`Self::cse_value`]).
@@ -11338,6 +11380,7 @@ impl Selector {
             update_held: None,
             const_runs: Vec::new(),
             const_run: None,
+            nested_runs: Vec::new(),
             in_jumping: false,
             update_shared: false,
             data_label: DATA_BASE_LABEL.into(),
@@ -11453,6 +11496,10 @@ impl Selector {
             link: None,
             link_at_entry: None,
             uplevel: Vec::new(),
+            open_statics: Vec::new(),
+            shift_base: false,
+            lea_element: false,
+            moved_temps: Vec::new(),
             result_web: false,
             web: None,
             web_a: None,
@@ -11886,6 +11933,15 @@ impl Selector {
                 StmtKind::SetResult(e) => self.set_result(f, e)?,
                 StmtKind::Store { addr, value } => {
                     self.store(addr, value)?;
+                    match value {
+                        Expr::Const { .. } => self.constant_by_move(addr, start),
+                        Expr::AddrOf(a) if self.rev_8_89 => {
+                            if let (Addr::Frame(o), true) = (addr, self.zero_is_moved(a)) {
+                                self.moved_temps.push(*o);
+                            }
+                        }
+                        _ => {}
+                    }
                     self.mark_assigned_move(addr);
                     self.hoist_with(addr, rest);
                     self.wrote(addr, value.ty().bytes());
@@ -12574,6 +12630,7 @@ impl Selector {
         next: Tail,
     ) -> Res<()> {
         let span = self.span;
+        self.plan_nested_run(cond, then_, else_);
         if let (
             IrCond::Compare {
                 lhs: Expr::Load { addr, .. },
@@ -13757,6 +13814,15 @@ impl Selector {
                 });
                 (Reg::A(a), 0)
             }
+            LoopValue::Cell(o) => {
+                let a = self.alloc_a()?;
+                self.out.push(Insn::Movea {
+                    size: Size::L,
+                    src: Ea::Disp(*o, DATA_BASE_A),
+                    dst: a,
+                });
+                (Reg::A(a), 0)
+            }
             LoopValue::Scaled(index, scale) => {
                 (Reg::D(self.scaled_index(index, *scale, &mut |_| Ok(()))?), 0)
             }
@@ -13794,7 +13860,7 @@ impl Selector {
         let stays = self.rev_8_89
             && match &v {
                 LoopValue::Symbol(_) => self.behind_branch(),
-                LoopValue::Scaled(..) => false,
+                LoopValue::Scaled(..) | LoopValue::Cell(_) => false,
                 LoopValue::Row(row) => in_own_data(row),
             };
         if stays {
@@ -13832,6 +13898,113 @@ impl Selector {
     /// form so.
     fn loop_base(&mut self, name: &str) -> Option<RegNo> {
         let v = LoopValue::Symbol(name.to_string());
+        match self.held_before_loop(&v) {
+            Some((Reg::A(a), _)) => Some(a),
+            _ => {
+                self.want_before_loop(v);
+                None
+            }
+        }
+    }
+
+    /// Rev 8.89: the 0 or `true` just stored at `addr` by the instructions
+    /// from `start` as `move.<s> #0,M` or `move.b #-1,M`, not `clr.<s> M`
+    /// or `st M`.
+    fn constant_by_move(&mut self, addr: &Addr, start: usize) {
+        if !self.rev_8_89 || self.out.len() <= start || !self.zero_is_moved(addr) {
+            return;
+        }
+        let moved = match self.out.last() {
+            Some(Insn::Clr { size, dst }) if !matches!(dst, Ea::Reg(_)) => {
+                (*size, Ea::Imm(0), dst.clone())
+            }
+            Some(Insn::Scc { cond: Cond::T, dst }) if !matches!(dst, Ea::Reg(_)) => {
+                (Size::B, Ea::Imm(-1), dst.clone())
+            }
+            _ => return,
+        };
+        let (size, src, dst) = moved;
+        *self.out.last_mut().unwrap() = Insn::Move { size, src, dst };
+    }
+
+    /// Whether an MC68020 index is shifted into a register of its own,
+    /// `lsl.l #2,D3; (0,A0,D3.l)`, not scaled by the operand, `(0,A0,
+    /// D3.l*4)` (codegen-patterns, "MC68020 scaled index"; bead
+    /// domain-pascal-9jvz):
+    ///
+    /// - when the array or the index is a variable private to the module
+    ///   as a whole ([`Self::zero_is_moved`]): neither exported nor the
+    ///   routine's own;
+    /// - for the address of an element (`lea`), ×2 and ×4 with a word
+    ///   index.
+    fn shifts_index(&self, base: &Addr, index: &Expr, scale: u32, lea: bool) -> bool {
+        let word = match index {
+            Expr::Load { ty, .. } => ty.width == Width::Word,
+            Expr::Convert { .. } => true,
+            _ => false,
+        };
+        lea && scale != 8 && word || self.zero_is_moved(base) || self.private_index(index)
+    }
+
+    /// Whether `index` is a private variable ([`Self::shifts_index`]).
+    fn private_index(&self, index: &Expr) -> bool {
+        match index {
+            Expr::Load { addr, .. } => self.zero_is_moved(addr),
+            Expr::Convert { value, .. } => self.private_index(value),
+            _ => false,
+        }
+    }
+
+    /// Whether a 0 goes to `addr` as `move #0`, and a `true` as `move.b
+    /// #-1` ([`Self::constant_by_move`]): no variable of cc.m68k is stored
+    /// both ways, 208 of them off A5 and 355 in frames, nor has one `clr.b`
+    /// and `move.b #-1` (bead domain-pascal-hha4).
+    ///
+    /// - The module's own variables, but not the exported ones (prfpkg's
+    ///   line 0x97676 `move.w #0,(2000,A5)`, its exported counts 0x968E4
+    ///   `clr.l (2296,A5)`), elements through a pointer among them
+    ///   (opt_reachdef 0xE3964 `move.l #0,(0,A0,D6.w)`) and what a pointer
+    ///   read from such an element points at (0xE46D6 `move.w #0,(A1)`),
+    ///   not what a plain pointer variable does (0xE4BE6 `clr.w (A0)`).
+    ///   The same through a `with` record's address (perfinit 0x968F0).
+    /// - A frame's variables that a nested routine names, on both sides
+    ///   (0x554D2 `move.w #0,(-26,A6)`; 0x601D0 `move.w #0,(-264,A2)`);
+    ///   the routine's other locals are `clr`.
+    fn zero_is_moved(&self, addr: &Addr) -> bool {
+        let within =
+            |list: &[(i32, u32)], o: i32| list.iter().any(|&(b, n)| (b..b + n as i32).contains(&o));
+        let private = |o: i32| o >= 0 && !within(&self.open_statics, o);
+        match addr {
+            Addr::Volatile { addr, .. } => self.zero_is_moved(addr),
+            Addr::Static(o) => private(*o),
+            Addr::Frame(o) => within(&self.uplevel, *o),
+            Addr::Enclosing(_) => true,
+            Addr::Indirect { base, .. } => match &**base {
+                Expr::Load { addr: Addr::Frame(t), .. } => self.moved_temps.contains(t),
+                Expr::Load { addr: a @ Addr::Index { .. }, .. } => self.zero_is_moved(a),
+                _ => false,
+            },
+            Addr::Index { base, .. } => match &**base {
+                Addr::Indirect { base, .. } => {
+                    matches!(&**base, Expr::Load { addr: Addr::Static(o), .. } if private(*o))
+                }
+                b => self.zero_is_moved(b),
+            },
+            _ => false,
+        }
+    }
+
+    /// The register holding the address an external's cell `o` below the
+    /// unit's data has, loaded before a `for` loop around here, behind a
+    /// branch in it too; where none does, the cell is noted as one to load
+    /// so.  Rev 8.89 (bead domain-pascal-8c4h; cc.m68k 0x96F6E `movea.l
+    /// (-4,A5),A2`, then `pea (A2)` for each of the loop's 59 writes, the
+    /// first behind a `bmi`; 0x594F2, 11 writes).
+    fn loop_cell(&mut self, o: i32) -> Option<RegNo> {
+        if !self.rev_8_89 {
+            return None;
+        }
+        let v = LoopValue::Cell(o);
         match self.held_before_loop(&v) {
             Some((Reg::A(a), _)) => Some(a),
             _ => {
@@ -15935,7 +16108,11 @@ impl Selector {
             {
                 let e = chain_byte(c).unwrap();
                 let v = self.eval(&e)?;
-                let d = self.in_tmp(v, Width::Word)?;
+                let w = match &e {
+                    Expr::Convert { ty, .. } => ty.width,
+                    _ => Width::Word,
+                };
+                let d = self.in_tmp(v, w)?;
                 self.chain_wide = Some((e, d));
                 let r = self.branch(c, when, l);
                 self.chain_wide = None;
@@ -15950,9 +16127,7 @@ impl Selector {
                 if !self.in_jumping {
                     self.const_runs.clear();
                     self.const_run = None;
-                    if !self.in_program {
-                        self.plan_const_runs(c);
-                    }
+                    self.plan_const_runs(c);
                     self.in_jumping = true;
                     let r = self.branch(c, when, l);
                     self.in_jumping = false;
@@ -16088,7 +16263,7 @@ impl Selector {
                     }
                     // MC68020: one `bftst` of the member's bit, the branch
                     // on Z ([`Self::set_member_bf_jump`]).
-                    Expr::SetMemberAt { elem, set, bytes } if self.cpu.is_68020() => {
+                    Expr::SetMemberAt { elem, set, bytes, .. } if self.cpu.is_68020() => {
                         self.set_member_bf_jump(elem, set, *bytes, when, l)?;
                         return Ok(());
                     }
@@ -16107,8 +16282,8 @@ impl Selector {
                     // A set larger than a longword: `btst` on the byte
                     // ([`Self::set_member_at`]; 0xE1B750 `btst D1,(0,A0,D2.w);
                     // beq.b`).
-                    Expr::SetMemberAt { elem, set, bytes } => {
-                        self.set_member_at(elem, set, *bytes)?;
+                    Expr::SetMemberAt { elem, set, bytes, small } => {
+                        self.set_member_at(elem, set, *bytes, *small)?;
                         let cc = self.set_member_cc(set, *bytes);
                         self.jump(if when { cc } else { cc.negate() }, l);
                         return Ok(());
@@ -18159,6 +18334,7 @@ impl Selector {
                         _ => {
                             self.out.push(mv(Size::L, Ea::PostInc(a), 0));
                             self.out.push(mv(Size::L, Ea::PostInc(a), 4));
+                            self.last_move_plain();
                         }
                     }
                     if self.out.len() - start > 1 {
@@ -18470,7 +18646,8 @@ impl Selector {
         if longs - 1 > 0x7fff {
             return Err(unsupported(self.span, "a block copy this large is"));
         }
-        let use_ = if bytes <= 18 {
+        let passes = self.copy_passes(longs, bytes <= 18);
+        let use_ = if passes.is_none() {
             BlockUse::Unrolled
         } else {
             BlockUse::Loop
@@ -18482,13 +18659,25 @@ impl Selector {
             dst: Ea::PostInc(to),
         };
         let start = self.out.len();
-        if bytes <= 18 {
+        let Some(per) = passes else {
             for _ in 0..longs {
                 self.out.push(mv(Size::L));
             }
-        } else {
+            if bytes % 4 >= 2 {
+                self.out.push(mv(Size::W));
+            }
+            if bytes % 2 == 1 {
+                self.out.push(mv(Size::B));
+            }
+            self.last_move_plain();
+            // An unrolled copy is never interleaved with other code
+            // (codegen-patterns 12.4 R10: 0xE04ADA..0xE04AE2).
+            self.units.push((start, self.out.len()));
+            return Ok(());
+        };
+        {
             let count = self.alloc_d()?;
-            let n = longs - 1;
+            let n = longs / per - 1;
             self.out.push(if n <= 127 {
                 Insn::Moveq {
                     value: n as i8,
@@ -18505,12 +18694,18 @@ impl Selector {
             let head = self.new_label();
             self.out.push(Insn::Align4);
             self.place(head);
-            self.out.push(mv(Size::L));
+            for _ in 0..per {
+                self.out.push(mv(Size::L));
+            }
             self.out.push(Insn::Dbf {
                 reg: count,
                 label: head,
                 until: None,
             });
+        }
+        let tail = self.out.len();
+        for _ in 0..longs % per {
+            self.out.push(mv(Size::L));
         }
         if bytes % 4 >= 2 {
             self.out.push(mv(Size::W));
@@ -18518,12 +18713,51 @@ impl Selector {
         if bytes % 2 == 1 {
             self.out.push(mv(Size::B));
         }
-        if bytes <= 18 {
-            // An unrolled copy is never interleaved with other code
-            // (codegen-patterns 12.4 R10: 0xE04ADA..0xE04AE2).
-            self.units.push((start, self.out.len()));
+        if self.out.len() > tail {
+            self.last_move_plain();
         }
         Ok(())
+    }
+
+    /// How many moves a pass of a block copy's loop makes, for `n` moves
+    /// in all, or `None` when they are all written out.  One; in Rev 8.89
+    /// 4 when `n` is a multiple of 4, else 3 when of 3, else 2 (one left
+    /// over, after the loop), and a loop only from 4 passes on (bead
+    /// domain-pascal-i9vu; the DOMAIN C 6.9 compiler, cc.m68k: 40 bytes 5
+    /// passes of 2, 62 5 of 3 and a word 0x47208, 64 4 of 4 0xC4534, 326
+    /// 27 of 3 0xB635E, 4110 513 of 2, a longword and a word 0x5B0EE; 48
+    /// bytes and 50 written out, 0x799B4; bytes alike, 32 8 of 4 0x887D2).
+    fn copy_passes(&self, n: u32, unrolled: bool) -> Option<u32> {
+        if !self.rev_8_89 {
+            return (!unrolled).then_some(1);
+        }
+        let per = if n % 4 == 0 {
+            4
+        } else if n % 3 == 0 {
+            3
+        } else {
+            2
+        };
+        (n / per >= 4).then_some(per)
+    }
+
+    /// Rev 8.89: the last move of a copy between variables does not
+    /// post-increment (bead domain-pascal-i9vu; the DOMAIN C 6.9 compiler,
+    /// cc.m68k 0x45404 `move.l (A0)+,(d,An); move.l (A0),(d+4,An)`, 440 of
+    /// 440 two-longword copies there and in cc.a88k, SAU2 none of 840;
+    /// 0x4592E `... move.l (A0),(A1)`, 0x4FF52 `... move.w (A0),(A1)`).
+    /// String constants keep theirs (0x5AB4C).
+    fn last_move_plain(&mut self) {
+        if !self.rev_8_89 {
+            return;
+        }
+        if let Some(Insn::Move { src, dst, .. }) = self.out.last_mut() {
+            for e in [src, dst] {
+                if let Ea::PostInc(a) = *e {
+                    *e = Ea::Ind(a);
+                }
+            }
+        }
     }
 
     /// `d := s` for an unpacked one-dimensional array of `char`
@@ -18833,18 +19067,19 @@ impl Selector {
             src: Ea::PostInc(from),
             dst: Ea::PostInc(to),
         };
-        if bytes == 4 {
+        let Some(per) = self.copy_passes(bytes, bytes == 4) else {
             let start = self.out.len();
-            for _ in 0..4 {
+            for _ in 0..bytes {
                 self.out.push(mv.clone());
             }
+            self.last_move_plain();
             // Never interleaved with other code, as an unrolled longword
             // copy (CAL_$WRITE_TIMEZONE 0xE3E694..0xE3E69A).
             self.units.push((start, self.out.len()));
             return Ok(());
-        }
+        };
         let count = self.alloc_d()?;
-        let n = bytes - 1;
+        let n = bytes / per - 1;
         self.out.push(if n <= 127 {
             Insn::Moveq {
                 value: n as i8,
@@ -18860,12 +19095,20 @@ impl Selector {
         let head = self.new_label();
         self.out.push(Insn::Align4);
         self.place(head);
-        self.out.push(mv);
+        for _ in 0..per {
+            self.out.push(mv.clone());
+        }
         self.out.push(Insn::Dbf {
             reg: count,
             label: head,
             until: None,
         });
+        if bytes % per != 0 {
+            for _ in 0..bytes % per {
+                self.out.push(mv.clone());
+            }
+            self.last_move_plain();
+        }
         Ok(())
     }
 
@@ -19086,6 +19329,7 @@ impl Selector {
                 dst: d,
             });
         }
+        self.last_move_plain();
         self.units.push((start, self.out.len()));
         Ok(())
     }
@@ -19310,6 +19554,7 @@ impl Selector {
                 dst: d,
             });
         }
+        self.last_move_plain();
         self.units
             .push((if unit { start } else { moves }, self.out.len()));
         self.elem8_row = row.map(|(b, i, sc)| (b, i, sc, self.out.len()));
@@ -21255,6 +21500,7 @@ impl Selector {
             update_held: _,
             const_runs: _,
             const_run: _,
+            nested_runs: _,
             in_jumping: _,
             update_shared: _,
             vregs: _,
@@ -21352,6 +21598,8 @@ impl Selector {
             data_ptr_regs: _,
             label_flags: _,
             uplevel: _,
+            open_statics: _,
+            moved_temps: _,
             cse_plan: _,
             cse_next: _,
             cse_hits: _,
@@ -21366,6 +21614,8 @@ impl Selector {
             link_at_entry: _,
             loop_ids: _,
             last_loop: _,
+            shift_base: _,
+            lea_element: _,
         } = self;
         // The positions after an instruction recorded so far are at or
         // before the statement's start (the store's value and destination
@@ -23009,8 +23259,11 @@ impl Selector {
                         return Ok(p);
                     }
                 }
+                self.lea_element = true;
+                let ea = self.ea_of(a)?;
+                self.lea_element = false;
                 let (elem, d) =
-                    match self.ea_of(a)? {
+                    match ea {
                         Ea::Idx(d, ar, xr, long) => {
                             let e = self.alloc_a()?;
                             self.out.push(Insn::Lea {
@@ -23019,8 +23272,11 @@ impl Selector {
                             });
                             (e, d)
                         }
-                        // MC68020: the scale in the `lea` (best effort, not
-                        // byte-identical: no such call surveyed in SAU9).
+                        // MC68020: ×2 and ×4 of a word are shifted, as for
+                        // any `lea` ([`Self::shifts_index`];
+                        // DXM_$ADD_SIGNAL_CALLBACK on SAU9, 0x3C479B94
+                        // `lsl.w #2,D1; lea (0,A5,D1.w),A1; movea.l
+                        // (A1),A3`); ×8 scales (best effort, no site).
                         Ea::Idx2(d, ar, xr, long, s) => {
                             let e = self.alloc_a()?;
                             self.out.push(Insn::Lea {
@@ -23237,6 +23493,26 @@ impl Selector {
                             dst,
                         }),
                     },
+                    // A pointer function's result passed on is pushed as the
+                    // address it is (DOMAIN C's cc.m68k 0x45464 `pea (A0)`,
+                    // 386 sites there and 3279 in cc.a88k, none through a
+                    // data register; bead domain-pascal-d8vc).
+                    Expr::Call {
+                        reg: ResultClass::Address,
+                        call,
+                        ty,
+                    } if ty.pointer => {
+                        self.call_value(call)?;
+                        self.out.push(Insn::Pea(Ea::Ind(0)));
+                    }
+                    // An external's cell held before the loop around here
+                    // (cc.m68k 0x96F8A `pea (A2)`; [`Self::loop_cell`]).
+                    Expr::Load { addr: Addr::Static(o), ty }
+                        if *o < 0 && ty.pointer && self.loop_cell(*o).is_some() =>
+                    {
+                        let a = self.loop_cell(*o).expect("just found");
+                        self.out.push(Insn::Pea(Ea::Ind(a)));
+                    }
                     Expr::Load { addr, ty } => {
                         let src = match addr {
                             Addr::Frame(o) if self.pinned(*o).is_some() => {
@@ -23532,6 +23808,15 @@ impl Selector {
                     let Expr::Load { addr, .. } = &**base else {
                         unreachable!()
                     };
+                    // An external's cell held before the loop around here.
+                    if let Addr::Static(o) = addr {
+                        if *o < 0 {
+                            if let Some(a) = self.loop_cell(*o) {
+                                self.out.push(Insn::Pea(Ea::Ind(a)));
+                                return Ok(());
+                            }
+                        }
+                    }
                     let src = self.ea_of(addr)?;
                     self.out.push(Insn::Move {
                         size: Size::L,
@@ -24645,6 +24930,13 @@ impl Selector {
                 addr: Addr::Frame(o),
                 ..
             } if self.pinned(*o).is_some() => Ok(Val::Reg(self.pinned(*o).unwrap())),
+            Expr::Load {
+                addr: Addr::Static(o),
+                ty,
+            } if *o < 0 && ty.pointer => Ok(match self.loop_cell(*o) {
+                Some(a) => Val::Reg(Reg::A(a)),
+                None => Val::Mem(self.ea_of(&Addr::Static(*o))?),
+            }),
             Expr::Load { addr, .. } => Ok(Val::Mem(self.ea_of(addr)?)),
             Expr::Bits { addr, field, ty } => Ok(Val::Tmp(self.bits_value(addr, *field, *ty)?)),
             Expr::Binary {
@@ -24726,8 +25018,8 @@ impl Selector {
                     // integer result is.
                     best_effort(
                         self.span,
-                        "this use of the value of a pointer function (passed as an argument, \
-                         or in an expression: no compiled site, codegen-patterns 3) is",
+                        "this use of the value of a pointer function (in an expression: no \
+                         compiled site, codegen-patterns 3) is",
                     )?;
                 }
                 self.call_value(call)?;
@@ -24852,7 +25144,7 @@ impl Selector {
             // site of `in` on a large set as a value; PROC1_$TST_LOCK
             // 0xE148DE materialises a register set's test in the set's
             // register, codegen-patterns 5.1).
-            Expr::SetMemberAt { elem, set, bytes }
+            Expr::SetMemberAt { elem, set, bytes, .. }
                 if self.cpu.is_68020() && !matches!(set, Addr::Const(_)) =>
             {
                 best_effort(
@@ -24872,13 +25164,13 @@ impl Selector {
                 });
                 Ok(Val::Tmp(n))
             }
-            Expr::SetMemberAt { elem, set, bytes } => {
+            Expr::SetMemberAt { elem, set, bytes, small } => {
                 best_effort(
                     self.span,
                     "`in` on a set of more than a longword as a value (`s<cc>` after the byte \
                      `btst`: no site, codegen-patterns 5.1) is",
                 )?;
-                let r = self.set_member_at(elem, set, *bytes)?;
+                let r = self.set_member_at(elem, set, *bytes, *small)?;
                 self.out.push(Insn::Scc {
                     cond: self.set_member_cc(set, *bytes),
                     dst: Ea::Reg(Reg::D(r)),
@@ -25770,22 +26062,7 @@ impl Selector {
         let mut held: Option<(i64, Width)> = None;
         let mut n = 0;
         for leaf in leaves.iter().map(Some).chain([None]) {
-            let part = leaf.and_then(|&l| {
-                let mut x = l;
-                while let IrCond::Not(y) = x {
-                    x = y;
-                }
-                match x {
-                    IrCond::Compare {
-                        lhs: lhs @ Expr::Load { addr, ty },
-                        rhs: Expr::Const { value, .. },
-                        ..
-                    } if *value != 0 && !ty.pointer && self.compared_in_memory(addr) => {
-                        Some((l, lhs, (imm(*value, ty.width), ty.width)))
-                    }
-                    _ => None,
-                }
-            });
+            let part = leaf.and_then(|&l| self.run_part(l).map(|(lhs, k)| (l, lhs, k)));
             if let Some((l, lhs, k)) = part {
                 if held == Some(k) && runs_before(c, run[0].0, l) {
                     run.push((l, lhs));
@@ -25807,12 +26084,85 @@ impl Selector {
         }
     }
 
+    /// What the comparison `l` gives a run of [`Self::plan_const_runs`]: its
+    /// left operand, the constant and the width.
+    fn run_part<'a>(&self, l: &'a IrCond) -> Option<(&'a Expr, (i64, Width))> {
+        let mut x = l;
+        while let IrCond::Not(y) = x {
+            x = y;
+        }
+        match x {
+            IrCond::Compare {
+                lhs: lhs @ Expr::Load { addr, ty },
+                rhs: Expr::Const { value, .. },
+                ..
+            } if *value != 0 && !ty.pointer && self.compared_in_memory(addr) => {
+                Some((lhs, (imm(*value, ty.width), ty.width)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The same run over an `if` whose `then` part begins with an `if` that
+    /// compares with the same constant first, the `else` part's then too
+    /// (Reported by ../source, gprlib gap 93: tri_decomp edge_pair 0x702DC
+    /// `moveq #-1,D0; cmp.w (24,A2),D0; ...; cmp.w (24,A3),D0`, three
+    /// comparisons; bead domain-pascal-y6fe).  Two such comparisons with
+    /// only a branch between never repeat a constant of -128..127 in /lib
+    /// (15 of 15 share it, `tools/construn.py`); the one at the branch's
+    /// target alone does (3 of 3).
+    fn plan_nested_run(&mut self, cond: &IrCond, then_: &[Stmt], else_: &[Stmt]) {
+        fn leaves(c: &IrCond) -> Vec<&IrCond> {
+            let mut v = Vec::new();
+            jumping_leaves(c, &mut v);
+            v
+        }
+        let outer = leaves(cond);
+        let Some((last, key)) = outer.last().and_then(|l| self.run_part(l)) else {
+            return;
+        };
+        let known = |s: &Self| {
+            s.nested_runs.iter().position(|(e, _)| e.iter().any(|e| std::ptr::eq(*e, last)))
+        };
+        if key.1 == Width::Byte
+            || !(-128..128).contains(&key.0)
+            || !has_run(cond, true, outer[outer.len() - 1])
+            || outer.len() > 1
+                && self.run_part(outer[outer.len() - 2]).is_some_and(|(_, k)| k == key)
+        {
+            return;
+        }
+        let first = |s: &Self, part: &[Stmt]| match part.first() {
+            Some(Stmt {
+                kind: StmtKind::If { cond, .. },
+                ..
+            }) => s
+                .run_part(leaves(cond)[0])
+                .filter(|(_, k)| *k == key)
+                .map(|(e, _)| e as *const Expr),
+            _ => None,
+        };
+        let Some(t) = first(self, then_) else {
+            return;
+        };
+        let e = first(self, else_).filter(|_| has_run(cond, false, outer[outer.len() - 1]));
+        let more = std::iter::once(t).chain(e);
+        match known(self) {
+            Some(n) => self.nested_runs[n].0.extend(more),
+            None => self
+                .nested_runs
+                .push((std::iter::once(last as *const Expr).chain(more).collect(), None)),
+        }
+    }
+
     /// Whether a comparison of the object at `a` with a constant reads it in
     /// memory, without an index.
     fn compared_in_memory(&self, a: &Addr) -> bool {
         match a {
             Addr::Frame(o) => *o <= 0 && self.pinned(*o).is_none(),
-            Addr::Static(_) | Addr::OtherStatic { .. } => true,
+            // Another unit's: ROUTE_$INIT_ROUTING 0xE69CE2 `moveq #2,D1;
+            // cmp.w sym,D1; bne.w; cmp.w sym2,D1`, 0xE69E9C.
+            Addr::Static(_) | Addr::OtherStatic { .. } | Addr::Symbol { .. } => true,
             Addr::Indirect { base, .. } => matches!(**base, Expr::Load { .. }),
             _ => false,
         }
@@ -25821,6 +26171,18 @@ impl Selector {
     /// The register of the constant `c` that the comparison of `lhs` takes
     /// ([`Self::plan_const_runs`]), loaded for the run's first.
     fn run_const(&mut self, lhs: &Expr, c: i64, w: Width) -> Res<Option<RegNo>> {
+        if let Some(n) = self
+            .nested_runs
+            .iter()
+            .position(|(e, _)| e.iter().any(|e| std::ptr::eq(*e, lhs)))
+        {
+            if self.nested_runs[n].1.is_none() {
+                let r = self.alloc_d()?;
+                self.const_into(c, w, r);
+                self.nested_runs[n].1 = Some(r);
+            }
+            return Ok(self.nested_runs[n].1);
+        }
         let Some(&(_, n, first)) = self.const_runs.iter().find(|(e, ..)| std::ptr::eq(*e, lhs)) else {
             return Ok(None);
         };
@@ -29565,6 +29927,7 @@ impl Selector {
                     unreachable!()
                 };
                 let long = index.ty().width == Width::Long;
+                self.shift_base = self.shifts_index(base, index, *scale, true);
                 let x = self.index_reg(index, *scale)?;
                 let b = self.alloc_a()?;
                 let src = self.operand(pa)?;
@@ -29677,7 +30040,9 @@ impl Selector {
             _ => {
                 let split = self.split_base(a);
                 self.base_reused = false;
+                self.lea_element = matches!(a, Addr::Index { .. });
                 let src = self.ea_of(a)?;
+                self.lea_element = false;
                 if split && self.base_reused {
                     // Best effort (not byte-identical): the `lea` off the
                     // kept base into a register the allocator picks.
@@ -30903,28 +31268,37 @@ impl Selector {
     ///   then a branch; 7 after an M$ARITH call, 0xE14C02 `tst.l D0`),
     ///   anything else: `tst` (a load into `d`: refused by [`Self::tst`]).
     ///
-    /// Refused (no site either way): `>`, `<=` after an and, or, shift,
-    /// `not` or multiply (their V is clear, the original's choice is not
-    /// seen); a `muls.w`/`mulu.w` product tested as a word (the two
-    /// branches after a `muls.w`, 0xE69626 and 0xE69630, are `abs` of a
-    /// word product reading the 32-bit flags, no `tst.w`); any test after
-    /// an eor, a `neg`, an `ext` or a `swap` tested
-    /// as a longword (no branch or `tst` follows one in compiled code;
-    /// bead domain-pascal-bkoz).
+    /// - `>`, `<=` after an and, or, shift, `not` or `ext` (V clear, so the
+    ///   flags are those of a `tst`), and every relation after an `ext`,
+    ///   an eor or a `neg` (`=`, `<>`, `<`, `>=`): the operation's flags
+    ///   (bead domain-pascal-3a6j; the DOMAIN C 6.9 compiler, no kernel
+    ///   site): cc.m68k 0x102D94 `asr.l #2,D3; ble.s`, 0xFFEFC `and.l
+    ///   D0,D3; ble.s`; after `ext` 37 there and 42 in cc.a88k, none with a
+    ///   `tst` (0x9B55C `ext.w D1; ble.s`, 0x76A4C `ext.l D2; bgt.s`,
+    ///   0x68EC0 `swap D3; ext.l D3; beq.s`, 0x74FFA `bmi.s`); cc.a88k
+    ///   0x24BE7C `eor.l D0,D5; beq.s`; cc.m68k 0x4C81E `neg.l D0; bmi.s`.
+    ///
+    /// Refused (no site either way): `>`, `<=` after a `neg`; a
+    /// `muls.w`/`mulu.w` product tested as a word (the two branches after
+    /// a `muls.w`, 0xE69626 and 0xE69630, are `abs` of a word product
+    /// reading the 32-bit flags, no `tst.w`); any test after a `swap` as a
+    /// longword (bead domain-pascal-bkoz).
     fn flags_test(&self, d: RegNo, size: Size, cc: Cond) -> Res<bool> {
         #[derive(PartialEq)]
         enum Op {
             /// Add or subtract: N and Z trusted, V not.
             AddSub,
-            /// And, or, shift, `not`, multiply: N and Z trusted.
+            /// And, or, eor, shift, `not`, `ext`, multiply: N and Z
+            /// trusted, V clear.
             Nz,
+            /// `neg`: N and Z trusted; `>` and `<=`, which read V, not seen.
+            Neg,
             /// No branch after one seen.
             Unseen,
         }
         let alu = |op: AluOp| match op {
             AluOp::Add | AluOp::Sub => Op::AddSub,
-            AluOp::And | AluOp::Or => Op::Nz,
-            AluOp::Eor => Op::Unseen,
+            AluOp::And | AluOp::Or | AluOp::Eor => Op::Nz,
         };
         let reg = Ea::Reg(Reg::D(d));
         let (op, s) = match self.out.last() {
@@ -30944,7 +31318,7 @@ impl Selector {
                 if *op == UnaryOp::Not {
                     Op::Nz
                 } else {
-                    Op::Unseen
+                    Op::Neg
                 },
                 *s,
             ),
@@ -30962,14 +31336,17 @@ impl Selector {
                 (Op::Nz, Size::L)
             }
             Some(Insn::Swap(r)) if *r == d => (Op::Unseen, Size::L),
-            Some(Insn::Ext { size: s, dst }) if *dst == d => (Op::Unseen, *s),
+            Some(Insn::Ext { size: s, dst }) if *dst == d => (Op::Nz, *s),
             _ => return Ok(true),
         };
         if s != size {
             return Ok(true);
         }
         match (op, cc) {
-            (Op::AddSub | Op::Nz, Cond::Eq | Cond::Ne | Cond::Mi | Cond::Pl) => Ok(false),
+            (Op::AddSub | Op::Nz | Op::Neg, Cond::Eq | Cond::Ne | Cond::Mi | Cond::Pl) => {
+                Ok(false)
+            }
+            (Op::Nz, Cond::Le | Cond::Gt) => Ok(false),
             (Op::AddSub, Cond::Le | Cond::Gt) => Ok(true),
             // Best effort (bead domain-pascal-5kgg): a `tst` (N and Z of
             // the value, V and C clear), right for every relation with 0.
@@ -31385,6 +31762,34 @@ impl Selector {
                     }
                 }
             }
+            // Rev 8.89: the bits in a register first, cleared as a longword
+            // (DOMAIN C 6.9, cc.m68k 0x111E8A `clr.l D0; ori.b #72,D0;
+            // andi.b #7,(36,A0); or.b D0,(36,A0)`: 141 sites there and 259
+            // in cc.a88k, none in place; SAU2 and /lib 131 in place, none
+            // so; bead domain-pascal-3o9e).
+            if self.rev_8_89 && v != 0 && v != m {
+                let d = self.alloc_d()?;
+                let start = self.out.len();
+                self.out.push(Insn::Clr {
+                    size: Size::L,
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+                self.out.push(Insn::AluImm {
+                    op: AluOp::Or,
+                    size: usize_,
+                    imm: imm(v, unit),
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+                and_mem(self, &dst, !m);
+                self.out.push(Insn::AluToMem {
+                    op: AluOp::Or,
+                    size: usize_,
+                    src: d,
+                    dst,
+                });
+                self.units.push((start, self.out.len()));
+                return Ok(());
+            }
             if v != m {
                 and_mem(self, &dst, !m);
             }
@@ -31469,6 +31874,7 @@ impl Selector {
         let held = |s: &Self, a: &Addr| matches!(a, Addr::Frame(o) if s.pinned(*o).is_some());
         let d;
         let dst;
+        let start = self.out.len();
         if boolean {
             if field.shift == 7 {
                 // Masked in place, no shift: the value as it is; a boolean
@@ -31698,10 +32104,59 @@ impl Selector {
                 });
             }
         }
+        if self.rev_8_89 {
+            return self.field_through_clear(start, d, dst, if boolean { Size::B } else { usize_ });
+        }
         self.out.push(Insn::AluToMem {
             op: AluOp::Or,
             size: if boolean { Size::B } else { usize_ },
             src: d,
+            dst,
+        });
+        Ok(())
+    }
+
+    /// Rev 8.89 (bead domain-pascal-ltjh): the field's
+    /// bits go into a cleared longword first, and the memory is masked
+    /// right before they are stored: `move.b (6,A1),D0; clr.l D1; lsr.b
+    /// #7,D0; lsl.b #6,D0; or.b D0,D1; andi.b #-65,(-78,A2); or.b
+    /// D1,(-78,A2)` (cc.m68k 0x4A3F6..0x4A408; all 260 value stores there
+    /// and all but 2 of 3848 in cc.a88k).  `start`: where the value's code
+    /// starts, which masks the memory `dst` itself as the kernel's does;
+    /// `d`: the register the shifted bits are in.
+    fn field_through_clear(&mut self, start: usize, d: RegNo, dst: Ea, size: Size) -> Res<()> {
+        let mask = (start..self.out.len())
+            .rev()
+            .find(|&k| matches!(&self.out[k], Insn::AluImm { op: AluOp::And, dst: m, .. } if *m == dst))
+            .expect("the field's memory is masked");
+        let and = self.out.remove(mask);
+        // A value computed before the mask: the clear follows it, its own
+        // `lsr.b #7` aside.
+        let mut at = mask;
+        while at > start
+            && matches!(&self.out[at - 1], Insn::Shift { op: ShiftOp::Lsr, size: Size::B, count: ShiftCount::Imm(7), dst } if *dst == d)
+        {
+            at -= 1;
+        }
+        let acc = self.alloc_d()?;
+        self.out.insert(
+            at,
+            Insn::Clr {
+                size: Size::L,
+                dst: Ea::Reg(Reg::D(acc)),
+            },
+        );
+        self.out.push(Insn::Alu {
+            op: AluOp::Or,
+            size,
+            src: Ea::Reg(Reg::D(d)),
+            dst: acc,
+        });
+        self.out.push(and);
+        self.out.push(Insn::AluToMem {
+            op: AluOp::Or,
+            size,
+            src: acc,
             dst,
         });
         Ok(())
@@ -32484,19 +32939,25 @@ impl Selector {
     /// element in memory).  **Uncertain:** the `lea` of a set in a record
     /// reached through a register comes after the `lsr` at MSG_$CLOSEI
     /// 0xE59432 and MSG_$FORK 0xE73F38 (`lea (472,A0),A1`).
-    fn set_member_at(&mut self, elem: &Expr, set: &Addr, bytes: u32) -> Res<RegNo> {
+    fn set_member_at(&mut self, elem: &Expr, set: &Addr, bytes: u32, small: bool) -> Res<RegNo> {
         let top = bytes as i64 * 8 - 1;
         if let Addr::Const(_) = set {
-            // Only a one-byte element (all the sites: chars): the
-            // `ble`/`bgt` after the borrow reads N, which is the borrow
-            // only while the subtraction cannot overflow.
+            // The `ble`/`bgt` after the borrow reads N, which is the borrow
+            // only while the subtraction cannot overflow: a one-byte
+            // element (the kernel's sites, chars), or a word whose type has
+            // no value above 32767, an enumeration (Found in DOMAIN C 6.9's
+            // images: `sub.w` at all of some 1100 sites, with those of
+            // /lib: cc.m68k 0x102EC0 `move.w #207,D5; move.w (2,A3),D6;
+            // sub.w D6,D5; bcs.s; lsr.w #3,D5; lea (pc),A0; btst
+            // D6,(0,A0,D5.w); bgt.s`, `tools/inset.py`; bead
+            // domain-pascal-zcfw).
             let byte = matches!(
                 elem,
                 Expr::Convert { value, ty, .. }
                     if *ty == Scalar::unsigned(Width::Word)
                         && matches!(**value, Expr::Load { ty: Scalar { width: Width::Byte, .. }, .. })
             );
-            if !byte {
+            if !byte && !small {
                 return self.wide_const_set_member(elem, set, top);
             }
         }
@@ -34379,6 +34840,8 @@ impl Selector {
     ///   and `(d,Am)` (BAT_$GET_BAT_STEP 0xE3BB6E..0xE3BB72 `lea
     ///   (0,A5,D1.w),A0; move.w (-0x220,A0),D0`; ACL_$IN_SUBSYS 0xE470B2).
     fn index_ea(&mut self, base: &Addr, index: &Expr, scale: u32, offset: i32) -> Res<Ea> {
+        let lea = std::mem::take(&mut self.lea_element);
+        let shift = self.shifts_index(base, index, scale, lea);
         if let Some((p, o)) = self.stepped_array(base, index, scale) {
             // Through the `for` loop's stepped pointer ([`Self::for_`]):
             // `(d,Ap)`, the lower bound and field offsets in `d` (0xE177E8
@@ -34403,6 +34866,7 @@ impl Selector {
             }
             return Ok(Ea::Disp(offset, p));
         }
+        self.shift_base = shift;
         let (areg, disp0) = match base {
             // The unit's data addressed absolutely (`--a5-absolute`,
             // codegen-patterns 4), its first reference an element loaded,
@@ -34571,6 +35035,7 @@ impl Selector {
                 ))
             }
         };
+        self.shift_base = shift;
         // The test of an element whose address the `then` part's call
         // reads: `lea (0,A5,Dx),Am` and `(d,Am)` within a byte too
         // (IO_$ENABLE_DEVICE 0xE1A876 `lea (0,A5,D0.w),A2; tst.l
@@ -34587,6 +35052,7 @@ impl Selector {
                 s.element_ea(areg, x, index, disp0 + offset)
             });
         };
+        self.shift_base = true;
         let x = self.index_reg(index, scale)?;
         let disp = disp0 + offset;
         if (-0x8000..0x8000).contains(&disp) {
@@ -34724,24 +35190,14 @@ impl Selector {
         let w = index.ty().width;
         let mut called = false;
         // MC68020: a scale of 2, 4 or 8 goes to the operand's scale field
-        // ([`Self::element_ea`], `Ea::Idx2`; codegen-patterns 14) unless
-        // the scaled index is a computation held for reuse, or a reuse of
-        // one, which keeps the shifted value in its register as the
-        // MC68010 code does (SAU9 AREA_$FREE_ASID 0x3C4094BE `move.w
-        // D2,D3; lsl.w #2,D3; movea.l (0x4d8,A5,D3.w),A2`, D3 read again
-        // at the end; FIM_$GET_FIM_ADDR 0x3C40C390 `move.w
-        // PROC1_$AS_ID,D1; move.l (0x3c,A5,D1.w*4),D0`, read once).  A
-        // scale of 2 is always folded in the image (284 of 284 sites),
-        // reused or not (SAU6 MMAP_$FREE_WSL 0x7800D958 `move.w
-        // (0xa22,A5,D2.w*2),D3; clr.w (0xa22,A5,D2.w*2)`); 8 at 209 of
-        // 240 (MBUS_$INT 0x7800B3FE `move.l (A5,D0.w*8),D3; move.l
-        // (4,A5,D0.w*8),(-4,A6)`; not NETWORK_$GET_NET 0x7800FC72), 4 at
-        // 262 of 495, by a rule not found (bead domain-pascal-9jvz).  So
-        // 2 and 8 always fold, and 4 is held only for a variable not in
-        // a register already: of the variants tried the nearest to the
-        // SAU6 and SAU9 images that keeps the held sites of the oracle
-        // routines.
-        let fold = self.cpu.is_68020() && matches!(scale, 2 | 4 | 8);
+        // ([`Self::element_ea`], `Ea::Idx2`; codegen-patterns 14), never
+        // held for a reuse (SAU6 MMAP_$FREE_WSL 0x7800D958 `move.w
+        // (0xa22,A5,D2.w*2),D3; clr.w (0xa22,A5,D2.w*2)`; SAU9
+        // FIM_$INSTALL 0x3C40C362 `move.l (0x3c,A5,D0.w*4),D1`, the index
+        // loaded again for 0x3C40C36E `move.l (A0),(0x3c,A5,D2.w*4)`),
+        // unless [`Self::shifts_index`].
+        let shift = std::mem::take(&mut self.shift_base);
+        let fold = self.cpu.is_68020() && matches!(scale, 2 | 4 | 8) && !shift;
         let x = {
             let mut once = |s: &mut Self| -> Res<()> {
                 called = true;
@@ -34760,46 +35216,30 @@ impl Selector {
                 self.held_before_loop(&LoopValue::Scaled(index.clone(), scale)),
             ) {
                 d
-            } else if let Some(leaf) = match scale {
-                2 | 8 if fold => None,
-                4 if fold => self.cse_leaf(index),
-                _ => self.scaled_leaf(match index {
-                    // A word widened to a `.l` index (RIP_$NET_LOOKUP
-                    // 0xE15504 `moveq #44,D0; muls.w D1,D0; lea
-                    // (0,A5,D0.l),A0`, A0 read again at 0xE1554A).
-                    Expr::Convert { value, ty, .. }
-                        if ty.width == Width::Long && value.ty().width == Width::Word =>
-                    {
-                        value
-                    }
-                    _ => index,
-                }),
-            } {
+            } else if fold {
+                let d = self.unscaled_index(index, &mut once)?;
+                self.folded_scale.push((d, scale as u8));
+                d
+            } else if let Some(leaf) = self.scaled_leaf(match index {
+                // A word widened to a `.l` index (RIP_$NET_LOOKUP 0xE15504
+                // `moveq #44,D0; muls.w D1,D0; lea (0,A5,D0.l),A0`, A0 read
+                // again at 0xE1554A).
+                Expr::Convert { value, ty, .. }
+                    if ty.width == Width::Long && value.ty().width == Width::Word =>
+                {
+                    value
+                }
+                _ => index,
+            }) {
                 // A scaled index is a reusable computation (codegen-patterns
                 // 12.4 R7: FIM_$ACKNOWLEDGE's `PROC1_$AS_ID * 12`,
                 // 0xE0A972..0xE0A97E, indexes FIM_$QUIT_EC at 0xE0A994 and
                 // FIM_$DELIV_EC at 0xE0A9B0).
                 let key = CseKey::Scaled(index.clone(), scale as i64);
-                if fold && !self.cse_next_held() {
-                    // Recorded as a computation all the same, so the probe
-                    // finds its reuses and the hold selection shifts it.
-                    let d =
-                        match self.cse_value(key, leaf, |s| s.unscaled_index(index, &mut once))? {
-                            Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
-                            _ => unreachable!("an index is in a data register"),
-                        };
-                    self.folded_scale.push((d, scale as u8));
-                    d
-                } else {
-                    match self.cse_value(key, leaf, |s| s.scaled_index(index, scale, &mut once))? {
-                        Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
-                        _ => unreachable!("a scaled index is in a data register"),
-                    }
+                match self.cse_value(key, leaf, |s| s.scaled_index(index, scale, &mut once))? {
+                    Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
+                    _ => unreachable!("a scaled index is in a data register"),
                 }
-            } else if fold {
-                let d = self.unscaled_index(index, &mut once)?;
-                self.folded_scale.push((d, scale as u8));
-                d
             } else {
                 self.scaled_index(index, scale, &mut once)?
             }
@@ -34811,20 +35251,6 @@ impl Selector {
             self.want_before_loop(LoopValue::Scaled(index.clone(), scale));
         }
         Ok(x)
-    }
-
-    /// The scaling of [`Self::index_reg`], `between` called before it.
-    /// Whether the next reusable computation ([`Self::cse_value`]) is
-    /// held for a later reuse, or reuses an earlier one, under the hold
-    /// plan: then its register carries the computed (shifted) value, and
-    /// a scaled index is not folded ([`Self::index_reg_with`]).
-    fn cse_next_held(&self) -> bool {
-        match &self.cse_plan {
-            CsePlan::Probe => false,
-            CsePlan::Hold(hits) => hits
-                .iter()
-                .any(|h| h.at == self.cse_next || h.def == self.cse_next),
-        }
     }
 
     /// The index's value in a data register, unscaled, for an operand
@@ -34860,6 +35286,7 @@ impl Selector {
         }
     }
 
+    /// The scaling of [`Self::index_reg`], `between` called before it.
     fn scaled_index(
         &mut self,
         index: &Expr,
@@ -35813,6 +36240,38 @@ impl Selector {
             // (LOG_$READ 0xE17814 `move.w (A0),-(SP)`).
             Addr::Indirect { base, offset } => {
                 if !(-0x8000..0x8000).contains(offset) {
+                    if !self.rev_8_89 {
+                        // Beyond 16 bits: added to the pointer just loaded,
+                        // or to a copy of one that is held: /lib/gprlib's
+                        // real_init 0x0A03A `adda.l #65532,A0; tst.w (A0)`,
+                        // 0x0A066 `adda.l #65528,A4; move.w (A4),(28,A3)`
+                        // (Reported by ../source; the element's form at
+                        // SMD_$RESET_UNIT_DISPLAY 0xE6D7B0; bead
+                        // domain-pascal-z64c).
+                        let from = self.out.len();
+                        let mut a = self.eval_a(base)?;
+                        let own = !matches!(&**base, Expr::Load { addr: Addr::Static(o), .. } if *o < 0)
+                            && self.out.len() > from
+                            && matches!(self.out.last(),
+                                Some(Insn::Movea { dst, src: Ea::Disp(..) | Ea::Ind(_) | Ea::AbsL(..), .. })
+                                    if *dst == a);
+                        if !own {
+                            let b = self.alloc_a()?;
+                            self.out.push(Insn::Movea {
+                                size: Size::L,
+                                src: Ea::Reg(Reg::A(a)),
+                                dst: b,
+                            });
+                            a = b;
+                        }
+                        self.out.push(Insn::AluImm {
+                            op: AluOp::Add,
+                            size: Size::L,
+                            imm: *offset as i64,
+                            dst: Ea::Reg(Reg::A(a)),
+                        });
+                        return Ok(Ea::Ind(a));
+                    }
                     // Beyond 16 bits: the displacement in a data register,
                     // `(0,An,Dn.l)`, as the DOMAIN C compiler's
                     // mu_$alloc_tle (reported: cc.m68k 0x05983A `move.l
@@ -36056,6 +36515,7 @@ mod tests {
             compiler_date: None,
             section_cells: Vec::new(),
             compiler_revision: None,
+            open_statics: Vec::new(),
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,

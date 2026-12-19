@@ -27,6 +27,7 @@
 module ns;
 type
   pinteger = 0..65535;
+  idx_t = 0..63;
   byte_t = [byte] 0..255;
   vpn_list_t = array[1..64] of integer32;
   mmape_t = record
@@ -91,7 +92,7 @@ begin
   mmap[1].prev_vpn := vpn_array[2];
 end;
 
-procedure ns_$add_pages(j: integer); options(val_param);
+procedure ns_$add_pages(j: idx_t); options(val_param);
 var
   pages: array[1..16] of integer32;
 begin
@@ -99,7 +100,7 @@ begin
   mmap[2].prev_vpn := pages[j + 1];
 end;
 
-procedure ns_$free_pages(page: integer); options(val_param);
+procedure ns_$free_pages(page: idx_t); options(val_param);
 begin
   with wsl[1]: free_pool do
     mmap[page].prev_vpn := free_pool.head_vpn;

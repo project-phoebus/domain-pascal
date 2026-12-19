@@ -20,6 +20,9 @@
 module withs;
 
 type
+  idx_t = 0..63;
+
+type
   rec = record
     kind: char;
     pid: char;
@@ -33,7 +36,7 @@ var
   g: rec;
   p: rec_p;
   bufp: ^recs;
-  n: integer;
+  n: idx_t;
   c: char;
   l: integer32;
 

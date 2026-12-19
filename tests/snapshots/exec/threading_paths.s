@@ -10,9 +10,10 @@ bra.s 2f
 .balignw 4,0x2048
 1:
 subq.w #1,(2,%a5)
-cmpi.w #1,(4,%a5)
+moveq #1,%d0
+cmp.w (4,%a5),%d0
 bne.s 4f
-cmpi.w #1,(8,%a5)
+cmp.w (8,%a5),%d0
 bne.s 2f
 addq.w #2,(6,%a5)
 bra.s 7f
@@ -41,9 +42,10 @@ bra.s 2f
 .balignw 4,0x2048
 1:
 subq.w #1,(2,%a5)
-cmpi.w #1,(4,%a5)
+moveq #1,%d0
+cmp.w (4,%a5),%d0
 bne.s 4f
-cmpi.w #1,(8,%a5)
+cmp.w (8,%a5),%d0
 bne.s 3f
 addq.w #2,(6,%a5)
 bra.s 7f
@@ -77,9 +79,10 @@ bra.s 2f
 .balignw 4,0x2048
 1:
 subq.w #1,(2,%a5)
-cmpi.w #1,(4,%a5)
+moveq #1,%d0
+cmp.w (4,%a5),%d0
 bne.s 4f
-cmpi.w #1,(8,%a5)
+cmp.w (8,%a5),%d0
 bne.s 7f
 addq.w #2,(6,%a5)
 bra.s 8f
@@ -108,9 +111,10 @@ link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w #0x64,(6,%a5)
-cmpi.w #1,(%a5)
+moveq #1,%d0
+cmp.w (%a5),%d0
 bne.s 1f
-cmpi.w #1,(8,%a5)
+cmp.w (8,%a5),%d0
 bne.s 2f
 move.w #0x66,(6,%a5)
 bra.s 3f
@@ -289,9 +293,10 @@ pea (%a5)
 lea (.Ldata).l,%a5
 moveq #1,%d0
 move.w (8,%a5),(6,%a5)
-cmpi.w #1,(%a5)
+moveq #1,%d1
+cmp.w (%a5),%d1
 bne.s 7f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d1
 bne.s 4f
 moveq #2,%d0
 bra.s 5f
@@ -453,9 +458,10 @@ IFS:
 link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
-cmpi.w #1,(%a5)
+moveq #1,%d0
+cmp.w (%a5),%d0
 bne.s 1f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d0
 bne.s 2f
 moveq #1,%d0
 cmp.w (8,%a5),%d0
@@ -478,12 +484,12 @@ move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 move.w #0xaa,(6,%a5)
-cmpi.w #1,(%a5)
-bne.s 7f
 moveq #1,%d0
+cmp.w (%a5),%d0
+bne.s 7f
 cmp.w (4,%a5),%d0
 beq.s 9f
-cmp.w (8,%a5),%d0
+cmpi.w #1,(8,%a5)
 bne.s 10f
 9:
 move.w #0xab,(6,%a5)
@@ -496,12 +502,12 @@ move.w (6,%a5),-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 move.w #0xaf,(6,%a5)
-cmpi.w #1,(%a5)
-bne.s 11f
 moveq #1,%d0
+cmp.w (%a5),%d0
+bne.s 11f
 cmp.w (4,%a5),%d0
 bne.s 13f
-cmp.w (8,%a5),%d0
+cmpi.w #1,(8,%a5)
 bne.s 13f
 move.w #0xb0,(6,%a5)
 bra.s 13f
@@ -524,9 +530,10 @@ move.w #0xb3,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 move.w #0xb4,(6,%a5)
-cmpi.w #1,(%a5)
+moveq #1,%d0
+cmp.w (%a5),%d0
 bne.s 1f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d0
 beq.s 2f
 move.w #0xb5,(6,%a5)
 bra.s 3f
@@ -626,10 +633,11 @@ unlk %fp
 rts
 INNER:
 link.w %fp,#-4
+moveq #1,%d0
 movea.l (%fp),%a0
-cmpi.w #1,(%a5)
+cmp.w (%a5),%d0
 bne.s 5f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d0
 bne.s 3f
 move.w #0xdd,(-2,%a0)
 bra.s 3f

@@ -92,9 +92,9 @@ IP_$WP1:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 movea.l #IP_$W8,%a0
-move.w %d0,%d1
-add.w %d1,%d1
-move.w (0,%a0,%d1.w),%d0
+ext.l %d0
+add.l %d0,%d0
+move.w (0,%a0,%d0.l),%d0
 unlk %fp
 rts
 .globl IP_$WK
@@ -102,9 +102,9 @@ IP_$WK:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 movea.l #IP_$W8,%a0
-move.w %d0,%d1
-add.w %d1,%d1
-move.w (4,%a0,%d1.w),%d0
+ext.l %d0
+add.l %d0,%d0
+move.w (4,%a0,%d0.l),%d0
 unlk %fp
 rts
 .globl IP_$WM2
@@ -112,9 +112,9 @@ IP_$WM2:
 link.w %fp,#-4
 move.w (8,%fp),%d0
 movea.l #IP_$W8,%a0
-move.w %d0,%d1
-add.w %d1,%d1
-move.w (-6,%a0,%d1.w),%d0
+ext.l %d0
+add.l %d0,%d0
+move.w (-6,%a0,%d0.l),%d0
 unlk %fp
 rts
 .globl IP_$Z48

@@ -2,7 +2,8 @@
   times"; bead domain-pascal-f7tw): a constant that neighbouring comparisons
   take from one register, with every relation, signed and unsigned, words
   and longwords, under `not', and where the second comparison runs without
-  the first.
+  the first; over an `if' and the `if's its parts begin with (bead
+  domain-pascal-y6fe).
 
   call: CRX_$EQ w:7 w:7 w:7
   call: CRX_$EQ w:7 w:7 w:8
@@ -19,6 +20,19 @@
   call: CRX_$SKIP w:0 w:1 w:1
   call: CRX_$LONG l:100000 l:100001
   call: CRX_$LONG l:100001 l:100000
+  call: CRX_$NEST w:-1 w:-1 w:-1
+  call: CRX_$NEST w:-1 w:-1 w:7
+  call: CRX_$NEST w:-1 w:4 w:-1
+  call: CRX_$NEST w:-1 w:4 w:7
+  call: CRX_$NEST w:4 w:-1 w:-1
+  call: CRX_$NEST w:4 w:-1 w:7
+  call: CRX_$NEST w:4 w:4 w:-1
+  call: CRX_$NEST w:4 w:4 w:7
+  call: CRX_$BOTH w:4 w:4
+  call: CRX_$BOTH w:4 w:0
+  call: CRX_$BOTH w:4 w:1
+  call: CRX_$BOTH w:1 w:4
+  call: CRX_$BOTH w:1 w:1
   expect:
     mark 1
     mark 0
@@ -35,7 +49,19 @@
     mark 0
     mark 1
     mark 2
-}
+    mark 2
+    mark 1
+    mark 3
+    mark 3
+    mark 5
+    mark 5
+    mark 4
+    mark 4
+    mark 1
+    mark 4
+    mark 2
+    mark 3
+    mark 4 }
 module const_run;
 %include 'exec.ins.pas';
 
@@ -137,5 +163,46 @@ var
 begin
   x.a := a; x.b := b;
   long(x, r);
+  exec_$mark(r);
+end;
+
+procedure nest(in x, y: r3; out r: integer);
+begin
+  if x.a = -1 then begin
+    if y.a = -1 then begin
+      if y.b = -1 then r := 2 else r := 1;
+    end
+    else r := 3;
+  end
+  else if y.a <> -1 then r := 4
+  else r := 5;
+end;
+
+procedure crx_$nest(a, b, c: integer); options(val_param);
+var
+  x, y: r3;
+  r: integer;
+begin
+  x.a := a; y.a := b; y.b := c;
+  nest(x, y, r);
+  exec_$mark(r);
+end;
+
+procedure both(in x: r3; out r: integer);
+begin
+  if (x.b <> 0) and then (x.a = 4) then begin
+    if x.b = 4 then r := 1 else r := 2;
+  end
+  else if x.b = 4 then r := 3
+  else r := 4;
+end;
+
+procedure crx_$both(a, b: integer); options(val_param);
+var
+  x: r3;
+  r: integer;
+begin
+  x.a := a; x.b := b;
+  both(x, r);
   exec_$mark(r);
 end;

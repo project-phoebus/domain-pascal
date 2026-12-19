@@ -20,6 +20,9 @@
     nested 0xE1360C `subq.l #2,SP; movea.l (A6),A4; move.w
     #20,-(SP)'. }
 module pad_entry_load;
+
+type
+  idx_t = 0..63;
 type
   status_$t = integer32;
 
@@ -41,7 +44,7 @@ var
   ready: array[0..7] of integer;
   done: integer;
 
-function io_$device_interrupting(unit: integer;
+function io_$device_interrupting(unit: idx_t;
                                  out status: status_$t): boolean;
   options(val_param);
 begin
@@ -49,7 +52,7 @@ begin
     io_$device_interrupting := ready[unit] <> 0;
 end;
 
-procedure pmap_$purge_ws(index: integer; flag: boolean);
+procedure pmap_$purge_ws(index: idx_t; flag: boolean);
   options(val_param);
 begin
   ml_$lock(16#14);

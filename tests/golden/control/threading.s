@@ -40,9 +40,10 @@ rts
 .globl NESTED
 NESTED:
 link.w %fp,#0
-cmpi.w #1,(W).l
+moveq #1,%d0
+cmp.w (W).l,%d0
 bne.s 1f
-cmpi.w #1,(R).l
+cmp.w (R).l,%d0
 bne.s 2f
 move.w #2,(W).l
 bra.s 5f

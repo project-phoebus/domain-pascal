@@ -19,8 +19,9 @@ addq.w #4,%sp
 move.w #0x2a,(OVL_$ZERO).l
 move.w %d2,%d0
 movea.l #OVL_$ZERO,%a0
-lsl.w #2,%d0
-move.l #-0x3e8,(0,%a0,%d0.w)
+ext.l %d0
+lsl.l #2,%d0
+move.l #-0x3e8,(0,%a0,%d0.l)
 move.l #0x3e8,(OVL_$INIT+4).l
 jsr (OVP_$SHOW).l
 jsr (OVP_$SET).l
@@ -32,8 +33,9 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d2,%d0
 movea.l #OVL_$ZERO,%a0
-lsl.w #2,%d0
-move.l #0x309,(4,%a0,%d0.w)
+ext.l %d0
+lsl.l #2,%d0
+move.l #0x309,(4,%a0,%d0.l)
 pea (OVL_$ZERO+0xc).l
 jsr (EXEC_$LOG_L).l
 move.l (-4,%fp),%d2

@@ -207,8 +207,9 @@ addq.l #2,%a0
 dbf %d0,2b
 1:
 move.w %d2,%d0
-add.w %d0,%d0
-pea (6,%a5,%d0.w)
+ext.l %d0
+add.l %d0,%d0
+pea (6,%a5,%d0.l)
 jsr (EXEC_$LOG_W).l
 movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp

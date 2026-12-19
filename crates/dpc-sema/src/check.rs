@@ -2699,6 +2699,7 @@ impl<'t> Checker<'t> {
                 ty,
                 storage,
                 owner: if frame_var { owner } else { None },
+                static_in: if frame_var { None } else { owner },
                 init: None,
                 span: name.span,
             });
@@ -3810,6 +3811,7 @@ impl<'t> Checker<'t> {
                                 index: params.len(),
                             },
                             owner: Some(id),
+                            static_in: None,
                             init: None,
                             span: n.span,
                         });
@@ -3840,6 +3842,7 @@ impl<'t> Checker<'t> {
                             index: params.len(),
                         },
                         owner: Some(id),
+                        static_in: None,
                         init: None,
                         span: n.span,
                     });
@@ -4031,6 +4034,7 @@ impl<'t> Checker<'t> {
                 ty: res.ty,
                 storage,
                 owner: Some(id),
+                static_in: None,
                 init: None,
                 span,
             });

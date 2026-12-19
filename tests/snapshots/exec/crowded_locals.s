@@ -11,8 +11,9 @@ clr.w (-0x36,%fp)
 .balignw 4,0x2048
 2:
 move.w (-0x36,%fp),%d1
-lsl.w #2,%d1
-move.l #0x3f800000,(-0x28,%fp,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+move.l #0x3f800000,(-0x28,%fp,%d1.l)
 addq.w #1,(-0x36,%fp)
 dbf %d0,2b
 move.w #3,(-0x32,%fp)
@@ -34,8 +35,9 @@ move.w #9,(-0x32,%fp)
 7:
 pea (-0x44,%fp)
 move.w %d7,%d0
-lsl.w #2,%d0
-move.l (-0x28,%fp,%d0.w),-(%sp)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-0x28,%fp,%d0.l),-(%sp)
 move.l (-0x2c,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
@@ -45,12 +47,14 @@ move.l (-0x30,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0008,0x3f80,0x0000,0xff3e
 move.w (-0x32,%fp),%d0
-lsl.w #2,%d0
-move.l (-0x44,%fp),(-0x28,%fp,%d0.w)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-0x44,%fp),(-0x28,%fp,%d0.l)
 pea (-0x44,%fp)
 move.w %d7,%d0
-lsl.w #2,%d0
-move.l (-0x28,%fp,%d0.w),-(%sp)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-0x28,%fp,%d0.l),-(%sp)
 move.l (-0x30,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0030,0xff3e
@@ -144,8 +148,9 @@ move.w #1,(-0x26,%fp)
 .balignw 4,0x2048
 2:
 move.w (-0x26,%fp),%d1
-lsl.w #2,%d1
-move.l (%a0),(-0x24,%fp,%d1.w)
+ext.l %d1
+lsl.l #2,%d1
+move.l (%a0),(-0x24,%fp,%d1.l)
 addq.w #1,(-0x26,%fp)
 dbf %d0,2b
 move.l (%a0),(-0x24,%fp)
@@ -157,8 +162,9 @@ move.w #1,(-0x26,%fp)
 5:
 pea (-0x3c,%fp)
 move.w (-0x26,%fp),%d0
-lsl.w #2,%d0
-move.l (-0x24,%fp,%d0.w),-(%sp)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-0x24,%fp,%d0.l),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
@@ -219,8 +225,9 @@ move.w %d0,(-0x28,%fp)
 15:
 pea (-0x3c,%fp)
 move.w (-0x28,%fp),%d0
-lsl.w #2,%d0
-move.l (-0x24,%fp,%d0.w),-(%sp)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-0x24,%fp,%d0.l),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e
@@ -252,8 +259,9 @@ move.w #1,(-0x26,%fp)
 19:
 pea (-0x3c,%fp)
 move.w (-0x26,%fp),%d0
-lsl.w #2,%d0
-move.l (-0x24,%fp,%d0.w),-(%sp)
+ext.l %d0
+lsl.l #2,%d0
+move.l (-0x24,%fp,%d0.l),-(%sp)
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0024,0xff3e

@@ -5,8 +5,9 @@ link.w %fp,#-4
 move.w (8,%fp),%d0
 movea.l #LOV_$DATA,%a0
 move.w %d0,%d1
-add.w %d1,%d1
-move.w %d0,(-2,%a0,%d1.w)
+ext.l %d1
+add.l %d1,%d1
+move.w %d0,(-2,%a0,%d1.l)
 moveq #5,%d0
 movea.l #LOV_$DATA+60000,%a0
 moveq #0x3f,%d1

@@ -506,6 +506,9 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                         f.in_program || f.pic,
                         f.compiler_revision.as_deref() == Some("8.89"),
                     );
+                    if f.compiler_revision.as_deref() == Some("8.89") {
+                        crate::crossjump::fold_pads(&mut i);
+                    }
                     crate::joinflags::branch_past_tests(&mut i);
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::copy_repeated_pushes(&mut i);
@@ -1738,6 +1741,7 @@ mod tests {
             compiler_date: None,
             section_cells: Vec::new(),
             compiler_revision: None,
+            open_statics: Vec::new(),
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,

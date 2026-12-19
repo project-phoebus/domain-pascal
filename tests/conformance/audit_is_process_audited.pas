@@ -26,7 +26,7 @@
 module audit;
 var
   audit_$suspend_count: array[1..64] of integer;   { 0x00..0x7F }
-  proc1_$current: extern integer;
+  proc1_$current: extern 0..64;
 function audit_$is_process_audited: boolean;
 begin
   audit_$is_process_audited := audit_$suspend_count[proc1_$current] = 0;

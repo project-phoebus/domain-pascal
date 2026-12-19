@@ -23,6 +23,9 @@
     by address (the DISK module-local 0xE3C9FE (disk/wait_io.pas) at
     0xE3CA4E). }
 module addrargs;
+
+type
+  idx_t = 0..63;
 type
   ec_t = record
     value: integer32;
@@ -44,7 +47,7 @@ var
   wired: rec_p;
   clockh: extern integer32;
   othr: extern rec_p;
-  as_id: extern integer;
+  as_id: extern idx_t;
   quit_ec: array[0..57] of ec_t;
   chans: extern array[0..3] of ec_t;
 

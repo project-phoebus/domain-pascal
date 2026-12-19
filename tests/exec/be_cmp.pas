@@ -8,7 +8,6 @@
   warns: best effort (not byte-identical): a comparison whose left operand is not a variable
   warns: best effort (not byte-identical): a comparison of a computed value with one whose evaluation calls
   warns: best effort (not byte-identical): a comparison of a value whose evaluation calls
-  warns: best effort (not byte-identical): this test of a value right after the operation that formed it
   call: BE_CMP_$CONST w:1 w:2
   call: BE_CMP_$CONST w:1 w:1
   call: BE_CMP_$CALL_RHS w:4 w:5

@@ -15,8 +15,9 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d2,%d0
 movea.l #OVD_$BSS,%a0
-add.w %d0,%d0
-move.w #0xb,(6,%a0,%d0.w)
+ext.l %d0
+add.l %d0,%d0
+move.w #0xb,(6,%a0,%d0.l)
 pea (OVD_$ARR+2).l
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp

@@ -691,9 +691,10 @@ end;
             ".balignw\t4,0x2048",
             "1:",
             "subq.w\t#1,(W).l",
-            "cmpi.w\t#1,(U).l",
+            "moveq\t#1,%d0",
+            "cmp.w\t(U).l,%d0",
             "bne.s\t4f",
-            "cmpi.w\t#1,(R).l",
+            "cmp.w\t(R).l,%d0",
             "bne.s\t2f",
             "move.w\t#2,(R).l",
             "bra.s\t7f",
@@ -1522,21 +1523,37 @@ end;
     );
 }
 
-/// Refused (no site either way): any test after an eor or a `neg`, a word
-/// product tested as a word; `>`, `<=` after an and, or, shift; unsigned
-/// orderings; one bit of a value in memory; a word widened to a longword.
+/// The flags of an eor, `neg`, `ext`, and, shift against 0, `>` and `<=`
+/// too: no `tst` (bead domain-pascal-3a6j; the DOMAIN C 6.9 compiler,
+/// cc.m68k 0x102D94 `asr.l #2,D3; ble.s`, 0xFFEFC `and.l D0,D3; ble.s`,
+/// 0x4C81E `neg.l D0; bmi.s`, cc.a88k 0x24BE7C `eor.l D0,D5; beq.s`).
+#[test]
+fn operations_that_clear_v_are_tested_on_their_flags() {
+    for (routine, branch) in [
+        ("if xor(w, r) = 0 then r := 0;", "bne.s"),
+        ("if integer16(-w) = 0 then r := 0;", "bne.s"),
+        ("if (w & r) > 0 then r := 0;", "ble.s"),
+        ("if arshft(w, 2) <= 0 then r := 0;", "bgt.s"),
+    ] {
+        let b = body(&format!(
+            "{ZERO_DECLS}procedure t; internal;\nbegin\n  {routine}\nend;\n"
+        ));
+        assert!(b.iter().all(|i| !i.starts_with("tst")), "{routine}: {b:?}");
+        assert!(b.iter().any(|i| i.starts_with(branch)), "{routine}: {b:?}");
+    }
+}
+
+/// Refused (no site either way): `>`, `<=` after a `neg`, a word
+/// product tested as a word; unsigned orderings; one bit of a value in memory; a word widened to a longword.
 #[test]
 fn computed_value_against_zero_refusals() {
     let formed = "right after the operation that formed it";
     for (routine, why) in [
-        ("if xor(w, r) = 0 then r := 0;", formed),
-        ("if integer16(-w) = 0 then r := 0;", formed),
+        ("if integer16(-w) > 0 then r := 0;", formed),
         // A word product tested as a word: `muls.w` sets the flags from
         // 32 bits; `tst.w` first is not seen (0xE69626 reads the 32-bit
         // flags for `abs` of a word product).
         ("if integer16(w * r) < 0 then r := 0;", formed),
-        ("if (w & r) > 0 then r := 0;", formed),
-        ("if arshft(w, 2) <= 0 then r := 0;", formed),
         (
             "if (u ! 1) > 0 then r := 0;",
             "an unsigned ordering comparison with 0",

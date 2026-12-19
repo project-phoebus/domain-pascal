@@ -4,9 +4,10 @@ NESTED_ELSE:
 link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
-cmpi.w #1,(%a5)
+moveq #1,%d0
+cmp.w (%a5),%d0
 bne.s 1f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d0
 bne.s 2f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -30,9 +31,10 @@ link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w #0xa,(6,%a5)
-cmpi.w #1,(%a5)
+moveq #1,%d0
+cmp.w (%a5),%d0
 bne.s 1f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d0
 bne.s 2f
 move.w #0xb,(6,%a5)
 2:
@@ -55,9 +57,10 @@ link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w #0x14,(6,%a5)
-cmpi.w #1,(%a5)
+moveq #1,%d0
+cmp.w (%a5),%d0
 bne.s 1f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d0
 bne.s 3f
 move.w #0x15,(6,%a5)
 bra.s 3f
@@ -84,9 +87,10 @@ subq.w #1,(2,%a5)
 tst.w (2,%a5)
 bgt.s 3b
 2:
-cmpi.w #1,(%a5)
+moveq #1,%d0
+cmp.w (%a5),%d0
 bne.s 6f
-cmpi.w #1,(4,%a5)
+cmp.w (4,%a5),%d0
 bne.s 7f
 move.w #0x20,(2,%a5)
 bra.s 10f

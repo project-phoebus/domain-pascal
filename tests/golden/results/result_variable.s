@@ -93,7 +93,7 @@ movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 cmpi.w #3,%d0
-ble.s 1f
+bls.s 1f
 move.w %d0,%d1
 add.w %d1,%d1
 move.w (0xc,%a5,%d1.w),%d2

@@ -1,0 +1,1 @@
+tests/exec/zero_tests_flags.pas -I tests/exec

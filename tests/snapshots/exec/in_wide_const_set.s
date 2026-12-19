@@ -130,4 +130,61 @@ jsr (EXEC_$LOG_BOOL).l
 movem.l (-0x10,%fp),%d2-%d4
 unlk %fp
 rts
+.globl SMALL_IN
+SMALL_IN:
+link.w %fp,#-4
+move.l %d2,-(%sp)
+move.w (8,%fp),%d1
+clr.b %d0
+move.w #0xcf,%d2
+sub.w %d1,%d2
+bcs.s 2f
+lsr.w #3,%d2
+lea (.Lc2,%pc),%a0
+btst %d1,(0,%a0,%d2.w)
+2:
+ble.s 1f
+st %d0
+1:
+move.l (-8,%fp),%d2
+unlk %fp
+rts
+.Lc2:
+.short 0xff00,0x0000,0x0000,0x0000,0x0000,0x0000,0x0020,0x00ff,0xe000,0x0000,0x0000,0x0000,0x0000
+.globl IN_WIDE_CONST_SET_$SMALL
+IN_WIDE_CONST_SET_$SMALL:
+link.w %fp,#-4
+subq.l #2,%sp
+move.w (8,%fp),-(%sp)
+bsr.s SMALL_IN
+addq.w #4,%sp
+move.b %d0,(-2,%fp)
+pea (-2,%fp)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+subq.l #2,%sp
+move.w (0xa,%fp),-(%sp)
+bsr.s SMALL_IN
+addq.w #4,%sp
+move.b %d0,(-2,%fp)
+pea (-2,%fp)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+subq.l #2,%sp
+move.w (0xc,%fp),-(%sp)
+bsr.w SMALL_IN
+addq.w #4,%sp
+move.b %d0,(-2,%fp)
+pea (-2,%fp)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+subq.l #2,%sp
+move.w (0xe,%fp),-(%sp)
+bsr.w SMALL_IN
+addq.w #4,%sp
+move.b %d0,(-2,%fp)
+pea (-2,%fp)
+jsr (EXEC_$LOG_BOOL).l
+unlk %fp
+rts
 .balignw 4,0x2048

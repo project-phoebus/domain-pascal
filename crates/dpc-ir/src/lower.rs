@@ -1744,6 +1744,7 @@ fn stmt_objects(s: &Stmt, out: &mut Sink) {
                 elem,
                 set: a,
                 bytes,
+                ..
             } => {
                 expr(elem, out);
                 addr(a, *bytes, out);
@@ -2673,6 +2674,7 @@ fn lower_routine_in_context(
         compiler_date: p.compiler_date,
         section_cells: pic_section_cells(p),
         compiler_revision: p.compiler_revision.clone(),
+        open_statics: open_statics(p, r),
         redundant_zero_test: p.redundant_zero_test,
         call_compare_scc: p.is_program || p.program_forms,
         pic: p.pic,
@@ -3764,6 +3766,25 @@ fn scalar_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<ValueP
         .collect()
 }
 
+/// [`Function::open_statics`].
+fn open_statics(p: &Program, r: &Routine) -> Vec<(i32, u32)> {
+    let own = p.compiler_revision.as_deref() != Some("8.89");
+    p.vars
+        .iter()
+        .filter_map(|v| match &v.storage {
+            Storage::Static {
+                global,
+                section,
+                offset,
+                ..
+            } if *section == r.data_section && (*global || own && v.static_in.is_some()) => {
+                Some((*offset as i32, p.types.size(v.ty)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// The IR type of a variable of type `ty` that a backend may hold in a
 /// register ([`scalar_locals`], [`set_body_statics`]): 1, 2 or 4 bytes
 /// (8 for `integer64`) of an ordinal, set or pointer type, not volatile.
@@ -4398,7 +4419,7 @@ fn check_for_indices_once(body: &[Stmt]) -> Result<(), (Diagnostic, Option<i32>)
                     self.expr(elem)?;
                     self.expr(set)
                 }
-                Expr::SetMemberAt { elem, set, bytes } => {
+                Expr::SetMemberAt { elem, set, bytes, .. } => {
                     self.expr(elem)?;
                     self.addr(set, *bytes)
                 }
@@ -6752,7 +6773,22 @@ impl Cx<'_> {
             // data register (TTY_$K_FLUSH_OUTPUT 0xE1C10A `move.l A0,D0;
             // tst.l (A2); bne; movea.l D0,A2`, `link #-12`: the pointer, a
             // word, the temporary; bead domain-pascal-w5vq).
-            let bound = if self.with_static(&a) || (!own && self.with_stable(rec, body)) {
+            // `with x do`, `x` another unit's record: its address in a
+            // temporary too, held in an address register, with a frame slot
+            // (PEB_$ASSOC 0xE5AD38 `link #-4; movea.l #0xE24C78,A0`, then
+            // `(20,A0)` for PEB_$INFO's fields, PEB_$DISSOC 0xE5ADA4,
+            // PEB_$TOUCH 0xE70870, PCHIST_$COUNT 0xE1A1A0; the DOMAIN C
+            // compiler's perfsummary cc.m68k 0x97A56), where 213 routines
+            // of cc.m68k that name the same record without a `with` use
+            // absolute operands, one 73 times.  Not a constant element:
+            // RING_$SETUP_RX_DMA's `with dma[0]` stays absolute.  Bead
+            // domain-pascal-mkub.
+            let symbol = matches!(a, Addr::Symbol { .. })
+                && matches!(rec.kind, ExprKind::Var { .. });
+            if symbol {
+                self.with_elem_temps.set(self.with_elem_temps.get() + 1);
+            }
+            let bound = if !symbol && (self.with_static(&a) || (!own && self.with_stable(rec, body))) {
                 a
             } else {
                 if volatile_access(p, rec).is_some() {
@@ -6803,7 +6839,12 @@ impl Cx<'_> {
                         // (`dpc-m68k` `with_rebase`, DBUF_$INVALIDATE
                         // 0xE3AA12).
                         let rec_bytes = i64::from(p.types.size(rec.ty));
-                        let at_for_index = matches!(&*index,
+                        // An `integer` index is widened ([`addr_of`]).
+                        let plain = match &*index {
+                            Expr::Convert { value, .. } => value,
+                            _ => &index,
+                        };
+                        let at_for_index = matches!(&**plain,
                             Expr::Load { addr: Addr::Frame(o), .. }
                             if self.for_indices.borrow().contains(o));
                         // An array of an overlay section that the selector
@@ -6885,6 +6926,7 @@ impl Cx<'_> {
                             offset,
                         )
                     }
+                    a @ Addr::Symbol { .. } => (Expr::AddrOf(a), 0),
                     _ => return Err(unsupported(rec.span, "this `with` record is")),
                 };
                 let mut temps = self.with_temps.borrow_mut();
@@ -7902,15 +7944,16 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     // gdm_$$debug_p_load_lut 0x45C48 `jsr M$OIS$WLW; addq.w #8,SP; move.w
     // D0,D1; cmpi.w #1,D1; beq.s; cmpi.w #2,D1`; gap 174, bead
     // domain-pascal-6urx; of SAU2's 16 M$OIS$WLW results every one is used
-    // as a word).
+    // as a word), and with 0 (bead domain-pascal-4r33: TIME_
+    // $ADJUST_TIME_OF_DAY 0xE16950 `jsr M$OIS$WLW; addq.w #8,SP; tst.w D0;
+    // beq.s`, DISK_$GROW_QBLK_POOL 0xE3BC8C, 0xE0874A, 0xE0FF96: all 4).
     let (l, r) = match (l, r) {
         (
             l @ Expr::Binary {
                 op: IrBinOp::Mod, ..
             },
             Expr::Const { value: c, ty },
-        ) if c != 0
-            && ty == Scalar::signed(Width::Long)
+        ) if ty == Scalar::signed(Width::Long)
             && l.ty() == ty
             && fits(c, Scalar::signed(Width::Word))
             && word_divisor(&l) =>
@@ -12483,6 +12526,7 @@ fn set_element(p: &Program, x: &SExpr) -> Res<Expr> {
 /// element of another type that reaches beyond the set's bits (no
 /// site).
 fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -> Res<Expr> {
+    let small = |p: &Program| p.types.ordinal_range(lhs.ty).is_some_and(|(lo, hi)| lo >= 0 && hi < 0x8000);
     if let (Some(ConstValue::Set(members)), None) = (&rhs.value, &lhs.value) {
         // A constant set: a cell in the code of the constructor's own size
         // (its high end, ref 3.9.3 p. 3-16), the test guarded by `bcs` on
@@ -12541,6 +12585,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         }
         return Ok(Expr::SetMemberAt {
             elem: Box::new(set_element(p, lhs)?),
+            small: small(p),
             set: Addr::Const(PoolConst {
                 bytes: large_set_bytes(members, size, rhs.span)?,
                 key: rhs.ty.0,
@@ -12618,6 +12663,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
                 elem: Box::new(convert(v, Scalar::unsigned(Width::Word))),
                 set: addr_of(p, rhs)?,
                 bytes,
+                small: false,
             };
             return Ok(Expr::Test(Box::new(Cond::AndThen(
                 Box::new(range),
@@ -12668,6 +12714,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         elem: Box::new(set_element(p, lhs)?),
         set: addr_of(p, rhs)?,
         bytes,
+        small: small(p),
     })
 }
 
@@ -14782,6 +14829,13 @@ fn word_sign_field(p: &Program, e: &SExpr, addr: &Addr, field: BitField, ty: Sca
     };
     let even_byte = field.unit == Width::Byte && (b.bit / 8) % 2 == 0;
     let absolute = matches!(addr, Addr::Symbol { .. });
+    // Rev 8.89 keeps the byte (the DOMAIN C 6.9 compiler: `btst #k` of an
+    // even absolute byte 222 in cc.m68k, 0x47C66, and 666 in cc.a88k, none
+    // through a register; its sign `tst.b` 72 and 1138, `tst.w` 1 each;
+    // bead domain-pascal-ygrz).
+    if rev_8_89(p) {
+        return field;
+    }
     if ty != Scalar::BOOLEAN
         || field.width != 1
         || !even_byte
@@ -15690,7 +15744,18 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                 // fit either is widened to a longword and used as a `.l`
                 // index (codegen-patterns 5.2, "Word indices used as `.l`",
                 // bead domain-pascal-wkg).
-                if !fits(core_range) {
+                let by_type =
+                    matches!(ix, Expr::Load { .. }) && p.types.size(index.ty) == 2;
+                let type_fits = fits(p.types.ordinal_range(index.ty));
+                let unsigned_type = p.types.ordinal_range(index.ty).is_some_and(|(l, _)| l >= 0);
+                if by_type && type_fits {
+                    // A type whose every value times the size fits keeps
+                    // the word, whatever the array's bounds: one value is
+                    // `.w` for a small element and `.l` for a large one
+                    // (MMAP_$WS_SCAN's `(-8190,A3)` ×20 at 0xE0D436, ×128
+                    // at 0xE0D3DE; SMD_$INQ_DISP_INFO ×96 at 0xE70172,
+                    // ×268 at 0xE70182; bead domain-pascal-8cfh).
+                } else if !fits(core_range) {
                     if k != 0 && matches!(ix, Expr::Load { .. }) {
                         // A variable with a constant part, taken at the
                         // index type: widened by the sign of its range
@@ -15755,27 +15820,32 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                             };
                             ix = convert(ix, Scalar::integer(Width::Long, Sign::Unsigned));
                         } else {
-                            ix = wide_index(p, index, ix, fits(p.types.ordinal_range(index.ty)))?;
+                            ix = wide_index(p, index, ix)?;
                         }
                     }
-                } else if matches!(ix, Expr::Load { .. })
+                } else if by_type
                     && !loaded_through_pointer(&ix)
-                    && p.types.size(index.ty) == 2
-                    && p.types.ordinal_range(index.ty).is_some_and(|(l, _)| l < 0)
-                    && !fits(p.types.ordinal_range(index.ty))
-                    && crate::by_mul_insn(s)
+                    && (unsigned_type || s > 1)
                 {
-                    // By the type of the index where the scaling is a
-                    // multiply: an `integer` `muls.w #228,D0; lea
-                    // (0,A0,D0.l),A3` of PROC2's table (module-local
-                    // 0xE3EBB2; codegen-patterns 5.2), a subrange `mulu.w`
-                    // and `.w`.  One of the enclosing routine's is
-                    // `mulu.w` (Reported by ../source: PROC2_$SUSPEND's
-                    // index `muls.w` in its body, 0xE4136A, and `mulu.w
-                    // #228,D0` in suspend_try, 0xE4121E); one through a
-                    // pointer is taken the same (no site tells them apart;
-                    // the wide arrays' above are zero-extended).
-                    ix = wide_index(p, index, ix, false)?;
+                    // By the type of the index too (codegen-patterns 5.2,
+                    // "The form of a scaled index"; beads
+                    // domain-pascal-2vyh, domain-pascal-8cfh):
+                    // - an `integer`: `muls.w #228,D0; lea (0,A0,D0.l),A3`
+                    //   of PROC2's table (module-local 0xE3EBB2), or
+                    //   `ext.l D0; lsl.l #2,D0; lea (0,A5,D0.l),A1`
+                    //   (RIP_$NET_LOOKUP 0xE15516);
+                    // - an unsigned word: `clr.l D1; move.w D0,D1; lsl.l
+                    //   #2,D1; lea (0,A5,D1.l),A4` (AREA_$DELETE_FROM
+                    //   0xE07DD2).
+                    // One loaded through a pointer or from the enclosing
+                    // frame goes by the array's bounds alone: of some 490
+                    // such words one is sign-extended, a copy
+                    // (DISK_$MAP_REQUEST 0xE3CC18), and an enclosing routine's `integer` stays the word
+                    // (PCHIST_$UNWIRE_CLEANUP 0xE5CD38 `move.w (-24,A2),
+                    // D0; lsl.w #2,D0; lea (0,A3,D0.w),A0`; PROC2_$SUSPEND
+                    // `muls.w` in its body, 0xE4136A, `mulu.w #228,D0` in
+                    // suspend_try, 0xE4121E).
+                    ix = wide_index(p, index, ix)?;
                 }
             } else if !matches!(ix, Expr::Load { .. })
                 && fits(core_range)
@@ -16064,8 +16134,7 @@ fn index_constant_part(index: &SExpr) -> (&SExpr, i64) {
 /// array whose bounds times the element size do not fit in 16 bits
 /// ([`addr_of`]), as a `.l` index: widened to a longword, which the
 /// selector scales at that width (codegen-patterns 5.2, "Word indices used
-/// as `.l`"; bead domain-pascal-wkg).  `type_fits`: whether the range of
-/// `index`'s own type times the element size fits.
+/// as `.l`"; bead domain-pascal-wkg).
 ///
 /// The image chooses the form per index expression, not per array: the
 /// PROC2 table at 0xEA551C (228-byte entries, about 70 of them) is indexed
@@ -16076,10 +16145,9 @@ fn index_constant_part(index: &SExpr) -> (&SExpr, i64) {
 /// PROC2_$GET_DEBUGGER_PID 0xE41BAC), and one value goes `.w`
 /// for a smaller element and `.l` for a larger one (SMD_$INQ_DISP_INFO
 /// 0xE70172 ×96, 0xE70182 ×268; MMAP_$WS_SCAN `(-8190,A3)` ×20 at
-/// 0xE0D436, ×128 at 0xE0D3DE).  Whether the array's bounds count too is
-/// not settled; here, where they do not fit, a variable (one load) whose
-/// type's range does not fit either is `.l` by both readings, widened by
-/// its type's sign:
+/// 0xE0D436, ×128 at 0xE0D3DE).  So the range of its type decides, and a
+/// variable (one load) whose type's range times the size does not fit is
+/// widened by its type's sign:
 ///
 /// - an unsigned word (a `0..65535`-style subrange): zero-extended,
 ///   `clr.l Dn; move.w x,Dn` (AREA_$DELETE 0xE07C4A..0xE07C5E, `area_id:
@@ -16102,14 +16170,13 @@ fn index_constant_part(index: &SExpr) -> (&SExpr, i64) {
 ///   0xE7017E).  Only the index: the sign of such a subrange elsewhere is
 ///   bead domain-pascal-4x2's question.
 ///
-/// Refused: a variable whose type's range fits (`.w` by the index's type,
-/// `.l` by the array's bounds: no site separates them); a computed index (`.w` at the 39
+/// Refused: a computed index (`.w` at the 39
 /// sites into arrays that fit; zero-extended at the one site into an array
 /// that does not, AREA_'s 0xE075CA at 0xE076C6, `areas[id + 1]` next to
 /// `ext.l` for `areas[id]`, in a `for` loop's stepped pointers: a variable
 /// with a constant part, which [`addr_of`] widens itself); a byte index
 /// (no site).
-fn wide_index(p: &Program, index: &SExpr, ix: Expr, type_fits: bool) -> Res<Expr> {
+fn wide_index(p: &Program, index: &SExpr, ix: Expr) -> Res<Expr> {
     let refuse = |what: &str| {
         Err(unsupported(
             index.span,
@@ -16138,12 +16205,6 @@ fn wide_index(p: &Program, index: &SExpr, ix: Expr, type_fits: bool) -> Res<Expr
         }
         let sign = ix.ty().sign;
         return Ok(convert(ix, Scalar::integer(Width::Long, sign)));
-    }
-    if type_fits {
-        return refuse(
-            "a word index whose type's range times the element size fits in 16 bits (`.w` by \
-             the index's type or `.l` by the array's: not settled)",
-        );
     }
     let sign = sign_of(&p.types, index.ty);
     let negative = p
@@ -16287,7 +16348,13 @@ fn extern_addr(p: &Program, symbol: &str) -> Addr {
         }
     }
     let own = DATA_SECTION.with(|d| d.borrow().as_deref() == Some(&p.data_section));
-    if (p.is_program || p.module_extern_cells) && own && p.extern_cells {
+    // Rev 8.89: a separately compiled module reaches the standard files so,
+    // and other units' variables by their absolute addresses (cc.m68k
+    // 0x96F6E `movea.l (-4,A5),A2 ... pea (A2)`, 0x58FF6 `move.l (-4,A5),-(SP)`; all 111 writes,
+    // in routines that use both, 0xDB07C; bead domain-pascal-8c4h).
+    let standard_file = rev_8_89(p)
+        && (symbol.eq_ignore_ascii_case("pas_$output") || symbol.eq_ignore_ascii_case("pas_$input"));
+    if (p.is_program || p.module_extern_cells || standard_file) && own && p.extern_cells {
         return extern_cell(symbol);
     }
     Addr::Symbol {
