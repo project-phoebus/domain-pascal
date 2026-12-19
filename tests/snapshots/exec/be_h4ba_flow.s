@@ -5,7 +5,7 @@ link.w %fp,#-4
 pea (8,%fp)
 jsr (EXEC_$ID_BOOL).l
 addq.w #4,%sp
-move.b %d0,%d1
+tst.b %d0
 bpl.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -15,7 +15,7 @@ addq.w #4,%sp
 pea (8,%fp)
 jsr (EXEC_$ID_BOOL).l
 addq.w #4,%sp
-move.b %d0,%d1
+tst.b %d0
 bmi.s 2f
 subq.l #2,%sp
 move.w #2,-(%sp)

@@ -235,9 +235,9 @@ bsr.w NEXT
 addq.w #4,%sp
 lsr.b #1,%d0
 scs %d0
-move.b %d0,%d1
-move.b %d3,%d0
-and.b %d1,%d0
+move.b %d3,%d1
+move.b %d0,%d0
+and.b %d0,%d1
 bpl.s 5f
 addq.w #1,(-0x12,%fp)
 5:

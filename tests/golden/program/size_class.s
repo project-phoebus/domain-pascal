@@ -33,11 +33,10 @@ jsr (MS_$PROBE).l
 lea (0xc,%sp),%sp
 move.w (0x106,%a5),%d2
 bsr.s EXISTS
-move.b %d0,%d1
 cmpi.b #0x75,(0x10a,%a5)
-seq %d0
-move.b %d1,%d3
-and.b %d0,%d3
+seq %d1
+move.b %d0,%d3
+and.b %d1,%d3
 bpl.s 1f
 move.l (-0xc,%fp),%d0
 move.w %d2,%d1

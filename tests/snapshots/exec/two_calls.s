@@ -83,8 +83,7 @@ move.l %d0,%d2
 move.l (0xc,%fp),-(%sp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.l %d0,%d1
-cmp.w %d1,%d2
+cmp.w %d0,%d2
 bge.s 1f
 move.w #1,(-2,%fp)
 bra.s 2f
@@ -108,10 +107,9 @@ move.l %d0,%d2
 move.l (0xc,%fp),-(%sp)
 jsr (EXEC_$ID_L).l
 addq.w #4,%sp
-move.l %d0,%d1
-cmp.l %d1,%d2
-slt %d1
-move.b %d1,(-2,%fp)
+cmp.l %d0,%d2
+slt %d0
+move.b %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_BOOL).l
 move.l (-8,%fp),%d2

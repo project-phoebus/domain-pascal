@@ -34,8 +34,7 @@ addq.w #4,%sp
 pea (8,%fp)
 jsr (EXEC_$ID_L).l
 addq.w #4,%sp
-move.l %d0,%d1
-move.w %d1,(-6,%fp)
+move.w %d0,(-6,%fp)
 pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp

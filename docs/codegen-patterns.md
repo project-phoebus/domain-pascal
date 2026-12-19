@@ -9984,8 +9984,8 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   ("a local assigned a load and compared twice right after"), another
   branch or an `s<cc>` ("this test of a local right after its
   assignment"; "an ordered test of a function's result"), a function's
-  result in D1 ("... in a scratch register and tested next", the D0
-  test and late copy not reproduced; bead domain-pascal-59gz).  A load
+  result in D1 ("... in a scratch register and tested next"; one kept in
+  D0 is tested there with `tst`, 12.4 R2; bead domain-pascal-59gz).  A load
   the condition makes (not an assignment) is still refused ("testing a
   register the previous instruction loaded other than by an assignment
   to a local"); at a join (a label between the assignment and the test)
@@ -16795,6 +16795,19 @@ words, no copy coalescing:
   preference of R4(b).  `dpc`'s allocator applies R2 to the base of
   `lea (d,An)` and not to that of `lea (d,An,Dx)` (`regs.rs`).
 
+*A call's result stays in D0* (Verified by survey, SAU2; bead
+domain-pascal-59gz).  R2 does not hold for a local assigned a function's
+result, not live across a later call and never changed in place: it is D0
+itself, with no copy, and tested there (EXCS 0xE3E316 `tst.l D0; beq.s;
+cmpi.l #0x8001D,D0; beq.s`; DISK_$WAIT_IO 0xE3CA64 `tst.w D0; beq.s;
+cmpi.w #1,D0`).  The image copies a result into D1 at 26 sites (`dpc` did
+at 146), nearly all the first half of a two-address operation (0xE01B9C
+`move.w D0,D1; lsl.w #2,D1`; CAL_$DECODE_TIME 0xE687E0 `move.l D0,D1;
+addq.l #1,D1`) or with D0 wanted by an M$ARITH call.  Not explained:
+PROC2_$FIND_ASID 0xE4074E, SIO_$I_GET_DESC 0xE667E2 and TTY_$I_GET_DESC
+copy it where PROC2_$SET_NAME 0xE3EA5C does not.  `regs.rs`
+(`result_copy`, `drop_result_copies`); golden `results/local_in_d0`.
+
 **R3. Calls (Verified).**
 - A value live across a call is in D2–D7/A2–A4.  1834 such values in
   the survey; `colU` places 99.2% of them right (lowest non-conflicting
@@ -17786,6 +17799,12 @@ by hand.
   or with a write of its base register.  The image does not do so at the
   `lea (0,A5,D0.w)` of DISK_$READ_MULTI, DISK_$WRITE_MULTI and
   DISK_$FORMAT, which form it again (no separator found).
+  For a base of A5 or the frame the compiler's version decides elsewhere
+  (bead domain-pascal-v4qg): 8.7(127) forms it again at every access (/com
+  `db` get_cpu_regs 0x46298.., `prf` 0xB060, 76 sites), 8.89 carries it
+  within a block and forms it again in the next (Reported by domain-c:
+  cc.a88k 0x23AA20, 0x23AA2C; 43 sites against 1), the kernel carries it
+  (41 of 41 in a later block); a pointer base is carried by all.
 - **Calls** (a variable in memory; Uncertain): after a call most values are computed again
   (sums 25 / 162), some are held in a callee-saved register (sign
   extensions 11 / 6; TIME_$WAIT 0xE1662C computes `AS_ID * 12` again

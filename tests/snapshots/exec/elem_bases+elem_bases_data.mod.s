@@ -115,11 +115,10 @@ move.w %d1,-(%sp)
 move.l #0x186a0,-(%sp)
 jsr (M$MIS$LLW).l
 addq.w #8,%sp
-move.l %d0,%d2
-move.w %d1,%d0
-lsl.w #2,%d0
-lea (0,%a5,%d0.w),%a0
-move.l %d2,(0x164,%a0)
+move.w %d1,%d2
+lsl.w #2,%d2
+lea (0,%a5,%d2.w),%a0
+move.l %d0,(0x164,%a0)
 addq.w #1,%d1
 17:
 cmpi.w #9,%d1

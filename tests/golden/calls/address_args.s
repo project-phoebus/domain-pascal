@@ -69,8 +69,7 @@ pea (1).w
 move.l #CLOCKH,-(%sp)
 pea (0xe,%a2)
 jsr (EC_$WAIT).l
-move.w %d0,%d1
-move.w %d1,(0xc,%a2)
+move.w %d0,(0xc,%a2)
 movea.l (-8,%fp),%a2
 unlk %fp
 rts
@@ -89,7 +88,6 @@ move.l #CLOCKH,-(%sp)
 movea.l (-4,%fp),%a0
 pea (0xe,%a0)
 jsr (EC_$WAIT).l
-move.w %d0,%d1
 unlk %fp
 rts
 .balignw 4,0x2048

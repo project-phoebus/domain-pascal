@@ -148,11 +148,11 @@ clr.w (0x14,%a5)
 move.l (8,%fp),-(%sp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d1
+tst.w %d0
 bne.s 1f
 move.w #1,(0x14,%a5)
 1:
-move.w %d1,(0x16,%a5)
+move.w %d0,(0x16,%a5)
 pea (0x14,%a5)
 jsr (EXEC_$LOG_W).l
 movea.l (-8,%fp),%a5

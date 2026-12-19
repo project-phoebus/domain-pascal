@@ -253,9 +253,15 @@ fn invert_over_bra(out: &mut Vec<Insn>, emptied: &[u32]) {
             Insn::Label(l),
         ) = (&out[k], &out[j], &out[j + 1])
         {
+            // Directly over a `bra`, whatever left it so: the SAU2 image has
+            // no `b<cc> L1; bra L2; L1:` (`l1` may be a later one of the
+            // labels there).
+            let over = out[j + 1..]
+                .iter()
+                .take_while(|i| matches!(i, Insn::Label(_)))
+                .any(|i| matches!(i, Insn::Label(m) if m == l1));
             if *cond != Cond::T
-                && l1 == l
-                && emptied.contains(l)
+                && (j == k + 1 && over || l1 == l && emptied.contains(l))
                 && (j == k + 1 || no_exit_before(out, j + 1, *l2))
             {
                 let (c, l2) = (cond.negate(), *l2);

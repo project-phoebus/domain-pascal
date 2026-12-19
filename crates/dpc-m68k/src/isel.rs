@@ -2018,6 +2018,7 @@ fn select_body_once(
     s.compiler_date = f.compiler_date;
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
+    s.rev_8_89 = f.compiler_revision.as_deref() == Some("8.89");
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
     s.call_compare_scc = f.call_compare_scc;
@@ -6505,8 +6506,9 @@ fn check_assigned_flags(out: &[Insn], moves: &[(usize, Span, bool)], program: bo
             dpc_syntax::diag::best_effort(Selector::assigned_ordered(span))?;
         }
         // In a program the copy is dropped where the local dies at the test
-        // (`crossjump::fold_result_copies`).
-        if call && *n < 2 && !program {
+        // (`crossjump::fold_result_copies`); one that stays in D0 is
+        // tested there (`regs::drop_result_copies`).
+        if call && *n == 1 && !program {
             best_effort(
                 span,
                 "a function's result assigned to a local in a scratch register and tested next \
@@ -10500,6 +10502,8 @@ pub struct Selector {
     /// [`Function::compiler_revision`] is an 8.x one (8.7(127), PRISM
     /// 8.7(226)): the /lib libraries' compilers.
     rev_8: bool,
+    /// [`Function::compiler_revision`] is 8.89, the DOMAIN C compiler's.
+    rev_8_89: bool,
     /// [`Function::wide_word_sums`].
     wide_word_sums: bool,
     /// [`Function::redundant_zero_test`].
@@ -11163,6 +11167,7 @@ impl Selector {
             compiler_date: None,
             rev_8_7_127: false,
             rev_8: false,
+            rev_8_89: false,
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
@@ -14951,6 +14956,8 @@ impl Selector {
         same_kind_ops(c, is_or, &mut ops);
         let v = self.eval(x)?;
         let d = self.alloc_d()?;
+        // Not D0 itself, as a local's value would be (12.4 R2).
+        self.colour_apart.push((Reg::D(d), Reg::D(0)));
         self.out.push(Insn::Move {
             size: Size::W,
             src: Self::ea_val(&v),
@@ -20748,6 +20755,7 @@ impl Selector {
             compiler_date: _,
             rev_8_7_127: _,
             rev_8: _,
+            rev_8_89: _,
             pic_bases: _,
             wide_word_sums: _,
             redundant_zero_test: _,
@@ -21440,6 +21448,21 @@ impl Selector {
             return false;
         }
         let region = &self.out[c.at..];
+        // An element's address off A5 or the frame, by the compiler's
+        // version: 8.7(127) forms it again at every access (/com db
+        // get_cpu_regs 0x46298 on, prf 0xB060: 76 of 76), 8.89 in every
+        // block (Reported by domain-c, cc.a88k 0x23AA20 and 0x23AA2C: 43
+        // formed again, 1 carried, against 6 and 134 off a pointer).  The
+        // kernel and the older builds carry it (SAU2 41 of 41).
+        if matches!(&c.key, CseKey::Elem(ElemBase::Reg(a), ..) if *a == DATA_BASE_A || *a == FP)
+            && (self.rev_8_7_127
+                || self.rev_8_89
+                    && region
+                        .iter()
+                        .any(|i| matches!(i, Insn::Branch { .. } | Insn::Jsr(_) | Insn::Bsr { .. })))
+        {
+            return false;
+        }
         let inside: Vec<u32> = region
             .iter()
             .filter_map(|i| match i {

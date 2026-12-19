@@ -5,10 +5,9 @@ link.w %fp,#0
 pea (8,%fp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
-move.w %d0,%d1
-cmpi.w #1,%d1
+cmpi.w #1,%d0
 beq.s 2f
-cmpi.w #2,%d1
+cmpi.w #2,%d0
 beq.s 3f
 bra.s 4f
 2:
@@ -61,8 +60,7 @@ move.w %d0,(%a5)
 cmpi.w #1,%d0
 beq.s 2f
 cmpi.w #9,%d0
-beq.s 2f
-bra.s 1f
+bne.s 1f
 2:
 subq.l #2,%sp
 move.w #1,-(%sp)

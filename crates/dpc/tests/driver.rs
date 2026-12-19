@@ -4348,17 +4348,6 @@ begin
 end;",
             "right after its assignment (on the move's flags only",
         ),
-        // A function's result in D1 (no call after it): the original
-        // tests D0 and copies it after the branch (XPD_$CONTINUE_PROC
-        // 0xE5BEF8 `tst.w D0; beq.s; move.w D0,D1`).
-        (
-            "var x: integer;
-begin
-  x := getw(seen);
-  if x <> 0 then gw := x;
-end;",
-            "a function's result assigned to a local in a scratch register",
-        ),
         // A function's result's sign: only `beq`/`bne` are seen on the
         // copy's flags.
         (
