@@ -1607,11 +1607,26 @@ fn select_body_moded(
     modes: &[(Span, CallMode)],
     cpu: Cpu,
 ) -> Result<Body, Diagnostic> {
+    let before = dpc_syntax::diag::take_best_effort();
+    let selected = select_body_held(f, sched, overlays, modes, cpu);
+    dpc_syntax::diag::restore_best_effort(before);
+    selected
+}
+
+/// [`select_body_moded`], with no warnings recorded before it: first a
+/// probe, then, where the probe finds values computed twice, with the
+/// first of them held (codegen-patterns 12.4 R7).
+fn select_body_held(
+    f: &Function,
+    sched: Schedule,
+    overlays: &Overlays,
+    modes: &[(Span, CallMode)],
+    cpu: Cpu,
+) -> Result<Body, Diagnostic> {
     // A pointer result variable whose every assignment is last is kept
     // in its frame slot when one assignment reads memory, found for a
     // local only when selection sees it in the frame
     // ([`pointer_result_in_slot`]): the body is selected again so.
-    let before = dpc_syntax::diag::take_best_effort();
     let mut slot = SlotMode::Auto;
     let mut first = select_body_with(f, CsePlan::Probe, sched, &[], overlays, slot, modes, cpu)?;
     while let Selected::Reslot(mode) = first {
@@ -1632,10 +1647,6 @@ fn select_body_moded(
         Selected::Predefine(..) => unreachable!("selected again by select_body_with"),
     };
     let probe = dpc_syntax::diag::take_best_effort();
-    let used = |warnings: Vec<Diagnostic>| {
-        dpc_syntax::diag::restore_best_effort(warnings);
-        dpc_syntax::diag::restore_best_effort(before);
-    };
     let spill = body.spill;
     // Without the values `dropped`, one more at each try: a hold is only
     // used when it costs the body nothing.  Only the body used leaves its
@@ -1646,7 +1657,7 @@ fn select_body_moded(
         // The one held longest is computed again, when the values take
         // registers the body needs.
         let Some(longest) = plan.iter().max_by_key(|h| h.at - h.def).copied() else {
-            used(probe);
+            dpc_syntax::diag::restore_best_effort(probe);
             return Ok(body);
         };
         let tried = select_body_with(
@@ -1668,7 +1679,7 @@ fn select_body_moded(
                     Some(gone) => gone.def,
                     None if held.spill > spill => longest.def,
                     None => {
-                        used(warnings);
+                        dpc_syntax::diag::restore_best_effort(warnings);
                         return Ok(held);
                     }
                 }
@@ -7181,6 +7192,17 @@ fn store_may_write(w: &Addr, wbytes: u32, l: &Addr, lbytes: u32, escaped: bool) 
         // reads the `PROC1_$AS_ID * 16` of 0xE4B5D8 after `move.w
         // #3,(12,A2)`.
         ((Root::Pointer, _), Addr::Frame(_) | Addr::Symbol { .. }) => escaped,
+        // Two fields through the same pointer: gprlib init_dn300_vdh
+        // 0x499BC..0x49A10 keeps `vdh^.unit * 204` over its stores to the
+        // other fields of `vdh^` (bead domain-pascal-rdd7).
+        ((Root::Pointer, exact), Addr::Indirect { base, offset })
+            if exact && matches!(w, Addr::Indirect { base: b, .. } if b == base) =>
+        {
+            let Addr::Indirect { offset: p, .. } = w else {
+                unreachable!("just matched")
+            };
+            overlap(*p, *offset)
+        }
         ((Root::Pointer, _), _) => true,
         // A variable through a pointer: any store but one to the frame
         // (AST_$ACTIVATE_ASTE_CANNED 0xE2F2D6..0xE2F30C scales `(14,A2)`
