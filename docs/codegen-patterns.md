@@ -1957,7 +1957,15 @@ module supplies the two run-time routines).
     Verified on ../source's Pascal and implemented, the rest not
     settled; beads domain-pascal-s9g0, -kwu, -nda).**  Which objects the
     code keeps in registers still have a slot?  Register-held *declared*
-    locals do (section 12.5).  For the compiler's own objects:
+    locals do (section 12.5).  So does
+    a `for` index that only counts, read nowhere (survey, bead
+    domain-pascal-dg46): without its slot 9 routines lose the image's
+    `link` and 3 meet it, of the 18 in ../source's SAU2 Pascal that have
+    one (IO_$MAP_CSR `link #-12`, IO_$UNMAP_CSR `#-8`, PEB_$TOUCH `#-20`,
+    OS_$SHUTDOWN `#-612`, ...), and in /com/bind 4 lose it and none meets
+    it.  Two /lib/gprlib routines read the other way (gpr_$$wide_line
+    0xA8C6, gpr_dn600_multiline 0x5BD90; Reported by ../source): not
+    explained.  For the compiler's own objects:
     - *`with` temporaries of element addresses: a 4-byte slot each;
       of pointers: none (Uncertain).*  ../source's Pascal at
       e534fb11, with every local its translators marked as a stand-in
