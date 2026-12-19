@@ -10,7 +10,8 @@ lsl.l #4,%d1
 lea (0,%a0,%d1.l),%a0
 tst.w (-0x6f94,%a0)
 bpl.s 1f
-btst #6,(-0x6f94,%a0)
+move.w (-0x6f94,%a0),%d0
+btst #14,%d0
 bne.s 1f
 tst.w (-0x6f9e,%a0)
 beq.s 1f

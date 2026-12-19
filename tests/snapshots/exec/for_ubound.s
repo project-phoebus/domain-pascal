@@ -111,15 +111,18 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.l (4,%a5)
-cmpi.w #2,%d0
-bcs.s 1f
+clr.l %d1
 move.w %d0,%d1
-subq.w #2,%d1
-move.w %d1,%d0
+subq.l #1,%d1
+subq.l #1,%d1
+bmi.s 1f
 .balignw 4,0x2048
 2:
 addq.l #1,(4,%a5)
-dbf %d0,2b
+dbf %d1,2b
+clr.w %d1
+subq.l #1,%d1
+bcc.s 2b
 1:
 move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
@@ -212,15 +215,18 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 move.w %d2,(EXEC_$COUNTER).l
 clr.l (4,%a5)
+clr.l %d0
 move.w (EXEC_$COUNTER).l,%d0
-tst.w %d0
-beq.s 4f
-subq.w #1,%d0
-move.w %d0,%d0
+subq.l #1,%d0
+tst.l %d0
+bmi.s 4f
 .balignw 4,0x2048
 5:
 addq.l #1,(4,%a5)
 dbf %d0,5b
+clr.w %d0
+subq.l #1,%d0
+bcc.s 5b
 4:
 move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
@@ -340,7 +346,7 @@ move.w %d2,%d0
 move.w %d3,%d1
 addq.l #1,%d0
 sub.l %d0,%d1
-blt.s 10f
+bcs.s 10f
 .balignw 4,0x2048
 11:
 addq.l #1,(4,%a5)
@@ -504,49 +510,39 @@ rts
 .globl FORUB_$MIXED
 FORUB_$MIXED:
 link.w %fp,#-4
-movem.l %d2-%d4/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d0
 move.w (0xc,%fp),%d3
 clr.l (4,%a5)
-clr.l %d1
-move.w %d0,%d4
-move.w %d2,%d1
-ext.l %d4
-sub.l %d1,%d4
-blt.s 1f
+move.w %d0,%d1
+sub.w %d2,%d1
+bmi.s 1f
+move.w %d1,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(4,%a5)
-dbf %d4,2b
-clr.w %d4
-subq.l #1,%d4
-bcc.s 2b
+dbf %d0,2b
 1:
 move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (4,%a5)
-clr.l %d0
-move.w %d3,%d1
-move.w %d2,%d0
-lsr.w #1,%d1
-subq.w #1,%d1
-ext.l %d1
-sub.l %d0,%d1
-blt.s 4f
+move.w %d3,%d0
+lsr.w #1,%d0
+subq.w #1,%d0
+sub.w %d2,%d0
+bmi.s 4f
+move.w %d0,%d1
 .balignw 4,0x2048
 5:
 addq.l #1,(4,%a5)
 dbf %d1,5b
-clr.w %d1
-subq.l #1,%d1
-bcc.s 5b
 4:
 move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x14,%fp),%d2-%d4/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl FORUB_$HUGE
@@ -557,40 +553,121 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.l (4,%a5)
 move.w %d0,%d1
-subq.l #2,%sp
 mulu.w #0x7530,%d1
-move.w #0x7530,-(%sp)
-move.l %d1,-(%sp)
-jsr (M$MIS$LLW).l
-addq.w #8,%sp
-subq.l #2,%sp
-move.w #0x7530,-(%sp)
-move.l %d0,-(%sp)
-jsr (M$MIS$LLW).l
-addq.w #8,%sp
-subq.l #2,%sp
-move.w #0x7530,-(%sp)
-move.l %d0,-(%sp)
-jsr (M$MIS$LLW).l
-addq.w #8,%sp
-subq.l #2,%sp
-move.w #0x7530,-(%sp)
-move.l %d0,-(%sp)
-jsr (M$MIS$LLW).l
-addq.w #8,%sp
-subq.l #1,%d0
+muls.w #0x7530,%d1
+muls.w #0x7530,%d1
+muls.w #0x7530,%d1
+muls.w #0x7530,%d1
+subq.w #1,%d1
 bmi.s 1f
+move.w %d1,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(4,%a5)
 dbf %d0,2b
-clr.w %d0
-subq.l #1,%d0
-bcc.s 2b
 1:
 move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 movea.l (-8,%fp),%a5
+unlk %fp
+rts
+.globl FORUB_$INT
+FORUB_$INT:
+link.w %fp,#-4
+movem.l %d2-%d3/%a5,-(%sp)
+lea (.Ldata).l,%a5
+move.w (8,%fp),%d2
+move.w (0xa,%fp),%d3
+clr.l (4,%a5)
+move.w %d3,%d0
+subq.w #1,%d0
+bmi.s 1f
+move.w %d0,%d0
+.balignw 4,0x2048
+2:
+addq.l #1,(4,%a5)
+dbf %d0,2b
+1:
+move.l (4,%a5),-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+clr.l (4,%a5)
+move.w %d3,%d0
+subq.w #1,%d0
+bmi.s 4f
+move.w %d0,%d0
+.balignw 4,0x2048
+5:
+addq.l #1,(4,%a5)
+dbf %d0,5b
+4:
+move.l (4,%a5),-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+clr.l (4,%a5)
+move.w %d3,%d0
+subq.w #1,%d0
+sub.w %d2,%d0
+bmi.s 7f
+move.w %d0,%d1
+.balignw 4,0x2048
+8:
+addq.l #1,(4,%a5)
+dbf %d1,8b
+7:
+move.l (4,%a5),-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+clr.l (4,%a5)
+move.w %d3,%d0
+subq.w #1,%d0
+sub.w %d2,%d0
+blt.s 10f
+.balignw 4,0x2048
+11:
+addq.l #1,(4,%a5)
+dbf %d0,11b
+10:
+move.l (4,%a5),-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+clr.l (4,%a5)
+move.w %d3,%d0
+move.w %d2,%d1
+addq.w #1,%d1
+sub.w %d1,%d0
+bmi.s 13f
+move.w %d0,%d1
+.balignw 4,0x2048
+14:
+addq.l #1,(4,%a5)
+dbf %d1,14b
+13:
+move.l (4,%a5),-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+clr.l (4,%a5)
+move.w %d3,%d0
+sub.w %d2,%d0
+bmi.s 16f
+move.w %d0,%d1
+move.w %d2,%d0
+.balignw 4,0x2048
+17:
+move.w %d0,%d2
+move.w %d0,%d3
+ext.l %d2
+ext.l %d3
+add.l (4,%a5),%d2
+sub.l %d3,%d2
+addq.l #1,%d2
+move.l %d2,(4,%a5)
+addq.w #1,%d0
+dbf %d1,17b
+16:
+move.l (4,%a5),-(%sp)
+jsr (EXEC_$LOGV_L).l
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

@@ -8803,20 +8803,26 @@ fn scaled_index_registers() {
     assert!(body.contains("\tmovea.l\t#MAP"), "{pages}");
 }
 
-/// Rev 8.89: a `for` guard takes the index's signedness, not the bound's
-/// (Reported by domain-c: cc.m68k 0x6D7AE `subq.w #1,D0; ...; bmi.s`,
-/// 0x6D40C `tst.w; beq`).
+/// A `for` guard takes the index's signedness, not the bound's (cc.m68k
+/// 0x6D7AE `subq.w #1,D0; ...; bmi.s`, 0x6D40C `tst.w; beq`; the kernel,
+/// NAME_$VALIDATE_LEAF 0xE54478 `bmi`, flp_format_track 0xE3DC9E `beq`),
+/// in words with an `integer` and an unsigned bound too (cc.m68k 0x7F9D4
+/// `sub.w D3,D0; bmi`; bead domain-pascal-741l).
 #[test]
-fn rev889_for_guard() {
+fn for_guard_by_the_index() {
     let src = "module fg;\nvar n: 0..65535; w: integer;\n\
                procedure a;\nvar i: integer;\nbegin\nfor i := 1 to n do w := w + 1;\nend;\n\
-               procedure b;\nvar i: 0..65535;\nbegin\nfor i := 1 to n do w := w + 1;\nend;\n";
-    let asm = compile_default("fg.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
-    let (a, b) = asm.split_at(asm.find("\nB:").unwrap());
-    assert!(a.contains("\tbmi.s") && !a.contains("\tbeq.s"), "{asm}");
-    assert!(b.contains("\tbeq.s") && !b.contains("\tbmi.s"), "{asm}");
-    let asm = compile_default("fg.pas", src, &[]).1.unwrap();
-    assert!(!asm.contains("\tbmi.s"), "{asm}");
+               procedure b;\nvar i: 0..65535;\nbegin\nfor i := 1 to n do w := w + 1;\nend;\n\
+               procedure c(k: integer);\nvar i: integer;\nbegin\nfor i := k + 2 to n do w := w + 1;\nend;\n";
+    for opts in [&["--compiler-revision=8.89"][..], &[]] {
+        let asm = compile_default("fg.pas", src, opts).1.unwrap();
+        let (a, b) = asm.split_at(asm.find("\nB:").unwrap());
+        let (b, c) = b.split_at(b.find("\nC:").unwrap());
+        assert!(a.contains("\tbmi.s") && !a.contains("\tbeq.s"), "{asm}");
+        assert!(b.contains("\tbeq.s") && !b.contains("\tbmi.s"), "{asm}");
+        assert!(c.contains("\tsub.w") && c.contains("\tbmi.s"), "{asm}");
+        assert!(!c.contains("\tsub.l") && !c.contains("\text.l"), "{asm}");
+    }
 }
 
 /// Rev 8.89: a row of the unit's own data is formed in the loop, one

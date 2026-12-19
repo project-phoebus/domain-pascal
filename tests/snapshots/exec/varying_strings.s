@@ -24,12 +24,11 @@ move.l #PAS_$OUTPUT,-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
-tst.w (%a2)
-beq.s 1f
 move.w (%a2),%d0
 subq.w #1,%d0
-moveq #1,%d3
+bmi.s 1f
 move.w %d0,%d2
+moveq #1,%d3
 .balignw 4,0x2048
 2:
 subq.l #2,%sp

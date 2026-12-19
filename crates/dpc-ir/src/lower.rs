@@ -7314,33 +7314,6 @@ impl Cx<'_> {
                 // assignment (`store`).
                 None => {
                     let v = value_of(p, e)?;
-                    // A signed word index (held in a register) to a bound
-                    // computed from unsigned words (`n - 1`, `a + 1` of a
-                    // `pinteger`, an `integer32` computation of words):
-                    // kept at its own width, as for the other index kinds
-                    // above, so that the guard and the count are computed
-                    // in a type holding its value (`Selector::for_wide`,
-                    // `for_domain`) and `for i := 32767 to n - 1` or `for
-                    // i := n - 1 downto 0` run their passes, `a + 1 to b`
-                    // with a = 65535 none (bead domain-pascal-3iws).
-                    // Except `to = x - c` of an unsigned word variable from
-                    // a constant the selector folds `c` into exactly
-                    // (`subq.w #k; bcs`, `Selector::for_`).  Best effort:
-                    // no site looked at.
-                    if ty.is_signed()
-                        && home.is_none()
-                        && v.ty().width == Width::Long
-                        && unsigned_word_arith(&v)
-                        && !(is_to(e) && folds_exactly(&v, up_from))
-                    {
-                        best_effort(
-                            e.span,
-                            "a `for` bound computed from unsigned words for a signed word index \
-                             (computed at its own width, the guard and the count there: no site \
-                             looked at, codegen-patterns 7.4) is",
-                        )?;
-                        return Ok(v);
-                    }
                     if v.ty().width == Width::Word {
                         Ok(v)
                     } else if v.ty().bytes() < 2 && p.types.is_integer(e.ty) {
@@ -8079,7 +8052,28 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
                 (x, _) => convert(x, t),
             }
         };
-        (wide(l, lhs), wide(r, rhs))
+        let (l, r) = (wide(l, lhs), wide(r, rhs));
+        // A sum or product of values that are never negative is one of
+        // them, compared unsigned like the word itself (below): cc.m68k
+        // print_char 0x7E90C `clr.l D0; move.w (24,A5),D0; addq.l #1,D0;
+        // cmpi.l #256,D0; bcs`, a length of 0..256 whose index is a word,
+        // `(25,A5,D0.w)`; with an `integer` in it signed, the same unit's
+        // 0x7E9F8 (domain-c's gap 65, bead domain-pascal-4cqm).
+        if !matches!(rel, Rel::Eq | Rel::Ne)
+            && unsigned_operand(p, lhs)
+            && unsigned_operand(p, rhs)
+            && l.ty() == Scalar::signed(Width::Long)
+            && r.ty() == l.ty()
+        {
+            let u = Scalar::integer(Width::Long, Sign::Unsigned);
+            let sum = |x: Expr| match x {
+                Expr::Binary { op, lhs, rhs, .. } => Expr::Binary { op, lhs, rhs, ty: u },
+                x => reinterpret(x, u),
+            };
+            (sum(l), sum(r))
+        } else {
+            (l, r)
+        }
     } else {
         (l, r)
     };
@@ -12033,7 +12027,11 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
             // (28,A3),D5; and.w (26,A1),D5` (find_rights, a byte set `*`
             // a longword's low word), `move.b (199,A3),D3; or.b
             // D3,(136,A2)` (a union into a byte set).
-            if v.ty().width != ty.width && (v.ty().width == Width::Long || ty.width == Width::Long) {
+            // A word set used as a byte set: its low byte the same way
+            // (Reported by domain-c, gap 64; checked in cc.a88k: 0x22A5D4
+            // `moveq #3,D0; and.b (1,A0),D0; or.b D0,(33,A2)`; bead
+            // domain-pascal-gme0).
+            if v.ty().width != ty.width {
                 let unsigned = |t: Scalar| Scalar { sign: Sign::Unsigned, ..t };
                 if ty.bytes() > v.ty().bytes() {
                     let from = unsigned(v.ty());
@@ -12045,16 +12043,6 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
                 }
                 let in_place = matches!(v, Expr::Load { ref addr, .. } if !matches!(addr, Addr::Volatile { .. }));
                 return Ok(Expr::Convert { value: Box::new(v), ty, in_place });
-            }
-            if v.ty().width != ty.width {
-                return Err(unsupported(
-                    e.span,
-                    format!(
-                        "a set operation on sets of {} and {} bytes is",
-                        v.ty().bytes(),
-                        ty.bytes()
-                    ),
-                ));
             }
             Ok(v)
         }
@@ -14917,10 +14905,13 @@ fn device_word_field(
 /// `move.w (0x00e91970).l,D0; btst #14,D0; bne`, PBU2_$ASSOC 0xE58D0E
 /// (#13), PBU_$UNWIRE_USER_PAGES 0xE59D98 `move.w (0x00e91970).l,D1; btst
 /// #12,D1; sne D1`, PBU_$SETUP 0xE59B1E (#11); no compiled `btst #k` on an
-/// even absolute address outside device registers in either image.  Through
-/// an address register those bits stay a `btst` of the byte (MST_$TOUCH
-/// 0xE0DFE8 `btst #3,(-0x3f6,A4)`, bit 11 of the word whose bit 15 is
-/// 0xE0DFE2's `tst.w`).
+/// even absolute address outside device registers in either image.
+/// Through an address register too (bead domain-pascal-fkgg): VTOCE_$OLD_TO_NEW
+/// 0xE19DF8 `#12`, BAT_$MOUNT 0xE3B76E `move.w (0x3c,A0),D0; btst
+/// #12,D0`, AST_$ 0xE00FCC; /lib/swtlib rgyc_$prop_set 0x17E02 `move.w
+/// (32,A3),D0; btst #14,D0; ...; btst #13,D0`, the word loaded once for
+/// its 15 booleans.  MST_$TOUCH 0xE0DFE8 `btst #3,(-0x3f6,A4)` is the
+/// exception.
 ///
 /// Not for a volatile field (its byte is referenced as written, 5.5) nor a
 /// record that may lie at an odd address: a byte-aligned one (`aligned(0)`
@@ -14938,7 +14929,6 @@ fn word_sign_field(p: &Program, e: &SExpr, addr: &Addr, field: BitField, ty: Sca
         return field;
     };
     let even_byte = field.unit == Width::Byte && (b.bit / 8) % 2 == 0;
-    let absolute = matches!(addr, Addr::Symbol { .. });
     // Rev 8.89 keeps the byte (the DOMAIN C 6.9 compiler: `btst #k` of an
     // even absolute byte 222 in cc.m68k, 0x47C66, and 666 in cc.a88k, none
     // through a register; its sign `tst.b` 72 and 1138, `tst.w` 1 each;
@@ -14949,7 +14939,6 @@ fn word_sign_field(p: &Program, e: &SExpr, addr: &Addr, field: BitField, ty: Sca
     if ty != Scalar::BOOLEAN
         || field.width != 1
         || !even_byte
-        || !(field.shift == 7 || absolute)
         || matches!(addr, Addr::Volatile { .. })
         || (byte_aligned(p, base) && even(p, base) != Some(true))
         // A record with no byte after this one (a `[byte]` packed record,
@@ -16122,118 +16111,6 @@ fn transfer_view(p: &Program, e: &SExpr, x: &SExpr) -> Res<()> {
         ));
     }
     Ok(())
-}
-
-/// Whether `v`, a longword value, is computed from words only, one of
-/// them unsigned, and may lie outside -32768..32767 (a `pinteger`
-/// variable's `n - 1` or `a + 1`, but not `n div 2`, whose low word is its
-/// value; `for` bounds, bead domain-pascal-3iws): every variable it reads
-/// is a word or a byte, it is an operation (not a variable read or a
-/// constant), and the interval its operations give it (a range not
-/// known counting as not fitting) leaves the signed word's.
-fn unsigned_word_arith(v: &Expr) -> bool {
-    fn leaves(e: &Expr, unsigned: &mut bool) -> bool {
-        match e {
-            Expr::Const { .. } => true,
-            Expr::Load { ty, .. } => {
-                if ty.width == Width::Word && !ty.is_signed() && !ty.pointer {
-                    *unsigned = true;
-                }
-                ty.bytes() <= 2
-            }
-            // A function result or a packed field, by its type's
-            // width (as a variable).
-            Expr::Call { ty, .. } | Expr::Bits { ty, .. } => {
-                if ty.width == Width::Word && !ty.is_signed() && !ty.pointer {
-                    *unsigned = true;
-                }
-                ty.bytes() <= 2 && !ty.pointer
-            }
-            Expr::Convert { value, .. } => leaves(value, unsigned),
-            Expr::Unary { operand, .. } => leaves(operand, unsigned),
-            Expr::Binary { lhs, rhs, .. } => leaves(lhs, unsigned) && leaves(rhs, unsigned),
-            _ => false,
-        }
-    }
-    fn range(e: &Expr) -> Option<(i64, i64)> {
-        match e {
-            Expr::Const { value, .. } => Some((*value, *value)),
-            Expr::Load { ty, .. } | Expr::Call { ty, .. } | Expr::Bits { ty, .. } => {
-                let bits = ty.bytes() as u32 * 8;
-                Some(if bits >= 64 {
-                    (i64::MIN, i64::MAX)
-                } else if ty.is_signed() {
-                    (-(1i64 << (bits - 1)), (1i64 << (bits - 1)) - 1)
-                } else {
-                    (0, (1i64 << bits) - 1)
-                })
-            }
-            Expr::Convert { value, ty, .. } if ty.bytes() >= value.ty().bytes() => range(value),
-            Expr::Binary { op, lhs, rhs, .. } => {
-                let (a, b) = (range(lhs)?, range(rhs)?);
-                // Checked: an overflow is a range not known.
-                match op {
-                    IrBinOp::Add => Some((a.0.checked_add(b.0)?, a.1.checked_add(b.1)?)),
-                    IrBinOp::Sub => Some((a.0.checked_sub(b.1)?, a.1.checked_sub(b.0)?)),
-                    IrBinOp::Mul => {
-                        let p = [
-                            a.0.checked_mul(b.0)?,
-                            a.0.checked_mul(b.1)?,
-                            a.1.checked_mul(b.0)?,
-                            a.1.checked_mul(b.1)?,
-                        ];
-                        Some((*p.iter().min()?, *p.iter().max()?))
-                    }
-                    IrBinOp::Div if b.0 == b.1 && b.0 > 0 => Some((a.0 / b.0, a.1 / b.0)),
-                    IrBinOp::And if b.0 == b.1 && b.0 >= 0 && a.0 >= 0 => Some((0, b.0.min(a.1))),
-                    IrBinOp::Shr if b.0 == b.1 && (0..32).contains(&b.0) && a.0 >= 0 => {
-                        Some((a.0 >> b.0, a.1 >> b.0))
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
-    }
-    let mut unsigned = false;
-    matches!(v, Expr::Binary { .. } | Expr::Unary { .. })
-        && leaves(v, &mut unsigned)
-        && unsigned
-        && !range(v).is_some_and(|(lo, hi)| lo >= -0x8000 && hi <= 0x7fff)
-}
-
-/// Whether the selector folds the `for` bound `to = x - c` (`v`, before
-/// narrowing) into its count exactly from the constant `from`
-/// (`Selector::for_`: `x` an unsigned word variable, `c >= 1`, `from` 0 or
-/// 1 or `from + c` within a word; then `subq.w #from + c; bcs`).
-fn folds_exactly(v: &Expr, from: Option<i64>) -> bool {
-    let Some(from) = from else { return false };
-    let Expr::Binary {
-        op: IrBinOp::Sub,
-        lhs,
-        rhs,
-        ..
-    } = v
-    else {
-        return false;
-    };
-    let x = match &**lhs {
-        Expr::Convert { value, .. } => &**value,
-        x => x,
-    };
-    let unsigned_var = matches!(x, Expr::Load { ty, .. }
-        if ty.width == Width::Word && !ty.is_signed() && !ty.pointer);
-    match &**rhs {
-        // `c` within a word: the selector sees it narrowed, and a larger
-        // one would wrap negative (no fold, a signed guard).
-        Expr::Const { value: c, .. } => {
-            unsigned_var
-                && (1..=0x7fff).contains(c)
-                && from >= 0
-                && ((0..=1).contains(&from) || from + c <= 0x7fff)
-        }
-        _ => false,
-    }
 }
 
 /// `index` split into its run-time part and the constant added to it

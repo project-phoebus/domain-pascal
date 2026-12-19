@@ -3764,21 +3764,22 @@ fn select_body_once(
             k += 1;
             !dead.contains(&(k - 1))
         });
-        // A register only a removed load took is not saved.
-        let mut used = RegSet::of(&[Reg::A(5)]);
-        for i in &out {
-            let a = crate::regs::access(i);
-            for r in a.uses.iter().chain(a.defs.iter()) {
-                used.insert(*r);
-            }
-        }
-        saves = saves.intersection(used);
         units
             .iter()
             .map(|&(a, b)| (shift(a), shift(b)))
             .filter(|(a, b)| b - a > 1)
             .collect()
     };
+    let units = low_byte_sign_tests(&mut out, units, &mut volatile_insns, exit);
+    // A register only a removed load took is not saved.
+    let mut used = RegSet::of(&[Reg::A(5)]);
+    for i in &out {
+        let a = crate::regs::access(i);
+        for r in a.uses.iter().chain(a.defs.iter()) {
+            used.insert(*r);
+        }
+    }
+    saves = saves.intersection(used);
     let units = read_back_before_test(
         &mut out,
         units,
@@ -6981,6 +6982,59 @@ enum BlockForm {
     New,
 }
 
+/// `move.w <ea>,Dn; tst.b Dn` of a word through an address register, `Dn`
+/// not read again: `tst.b` of the word's low byte, the load gone.  Bit 7 of
+/// the AOTE's flags at 0xBE (AST_$LOCATE_ASTE 0xE070AC, AST_$UPDATE
+/// 0xE01710 `tst.b (191,A2)`), after the register cache, as a word another
+/// bit's test loaded is tested there (AST_'s 0xE01DAA `move.w (190,A2),D0;
+/// btst #6,D0; beq.s; tst.b D0`).  Not a volatile word (WIN_ 0xE19106).
+/// The units and the volatile instructions' indices follow (codegen-patterns
+/// 7.1, "One bit"; bead domain-pascal-vxig).
+fn low_byte_sign_tests(
+    out: &mut Vec<Insn>,
+    units: Vec<crate::sched::Unit>,
+    volatile_insns: &mut [usize],
+    exit: &[Reg],
+) -> Vec<crate::sched::Unit> {
+    let mut gone = Vec::new();
+    let mut live = None;
+    for k in 0..out.len().saturating_sub(1) {
+        let (Insn::Move { size: Size::W, src, dst: Ea::Reg(d @ Reg::D(_)) }, Insn::Tst { size: Size::B, dst: t }) =
+            (&out[k], &out[k + 1])
+        else {
+            continue;
+        };
+        let (d, t) = (*d, t.clone());
+        if t != Ea::Reg(d) || !matches!(src, Ea::Ind(_) | Ea::Disp(..)) || volatile_insns.contains(&k) {
+            continue;
+        }
+        let Some(byte) = ea_plus(src, 1) else { continue };
+        let live: &Vec<_> = live.get_or_insert_with(|| crate::regs::liveness(out, exit, &[]));
+        if live[k + 1].contains(&crate::regs::RegKey(d)) {
+            continue;
+        }
+        out[k + 1] = Insn::Tst { size: Size::B, dst: byte };
+        gone.push(k);
+    }
+    if gone.is_empty() {
+        return units;
+    }
+    let shift = |i: usize| i - gone.iter().filter(|&&d| d < i).count();
+    for k in volatile_insns.iter_mut() {
+        *k = shift(*k);
+    }
+    let mut k = 0;
+    out.retain(|_| {
+        k += 1;
+        !gone.contains(&(k - 1))
+    });
+    units
+        .iter()
+        .map(|&(a, b)| (shift(a), shift(b)))
+        .filter(|(a, b)| b - a > 1)
+        .collect()
+}
+
 /// The operand `n` bytes after `ea` (a memory operand by displacement or
 /// absolute address), if it has one in the same form.
 fn ea_plus(ea: &Ea, n: i32) -> Option<Ea> {
@@ -8162,7 +8216,7 @@ fn for_wide_loop(l: &ForLoop) -> bool {
         || [&l.from, &l.to]
             .iter()
             .any(|e| !matches!(e, Expr::Const { .. }) && e.ty().bytes() > l.index.ty.bytes())
-        || for_domain(l.index.ty, &l.from, &l.to, false).width != l.index.ty.width
+        || for_domain(l.index.ty, &l.from, &l.to).width != l.index.ty.width
 }
 
 /// `c` of a bound `e - c`, `c` a constant.
@@ -8190,24 +8244,23 @@ fn sub_const(e: &Expr) -> Option<i64> {
 ///   image guards a `0..65535` index against an `integer` bound unsigned
 ///   (PCHIST_$CNTL's nested 0xE5CD1A `tst.w; beq`).  Except an unsigned
 ///   longword index (`0..2147483647`, all of whose values a signed
-///   longword holds) with a signed bound: signed; and a signed word index
-///   whose run-time bound is an unsigned word, the other bound a
-///   non-negative constant: unsigned (ref 4.3.3, pp. 4-6..4-7, an unsigned
-///   run-time value against a constant of the positive subrange;
-///   flp_format_track 0xE3DC9E, [`Selector::for_`]; bead
-///   domain-pascal-3iws).
+///   longword holds) with a signed bound: signed.  An `integer` index is
+///   guarded signed, in words, whatever the bounds: NAME_$VALIDATE_LEAF
+///   0xE54478 `subq.w #2,D1; move.w D1,D0; bmi`, ROUTE_$INCOMING 0xE8796C
+///   to `pinteger` bounds; ast_$read_area_pages 0xE02C00 `sub.w D1,D0;
+///   bmi`, AST_$PURIFY 0xE05782, cc.m68k 0x7F9D4 with an `integer` and a
+///   `pinteger` (domain-c's gap 66, bead domain-pascal-741l).
 /// - Otherwise the widest bound's width, unsigned when the index and the
 ///   bounds all are, else signed, a longword when an unsigned type of
 ///   that width would not fit (best effort: no site looked at).
 ///
-/// `program` (a program's routine, or a library's under --pic: /lib/gprlib
-/// 0x1924C, bead domain-pascal-v14u): the signed word index's own type even
-/// with an unsigned word bound (Reported by ../source,
-/// evidence/com/subrange-survey.txt: Apollo-typed `for` loops whose
-/// `integer` index runs to a `pinteger` bound guard with `bmi`, emt
-/// parse_hex 0x8E82 and do_command's 7, ctnode 0x87D0 `ent^.entlen`; the
-/// kernel's flp_format_track index type is ../source's reconstruction).
-fn for_domain(index: Scalar, from: &Expr, to: &Expr, program: bool) -> Scalar {
+/// Apollo-typed programs show the same (Reported by ../source,
+/// evidence/com/subrange-survey.txt: emt parse_hex 0x8E82 and do_command's
+/// 7, ctnode 0x87D0 `ent^.entlen`, `integer` indices to `pinteger` bounds
+/// guarded with `bmi`; /lib/gprlib 0x1924C, bead domain-pascal-v14u; cc.m68k
+/// pds's file count, `subq.w #1,D0; bmi.s` at 5 of 5 loops, 0x6D7AE, and
+/// `tst.w; beq` in the same unit, 0x6D40C).
+fn for_domain(index: Scalar, from: &Expr, to: &Expr) -> Scalar {
     let bounds: Vec<Scalar> = [from, to]
         .into_iter()
         .filter(|e| !matches!(e, Expr::Const { .. }))
@@ -8220,29 +8273,6 @@ fn for_domain(index: Scalar, from: &Expr, to: &Expr, program: bool) -> Scalar {
         );
     let any_signed = index.is_signed() || bounds.iter().any(|t| t.is_signed());
     if width == index.width {
-        let unsigned_bound = width == Width::Word
-            && !program
-            && index.is_signed()
-            && !bounds.is_empty()
-            && bounds.iter().all(|t| !t.is_signed() && !t.pointer)
-            && [from, to].into_iter().all(|e| match e {
-                Expr::Const { value, .. } => *value >= 0,
-                _ => true,
-            });
-        if unsigned_bound {
-            return Scalar::unsigned(Width::Word);
-        }
-        // A signed word index whose run-time bounds mix an unsigned word
-        // with a signed value (`a to n`, a: `0..65535`, n: `integer`): no
-        // word type holds both, so the longword (bead
-        // domain-pascal-3iws; best effort, no site looked at).
-        if width == Width::Word
-            && index.is_signed()
-            && bounds.iter().any(|t| !t.is_signed() && !t.pointer)
-            && bounds.iter().any(|t| t.is_signed())
-        {
-            return Scalar::signed(Width::Long);
-        }
         return if width == Width::Long && any_signed {
             Scalar::signed(Width::Long)
         } else {
@@ -13050,7 +13080,7 @@ impl Selector {
         // A run-time bound wider than the loop's domain ([`for_domain`]: a
         // word index's unsigned longword bound): its low word, narrowed as
         // an assignment narrows (/com/lst `for nest := 0 to max_lev`).
-        let dom = for_domain(l.index.ty, &l.from, &l.to, self.index_decides_guard());
+        let dom = for_domain(l.index.ty, &l.from, &l.to);
         let narrow = |e: &Expr| -> Option<Expr> {
             (!matches!(e, Expr::Const { .. }) && e.ty().width.bytes() > dom.width.bytes()).then(|| {
                 Expr::Convert {
@@ -13246,46 +13276,27 @@ impl Selector {
                     e => (e, 0),
                 };
                 let k = from + c;
-                // An unsigned word bound (`pinteger`, a `0..65535`-style
-                // subrange) from a non-negative constant: `from <= to`
-                // compares an unsigned run-time value with a constant of
-                // the positive subrange, unsigned (ref 4.3.3, pp. 4-6..4-7;
-                // reference-clarifications question 32), so the guard is
-                // unsigned and a bound above 16#7FFF runs its passes as the
-                // image's do: flp_format_track 0xE3DC9E..0xE3DCA8 `tst.w
-                // (0x20,A0); beq.b; move.w (0x20,A0),D0; subq.w #1,D0`, an
-                // `integer` index to a `pinteger` field (bead
-                // domain-pascal-3iws).  The signed `subq.w; bmi` would run
-                // no pass for such a bound.
-                // An unsigned word index compares in its own type, an
-                // `integer` bound too (PCHIST_$CNTL's nested 0xE5CD1A
-                // `tst.w; beq`, [`for_domain`]): MMAP_$RELEASE_PAGES
-                // 0xE0D01A..0xE0D028 `tst.w D1; beq.w; move.w D1,D3; ...;
-                // subq.w #1,D3` for `for i := 1 to count`, both `pinteger`
-                // (bead domain-pascal-e9gw).
-                // A program's guard takes the index's signedness, not the
-                // bound's ([`for_domain`]'s `program`; ../source's
-                // subrange survey: emt parse_hex 0x8E82, `integer` index,
-                // `pinteger` bound, `bmi`).  A library's too (--pic):
-                // /lib/gprlib gpr_mem_clear 0x1924C `move.w (36,A2),D0;
-                // bmi.s` for `for p := 0 to` a `pinteger` field (gprlib gap
-                // 39, bead domain-pascal-v14u), where the kernel's three
-                // from 0 to an unsigned bound have no guard (0xE53AE2,
-                // 0xE53D50, ASKNODE_ 0xE6533E).  From 0 the sign is tested
-                // whatever the index: gpr_circle_filled 0x53CF6 `move.w
-                // (36,A2),D1; bmi.w`, 0x53D90, 0x53E54, a `pinteger` index
-                // (gap 39's second form, bead domain-pascal-hvrx).
-                let own_sign = self.index_decides_guard();
-                let unsigned_to = from >= 0 && !(own_sign && k == 0) && {
-                    let t = e.ty();
-                    t.width == Width::Word
-                        && !t.pointer
-                        && if own_sign {
-                            !l.index.ty.is_signed()
-                        } else {
-                            !t.is_signed() || !l.index.ty.is_signed()
-                        }
-                };
+                // The index's type decides the guard, not the bound's
+                // ([`for_domain`]): an `integer`'s is signed, NAME_$
+                // VALIDATE_LEAF 0xE54478 `subq.w #2,D1; move.w D1,D0; bmi`;
+                // an unsigned word's unsigned, so that a bound above
+                // 16#7FFF runs its passes: flp_format_track 0xE3DC9E..
+                // 0xE3DCA8 `tst.w (0x20,A0); beq.b; move.w (0x20,A0),D0;
+                // subq.w #1,D0`, MMAP_$RELEASE_PAGES 0xE0D01A..0xE0D028
+                // (beads domain-pascal-3iws, domain-pascal-e9gw), an
+                // `integer` bound's too (PCHIST_$CNTL's nested 0xE5CD1A
+                // `tst.w; beq`).  From 0 the kernel has no guard for it
+                // (0xE53AE2, 0xE53D50, ASKNODE_ 0xE6533E); a library or
+                // program tests the sign whatever the index: gprlib
+                // gpr_circle_filled 0x53CF6 `move.w (36,A2),D1; bmi.w`,
+                // 0x53D90, 0x53E54, a `pinteger` index (gap 39's second
+                // form, bead domain-pascal-hvrx).
+                let from_zero_tested = self.in_program || self.pic || self.rev_8_89;
+                let unsigned_to = from >= 0
+                    && !(from_zero_tested && k == 0)
+                    && !l.index.ty.is_signed()
+                    && e.ty().width == Width::Word
+                    && !e.ty().pointer;
                 let count = if k == 0 {
                     self.for_count_tested(e, exit, &mut setup, !unsigned_to)?
                 } else {
@@ -13545,7 +13556,7 @@ impl Selector {
                 });
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
-                let signed = for_domain(l.index.ty, &l.from, &l.to, self.index_decides_guard()).is_signed();
+                let signed = for_domain(l.index.ty, &l.from, &l.to).is_signed();
                 if signed {
                     // `bmi`: 56 sites of SAU2, no `blt` (0xE010B6, AREA_$RESIZE
                     // 0xE088E4, 0xE08A5A, 0xE08B5A; bead domain-pascal-w28b);
@@ -13853,16 +13864,6 @@ impl Selector {
         let n = if begun { self.next_values.pop() } else { None }?;
         let (r, at) = n.def?;
         self.reaches(n.start, at).then_some(r)
-    }
-
-    /// Whether a `for` loop's guard takes the index's signedness, not the
-    /// bound's: in programs and libraries (below, `own_sign`), and in Pascal
-    /// Rev 8.89 (Reported by domain-c: cc.m68k pds's file count, a word
-    /// zero-extended elsewhere, guarded `move.w (76,A5),D0; subq.w #1,D0;
-    /// ...; bmi.s` at 5 of 5 loops, 0x6D7AE, 0x70920, 0x70AF4, 0x70D86,
-    /// 0x70EA2, and `tst.w; beq` in the same unit, 0x6D40C).
-    fn index_decides_guard(&self) -> bool {
-        self.in_program || self.pic || self.rev_8_89
     }
 
     /// Form the values the plan has before the loop about to start
@@ -14340,7 +14341,7 @@ impl Selector {
             && !l.down
             && konst(&l.from) == Some(0);
         // The type the guard and the count are computed in ([`for_domain`]).
-        let dom = for_domain(l.index.ty, &l.from, &l.to, self.index_decides_guard());
+        let dom = for_domain(l.index.ty, &l.from, &l.to);
         // A `linteger` count from 1: the bound against 0, `beq`, then the
         // count in a register of its own, `move.l; subq.l #1` (MST_$WIRE_AREA
         // 0xE44BDA..0xE44BE0, MMAP_$TRIM_WSL 0xE0C7AE `tst.l (48,A0); beq.w;
@@ -26030,6 +26031,16 @@ impl Selector {
             }
         }
         let dst = self.ea_of(addr)?;
+        // `x := x ! c`, `x := x & c` of a word: one bit as `bset`/`bclr #k`
+        // on its byte, as a word set's member (codegen-patterns 8, "One bit set or cleared
+        // in memory"; bead domain-pascal-vxig).
+        if ty.width == Width::Word
+            && matches!(alu, AluOp::And | AluOp::Or)
+            && !matches!(addr, Addr::Volatile { .. })
+            && self.word_bit_in_byte(&dst, alu, c as u64 & 0xffff)?
+        {
+            return Ok(true);
+        }
         self.out.push(match alu {
             AluOp::Add if (1..=8).contains(&c) => Insn::Addq {
                 size,
@@ -26047,6 +26058,34 @@ impl Selector {
                 imm: c,
                 dst,
             },
+        });
+        Ok(true)
+    }
+
+    /// `ori`/`andi #c` of one bit of the word at `dst`, as `bset`/`bclr #k`
+    /// on its byte; false, nothing done, for other masks (codegen-patterns
+    /// 8, "One bit set or cleared in memory").
+    ///
+    /// The SAU2 image's compiled code has no one-bit `ori.w` or `andi.w`
+    /// through an address register but on the page frame table (AST_$PURIFY
+    /// 0xE0591E), which is hardware; AREA_$GROW_TO 0xE08D66 `bset
+    /// #4,(47,A3)` on the word it tests with `move.w (A2),D1; btst #4,D1`,
+    /// an integer's test.  On an indexed or absolute operand the address is
+    /// the word's: a bit of the high byte unreduced (MMAP_$SET_WS_INDEX
+    /// 0xE0D254 `bset #15,(0x2c,A5,D0.w)`), one of the low byte still
+    /// `ori.w`/`andi.w` (PROC2_$DELIVER_PENDING_INTERNAL 0xE3ED80 `ori.w
+    /// #128,(0,A1,D1.w)`, PARITY_$CHK 0xE0B11C).
+    fn word_bit_in_byte(&mut self, dst: &Ea, alu: AluOp, c: u64) -> Res<bool> {
+        let mask = if alu == AluOp::Or { c } else { !c & 0xffff };
+        let fixed = matches!(dst, Ea::AbsL(..) | Ea::Idx(..) | Ea::Idx2(..));
+        if mask.count_ones() != 1 || (fixed && mask & 0xff != 0) {
+            return Ok(false);
+        }
+        let byte = self.byte_of(dst.clone(), u32::from(mask & 0xff != 0))?;
+        self.out.push(Insn::BitImm {
+            op: if alu == AluOp::Or { BitOp::Set } else { BitOp::Clr },
+            bit: Self::word_bit_number(&byte, mask.trailing_zeros()),
+            dst: byte,
         });
         Ok(true)
     }
@@ -31127,11 +31166,14 @@ impl Selector {
     ///   (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 `tst.w (12,A6); smi D0`,
     ///   SIO2681_$SET_LINE 0xE1D2F4, BAT_$MOUNT 0xE3B77E; DISK_$GET_MNT_INFO
     ///   0xE6BFDE `tst.w (8,A4); spl D0`).
-    /// - Bit 7 of a word or longword: loaded whole, as for the other bits
-    ///   ([`Self::one_bit_test`]), then `tst.b Dn` (WIN_ 0xE19106 `move.w
-    ///   (6,A0),D3; tst.b D3; bpl`); a byte tested in memory is a set
-    ///   member's test (/lib/gprlib gsr_pgon_cnvx 0x394C0 `tst.b (1,A3)`,
-    ///   so read by ../source).
+    /// - Bit 7 of a word through an address register: `tst.b` of its low
+    ///   byte (the AOTE's flags at 0xBE, whose other bits are loaded whole:
+    ///   AST_$LOCATE_ASTE 0xE070AC, AST_$UPDATE 0xE01710 `tst.b
+    ///   (191,A2)`; bead domain-pascal-vxig).
+    /// - Bit 7 of another word or of a longword: loaded whole, as for the
+    ///   other bits ([`Self::one_bit_test`]), then `tst.b Dn` (WIN_ 0xE19106
+    ///   `move.w (6,A0),D3; tst.b D3; bpl`, a controller's register: the
+    ///   SAU2 image's only one).
     /// - Bit 7 of a word in 8.7(127): copied, then `andi.w #128` and `cc`
     ///   on Z (7 of 7 in /lib/gprlib, file offset 0x24FAC `move.w D4,D0;
     ///   andi.w #128,D0; beq`, `(opcode & 16#80) <> 0`; none in the
@@ -31667,7 +31709,12 @@ impl Selector {
                     if field.width == 1
                         && field.unit == Width::Byte
                         && value.ty() == Scalar::BOOLEAN
-                        && (a, *f) == (addr, field)
+                        && a == addr
+                        // The test may read the byte as its word's upper
+                        // half (codegen-patterns 5.3).
+                        && f.width == 1
+                        && (*f == field
+                            || f.unit == Width::Word && f.shift == field.shift + 8)
                         && matches!(addr, Addr::Indirect { .. } | Addr::Frame(_) | Addr::Static(_))
                     {
                         let dst = self.ea_of(addr)?;
@@ -34491,9 +34538,12 @@ impl Selector {
     /// left one's register).
     fn set_op_value(&mut self, op: SetOp, lhs: &Expr, rhs: &Expr, ty: Scalar) -> Res<RegNo> {
         let w = ty.width;
-        if w == Width::Byte {
+        let masked = op == SetOp::Inter && matches!((lhs, rhs), (Expr::Const { .. }, _) | (_, Expr::Const { .. }));
+        if w == Width::Byte && !masked {
             // A one-byte set is widened to a word when combined with one
-            // (lowering's `set_value`); one-byte operations have no site.
+            // (lowering's `set_value`); of one-byte operations only `s * c`
+            // has sites, `moveq #c,Dn; and.b <ea>,Dn` (cc.a88k 0x22A5D4,
+            // 0x22A9A8; bead domain-pascal-gme0).
             best_effort(
                 self.span,
                 "a set operation on one-byte sets as a value (no site; codegen-patterns 5.1, \
@@ -34502,7 +34552,28 @@ impl Selector {
         }
         let konst = |e: &Expr| matches!(e, Expr::Const { .. });
         match op {
-            SetOp::Inter if konst(lhs) || konst(rhs) => self.binary(BinOp::And, lhs, rhs, ty),
+            SetOp::Inter if konst(lhs) || konst(rhs) => {
+                // A one-byte set in a word operation is widened first, its
+                // mask then `andi.w`, where the integer `&` of a byte is
+                // `moveq #c,Dn; and.b <ea>,Dn` (Verified in cc.a88k, 120
+                // sites of 3, 12, 48, pairs of its operand set's members:
+                // 0x22A5C8 `clr.w D0; move.b (33,A2),D0; andi.w #3,D0; or.w
+                // D0,(A0)`; domain-c's gap 64, bead domain-pascal-gme0).
+                let (x, c) = if konst(rhs) { (lhs, rhs) } else { (rhs, lhs) };
+                if let (Expr::Convert { value: b, .. }, Expr::Const { value: c, .. }) = (x, c) {
+                    if w == Width::Word && matches!(&**b, Expr::Load { ty, .. } if ty.width == Width::Byte) {
+                        let d = self.in_tmp_widened(b)?;
+                        self.out.push(Insn::AluImm {
+                            op: AluOp::And,
+                            size: Size::W,
+                            imm: imm(*c, w),
+                            dst: Ea::Reg(Reg::D(d)),
+                        });
+                        return Ok(d);
+                    }
+                }
+                self.binary(BinOp::And, lhs, rhs, ty)
+            }
             SetOp::Inter | SetOp::Diff if !konst(rhs) => {
                 let d = self.eval_d(rhs)?;
                 if op == SetOp::Diff {
@@ -34703,7 +34774,16 @@ impl Selector {
         };
         let one_member = matches!(&**rhs, Expr::Const { value: c, .. }
             if ((*c as u64) & all).count_ones() == 1);
-        if w == Width::Byte && !one_member {
+        // `s := s + x`, `or.b Dn,<ea>` (cc.a88k 0x22A5DA `or.b D0,(33,A2)`),
+        // and several members taken away, `and.b Dn,<ea>` (0x22A9A4; bead
+        // domain-pascal-gme0), have sites.
+        let several = matches!(&**rhs, Expr::Const { value: c, .. }
+            if ((*c as u64) & all).count_ones() > 1);
+        let seen = match op {
+            SetOp::Union => !matches!(&**rhs, Expr::Const { .. } | Expr::SetOf { .. }),
+            _ => several,
+        };
+        if w == Width::Byte && !one_member && !seen {
             // Only `bset`/`bclr` of one member is seen on a one-byte set.
             best_effort(
                 self.span,
@@ -34790,6 +34870,24 @@ impl Selector {
                     op: alu,
                     size: Size::B,
                     imm: imm(m as i64, Width::Byte),
+                    dst,
+                });
+            } else if let (SetOp::Diff, false, m @ -128..=-1) = (*op, device, match w {
+                Width::Byte => !mask as i8 as i64,
+                Width::Word => !mask as i16 as i64,
+                _ => !mask as i32 as i64,
+            }) {
+                // Several members taken away, the mask `moveq` can load:
+                // `moveq #~c,Dn; and.<s> Dn,<ea>` (cc.a88k 0x22A99E `moveq
+                // #-4,D3; and.b D3,(1,A4)`, bead domain-pascal-gme0; TTY
+                // module-local 0xE1C006 `moveq #-8,D1; and.w D1,(8,A2)`,
+                // `- [0, 1, 2]`).
+                let k = self.alloc_d()?;
+                self.out.push(Insn::Moveq { value: m as i8, dst: k });
+                self.out.push(Insn::AluToMem {
+                    op: AluOp::And,
+                    size,
+                    src: k,
                     dst,
                 });
             } else {

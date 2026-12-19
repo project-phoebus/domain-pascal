@@ -270,6 +270,29 @@ fn run_time_member() {
     );
 }
 
+/// Several members taken away, a union of another byte set and a word set
+/// masked into a byte set (cc.a88k 0x22A99E, 0x22A5D4; bead
+/// domain-pascal-gme0).
+#[test]
+fn byte_updates_by_masks_and_sets() {
+    assert_eq!(
+        body(
+            "procedure t(p: rp); options(val_param);
+             begin p^.a := p^.a - [0, 1]; p^.a := p^.a + p^.b; p^.a := p^.a + p^.w * [0, 1] end;"
+        ),
+        [
+            "movea.l (8,%fp),%a0",
+            "moveq #-4,%d0",
+            "and.b %d0,(%a0)",
+            "move.b (1,%a0),%d0",
+            "or.b %d0,(%a0)",
+            "moveq #3,%d0",
+            "and.b (5,%a0),%d0",
+            "or.b %d0,(%a0)"
+        ]
+    );
+}
+
 #[test]
 fn refusals() {
     let r = |src: &str, needle: &str| {
@@ -293,16 +316,12 @@ fn refusals() {
         "updating a one-byte set other than by one constant member",
     );
     r(
-        "procedure t(p: rp); options(val_param); begin p^.a := p^.a + p^.b end;",
-        "updating a one-byte set other than by one constant member",
-    );
-    r(
         "procedure t(p: rp); options(val_param); begin arr[2] := p^.a * p^.b end;",
         "a set operation on one-byte sets as a value",
     );
     r(
         "procedure t(p: rp); options(val_param); begin p^.a := p^.w + [3] end;",
-        "a set operation on sets of 2 and 1 bytes",
+        "a set operation on one-byte sets as a value",
     );
     r(
         "procedure t(p: rp); options(val_param); begin p^.a := rights_t(gn + 1) end;",

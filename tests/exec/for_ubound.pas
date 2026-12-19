@@ -1,26 +1,18 @@
-{ Execution test: `for' loops over a signed word index (`integer') to an
-  unsigned word bound (`0..65535', Apollo's pinteger): `from <= to'
-  compares an unsigned run-time value with a non-negative constant, an
-  unsigned comparison (ref 4.3.3, pp. 4-6..4-7; reference-clarifications
-  question 32), so a bound above 16#7FFF runs its passes, as the image's
-  flp_format_track does (0xE3DC9E `tst.w (0x20,A0); beq.b; move.w
-  (0x20,A0),D0; subq.w #1,D0', an `integer' index to a `pinteger' field;
-  codegen-patterns 7.4; bead domain-pascal-3iws).  Before, the guard was
-  signed (`subq.w #1; bmi', `tst.w; bmi' from 0): such a bound ran no
-  pass.  From 1 (the bound through a pointer, in a register, in the
-  unit's data), from 0, from 2, to `n - 1', `downto', both bounds at run
-  time, and from a negative constant (signed, unchanged).  Review
-  additions: a volatile bound read once (ref 3.15.1, p. 3-56; two reads
-  ran 2 passes for 1 and 65536 for 65535), `1 to v' and `0 to v - 1';
-  bounds computed from unsigned words, kept at 32 bits (`32767 to n -
-  1', `n - 1 downto 0', `a to b - 1', `a downto b - 1', `b - 1 downto
-  a', `a + 1 to b').  Second review: `to a - c' with c beyond a word
-  (`1 to a - 39999' ran 25537 passes for a = 0); a function result and a
-  bit field as unsigned words (`a to f(b) - 1', `f(a) - 1 downto b',
-  `pk.x - 1 downto b'); an unsigned and a signed run-time bound (`a to
-  n' ran 32774 passes for a = 32768, n = 5); a bound whose range
-  overflows 64 bits (dpc panicked).  The body never reads the index,
-  whose values past 32767 lie outside its type.
+{ Execution test: `for' loops to unsigned word bounds (`0..65535',
+  Apollo's pinteger).  The index's type decides the guard (codegen-patterns
+  7.4; beads domain-pascal-3iws, domain-pascal-741l): an index of
+  `0..65535' is guarded unsigned, so a bound above 16#7FFF runs its passes
+  (flp_format_track 0xE3DC9E `tst.w (0x20,A0); beq.b; move.w (0x20,A0),D0;
+  subq.w #1,D0'); an `integer' index signed, in words, whatever its bounds
+  (NAME_$VALIDATE_LEAF 0xE54478; FORUB_$INT, FORUB_$MIXED, bounds within
+  `integer', among them `n - 1' of n = 0).
+  From 1 (the bound through a pointer, in a register, in the unit's data),
+  from 0, from 2, to `n - 1', `downto', both bounds at run time, from a
+  negative constant; a volatile bound read once (ref 3.15.1, p. 3-56);
+  bounds computed from unsigned words (`32767 to n - 1', `n - 1 downto
+  0', `a to b - 1', `a downto b - 1', `b - 1 downto a', `a + 1 to b');
+  `to a - c' with c beyond a word; a function result and a bit field; a
+  bound whose range overflows 64 bits (dpc panicked).
 
   call: FORUB_$PTR @w:0
   call: FORUB_$PTR @w:5
@@ -71,12 +63,15 @@
   call: FORUB_$FN w:1 w:40000
   call: FORUB_$FN w:40000 w:1
   call: FORUB_$FN w:1 w:65535
-  call: FORUB_$MIXED w:32768 w:5 w:32768
   call: FORUB_$MIXED w:3 w:5 w:1
-  call: FORUB_$MIXED w:40000 w:-1 w:0
   call: FORUB_$MIXED w:1 w:0 w:40000
   call: FORUB_$MIXED w:0 w:0 w:0
   call: FORUB_$HUGE w:0
+  call: FORUB_$INT w:0 w:0
+  call: FORUB_$INT w:1 w:0
+  call: FORUB_$INT w:3 w:5
+  call: FORUB_$INT w:5 w:3
+  call: FORUB_$INT w:2 w:30000
   expect:
     0
     5
@@ -172,17 +167,43 @@
     65534
     0
     0
-    0
-    0
     3
-    0
-    0
     0
     0
     19999
     1
     0
     0
+    0
+    0
+    0
+    0
+    0
+    1
+    0
+    0
+    0
+    0
+    0
+    0
+    5
+    5
+    2
+    2
+    2
+    3
+    3
+    3
+    0
+    0
+    0
+    0
+    30000
+    30000
+    29998
+    29998
+    29998
+    29999
 }
 module forub;
 
@@ -216,7 +237,7 @@ var
   (flp_format_track's shape) }
 procedure forub_$ptr(in g: geom_t);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := 1 to g.spt do
@@ -227,7 +248,7 @@ end;
 { from 1 to a by-value parameter held in a register }
 procedure forub_$reg(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := 1 to n do
@@ -238,7 +259,7 @@ end;
 { from 1 to a variable of the unit }
 procedure forub_$unit(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   bound := n;
   cnt := 0;
@@ -250,7 +271,7 @@ end;
 { from 0: `0 <= n' always holds }
 procedure forub_$from0(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := 0 to n do
@@ -260,7 +281,7 @@ end;
 
 procedure forub_$from2(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := 2 to n do
@@ -271,7 +292,7 @@ end;
 { to `n - 1': no pass for n = 0 (the bound's value is -1) }
 procedure forub_$minus(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := 1 to n - 1 do
@@ -281,7 +302,7 @@ end;
 
 procedure forub_$down(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := n downto 1 do
@@ -292,7 +313,7 @@ end;
 { both bounds unsigned run-time values }
 procedure forub_$rtfrom(a, b: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := a to b do
@@ -315,7 +336,7 @@ end;
   n, the loop runs n passes }
 procedure forub_$vol(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   exec_$counter := n;
   cnt := 0;
@@ -333,7 +354,7 @@ end;
   read as signed }
 procedure forub_$hi(n: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := 32767 to n - 1 do
@@ -347,7 +368,7 @@ end;
 
 procedure forub_$ab(a, b: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := a to b - 1 do
@@ -370,7 +391,7 @@ end;
 { `to x - c' with c beyond a word: computed at 32 bits, not folded }
 procedure forub_$bigc(a: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := 1 to a - 39999 do
@@ -394,7 +415,7 @@ end;
 { a function result and a bit field as unsigned words }
 procedure forub_$fn(a, b: exec_$uword); options(val_param);
 var
-  i: integer;
+  i: exec_$uword;
 begin
   cnt := 0;
   for i := a to forub_f(b) - 1 do
@@ -435,5 +456,36 @@ begin
   cnt := 0;
   for i := 1 to a * 30000 * 30000 * 30000 * 30000 * 30000 do
     cnt := cnt + 1;
+  exec_$logv_l(cnt);
+end;
+
+{ an `integer' index, the bounds within its type: signed words }
+procedure forub_$int(a, n: exec_$uword); options(val_param);
+var
+  i: integer;
+begin
+  cnt := 0;
+  for i := 1 to n do
+    cnt := cnt + 1;
+  exec_$logv_l(cnt);
+  cnt := 0;
+  for i := 0 to n - 1 do
+    cnt := cnt + 1;
+  exec_$logv_l(cnt);
+  cnt := 0;
+  for i := a to n - 1 do
+    cnt := cnt + 1;
+  exec_$logv_l(cnt);
+  cnt := 0;
+  for i := n - 1 downto a do
+    cnt := cnt + 1;
+  exec_$logv_l(cnt);
+  cnt := 0;
+  for i := a + 1 to n do
+    cnt := cnt + 1;
+  exec_$logv_l(cnt);
+  cnt := 0;
+  for i := a to n do
+    cnt := cnt + i - i + 1;
   exec_$logv_l(cnt);
 end;

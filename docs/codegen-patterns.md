@@ -4771,9 +4771,9 @@ model run against the bit model of Figure 3-6).
     0xE76A78 `andi.b #-0x19,(0x44,A2)` (`- [12, 11]`); also mt_$shutdown
     0xE75720 `andi.b #-0x71,(0x32,A2)` (../source reads a packed field).
     No `ori.w`/`andi.w` to memory touching only the high byte is a set's
-    in either image (a scan of both: the real sites are integer `!`/`&`,
-    AST_$COPY_AREA 0xE03BF2 `ori.w #0x6000` and AST_$PURIFY 0xE0591E
-    `andi.w #-0x4001` in ../source's reading).  The low byte alone stays
+    in either image (a scan of both: the real sites are on the page
+    frame table, hardware: AST_$COPY_AREA 0xE03BF2 `ori.w #0x6000` and
+    AST_$PURIFY 0xE0591E `andi.w #-0x4001`).  The low byte alone stays
     word-wide (TTY_$I_RCV above), as do both bytes (PROC2_$INIT above).  A
     reading (not verified): the immediate's low byte is dropped only where
     the address stays the same.  A longword set: no site; `dpc` keeps it longword-wide.
@@ -5458,6 +5458,31 @@ forms are the set forms of the word sets above):
   in `clr.w D5; move.b (28,A3),D5; and.w (26,A1),D5` (find_rights) is
   not reproduced (dpc loads the longword's word first).  Exec test
   `set_mixed_sizes`.
+- **Mixed with a word set, and masked** (Reported by domain-c, gap 64;
+  Verified in the DOMAIN C compiler's cc.a88k, whose operands'
+  restrictions are the low eight elements of its live ranges' word set;
+  implemented, `lower.rs` `set_value`, `isel.rs` `set_op_value`,
+  `set_update`, bead domain-pascal-gme0):
+  - `s * c` of a one-byte set in a word operation or a comparison is
+    widened, then masked: `clr.w Dn; move.b <ea>,Dn; andi.w #c,Dn`, 120
+    sites there, almost all of 3, 12 and 48, pairs of that set's members
+    (0x22A5C8 with `or.w D0,(A0)`; 0x226270 `andi.w #12; beq`; 0x22660C
+    `andi.w #48; cmpi.w #16`), and /lib/kslib 0x11A62..0x11A84.  The
+    integer `&` of a byte is `moveq #c,Dn; and.b <ea>,Dn` (section 8), so
+    the two tell a set from an integer.
+  - Into a one-byte set the operation is of bytes, a word set by its low
+    byte: `b := b + w * [0, 1]` 0x22A5D4 `moveq #3,D0; and.b (1,A0),D0;
+    or.b D0,(33,A2)`; `b + b2 * [0, 1]` 0x22A9A8.
+  - Several members taken away, of a byte, word or longword set in
+    memory, with a mask `moveq` can load: `moveq #~c,Dn; and.<s>
+    Dn,<ea>` (0x22A99E `moveq #-4,D3; and.b D3,(1,A4)`; a word's -13 at 9
+    sites, 0x22B2C2; SAU2 TTY module-local 0xE1C006 `moveq #-8,D1; and.w
+    D1,(8,A2)` for `- [0, 1, 2]`, SIO 0xE1C6A2 `- [0, 4]`), which settles
+    the TTY site left open below; other masks stay `andi` (TTY_$I_RCV
+    0xE1B98E).  PROC2's `andi.w #-49,(-186,A4)` (0xE3F438, XPD_$RESTART
+    0xE5B61C) are not against it: that word takes packed booleans' stores
+    (0xE3F5D4), two fields cleared by one `andi`.
+  Golden `sets/byte_and_word`, exec test `set_byte_word`.
 - **`k in s`, a constant member:** `btst #k` on the byte, the "constant
   member in memory" rule above, whose low-order byte is here the whole
   set: ACL_$MIN_RIGHTS 0xE46922, 0xE46934, 0xE46946 `btst.b
@@ -8114,17 +8139,23 @@ same `bset #c mod 8` on the member's byte).
     and the device registers (VME_$INT 0xE0AB42, COLOR_$LOAD_CRSR
     0xE73006) are read so too; no compiled `btst #k` on an even absolute
     address exists in either image except sau2's device registers at
-    0xFFA000/0xFFA040 (module-local code at 0xE75462..0xE754A8).  Through
-    an address register the high byte's bits stay a `btst` of the byte
-    (MST_$TOUCH 0xE0DFE8 `btst #3,(-0x3f6,A4)`, bit 11 of the word whose
-    sign 0xE0DFE2 tests), though BAT_$MOUNT 0xE3B76E reads its bit 12
-    `move.w (0x3c,A0),D0; btst #12,D0`, the split 5.1 records for word
-    sets ("The exceptions"), not reproduced.  The register is `dpc`'s
-    next free one (PBU2_$ASSOC's D4 is not reproduced).
+    0xFFA000/0xFFA040 (module-local code at 0xE75462..0xE754A8).
+    The register is `dpc`'s next free one (PBU2_$ASSOC's D4 is not
+    reproduced).
+  - **Through an address register too (Verified; bead
+    domain-pascal-fkgg):** VTOCE_$OLD_TO_NEW 0xE19DF8 (#12), BAT_$MOUNT
+    0xE3B76E `move.w (0x3c,A0),D0; btst #12,D0`, whose fields are stored
+    with the packed merge; /lib/swtlib rgyc_$prop_set 0x17E02 and
+    make_rgy_pgo 0x17162 (`move.w (0x80,A2),D0; btst #13,D0; ...; btst
+    #14,D0`, one load for all sixteen flags), /lib/streams
+    stream_$redefine's 0x12802, dfile's set_attrib 0x3CF4E.  Measured: 9
+    SAU2 routines nearer and 1 further, 18 and 1 of SAU7; in the libraries
+    and /com 65 and 14, of those 14 the five looked at have this form in
+    the image.  The exception is MST_$TOUCH 0xE0DFE8 `btst
+    #3,(-0x3f6,A4)`, bit 11 of the word whose sign 0xE0DFE2 tests.
   - `dpc` (`dpc-ir` `word_sign_field`; `isel.rs` the condition's
     `Expr::Bits` arm, `bits_value`, `bit_operand`): a boolean read in the
-    top bit of a byte at an even offset of its record, or in any bit of
-    such a byte of another unit's record, is read through the word
+    byte at an even offset of its record is read through the word
     (unit `Word`, bit + 8); not a volatile field (5.5) nor one of a
     record that may lie at an odd address, which keep the byte: a record
     byte aligned by attribute (`aligned(0)` on it or on what holds it)
@@ -10460,6 +10491,16 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
       bne`; DIR_$SET_DEFAULT_ACL 0xE530D6; FILE_$SET_PROT 0xE5DF5C);
     - `odd(x)`: section 8 (`lsr.b #1` for a word or longword in memory,
       `btst #0` in a register).
+
+    **Bit 7 of a word through an address register is `tst.b` of its low
+    byte (Verified; bead domain-pascal-vxig):** the AOTE's flags at 0xBE,
+    whose bits 4..6 are tested with the word loaded (the 9 sites as
+    0xE013BA), AST_$LOCATE_ASTE 0xE070AC, AST_$UPDATE 0xE01710 and
+    0xE017D0, AST_$PROCESS_AOTE 0xE01AF0 `tst.b (191,An)`.  A word
+    another bit's test loaded is tested there (0xE01DAA `move.w (190,A2),D0;
+    btst #6,D0; beq.s; tst.b D0`).  The one `move.w; tst.b Dn` in SAU2
+    reads a controller's register (WIN_ 0xE19106).  `isel.rs`
+    `low_byte_sign_tests`, after the register cache.
 
     A loaded copy is tested again for another bit later in 11 places
     (TTY_$I_ERR 0xE1BE54 `move.l (20,A0),D2; btst #10,D2; ...` then
@@ -13065,72 +13106,48 @@ is ../source's reconstruction), except a `0..2147483647` index with a
 signed longword bound, compared signed (the type holding both).  Best
 effort (not byte-identical): no site looked at for the wider bounds.
 
-A signed word index (`integer`) whose run-time bounds are all unsigned
-words (`pinteger`, a `0..65535`-style subrange), any constant bound
-non-negative, is guarded unsigned (bead domain-pascal-3iws): `from <=
-to` compares an unsigned run-time value with a constant of the positive
-subrange, or two unsigned values, unsigned (ref 4.3.3, pp. 4-6..4-7, the
-rule question 32 of reference-clarifications records for 4-byte
-subranges; dpc-ir already takes `0..65535` as unsigned, bead 4x2).
-Image sites (types as ../source reconstructs them):
+**The index's type decides the guard, not the bounds' (Verified; beads
+domain-pascal-3iws, domain-pascal-741l).**  Counting it so for the kernel
+too brought 29 SAU2 routines nearer and 12 further, 22 and 4 of SAU7; the
+further ones are loops ../source declares with an `integer` index where
+the image has the unsigned guard.
 
-- from 1: flp_format_track 0xE3DC9E..0xE3DCA8 `tst.w (0x20,A0); beq.b;
-  move.w (0x20,A0),D0; subq.w #1,D0` for `for sector := 1 to
-  vol.sec_per_track`, an `integer` index to a `pinteger` field (the
-  unsigned counts' form above).  dpc: `tst.w` of the bound's operand
-  where it is (a register or memory), `beq`, the load, `subq.w #1`, the
-  load and the `subq.w` kept adjacent (one scheduling unit; also
-  disk_$pv_mount_internal 0xE6C54A..0xE6C54C).  A
-  volatile bound (ref 3.15.1, p. 3-56) is loaded once and tested in the
-  register (best effort, no site).
-- from 0: no guard (`0 <= n` always holds): DIR_$DO_OP_FIX_DIR
-  0xE53AE0..0xE53AEA, ASKNODE_$INTERNET_INFO 0xE6533E..0xE6534E (`move.w
-  (8,A1),D0; ...; dbf D0`).  dpc: the count copied, no test (best
-  effort).
-- from another constant k: `cmpi.w #k,<bound>; bcs`, then the load and
-  `subq.w #k` (OSINFO_$GET_MMAP 0xE5C9AC `cmpi.w #5,(abs).l; bcs; move.w
-  (abs).l,D0; ...; subq.w #5,D0`; disk_$pv_mount_internal 0xE6C542
-  `cmpi.w #2,D7; bcs.w; move.w D7,D1; subq.w #2,D1`).  dpc: that form.
-  To `x - c` the image computes `x - c` first and compares that
-  (mmap_$add_pages_to_wsl 0xE0C608..0xE0C612 `move.w D2,D0; subq.w #1,D0;
-  cmpi.w #2,D0; bcs; subq.w #2,D0`, which runs 65534 passes for x = 0);
-  dpc folds `c` into k as for a signed bound (`cmpi.w #k`, exact; best
-  effort).
-- signed forms despite a `pinteger` bound in ../source: name_$validate_leaf
-  0xE54478 `subq.w #2,D1; move.w D1,D0; bmi`; ROUTE_$INCOMING 0xE8796C
-  `move.w (A2),D1; subq.w #5,D1; bmi`; area_$alloc_resources 0xE0765E
-  `sub.w D4,D0; bmi` and 0xE076BE `subq.w #1,D0; sub.w D4,D0; bmi`.
-  Either ../source's types there or the rule differs (not settled); dpc
-  now emits the unsigned forms at them.
+- **An `integer` index: signed, in words, whatever its bounds.**
+  NAME_$VALIDATE_LEAF 0xE54478 `subq.w #2,D1; move.w D1,D0; bmi`,
+  ROUTE_$INCOMING 0xE8796C `move.w (A2),D1; subq.w #5,D1; bmi`,
+  AREA_$ALLOC_RESOURCES 0xE0765E `sub.w D4,D0; bmi` and 0xE076BE, all to
+  `pinteger` bounds; an `integer` and a `pinteger` bound,
+  ast_$read_area_pages 0xE02C00..06 `move.w D3,D0; addq.w #1,D1; sub.w
+  D1,D0; bmi`, AST_$PURIFY 0xE05782, cc.m68k 0x7F9C4 (domain-c's gap 66,
+  `for i := last_node + 2 to il_126`).  A bound computed from unsigned
+  words is taken as a word: `n - 1` of n = 0 is -1 and runs no pass.  A
+  bound above 16#7FFF lies outside the index's type.
+- **An unsigned word index: unsigned.**
+  - From 1: flp_format_track 0xE3DC9E..0xE3DCA8 `tst.w (0x20,A0); beq.b;
+    move.w (0x20,A0),D0; subq.w #1,D0`.  dpc: `tst.w` of the bound's
+    operand where it is (a register or memory), `beq`, the load, `subq.w
+    #1`, the load and the `subq.w` kept adjacent (one scheduling unit;
+    also disk_$pv_mount_internal 0xE6C54A..0xE6C54C).  A volatile bound
+    (ref 3.15.1, p. 3-56) is loaded once and tested in the register (best
+    effort, no site).
+  - From 0: no guard (`0 <= n` always holds): DIR_$DO_OP_FIX_DIR
+    0xE53AE0..0xE53AEA, ASKNODE_$INTERNET_INFO 0xE6533E..0xE6534E (`move.w
+    (8,A1),D0; ...; dbf D0`); a library or program tests the sign
+    (gprlib 0x53CF6, bead domain-pascal-hvrx).
+  - From another constant k: `cmpi.w #k,<bound>; bcs`, then the load and
+    `subq.w #k` (OSINFO_$GET_MMAP 0xE5C9AC `cmpi.w #5,(abs).l; bcs; move.w
+    (abs).l,D0; ...; subq.w #5,D0`; disk_$pv_mount_internal 0xE6C542
+    `cmpi.w #2,D7; bcs.w; move.w D7,D1; subq.w #2,D1`).  To `x - c` the
+    image computes `x - c` first and compares that
+    (mmap_$add_pages_to_wsl 0xE0C608..0xE0C612 `move.w D2,D0; subq.w
+    #1,D0; cmpi.w #2,D0; bcs; subq.w #2,D0`, which runs 65534 passes for
+    x = 0); dpc folds `c` into k (`cmpi.w #k`, exact; best effort).
+  - A run-time `lo` is guarded `sub.w lo,T; bcs` (best effort), `downto`
+    (`for_wide`) `bcs`.
+- From a negative constant the guard is signed (`subq`/`addq`, `blt`).
 
-A run-time `lo` (both bounds unsigned) is guarded `sub.w lo,T; bcs`
-(best effort), `downto` (`for_wide`) `bcs`.  A bound computed from
-unsigned words whose value may leave -32768..32767 (`n - 1`, `a + 1`;
-not `n div 2`, LOG_$READ's worker 0xE177DC `subq.w #1; bmi` for `1 to
-actual_len div 2`) is kept at 32 bits by `dpc-ir` and the loop computed
-in `for_wide`'s longword domain, so `for i := 32767 to n - 1`, `n - 1
-downto 0`, `a to b - 1` and `a + 1 to b` run exactly their passes (best
-effort, no site looked at); a function result or a packed field counts
-by its type's width as a variable does, and a range that overflows 64
-bits as not fitting; `to x - c` of an unsigned word variable from a
-constant, c in 1..32767, stays the fold above (a larger c is widened).
-Run-time bounds that mix an unsigned word with a signed value (`a to
-n`, a: `0..65535`, n: `integer`) fit no word type: `for_domain` takes
-the signed longword and the loop goes through `for_wide` (best effort).
-The image does not: it keeps a word-sized signed guard at both mixed
-sites looked at, ast_$read_area_pages 0xE02C00..06 (`for i :=
-pages_read + 1 to allocated`, integer to pinteger: `move.w D3,D0; addq.w
-#1,D1; sub.w D1,D0; bmi`) and AST_$PURIFY 0xE05782 (`sub.w
-(-194,A6),D0; bmi`); either ../source's types differ from the
-original's there or the original compared mixed bounds as signed words
-(exact only while both fit 0..32767).  dpc keeps the exact longword
-loop (correct code first); bead domain-pascal-3iws, a fidelity question
-for the owner.  The signed `subq.w; bmi` ran no pass
-for a bound above 16#7FFF.  From a negative constant the guard stays
-signed (`subq`/`addq`, `blt`): exact while the bound is at most 32767,
-and an unsigned compare would skip small bounds (`-1 <= 5` holds); a
-bound above 16#7FFF there runs no pass (not changed).  Exec test
-`tests/exec/for_ubound.pas`.
+Exec test `tests/exec/for_ubound.pas`, driver test
+`for_guard_by_the_index`.
 
 An unsigned word index held in a register, from a constant in
 0..16#7FFF up to a run-time word bound that is not `e - c`, is made as an
@@ -13439,6 +13456,38 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   - `dpc` (`isel.rs`, `update_const`) keeps the register over a run of
     such updates, one after the other in the source.  `&` and `!` in
     memory are `andi`/`ori` and registers both (5.1): not this rule.
+- **One bit set or cleared in memory (Verified by survey; implemented,
+  bead domain-pascal-vxig).**  `x := x ! c`, `x := x & ~c` of an integer
+  word, one bit in `c`: `bset`/`bclr #k` on its byte, as a word set's
+  member (5.1, "Set operators") and as `xor` below.
+  - Through an address register: AREA_$GROW_TO 0xE08D66 `bset #4,(47,A3)`
+    and 0xE08DA4 `bclr`, the word at 46 it tests with `move.w (A2),D1; btst
+    #4,D1` at 0xE08D40; NETWORK_$PROCESS_PAGING_REQUEST 0xE10ABC `bset
+    #7,(-440,A2)`; TIME_$ITIMER_TO_CLOCK 0xE58C5C `bset #7,(-8,A6)`.
+  - Through an indexed or an absolute operand the address stays the
+    word's: a bit of the high byte by its number in the word (MMAP_$INIT
+    0xE31B56 `bset #15`), one of the low byte with `ori.w`/`andi.w`
+    (PROC2_$DELIVER_PENDING_INTERNAL 0xE3ED80 `ori.w #128,(0,A1,D1.w)`,
+    XPD_$COPY_MEMORY 0xE5B85A, PARITY_$CHK 0xE0B11C).
+  - A longword keeps its size: AREA_$DEACTIVATE_ASTE 0xE0A1DE `ori.l
+    #16,(8,A0)`.  So do several bits (TTY_$I_RCV 0xE1B98E `andi.w
+    #-0xe1,(8,A2)`).
+  - Not for a volatile or device word: the one-bit `andi.w` through an
+    address register in SAU2 are all on the page frame table (AST_$PURIFY
+    0xE0591E, PMAP_$FLUSH 0xE138DA), hardware, which the source must
+    declare so (`[device]` on its entry gives those routines' code).
+  Survey (ad-hoc scan, not kept): through an address register, SAU2's
+  compiled code has no other one-bit `ori.w`/`andi.w`; /lib/gprlib's 31 are
+  on a device register (28680), and the streams, ld and cc sites are data
+  between routines; `bset`/`bclr` there: 465 in gprlib, 1561 in cc.a88k.
+  Three gprlib routines became identical with it
+  (gdm_$$blt_src_clip_code_i2 in gdm_dn560_blt, 570 and 580).
+  So a word the original updates with `bset` is not thereby a set: the
+  *tests* tell the two apart, `btst #k` on the byte for `in`, the word
+  loaded for `&` (7.1, "One bit").  AREA's flags at 46 and the AOTE's at
+  0xBE are integers by that reading: declared so, 20 AREA, AST and MST
+  routines come nearer and none goes further.
+  Golden `expr/word_bit_update`, exec test `word_bit_update`.
 - **One bit inverted in memory (Verified at the sites given;
   implemented, gprlib gap 115, bead domain-pascal-7di7).**
   - `r.b := not r.b` of a packed record's boolean: `bchg #k` on its byte
