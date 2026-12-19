@@ -16119,7 +16119,7 @@ impl Selector {
                     }
                     // MC68020: one `bftst` of the member's bit, the branch
                     // on Z ([`Self::set_member_bf_jump`]).
-                    Expr::SetMemberAt { elem, set, bytes } if self.cpu.is_68020() => {
+                    Expr::SetMemberAt { elem, set, bytes, .. } if self.cpu.is_68020() => {
                         self.set_member_bf_jump(elem, set, *bytes, when, l)?;
                         return Ok(());
                     }
@@ -16138,8 +16138,8 @@ impl Selector {
                     // A set larger than a longword: `btst` on the byte
                     // ([`Self::set_member_at`]; 0xE1B750 `btst D1,(0,A0,D2.w);
                     // beq.b`).
-                    Expr::SetMemberAt { elem, set, bytes } => {
-                        self.set_member_at(elem, set, *bytes)?;
+                    Expr::SetMemberAt { elem, set, bytes, small } => {
+                        self.set_member_at(elem, set, *bytes, *small)?;
                         let cc = self.set_member_cc(set, *bytes);
                         self.jump(if when { cc } else { cc.negate() }, l);
                         return Ok(());
@@ -24884,7 +24884,7 @@ impl Selector {
             // site of `in` on a large set as a value; PROC1_$TST_LOCK
             // 0xE148DE materialises a register set's test in the set's
             // register, codegen-patterns 5.1).
-            Expr::SetMemberAt { elem, set, bytes }
+            Expr::SetMemberAt { elem, set, bytes, .. }
                 if self.cpu.is_68020() && !matches!(set, Addr::Const(_)) =>
             {
                 best_effort(
@@ -24904,13 +24904,13 @@ impl Selector {
                 });
                 Ok(Val::Tmp(n))
             }
-            Expr::SetMemberAt { elem, set, bytes } => {
+            Expr::SetMemberAt { elem, set, bytes, small } => {
                 best_effort(
                     self.span,
                     "`in` on a set of more than a longword as a value (`s<cc>` after the byte \
                      `btst`: no site, codegen-patterns 5.1) is",
                 )?;
-                let r = self.set_member_at(elem, set, *bytes)?;
+                let r = self.set_member_at(elem, set, *bytes, *small)?;
                 self.out.push(Insn::Scc {
                     cond: self.set_member_cc(set, *bytes),
                     dst: Ea::Reg(Reg::D(r)),
@@ -32586,19 +32586,25 @@ impl Selector {
     /// element in memory).  **Uncertain:** the `lea` of a set in a record
     /// reached through a register comes after the `lsr` at MSG_$CLOSEI
     /// 0xE59432 and MSG_$FORK 0xE73F38 (`lea (472,A0),A1`).
-    fn set_member_at(&mut self, elem: &Expr, set: &Addr, bytes: u32) -> Res<RegNo> {
+    fn set_member_at(&mut self, elem: &Expr, set: &Addr, bytes: u32, small: bool) -> Res<RegNo> {
         let top = bytes as i64 * 8 - 1;
         if let Addr::Const(_) = set {
-            // Only a one-byte element (all the sites: chars): the
-            // `ble`/`bgt` after the borrow reads N, which is the borrow
-            // only while the subtraction cannot overflow.
+            // The `ble`/`bgt` after the borrow reads N, which is the borrow
+            // only while the subtraction cannot overflow: a one-byte
+            // element (the kernel's sites, chars), or a word whose type has
+            // no value above 32767, an enumeration (Found in DOMAIN C 6.9's
+            // images: `sub.w` at all of some 1100 sites, with those of
+            // /lib: cc.m68k 0x102EC0 `move.w #207,D5; move.w (2,A3),D6;
+            // sub.w D6,D5; bcs.s; lsr.w #3,D5; lea (pc),A0; btst
+            // D6,(0,A0,D5.w); bgt.s`, `tools/inset.py`; bead
+            // domain-pascal-zcfw).
             let byte = matches!(
                 elem,
                 Expr::Convert { value, ty, .. }
                     if *ty == Scalar::unsigned(Width::Word)
                         && matches!(**value, Expr::Load { ty: Scalar { width: Width::Byte, .. }, .. })
             );
-            if !byte {
+            if !byte && !small {
                 return self.wide_const_set_member(elem, set, top);
             }
         }

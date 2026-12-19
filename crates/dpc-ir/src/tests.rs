@@ -241,7 +241,7 @@ end;
     let StmtKind::If { cond, .. } = &m.functions[0].body[1].kind else {
         panic!("an if")
     };
-    let Cond::Test(Expr::SetMemberAt { elem, set, bytes }) = cond else {
+    let Cond::Test(Expr::SetMemberAt { elem, set, bytes, .. }) = cond else {
         panic!("{cond:?}")
     };
     assert_eq!(*bytes, 32);

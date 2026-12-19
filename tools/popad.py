@@ -16,7 +16,7 @@ D = os.path.expanduser('~/src/project-phoebus/domain-c/ctape/install/ri.apollo.c
 
 def dis(p):
     """The instructions of every code section of a COFF image."""
-    b = open(D + p, 'rb').read()
+    b = open(p if p.startswith('/') else D + p, 'rb').read()
     n, opt = struct.unpack('>H', b[2:4])[0], struct.unpack('>H', b[16:18])[0]
     out = []
     for k in range(n):
@@ -36,29 +36,34 @@ def dis(p):
     return out
 
 
-for p in ('m/cc.m68k', 'mpx/cc.a88k'):
-    ins = dis(p)
-    targets = {int(m[1], 16) for _, t in ins if t[:1] in 'bdj' for m in [re.search(r'0x([0-9a-f]+)$', t)] if m}
-    count = collections.defaultdict(collections.Counter)
-    where = collections.defaultdict(list)
-    for i, (a, t) in enumerate(ins[:-1]):
-        q = ins[i + 1][1]
-        m = re.match(r'addq[wl] #(\d),%sp$', q) or re.match(r'lea %sp@\((\d+)\),%sp$', q)
-        if not t.startswith(('jsr', 'bsr')) or not m:
-            continue
-        kind, gap, label = 'fold' if int(m[1]) % 4 == 2 else None, [], False
-        for a2, u in ins[i + 2:i + 30]:
-            label |= a2 in targets
-            if u == 'subql #2,%sp':
-                kind = kind or 'apart'
-                break
-            if '%sp@-' in u or u.startswith('pea') or re.match(r'(b(?!tst|f|set|clr)|j|rts|unlk|db)', u):
-                break
-            gap.append(u)
-        if kind:
-            g = 'label' if label else 'nothing' if not gap else 'code'
-            count[g][kind] += 1
-            where[g, kind].append('%#X' % a)
-    print(p)
-    for g, c in sorted(count.items()):
-        print('  between: %-8s' % g, dict(c), 'apart:', *where[g, 'apart'][:3], ' fold:', *where[g, 'fold'][:3])
+def main():
+    for p in ('m/cc.m68k', 'mpx/cc.a88k'):
+        ins = dis(p)
+        targets = {int(m[1], 16) for _, t in ins if t[:1] in 'bdj' for m in [re.search(r'0x([0-9a-f]+)$', t)] if m}
+        count = collections.defaultdict(collections.Counter)
+        where = collections.defaultdict(list)
+        for i, (a, t) in enumerate(ins[:-1]):
+            q = ins[i + 1][1]
+            m = re.match(r'addq[wl] #(\d),%sp$', q) or re.match(r'lea %sp@\((\d+)\),%sp$', q)
+            if not t.startswith(('jsr', 'bsr')) or not m:
+                continue
+            kind, gap, label = 'fold' if int(m[1]) % 4 == 2 else None, [], False
+            for a2, u in ins[i + 2:i + 30]:
+                label |= a2 in targets
+                if u == 'subql #2,%sp':
+                    kind = kind or 'apart'
+                    break
+                if '%sp@-' in u or u.startswith('pea') or re.match(r'(b(?!tst|f|set|clr)|j|rts|unlk|db)', u):
+                    break
+                gap.append(u)
+            if kind:
+                g = 'label' if label else 'nothing' if not gap else 'code'
+                count[g][kind] += 1
+                where[g, kind].append('%#X' % a)
+        print(p)
+        for g, c in sorted(count.items()):
+            print('  between: %-8s' % g, dict(c), 'apart:', *where[g, 'apart'][:3], ' fold:', *where[g, 'fold'][:3])
+
+
+if __name__ == '__main__':
+    main()

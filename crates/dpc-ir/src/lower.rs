@@ -1744,6 +1744,7 @@ fn stmt_objects(s: &Stmt, out: &mut Sink) {
                 elem,
                 set: a,
                 bytes,
+                ..
             } => {
                 expr(elem, out);
                 addr(a, *bytes, out);
@@ -4398,7 +4399,7 @@ fn check_for_indices_once(body: &[Stmt]) -> Result<(), (Diagnostic, Option<i32>)
                     self.expr(elem)?;
                     self.expr(set)
                 }
-                Expr::SetMemberAt { elem, set, bytes } => {
+                Expr::SetMemberAt { elem, set, bytes, .. } => {
                     self.expr(elem)?;
                     self.addr(set, *bytes)
                 }
@@ -12483,6 +12484,7 @@ fn set_element(p: &Program, x: &SExpr) -> Res<Expr> {
 /// element of another type that reaches beyond the set's bits (no
 /// site).
 fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -> Res<Expr> {
+    let small = |p: &Program| p.types.ordinal_range(lhs.ty).is_some_and(|(lo, hi)| lo >= 0 && hi < 0x8000);
     if let (Some(ConstValue::Set(members)), None) = (&rhs.value, &lhs.value) {
         // A constant set: a cell in the code of the constructor's own size
         // (its high end, ref 3.9.3 p. 3-16), the test guarded by `bcs` on
@@ -12541,6 +12543,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         }
         return Ok(Expr::SetMemberAt {
             elem: Box::new(set_element(p, lhs)?),
+            small: small(p),
             set: Addr::Const(PoolConst {
                 bytes: large_set_bytes(members, size, rhs.span)?,
                 key: rhs.ty.0,
@@ -12618,6 +12621,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
                 elem: Box::new(convert(v, Scalar::unsigned(Width::Word))),
                 set: addr_of(p, rhs)?,
                 bytes,
+                small: false,
             };
             return Ok(Expr::Test(Box::new(Cond::AndThen(
                 Box::new(range),
@@ -12668,6 +12672,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         elem: Box::new(set_element(p, lhs)?),
         set: addr_of(p, rhs)?,
         bytes,
+        small: small(p),
     })
 }
 

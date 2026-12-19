@@ -1555,10 +1555,13 @@ pub enum Expr {
     /// when every value of the element's type is a member of the set's
     /// range, so no range check is needed (codegen-patterns 5.1).  The
     /// result is a boolean.
+    ///
+    /// `small`: every value of the element's type lies in 0..32767.
     SetMemberAt {
         elem: Box<Expr>,
         set: Addr,
         bytes: u32,
+        small: bool,
     },
     /// A set operator on register-sized sets (one word or one longword,
     /// ref 3.9.3) of type `ty` (unsigned, the set's width): union `+`,

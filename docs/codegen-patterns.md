@@ -5068,7 +5068,13 @@ model run against the bit model of Figure 3-6).
   `dpc` reproduces it for a one-byte element (chars, the sites) of a
   constant set of more than a longword, the cell sized by the
   constructor's high end (ref 3.9.3), `bgt`/`ble` (or `sgt` as a value,
-  best effort) on the flags.  A wider element (a word: no site) is
+  best effort) on the flags; and for a word element whose type has no
+  value above 32767, an enumeration (Verified by survey of DOMAIN C 6.9's
+  images and /lib, `tools/inset.py`: `sub.w` at all of some 1100 sites,
+  cc.m68k 0x102EC0 `move.w #207,D5; move.w (2,A3),D6; sub.w D6,D5; bcs.s;
+  lsr.w #3,D5; lea (pc),A0; btst D6,(0,A0,D5.w); bgt.s`; bead
+  domain-pascal-zcfw; one longword site, dialoglib 0xB210, its element
+  sign-extended).  Another word element is
   best effort (not byte-identical; bead domain-pascal-338r): the word
   guard's `ble` reads N, the borrow only while the subtraction cannot
   overflow, and an `integer` below 0 or a `0..65535` above 32767 would

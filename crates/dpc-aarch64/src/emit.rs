@@ -1597,7 +1597,7 @@ impl<'a> FnGen<'a> {
                 self.e(format!("sbfx\t{0}, {0}, #0, #1", s.w()));
                 Ok(s)
             }
-            Expr::SetMemberAt { elem, set, bytes } => {
+            Expr::SetMemberAt { elem, set, bytes, .. } => {
                 let b = self.addr(set)?;
                 let rb = self.materialize(b)?;
                 let k = self.expr(elem)?;
