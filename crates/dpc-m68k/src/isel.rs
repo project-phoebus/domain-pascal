@@ -1633,18 +1633,34 @@ fn select_body_moded(
     if hits.is_empty() {
         return Ok(body);
     }
-    let Selected::Body(body, again) = select_body_with(
-        f,
-        CsePlan::Hold(hits.clone()),
-        sched,
-        &in_a0,
-        overlays,
-        slot,
-        modes,
-        cpu,
-    )?
-    else {
-        unreachable!("an A0-held local is not found again")
+    let spill = body.spill;
+    let mut hits = hits;
+    let (body, again) = loop {
+        let Selected::Body(held, again) = select_body_with(
+            f,
+            CsePlan::Hold(hits.clone()),
+            sched,
+            &in_a0,
+            overlays,
+            slot,
+            modes,
+            cpu,
+        )?
+        else {
+            unreachable!("an A0-held local is not found again")
+        };
+        if held.spill <= spill {
+            break (held, again);
+        }
+        // Holding the values takes registers the body needs: the one held
+        // longest is computed again instead.
+        let Some(&(_, longest)) = hits.iter().max_by_key(|&&(at, def)| at - def) else {
+            break (held, again);
+        };
+        hits.retain(|h| h.1 != longest);
+        if hits.is_empty() {
+            return Ok(body);
+        }
     };
     if again != hits {
         // The second selection must find the reuses the first one did:
