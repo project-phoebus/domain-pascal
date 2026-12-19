@@ -9906,7 +9906,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   - A widened byte compared with a constant and, falling through, with
     another value is widened once (21 of 21 sites; ACL_$GET_OBJ_ACL_ATTRS
     0xE46104 `clr.w D0; move.b (1,A2),D0; cmpi.w #2,D0; beq.s; cmpi.w
-    #1,D0`; `isel.rs` `chain_byte`; bead domain-pascal-26my).  Golden
+    #1,D0`; `isel.rs` `chain_byte`; bead domain-pascal-26my).  Neighbouring
+    `in_range`s of one unsigned word widen it once too, each on its own
+    copy (Reported by domain-c, Rev 8.89: cc.m68k 0x10B8A2, 0x10A59E,
+    0x10D81A; none in SAU2 or /lib; exec test `in_range_chain`; bead
+    domain-pascal-yyh0); a range length two of them share is in a register
+    there (`moveq #13,D2`), not reproduced.  Golden
     `control/bytes_in_place`.
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not

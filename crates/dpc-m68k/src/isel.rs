@@ -575,7 +575,11 @@ fn leading_pair(c: &IrCond) -> Option<(Addr, Scalar)> {
 /// whose compare falls into another of the same byte, ACL_$GET_OBJ_ACL_ATTRS
 /// 0xE46104 `clr.w D0; move.b (1,A2),D0; cmpi.w #2,D0; beq.s; cmpi.w
 /// #1,D0; bne.s`; codegen-patterns 7.1, "Compared twice"; bead
-/// domain-pascal-26my).
+/// domain-pascal-26my).  So is the unsigned word of neighbouring `in_range`s
+/// (Reported by domain-c, its entry 56, Rev 8.89: REVERSECOND cc.m68k
+/// 0x10B8A2 `clr.l D0; move.w (48,A0),D0; move.l D0,D1; subi.l #140,D1; ...;
+/// move.l D0,D1; subi.l #154,D1`, also 0x10A59E, 0x10D81A; none in SAU2 or
+/// /lib; bead domain-pascal-yyh0).
 fn chain_byte(c: &IrCond) -> Option<Expr> {
     fn byte(e: &Expr) -> bool {
         matches!(e, Expr::Convert { value, ty, .. }
@@ -607,6 +611,25 @@ fn chain_byte(c: &IrCond) -> Option<Expr> {
     else {
         return None;
     };
+    // `in_range` of an unsigned word: the word widened to a longword, less
+    // the range's first.
+    fn ranged(e: &Expr) -> Option<&Expr> {
+        match e {
+            Expr::Binary { op: BinOp::Sub, lhs, rhs, .. }
+                if matches!(**rhs, Expr::Const { .. })
+                    && matches!(&**lhs, Expr::Convert { value, ty, .. }
+                        if ty.width == Width::Long && !ty.pointer
+                            && matches!(&**value, Expr::Load { addr, ty }
+                                if ty.width == Width::Word && !matches!(addr, Addr::Volatile { .. }))) =>
+            {
+                Some(lhs)
+            }
+            _ => None,
+        }
+    }
+    if let (Some(x), Some(y)) = (ranged(lhs), ranged(again)) {
+        return same_widening(x, y).then(|| x.clone());
+    }
     (byte(lhs) && same_widening(lhs, again)).then(|| lhs.clone())
 }
 
@@ -15941,7 +15964,11 @@ impl Selector {
             {
                 let e = chain_byte(c).unwrap();
                 let v = self.eval(&e)?;
-                let d = self.in_tmp(v, Width::Word)?;
+                let w = match &e {
+                    Expr::Convert { ty, .. } => ty.width,
+                    _ => Width::Word,
+                };
+                let d = self.in_tmp(v, w)?;
                 self.chain_wide = Some((e, d));
                 let r = self.branch(c, when, l);
                 self.chain_wide = None;
