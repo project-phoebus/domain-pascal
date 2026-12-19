@@ -21328,7 +21328,7 @@ impl Selector {
                 let defs = crate::regs::access(i).defs;
                 !matches!(
                     i,
-                    Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Words(_) | Insn::NosaveWrites | Insn::Encoded { .. }
+                    Insn::Words(_) | Insn::NosaveWrites | Insn::Encoded { .. }
                 ) && !defs.contains(&var)
                     && !written(i)
             });
