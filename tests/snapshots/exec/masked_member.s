@@ -187,7 +187,7 @@ addq.w #3,%d0
 move.b %d0,(-0x11,%fp)
 moveq #0xf,%d0
 and.b (-0x11,%fp),%d0
-move.l #0x2060,%d1
+move.w #0x2060,%d1
 btst %d0,%d1
 beq.s 10f
 subq.l #2,%sp

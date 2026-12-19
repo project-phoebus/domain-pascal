@@ -7519,12 +7519,13 @@ end;
     assert!(asm.contains("move.w\t#1,(-8,%fp)") || asm.contains("move.w\t#1,(-0x8,%fp)"), "{asm}");
 }
 
-/// ../source gprlib gap 53 (bead domain-pascal-jjb1): under the 8.x
-/// compiler a one-word constant set `moveq` cannot load is `move.w #c`
-/// (gpr_inq_disp 0x6F3F8 `move.w #2563,D1; btst D0,D1`); the kernel's
-/// compiler `move.l #c` (0xE052D4 `move.l #2240,D0; btst D1,D0`).
+/// ../source gprlib gap 53 (bead domain-pascal-jjb1): a one-word constant
+/// set `moveq` cannot load is `move.w #c` (gpr_inq_disp 0x6F3F8 `move.w
+/// #2563,D1; btst D0,D1`), with or without a compiler revision (the
+/// kernel's `move.l #2240` at 0xE052D4 has an element beyond 0..15,
+/// `constant_set_width_by_the_element`; bead domain-pascal-wdgb).
 #[test]
-fn word_set_mask_move_w_under_8_x() {
+fn word_set_mask_move_w() {
     let src = "module g53;
 type k_t = (k0, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, k15);
 function f(k: k_t): integer; options(val_param);
@@ -7537,7 +7538,7 @@ end;
     assert!(asm.contains("move.w\t#0xd0,"), "{asm}");
     assert!(!err.contains("best effort"), "{err}");
     let (_, asm, _) = compile_default("g53", src, &[]);
-    assert!(asm.unwrap().contains("move.l\t#0xd0,"));
+    assert!(asm.unwrap().contains("move.w\t#0xd0,"));
 }
 
 /// ../source gprlib gap 60 (bead domain-pascal-cwls): under the 8.7
@@ -8252,6 +8253,35 @@ fn masked_set_elements() {
     // A mask beyond the set's members keeps the check.
     let d = part("D", "\tjsr");
     assert!(d.contains("\tbcs.s\t"), "{d}");
+}
+
+/// A constant set that `moveq` does not load: a word for an element within
+/// 0..15 (an enumeration of 16 members, gpr_$display_config_t), a longword
+/// for any other (Reported by domain-c, cc.m68k 0xD3D42, 0xD3CC4, 0xDA620;
+/// bead domain-pascal-wdgb).
+#[test]
+fn constant_set_width_by_the_element() {
+    let consts = |c: &str, n: usize| (0..n).map(|k| format!("{c}{k}")).collect::<Vec<_>>().join(", ");
+    let src = format!(
+        "module cw;\ntype p = ({});\n  r = ({});\n  s = ({});\nprocedure q; extern;\n\
+         procedure a(in i: p); begin if i in [p1, p9] then q; end;\n\
+         procedure b(in i: r); begin if i in [r1, r9] then q; end;\n\
+         procedure c(in i: s); begin if i in [s1, s9] then q; end;\n\
+         procedure d(in i: integer); begin if (i & 15) in [1, 9] then q; end;\n\
+         procedure e(in i: integer); begin if (i & 31) in [1, 9] then q; end;\n",
+        consts("p", 12),
+        consts("r", 16),
+        consts("s", 18)
+    );
+    for revision in [&[][..], &["--compiler-revision=8.7"][..]] {
+        let asm = compile_default("cw.pas", &src, revision).1.unwrap();
+        let sizes: Vec<&str> = asm
+            .lines()
+            .filter(|l| l.contains("#0x202,"))
+            .map(|l| l.trim().split('\t').next().unwrap())
+            .collect();
+        assert_eq!(sizes, ["move.w", "move.w", "move.l", "move.w", "move.l"], "{asm}");
+    }
 }
 
 /// A longword parameter passed on for an integer by reference: an `in`

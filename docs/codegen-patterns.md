@@ -4860,25 +4860,32 @@ model run against the bit model of Figure 3-6).
     leaves bits 16..31 of D1 as they were (a `cmpi.w #20,D0; bhi` follows;
     ../source `file/priv_lock.c` notes the undefined bits); its set's
     type is not known; its element `lock_mode` is an `integer` in
-    ../source's reading.  **Open question (bead domain-pascal-wdgb):**
-    whether a one-word constant that `moveq` cannot load is `move.w #c`
-    or `move.l #c` is not settled in the kernel.  In /lib/gprlib (8.7
-    compilers) it is `move.w #c` (Reported by ../source, gprlib gap 53,
-    bead domain-pascal-jjb1: gpr_inq_disp 0x6F3F8 `move.w #2563,D1;
-    btst D0,D1`; in the binary 63 `move.w #c` against 3 `move.l #c`
-    before a register `btst`: smd_$return_display_u 0x1C2AA `move.l
-    #3840,D1` on a 16-value `smd_$display_type_t`, and 0x3B7AA,
-    0x3C03A `move.l #4192,D2`, Uncertain: perhaps the other of the
-    library's two compilers); dpc gives `move.w #c` under
-    `--compiler-revision=8.*`, `move.l #c` otherwise.  The 4 non-DISK_ `move.l #c` sites do
-    not show an integer constructor widened: the AST elements are
-    attribute types 0..0x1B (`ast/set_attribute_internal.c`
-    ATTR_TYPE_COUNT), a set of which is a longword by its type, and the
-    SMD display types' Pascal type is not known.  One reading fits all 15
-    sites: the constant's width follows the element's host type (a
-    `0..65535` element, host `integer32`: `move.l`, the 10 DISK_ sites;
-    an `integer` one: `move.w`, FILE_$PRIV_LOCK).  It rests on one
-    `move.w` site, so `dpc` refuses both forms for other elements.
+    ../source's reading.  **Which of the two
+    (bead domain-pascal-wdgb; implemented for every compiler revision):**
+    the range of the element, by its type or its mask.  Within 0..15 the
+    constant is a word, `move.w #c`; reaching beyond, a longword, `move.l
+    #c` (Reported by domain-c, DOMAIN C 6.9, Rev 8.89: elements masked to
+    five bits `move.l`, 277 of 277 sites, cc.m68k 0xDA620 `moveq #62,D4;
+    move.l #10240,D0; and.b (72,A2),D4; lsr.w #1,D4; btst D4,D0`; to four
+    bits `move.w`, 15 of 15, 0xD3D42 `#280`; an enumeration of 12 members
+    `move.w`, 0xD3CC4 `#410`).  It fits the AST sites (attribute types
+    0..0x1B, `ast/set_attribute_internal.c` ATTR_TYPE_COUNT, `move.l`),
+    FILE_$PRIV_LOCK's lock mode, and /lib/gprlib's 63 `move.w #c`
+    (gpr_inq_disp 0x6F3F8 `move.w #2563,D1; btst D0,D1`, gprlib gap 53,
+    bead domain-pascal-jjb1).  **Uncertain:**
+    - `smd_$display_type_t`, 16 members in Apollo's customer
+      smdu.ins.pas, takes the longword at all three of its sites
+      (SMD_$BORROW_DISPLAY 0xE6F6C8, SMD_$DISPLAY_LOGO 0xE70280,
+      /lib/gprlib smd_$return_display_u 0x1C2AA `move.l #3840,D1`), where
+      `gpr_$display_config_t`, of 16 too, takes the word: inferred,
+      Apollo's internal list had more members;
+    - the DISK_ volume index lies within 0..15 (a wider type would guard
+      its tests of word set variables, which the image does not), yet it is
+      widened and its constant a longword.  `dpc` does so for every
+      variable of an unsigned subrange, so FILE_$PRIV_LOCK's `0..15` gets
+      `clr.l; move.l #0xfff`: not settled;
+    - /lib/gprlib 0x3B7AA, 0x3C03A `move.l #4192,D2`, the types not looked
+      at.
   - no constant set is guarded in the kernel (51 of 51; /com and /lib
     have guarded ones, above: the kernel's elements are taken to be of
     subranges and enumerations): an element of 32 and more is tested modulo 32

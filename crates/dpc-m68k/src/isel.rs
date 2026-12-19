@@ -30033,18 +30033,14 @@ impl Selector {
     }
 
     /// `in` with a run-time element on a one-word set (codegen-patterns
-    /// 5.1, "`x in c`"; `tools/setsurvey.py summary`, kind `vtest`): only a
-    /// constant that `moveq` loads, which is then the same as a longword's
-    /// (36 of the 51 constant sets tested with `btst Dk,Dn` in compiled code
-    /// are `moveq` loads, e.g. TTY_$K_SET_DELAY 0xE67A1A `moveq #0x1f,D1`),
-    /// with an element whose load needs no address computed for it.
-    /// Refused:
-    /// - a constant `moveq` cannot load: `move.w #c` with an `integer`
-    ///   element in ../source's reading (FILE_$PRIV_LOCK 0xE5F110..0xE5F11A
-    ///   `move.w (16,A6),D0; move.w #0xfff,D1; btst D0,D1`, bits 16..31 of
-    ///   D1 left as they were) or `move.l #c` (the 10 DISK_ `#0x7fe` sites,
-    ///   `0..65535` elements, which lowering widens): whether the element's
-    ///   type decides it is not settled;
+    /// 5.1, "`x in c`"; `tools/setsurvey.py summary`, kind `vtest`): a
+    /// constant that `moveq` loads is the same as a longword's (36 of the 51
+    /// constant sets tested with `btst Dk,Dn` in compiled code, e.g.
+    /// TTY_$K_SET_DELAY 0xE67A1A `moveq #0x1f,D1`); another is `move.w #c`
+    /// (FILE_$PRIV_LOCK 0xE5F110..0xE5F11A `move.w (16,A6),D0; move.w
+    /// #0xfff,D1; btst D0,D1`), the element being within 0..15 (lowering
+    /// makes the set a longword otherwise, `move.l #c`; bead
+    /// domain-pascal-wdgb).  Not settled:
     /// - an element of an array (an index scaled, `mulu`/`muls`): at all 6
     ///   such sites the constant is loaded before the element (MAC_$OPEN
     ///   0xE0B8FA..0xE0B8FE `mulu.w D0,D1; moveq #3,D3; move.w
@@ -30057,30 +30053,14 @@ impl Selector {
     ///   reaches beyond the word is guarded ([`Self::guarded_member`]).
     fn word_set_const(&mut self, elem: &Expr, set: &Expr) -> Res<()> {
         match set {
-            Expr::Const { value, .. } => {
+            Expr::Const { .. } => {
                 if elem_indexed(elem) {
                     // Best effort (bead domain-pascal-5kgg).
                     dpc_syntax::diag::best_effort(Self::indexed_member(self.span))?;
                 }
-                const MOVEQ: &str = "`in` with a run-time element on a one-word constant set \
-                                     that `moveq` cannot load (`move.w #c` with an `integer` \
-                                     element at FILE_$PRIV_LOCK 0xE5F114, `move.l #c` with \
-                                     `0..65535` ones in DISK_: not settled, codegen-patterns \
-                                     5.1) is";
-                if (0..128).contains(&(*value & 0xffff))
-                    || (self.rev_8 && (0..=0xffff).contains(value))
-                {
-                    // `moveq`, or under the 8.x compiler `move.w #c`
-                    // ([`Self::set_member_reg`]; gprlib gap 53, bead
-                    // domain-pascal-jjb1).
-                    Ok(())
-                } else if (0..=0xffff).contains(value) {
-                    // Best effort: `move.l #c` ([`Self::set_member_reg`]'s
-                    // load), bits 16..31 clear.
-                    best_effort(self.span, MOVEQ)
-                } else {
-                    Err(unsupported(self.span, MOVEQ))
-                }
+                // `moveq` or `move.w #c`: lowering makes the set a longword
+                // where the element reaches beyond 0..15.
+                Ok(())
             }
             // A variable ([`Self::set_member_reg`]): FILE_$CHANGE_LOCK_D
             // 0xE5EABE `move.w (A4),D0; move.w (712,A5),D1; btst D0,D1`.
@@ -30385,17 +30365,11 @@ impl Selector {
             }
             Expr::Const { value, .. } => {
                 let bit = bit_of(self, elem)?;
-                // A one-word set with a word element under the 8.x
-                // compiler: a mask `moveq` cannot load is `move.w #c`
-                // (Reported by ../source: /lib/gprlib gpr_inq_disp 0x6F3F8,
-                // 0x6F404, 0x1E210, 0x1E8E4 `move.w #208,D1`; gprlib gap
-                // 53, bead domain-pascal-jjb1).  The kernel's is `move.l
-                // #c` whatever the element (DISK_ `#0x7fe` through a
-                // pointer, 0xE04B3A `#0x3fff` up-level, 0xE052D4 `#0x8c0`
-                // and 0xE70280 `#0x220` in the frame, 0xE6F6C8 `#0xa86`)
-                // but FILE_$PRIV_LOCK 0xE5F114 `move.w #0xfff`, unexplained
-                // ([`Self::word_set_const`] warns).
-                let w = if word_set && self.rev_8 && elem.ty().width == Width::Word {
+                // A one-word set (its element within 0..15): a mask `moveq`
+                // cannot load is `move.w #c` (FILE_$PRIV_LOCK 0xE5F114
+                // `move.w #0xfff`; /lib/gprlib gpr_inq_disp 0x6F3F8, 0x6F404,
+                // gprlib gap 53; beads domain-pascal-jjb1, -wdgb).
+                let w = if word_set && elem.ty().width == Width::Word {
                     Width::Word
                 } else {
                     Width::Long

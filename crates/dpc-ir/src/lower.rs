@@ -11625,11 +11625,21 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
     }
     // A constant set is tested as a longword, its element against 31.
     let guard = runtime && leaves_set(p, lhs, 31);
-    let (set, set_width) = if wide {
-        elem = convert(elem, Scalar::unsigned(Width::Long));
+    // A one-word constant of an element that reaches beyond 0..15 is a
+    // longword (Reported by domain-c, Rev 8.89, and all 15 kernel sites:
+    // [`within_word`]).
+    let (set, set_width) = if wide
+        || runtime
+            && set_width == Width::Word
+            && !(0..128).contains(&(value & 0xffff))
+            && !within_word(p, lhs)
+    {
+        if wide {
+            elem = convert(elem, Scalar::unsigned(Width::Long));
+        }
         (
             Expr::Const {
-                value,
+                value: value & 0xffff,
                 ty: Scalar::unsigned(Width::Long),
             },
             Width::Long,
@@ -11673,6 +11683,31 @@ fn masked(e: &SExpr) -> Option<(&SExpr, i64)> {
         (Some(c), None) => Some((rhs, c)),
         _ => None,
     }
+}
+
+/// Whether the values of the element `e` lie within 0..15, by its type or
+/// its mask: a constant set of such an element is a word, `move.w #c`
+/// where `moveq` does not load it, any other a longword, `move.l #c`
+/// (Reported by domain-c, DOMAIN C 6.9, Rev 8.89: elements masked to five
+/// bits `move.l`, 277 of 277 sites, cc.m68k 0xDA620 `#10240`; to four bits
+/// `move.w`, 15 of 15, 0xD3D42 `#280`; an enumeration of 12, 0xD3CC4
+/// `#410`.  The kernel: `move.l` for AST's attribute types 0..16#1B,
+/// 0xE04B3A, 0xE052D4; `move.w #0xfff` at FILE_$PRIV_LOCK 0xE5F114, a lock
+/// mode; bead domain-pascal-wdgb).  Not explained: DISK_'s volume index,
+/// within 0..15 too (its tests of word set variables are unguarded), yet
+/// widened and tested in a longword ([`set_member`]'s `subrange`, which a
+/// `0..15` lock mode takes as well).
+/// `smd_$display_type_t`, 16 members in Apollo's customer smdu.ins.pas,
+/// takes the longword at its three sites (SMD_$BORROW_DISPLAY 0xE6F6C8
+/// `move.l #0xa86`, SMD_$DISPLAY_LOGO 0xE70280, /lib/gprlib
+/// smd_$return_display_u 0x1C2AA), where `gpr_$display_config_t`, of 16
+/// too, takes the word: inferred, Apollo's own list was longer.
+fn within_word(p: &Program, e: &SExpr) -> bool {
+    let typed = p
+        .types
+        .ordinal_range(e.ty)
+        .is_some_and(|(lo, hi)| lo >= 0 && hi <= 15);
+    masked(e).is_some_and(|(_, c)| c <= 15) || typed
 }
 
 /// The run-time element `e` of an `in` on a set of at most a longword: one

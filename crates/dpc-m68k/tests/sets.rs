@@ -1525,11 +1525,6 @@ fn constant_set_refusals() {
         "function t(k: integer): boolean; options(val_param); begin t := k in [1..10] end;",
         "whose type reaches beyond the set",
     );
-    // A one-word constant `moveq` cannot load, with an enumeration.
-    refused(
-        "procedure t(e: n16); options(val_param); begin if e in [f01, f08] then gw := 1 end;",
-        "`moveq` cannot load",
-    );
     // A `0..65535` element on a declared one-word set type's constant.
     refused(
         "type w16c = set of 0..15;
