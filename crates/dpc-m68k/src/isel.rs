@@ -1634,11 +1634,16 @@ fn select_body_moded(
         return Ok(body);
     }
     let spill = body.spill;
-    let mut hits = hits;
-    let (body, again) = loop {
+    let mut dropped: Vec<u32> = Vec::new();
+    let mut lost = 0;
+    loop {
+        let plan = held_hits(&hits, &dropped);
+        if plan.is_empty() {
+            return Ok(body);
+        }
         let Selected::Body(held, again) = select_body_with(
             f,
-            CsePlan::Hold(hits.clone()),
+            CsePlan::Hold(plan.clone()),
             sched,
             &in_a0,
             overlays,
@@ -1649,30 +1654,32 @@ fn select_body_moded(
         else {
             unreachable!("an A0-held local is not found again")
         };
+        if again != plan {
+            // A value some user changed in its register, or one computed
+            // inside a computation that is now reused: without it.
+            lost += 1;
+            let gone = plan.iter().find(|h| !again.contains(h));
+            if let (Some(h), true) = (gone, lost < 64) {
+                dropped.push(h.def);
+                continue;
+            }
+            best_effort(
+                f.span,
+                "a body whose reusable computed values change when they are held \
+                 (codegen-patterns 12.4 R7) is",
+            )?;
+        }
         if held.spill <= spill {
-            break (held, again);
+            return Ok(held);
         }
         // Holding the values takes registers the body needs: the one held
         // longest is computed again instead.
-        let Some(&(_, longest)) = hits.iter().max_by_key(|&&(at, def)| at - def) else {
-            break (held, again);
-        };
-        hits.retain(|h| h.1 != longest);
-        if hits.is_empty() {
-            return Ok(body);
-        }
-    };
-    if again != hits {
-        // The second selection must find the reuses the first one did:
-        // the validity of a reuse depends only on labels, calls and
-        // stores, which holding a value does not change.
-        best_effort(
-            f.span,
-            "a body whose reusable computed values change when they are held (codegen-patterns \
-             12.4 R7) is",
-        )?;
+        let longest = plan
+            .iter()
+            .max_by_key(|h| h.at - h.def)
+            .expect("a plan that is not empty");
+        dropped.push(longest.def);
     }
-    Ok(body)
 }
 
 /// Where a function body assigns its result (codegen-patterns 3, "`nil`
@@ -1857,7 +1864,7 @@ fn pointer_result_in_slot(
 /// What [`select_body_with`] gives: the body and the reuses found, or the
 /// pointer locals to select again held in A0 ([`Selector::a0_locals`]).
 enum Selected {
-    Body(Body, Vec<(u32, u32)>),
+    Body(Body, Vec<CseHit>),
     InA0(Vec<i32>),
     /// Select again with the pointer result variable in its frame slot,
     /// or without it ([`Selector::slot_wanted`]).
@@ -10722,9 +10729,14 @@ pub struct Selector {
     /// The number of the next computation [`Self::cse_value`] sees.
     cse_next: u32,
     /// Reuses found: (the reusing computation, the computation reused).
-    cse_hits: Vec<(u32, u32)>,
+    cse_hits: Vec<CseHit>,
     /// The (virtual) data registers of held computed values.
     cse_regs: Vec<RegNo>,
+    /// The address registers that hold an element's address for a later
+    /// reuse.
+    cse_elems: Vec<RegNo>,
+    /// [`Self::cse_elem_reg`].
+    cse_same: Vec<(RegNo, RegNo)>,
     /// The statements' memory writes: the range of `out` they emitted,
     /// the object written and its size in bytes ([`Self::cse_valid`]).
     writes: Vec<(usize, usize, Addr, u32)>,
@@ -10793,7 +10805,32 @@ enum CsePlan {
     /// The reuses found by the probe, (reusing, reused) by number: the
     /// reused computations are held in their register, the reusing ones
     /// read it.
-    Hold(Vec<(u32, u32)>),
+    Hold(Vec<CseHit>),
+}
+
+/// A computation that reuses an earlier one ([`Selector::cse_value`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CseHit {
+    /// The number of the one that reuses, and the first number after the
+    /// computations in it.
+    at: u32,
+    end: u32,
+    /// The number of the one reused.
+    def: u32,
+}
+
+/// The hits of `hits` but those that reuse one of `dropped` and those
+/// inside a computation that is itself a reuse, not made then.
+fn held_hits(hits: &[CseHit], dropped: &[u32]) -> Vec<CseHit> {
+    let kept: Vec<CseHit> = hits
+        .iter()
+        .filter(|h| !dropped.contains(&h.def))
+        .copied()
+        .collect();
+    kept.iter()
+        .filter(|h| !kept.iter().any(|o| o.at < h.at && h.at < o.end))
+        .copied()
+        .collect()
 }
 
 /// What a reusable computation computes: always of a plain variable
@@ -10807,6 +10844,19 @@ enum CseKey {
     /// index ([`Selector::index_reg`]) or a product by a constant
     /// ([`Selector::mul_const`]).
     Scaled(Expr, i64),
+    /// The address `lea (0,An,Dx),Am` of an element: what the base
+    /// register holds, the index and the element's size.
+    Elem(ElemBase, Expr, u32),
+}
+
+/// What the base register of an element's address holds.
+#[derive(Clone, Debug, PartialEq)]
+enum ElemBase {
+    /// A register that does not change (A5, the frame pointer), or a
+    /// pointer's, checked apart ([`Cse::base`]).
+    Reg(RegNo),
+    /// Another unit's symbol, with its bias.
+    Symbol(String),
 }
 
 /// The next value of a `for` index, `i + 1` (`i - 1` of a `downto`), that
@@ -10840,8 +10890,11 @@ struct Cse {
     var: Option<Reg>,
     /// Its number ([`Selector::cse_next`]).
     id: u32,
-    /// The data register holding the value.
-    reg: RegNo,
+    /// The register holding the value.
+    reg: Reg,
+    /// The address register an element's base is held in, when it is a
+    /// pointer's.
+    base: Option<RegNo>,
     /// The index in `out` after the computation.
     at: usize,
     /// The innermost loop it is in ([`Selector::loop_ids`]).
@@ -11091,6 +11144,8 @@ impl Selector {
             cse_next: 0,
             cse_hits: Vec::new(),
             cse_regs: Vec::new(),
+            cse_elems: Vec::new(),
+            cse_same: Vec::new(),
             writes: Vec::new(),
             user_labels: Vec::new(),
             gotos_total: Vec::new(),
@@ -20608,6 +20663,8 @@ impl Selector {
             cse_next: _,
             cse_hits: _,
             cse_regs: _,
+            cse_elems: _,
+            cse_same: _,
             user_labels: _,
             gotos_total: _,
             gotos_seen: _,
@@ -20995,62 +21052,158 @@ impl Selector {
     ) -> Res<Val> {
         let id = self.cse_next;
         self.cse_next += 1;
-        let (reuse, hold) = match &self.cse_plan {
-            CsePlan::Probe => (None, false),
-            CsePlan::Hold(hits) => (
-                hits.iter().find(|h| h.0 == id).map(|h| h.1),
-                hits.iter().any(|h| h.1 == id),
-            ),
-        };
-        if let Some(def) = reuse {
-            let c = self
-                .cse
-                .iter()
-                .find(|c| c.id == def)
-                .cloned()
-                .filter(|c| c.key == key && self.cse_valid(c));
-            let Some(c) = c else {
-                return Err(unsupported(
-                    self.span,
-                    "a reuse of a computed value that is no longer valid when held                      (codegen-patterns 12.4 R7) is",
-                ));
-            };
-            self.cse_hits.push((id, def));
-            return Ok(Val::Reg(Reg::D(c.reg)));
-        }
-        if let CsePlan::Probe = self.cse_plan {
-            let found = self
-                .cse
-                .iter()
-                .rev()
-                .find(|c| c.key == key && self.cse_valid(c))
-                .map(|c| c.id);
-            if let Some(def) = found {
-                // Computed again here, as before, but the hold selection
-                // reuses it.  Not itself a computation to reuse: a later
-                // one reuses the first, as the hold selection does.
-                self.cse_hits.push((id, def));
-                return Ok(Val::Tmp(compute(self)?));
+        let (reuse, hold) = self.cse_planned(id);
+        if let Some(h) = reuse {
+            if let Some(c) = self.cse_found(h.def, &key) {
+                self.cse_hits.push(h);
+                self.cse_next = h.end;
+                let Reg::D(d) = c.reg else {
+                    unreachable!("a computed value is in a data register")
+                };
+                return Ok(Val::Reg(Reg::D(d)));
             }
         }
+        let found = self.cse_probe(&key);
         let d = compute(self)?;
-        if self.open_back == 0 {
-            let var = self.held_reg(&leaf.0);
-            self.cse.push(Cse {
-                key,
-                var,
-                leaf,
-                id,
-                reg: d,
-                at: self.out.len(),
-                pass: self.loop_ids.last().copied(),
-            });
+        if let Some(def) = found {
+            // Computed again here, as before, but the hold selection
+            // reuses it.  Not itself a computation to reuse: a later one
+            // reuses the first, as the hold selection does.
+            let end = self.cse_next;
+            self.cse_hits.push(CseHit { at: id, end, def });
+            return Ok(Val::Tmp(d));
         }
+        self.cse_made(key, leaf, id, Reg::D(d), None);
         if hold {
             self.cse_regs.push(d);
             return Ok(Val::Reg(Reg::D(d)));
         }
         Ok(Val::Tmp(d))
+    }
+
+    /// Whether the plan has computation `id` reuse an earlier one, and
+    /// whether it has `id` held for a later one.
+    fn cse_planned(&self, id: u32) -> (Option<CseHit>, bool) {
+        match &self.cse_plan {
+            CsePlan::Probe => (None, false),
+            CsePlan::Hold(hits) => (
+                hits.iter().find(|h| h.at == id).copied(),
+                hits.iter().any(|h| h.def == id),
+            ),
+        }
+    }
+
+    /// The computation `def` of `key`, when it is still valid.
+    fn cse_found(&self, def: u32, key: &CseKey) -> Option<Cse> {
+        self.cse
+            .iter()
+            .find(|c| c.id == def)
+            .filter(|c| c.key == *key && self.cse_valid(c))
+            .cloned()
+    }
+
+    /// In the probe, the latest valid computation of `key`.
+    fn cse_probe(&self, key: &CseKey) -> Option<u32> {
+        if !matches!(self.cse_plan, CsePlan::Probe) {
+            return None;
+        }
+        self.cse
+            .iter()
+            .rev()
+            .find(|c| c.key == *key && self.cse_valid(c))
+            .map(|c| c.id)
+    }
+
+    /// Record the computation `id`, just made into `reg`.
+    fn cse_made(
+        &mut self,
+        key: CseKey,
+        leaf: (Addr, u32),
+        id: u32,
+        reg: Reg,
+        base: Option<RegNo>,
+    ) {
+        if self.open_back == 0 {
+            self.cse.push(Cse {
+                key,
+                var: self.held_reg(&leaf.0),
+                leaf,
+                id,
+                reg,
+                base,
+                at: self.out.len(),
+                pass: self.loop_ids.last().copied(),
+            });
+        }
+    }
+
+    /// The register that holds an element's address in the hold selection,
+    /// for `a`, into which the probe forms it again.
+    fn cse_elem_reg(&self, a: RegNo) -> RegNo {
+        self.cse_same
+            .iter()
+            .find(|(b, _)| *b == a)
+            .map_or(a, |&(_, first)| first)
+    }
+
+    /// The operand at `disp` of an element whose address `compute` forms
+    /// with `lea (0,An,Dx),Am` (a displacement beyond a byte): the address
+    /// register of an earlier one with the same base, index and size,
+    /// when it is still valid ([`Self::cse_valid`]; codegen-patterns 12.4
+    /// R7, "Element addresses").
+    fn cse_elem(
+        &mut self,
+        base: ElemBase,
+        index: &Expr,
+        scale: u32,
+        disp: i32,
+        compute: impl FnOnce(&mut Self) -> Res<Ea>,
+    ) -> Res<Ea> {
+        let leaf = self.scaled_leaf(index);
+        let (Some(leaf), false) = (
+            leaf,
+            (-128..128).contains(&disp)
+                || !(-0x8000..0x8000).contains(&disp)
+                || self.cpu.is_68020(),
+        ) else {
+            return compute(self);
+        };
+        let ptr = match base {
+            ElemBase::Reg(a) if a != DATA_BASE_A && a != FP => Some(a),
+            _ => None,
+        };
+        let key = CseKey::Elem(base, index.clone(), scale);
+        let id = self.cse_next;
+        self.cse_next += 1;
+        let (reuse, hold) = self.cse_planned(id);
+        if let Some(h) = reuse {
+            if let Some(Cse { reg: Reg::A(a), .. }) = self.cse_found(h.def, &key) {
+                self.cse_hits.push(h);
+                self.cse_next = h.end;
+                return Ok(Ea::Disp(disp, a));
+            }
+        }
+        let found = self.cse_probe(&key);
+        let ea = compute(self)?;
+        if let Some(def) = found {
+            let end = self.cse_next;
+            self.cse_hits.push(CseHit { at: id, end, def });
+            let first = self.cse.iter().find(|c| c.id == def).map(|c| c.reg);
+            if let (Ea::Disp(_, a), Some(Reg::A(first))) = (&ea, first) {
+                self.cse_same.push((*a, first));
+            }
+            return Ok(ea);
+        }
+        if let (Ea::Disp(_, a), Some(Insn::Lea { dst, .. })) = (&ea, self.out.last()) {
+            if a == dst {
+                let a = *a;
+                self.cse_made(key, leaf, id, Reg::A(a), ptr);
+                if hold {
+                    self.cse_elems.push(a);
+                }
+            }
+        }
+        Ok(ea)
     }
 
     /// Whether a value held for a later reuse (12.4 R7) is in a register
@@ -21061,8 +21214,10 @@ impl Selector {
             return false;
         };
         self.cse.iter().any(|c| {
-            self.cse_regs.contains(&c.reg)
-                && hits.iter().any(|h| h.1 == c.id && h.0 >= self.cse_next)
+            matches!(c.reg, Reg::D(d) if self.cse_regs.contains(&d))
+                && hits
+                    .iter()
+                    .any(|h| h.def == c.id && h.at >= self.cse_next)
         })
     }
 
@@ -21120,6 +21275,15 @@ impl Selector {
         if c.var != self.held_reg(&c.leaf.0) {
             return false;
         }
+        // In the probe its users may still modify it in place.
+        let held = match c.reg {
+            Reg::D(d) => self.cse_regs.contains(&d),
+            Reg::A(a) => self.cse_elems.contains(&a),
+        };
+        let written = |i: &Insn| {
+            let defs = crate::regs::access(i).defs;
+            held && defs.contains(&c.reg) || c.base.is_some_and(|b| defs.contains(&Reg::A(b)))
+        };
         // A variable in a register: only an instruction writes it.
         if let Some(var) = c.var {
             return region.iter().all(|i| {
@@ -21128,7 +21292,7 @@ impl Selector {
                     i,
                     Insn::Jsr(_) | Insn::Bsr { .. } | Insn::Words(_) | Insn::NosaveWrites | Insn::Encoded { .. }
                 ) && !defs.contains(&var)
-                    && !(self.cse_regs.contains(&c.reg) && defs.contains(&Reg::D(c.reg)))
+                    && !written(i)
             });
         }
         let escaped = match &c.leaf.0 {
@@ -21158,10 +21322,7 @@ impl Selector {
             ) {
                 return false;
             }
-            // In the probe its users may still modify it in place.
-            if self.cse_regs.contains(&c.reg)
-                && crate::regs::access(i).defs.contains(&Reg::D(c.reg))
-            {
+            if written(i) {
                 return false;
             }
             match mem_dst(i) {
@@ -33542,11 +33703,14 @@ impl Selector {
                     )?;
                 }
                 let imm = biased_symbol(name, bias);
-                let (x, a) = self.other_unit_index(name, &imm, index, scale)?;
-                if self.base_reused && !(-128..128).contains(&disp) {
-                    best_effort(self.span, KEPT_BASE_LEA)?;
-                }
-                return self.split_element_ea(a, x, index, disp);
+                let key = ElemBase::Symbol(imm.clone());
+                return self.cse_elem(key, index, scale, disp, |s| {
+                    let (x, a) = s.other_unit_index(name, &imm, index, scale)?;
+                    if s.base_reused && !(-128..128).contains(&disp) {
+                        best_effort(s.span, KEPT_BASE_LEA)?;
+                    }
+                    s.split_element_ea(a, x, index, disp)
+                });
             }
             Addr::Indirect { base: p, offset: o } => {
                 if scale != 1 {
@@ -33626,6 +33790,17 @@ impl Selector {
                 ))
             }
         };
+        if self
+            .elem_hold_req
+            .as_ref()
+            .is_none_or(|h| h.base != *base || h.index != *index || h.scale != scale)
+        {
+            let key = ElemBase::Reg(self.cse_elem_reg(areg));
+            return self.cse_elem(key, index, scale, disp0 + offset, |s| {
+                let x = s.index_reg(index, scale)?;
+                s.element_ea(areg, x, index, disp0 + offset)
+            });
+        }
         let x = self.index_reg(index, scale)?;
         // The test of an element whose address the `then` part's call
         // reads: `lea (0,A5,Dx),Am` and `(d,Am)` within a byte too
@@ -33845,7 +34020,7 @@ impl Selector {
             CsePlan::Probe => false,
             CsePlan::Hold(hits) => hits
                 .iter()
-                .any(|h| h.0 == self.cse_next || h.1 == self.cse_next),
+                .any(|h| h.at == self.cse_next || h.def == self.cse_next),
         }
     }
 
