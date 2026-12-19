@@ -962,16 +962,31 @@ fn unsettled_size_attributes_are_refused() {
         "module m; type t = [byte] 'a'..'z';",
         "a size attribute on a subrange of char",
     );
-    // A packed record field whose size attribute gives other bits than
-    // Table 3-3 (ref 3.10.7 p. 3-36) gives the field.
+    // A packed record field given a whole byte starts on a byte boundary
+    // (elsewhere: not stated, ref 3.15.5).
     assert_err(
-        "module m; type t = packed record a: [byte] 0..15; b: boolean end;",
-        "a packed record field whose size attribute gives other bits",
+        "module m; type t = packed record b: boolean; a: [byte] 0..15 end;",
+        "does not start on a byte boundary",
     );
-    assert_err(
-        "module m; type t = packed record a: [byte] boolean end;",
-        "a packed record field whose size attribute gives other bits",
+}
+
+#[test]
+fn larger_size_attributes_of_packed_fields() {
+    // ref 3.15.5 p. 3-61: "the compiler uses all of the bits in the larger
+    // object"; alias_$desc_t's class (domain-c, cc.m68k 0x07452E; bead
+    // domain-pascal-w7kr).
+    let p = module(
+        "type t = packed record
+             class: [byte] 0..31; f7, f6, f5, f4, f3, f2, f1, f0: boolean;
+             b: [byte] boolean; s: [byte] set of 0..3; w: [word] 0..31 end;",
     );
+    let at = |n: &str| field(&p, "t", n).bits.map(|b| (b.bit, b.width)).unwrap();
+    assert_eq!(at("class"), (0, 8));
+    assert_eq!(at("f7"), (8, 1));
+    assert_eq!(at("b"), (16, 8));
+    assert_eq!(at("s"), (24, 8));
+    assert_eq!(at("w"), (32, 16));
+    assert_eq!(size(&p, "t"), 6);
 }
 
 #[test]

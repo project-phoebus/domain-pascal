@@ -3,14 +3,14 @@
   whose members all lie in 0..31: the element checked against 31, then
   tested in the members' longword mask (reported, not checked here: the
   DOMAIN C compiler's print_top_node, cc.m68k 0x083462, `move.l
-  #0x05F84006,D1; btst`).  An element beyond 31 is not a member (ref
+  #0x05F84006,D1; btst`; loaded once, bead domain-pascal-nzrh).  An element beyond 31 is not a member (ref
   3.9.3), with or without the program's own `k <= e31`.  Best effort.
   call: LCE_$RUN w:1
   call: LCE_$RUN w:3
   call: LCE_$RUN w:26
   call: LCE_$RUN w:31
   call: LCE_$RUN w:37
-  warns: best effort (not byte-identical): `in` on a constant set of members 0..31
+  warns: best effort (not byte-identical): `in` as a value with an element whose type reaches beyond the set
   expect:
     true
     true

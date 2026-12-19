@@ -8284,6 +8284,73 @@ fn constant_set_width_by_the_element() {
     }
 }
 
+/// A `[byte] 0..31` field of a packed record holds its byte; as a set
+/// element it is widened to a word by Rev 8.89 (Reported by domain-c, its
+/// gap 52, cc.a88k 0x2534E6 `clr.w D0; move.b (18,A2),D0; btst D0,D1`, no
+/// range check), to a longword by the others (/lib/swtlib fu 0x293BE; bead
+/// domain-pascal-w7kr).
+#[test]
+fn byte_field_of_a_packed_record_as_element() {
+    let src = "module g52;
+type d_t = packed record class: [byte] 0..31; f7, f6, f5, f4, f3, f2, f1, f0: boolean end;
+procedure p(var d: d_t);
+begin if d.class in [1..15] then d.f7 := true end;
+";
+    for (revision, clr) in [
+        (&["--compiler-revision=8.89"][..], "clr.w"),
+        (&["--compiler-revision=8.7.127"][..], "clr.l"),
+        (&[][..], "clr.l"),
+    ] {
+        let (_, asm, err) = compile_default("g52.pas", src, revision);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        let want = format!(
+            "\t{clr}\t%d0\n\tmove.b\t(%a0),%d0\n\tmove.l\t#0xfffe,%d1\n\tbtst\t%d0,%d1\n"
+        );
+        assert!(asm.contains(&want), "{asm}");
+    }
+}
+
+/// A one-byte integer in memory against a constant: in place under Rev 8.89
+/// (DOMAIN C 6.9, Reported by domain-c, its gap 53), widened to a word by
+/// the kernel's compiler (REM_FILE_$SERVER 0xE63722) and 8.7(127); against
+/// 0 widened by all (bead domain-pascal-j1uy).
+#[test]
+fn byte_compared_in_place_under_8_89() {
+    let src = "module bc;
+type r = record a, b: [byte] 0..31 end; pr = ^r;
+procedure q; extern;
+procedure a(in x: pr); begin if x^.b > 3 then q end;
+procedure b(in x: pr); begin if x^.b = 0 then q end;
+";
+    let asm = |opts: &[&str]| compile_default("bc.pas", src, opts).1.unwrap();
+    let new = asm(&["--compiler-revision=8.89"]);
+    assert!(new.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{new}");
+    assert!(new.contains("\tmove.b\t(1,%a0),%d0\n\ttst.w\t%d0\n"), "{new}");
+    for old in [asm(&[]), asm(&["--compiler-revision=8.7.127"])] {
+        assert!(old.contains("\tmove.b\t(1,%a0),%d0\n\tcmpi.w\t#3,%d0\n"), "{old}");
+        assert!(!old.contains("cmpi.b"), "{old}");
+    }
+}
+
+/// An enumeration of more than 32 members in a constant set of its first
+/// 32: loaded once, guarded (Reported by domain-c, its gap 55, cc.m68k
+/// 0xD744E; bead domain-pascal-nzrh).
+#[test]
+fn enumeration_beyond_a_longword_set_loaded_once() {
+    let names = (0..38).map(|k| format!("a{k}")).collect::<Vec<_>>().join(", ");
+    let src = format!(
+        "module g55;\ntype e_t = ({names}); s_t = record n: integer; op: e_t end;\n\
+         procedure q; extern;\n\
+         procedure a(in s: s_t); begin if s.op in [a27..a30] then q end;\n"
+    );
+    let (_, asm, err) = compile_default("g55.pas", &src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    assert_eq!(asm.matches("(2,%a0)").count(), 1, "{asm}");
+    assert!(asm.contains("\tcmp.w\t%d0,%d1\n\tbcs.s\t"), "{asm}");
+    assert!(asm.contains("\tmove.l\t#0x78000000,%d1\n\tbtst\t%d0,%d1\n\tbls.s\t"), "{asm}");
+    assert!(!err.contains("warning"), "{err}");
+}
+
 /// A longword parameter passed on for an integer by reference: an `in`
 /// one in place (/com/edsd put_sd_info 0x909C `movea.l (12,A6),A0; pea
 /// (2,A0)`), a value one, held in a register from the entry, through a

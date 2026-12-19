@@ -4891,15 +4891,27 @@ model run against the bit model of Figure 3-6).
     subranges and enumerations): an element of 32 and more is tested modulo 32
     (../source's note on DISK_$FORMAT_WHOLE: `vol_idx` 33..42 pass
     0xE3D2B8), and of 16..31 against the constant's zero bits.
-  - a char or `[byte]` element, or a 4-byte one, on a one-word constant
-    (no kernel site): **best effort** (bead domain-pascal-338r; refused
-    under `--strict`), the constant a longword, `move.l #c,Dn; btst
-    Dk,Dn`, as the DOMAIN C compiler's alias_ptr_node (Pascal Rev 8.89;
-    reported by domain-c, not checked here: cc.m68k 0x073BC8 `clr.w D0;
-    move.l #0xC000,D1; move.b (18,A3),D0; btst D0,D1`); an element of 32
-    and more tested modulo 32, as above (exec test
-    `in_word_const_byte`).  A boolean element stays refused (true is
-    0xFF, which `btst` takes as bit 31).
+  - a char or `[byte]` element (no kernel site) on a constant set is
+    widened by clearing, to a size that depends on the compiler (bead
+    domain-pascal-w7kr; exec tests `in_word_const_byte`,
+    `packed_byte_field`):
+    - 8.7, a **longword**: /lib/swtlib fu 0x293BE..0x293CE `clr.l D4; moveq
+      #31,D5; move.b (-2551,A6),D4; cmp.l D4,D5; bcs; moveq #55,D6; btst
+      D4,D6`, /lib/tfp 0x1788C (both sites of /lib); as the kernel's DISK_
+      words (`clr.l; move.w`);
+    - 8.89, a **word** (`--compiler-revision=8.89`), then tested as any
+      word element: 245 of the 247 sites in the DOMAIN C 6.9 images, two
+      `clr.l` (cc.a88k 0x21F92A, 0x253B9E), by a linear disassembly;
+      cc.m68k alias_ptr_node 0x073BC8 `clr.w D0; move.l #0xC000,D1; move.b
+      (18,A3),D0; btst D0,D1`; cc.a88k 0x2534E6, a packed `[byte] 0..31`
+      field, no range check; the constant `move.w #624` at 0xB2478 and
+      0xB2C98.
+    A boolean element stays refused (true is 0xFF, which `btst` takes as
+    bit 31).
+  - a 4-byte element on a one-word constant (no kernel site): **best
+    effort** (bead domain-pascal-338r; refused under `--strict`), the
+    constant a longword, `move.l #c,Dn; btst Dk,Dn`; an element of 32 and
+    more tested modulo 32, as above.
   - the element (since bead domain-pascal-h7ex dpc takes the ten
     zero-extended ones to be of an unsigned subrange within the set,
     `0..10`, not `0..65535`, which is checked; only with a constant that
@@ -5004,12 +5016,15 @@ model run against the bit model of Figure 3-6).
   binder.pas namechk, pas 7.3234, six tests, tables 32 bytes apart).
   A constant set of
   a set type larger than a longword whose members all lie in 0..31 (an
-  enumeration of 38 values against `[e1..e2, e14, ...]`): **best
-  effort** (bead domain-pascal-338r, domain-c's gap 48; no kernel site),
-  the element checked against 31 (`cmpi.w #0x1f; bhi`), then `move.l
-  #mask,Dn; btst Dk,Dn`.  Reported, not checked here: the DOMAIN C
-  compiler's print_top_node (cc.m68k 0x083462), a range check against 31,
-  then `move.l #0x05F84006,D1; btst` (exec test `in_long_const_enum`).
+  enumeration of 38 values against `[e1..e2, e14, ...]`; no kernel site) is
+  a longword, the element loaded once and guarded as above (Reported by
+  domain-c, DOMAIN C 6.9: opt_livevar assign_elim, cc.m68k 0xD744E `move.w
+  (76,A3),D1; moveq #31,D2; cmp.w D1,D2; bcs.s; move.l #2013265920,D2; btst
+  D1,D2`, also 0xDD0F2, 0xD671A, 0xE2FF0, 0xD39D2, 0x760B4; print_top_node
+  0x083462; add_node 0xA2FA0 and kfold widen it to a longword, `clr.l D2;
+  move.w (8,A1),D2; ...; cmp.l D2,D3`: not reproduced; beads
+  domain-pascal-nzrh, -338r; exec tests `in_long_const_enum`,
+  `enum_low_set`).
   `in` on a set *expression* of more than a longword (`k in s + [..]`, the DOMAIN C
   compiler's c_syntax.pas, reported) with an element that can be read
   twice: **best effort** (bead domain-pascal-338r; no site), tested as
@@ -7678,6 +7693,12 @@ and Table 3-3 read in the PDF, the OCR scrambles the table):
   elements one bit per element, else its size, bit aligned; arrays,
   records and pointers their ordinary size, word aligned ("Structured
   types, except for sets, are aligned on word boundaries", p. 3-35).
+  A size attribute of whole bytes with more bits than these gives an
+  integer subrange, a boolean or a set all of its bits (ref 3.15.5 p.
+  3-61): `alias_$desc_t`'s `class: [byte] 0..31` (Reported by domain-c,
+  cc.m68k 0x07452E `andi.w #0x00F7,(18,A3)`; bead domain-pascal-w7kr);
+  one that would not start on a byte boundary is refused (its alignment
+  is not stated).
   The list under Table 3-3 (p. 3-37) annotates `Class : 'A'..'Z'` "8
   bits (word aligned)" against the table's "byte aligned"; in the
   example both put it at bit 48, so it does not decide.  The table is
@@ -9677,6 +9698,25 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   constant of another length than the array's, ordering records and
   other arrays; other sizes are best effort.  Conformance unit `pacct_on.pas` (byte-identical); golden
   `control/compares_mixed`.
+- **A one-byte integer in memory against a constant (bead
+  domain-pascal-j1uy):** `clr.w Dn; move.b M,Dn; cmpi.w #k,Dn`, or in place
+  `cmpi.b #k,M`.  It depends on the compiler.
+  - The kernel: widened at 101 sites, at most of them with Dn not used
+    again (REM_FILE_$SERVER 0xE63722, AST_$UPDATE 0xE01B0A); in place at 46,
+    most of them chars.  Numbers in place: the MMAP entry's bytes, all 7
+    sites (MMAP_$AVAIL 0xE0CC84 `cmpi.b #69,(-8188,A2)`), PKT_$PING_SERVER
+    0xE12E08.  What marks those fields is **not settled**: ../source
+    declares them as the widened ones, `[byte] 0..255`.
+  - /lib/gprlib (8.7): widened 21, in place 3 (the packed device bytes of
+    0x64ED4, 0x64EDC).
+  - DOMAIN C 6.9 (8.89; a linear disassembly, some data among the sites): in
+    place 2654 in cc.a88k, widened 57, 24 of these with Dn used again
+    (0x4F430 `cmpi.w #43,D0; beq.s; cmpi.w #45,D0`); against 0 both forms
+    (`clr.w; move.b; tst.w` 24 and 28 in the two images), not settled.
+  - **Implemented** (`dpc-ir` `byte_in_place`): in place under
+    `--compiler-revision=8.89` for a constant other than 0, widened
+    otherwise.  A byte compared twice in a chain is loaded once, but as a
+    byte (best effort: the image's is the word).
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not
   shown to be booleans), 134 other `cmpi.b` and 16 `cmp.b`, which chars
