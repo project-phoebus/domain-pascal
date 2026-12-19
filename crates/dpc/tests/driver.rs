@@ -8939,3 +8939,25 @@ fn rev_8_89_folds_the_pad_into_the_pop() {
     assert_eq!(count(&["--compiler-revision=8.89"]), [1, 1, 2, 3]);
     assert_eq!(count(&[]), [0, 0, 3, 5]);
 }
+
+/// Rev 8.89 stores a constant into a packed field through a register
+/// (bead domain-pascal-3o9e: cc.m68k 0x111E8A); others in place.  A field
+/// cleared, or with every bit set, is one `andi`/`ori` in both.
+#[test]
+fn rev_8_89_stores_field_constants_through_a_register() {
+    let src = "module fieldk;\n\
+        type r_t = packed record a: 0..31; b: 0..7; c: 0..31; d: boolean; e: 0..3; end; rp = ^r_t;\n\
+        procedure p(r: rp); options(val_param);\n\
+        begin r^.c := 5; r^.b := 0; r^.e := 3; end;\n";
+    let code = |opts: &[&str]| compile_default("fieldk.pas", src, opts).1.unwrap();
+    let new = code(&["--compiler-revision=8.89"]);
+    assert!(
+        new.contains("\tori.b\t#0x28,%d0\n\tandi.b\t#7,(1,%a0)\n\tor.b\t%d0,(1,%a0)\n"),
+        "{new}"
+    );
+    let old = code(&[]);
+    assert!(old.contains("\tandi.b\t#7,(1,%a0)\n\tori.b\t#0x28,(1,%a0)\n"), "{old}");
+    for asm in [&new, &old] {
+        assert!(asm.contains("\tandi.b\t#0xf8,(%a0)\n\tori.b\t#3,(1,%a0)\n"), "{asm}");
+    }
+}

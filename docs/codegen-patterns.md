@@ -10809,6 +10809,14 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   images of DOMAIN C 6.9 keep 510 without a call apart and 54 with one;
   fetch_uc cc.m68k 0xEA276; the exceptions at `crossjump.rs`
   `merge_tails`; bead domain-pascal-qlz1).
+- **Rev 8.89: a constant into a packed field goes through a register
+  (Verified by survey; implemented; bead domain-pascal-3o9e):** `clr.l D0;
+  ori.b #72,D0; andi.b #7,(36,A0); or.b D0,(36,A0)`, cc.m68k 0x111E8A, for
+  a constant that neither clears the field nor sets all its bits, at the
+  unit's size: 141 sites in cc.m68k, 259 in cc.a88k, and none of the
+  in-place pair `andi #,M; ori #,M` (5.3), which SAU2 (34) and /lib (97)
+  always have.  Driver test
+  `rev_8_89_stores_field_constants_through_a_register`.
 - **Rev 8.89: a call's pop takes in the next call's pad (Reported by
   domain-c; Verified by survey of its images, `tools/popad.py`;
   implemented; bead domain-pascal-djlu):** `addq.w #8,SP; subq.l #2,SP` is

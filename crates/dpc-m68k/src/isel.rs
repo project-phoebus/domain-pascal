@@ -31487,6 +31487,34 @@ impl Selector {
                     }
                 }
             }
+            // Rev 8.89: the bits in a register first, cleared as a longword
+            // (DOMAIN C 6.9, cc.m68k 0x111E8A `clr.l D0; ori.b #72,D0;
+            // andi.b #7,(36,A0); or.b D0,(36,A0)`: 141 sites there and 259
+            // in cc.a88k, none in place; SAU2 and /lib 131 in place, none
+            // so; bead domain-pascal-3o9e).
+            if self.rev_8_89 && v != 0 && v != m {
+                let d = self.alloc_d()?;
+                let start = self.out.len();
+                self.out.push(Insn::Clr {
+                    size: Size::L,
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+                self.out.push(Insn::AluImm {
+                    op: AluOp::Or,
+                    size: usize_,
+                    imm: imm(v, unit),
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+                and_mem(self, &dst, !m);
+                self.out.push(Insn::AluToMem {
+                    op: AluOp::Or,
+                    size: usize_,
+                    src: d,
+                    dst,
+                });
+                self.units.push((start, self.out.len()));
+                return Ok(());
+            }
             if v != m {
                 and_mem(self, &dst, !m);
             }
