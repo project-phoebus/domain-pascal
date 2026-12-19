@@ -99,4 +99,41 @@ jsr (USE).l
 movea.l (-4,%fp),%a2
 unlk %fp
 rts
+.globl CR_$TWO_N
+CR_$TWO_N:
+link.w %fp,#0
+moveq #2,%d0
+cmp.w (N1).l,%d0
+bge.s 1f
+cmp.w (N2).l,%d0
+bge.s 1f
+movea.l (8,%fp),%a0
+move.w #1,(%a0)
+1:
+unlk %fp
+rts
+.globl CR_$EDGES
+CR_$EDGES:
+link.w %fp,#0
+movem.l %a2-%a3,-(%sp)
+movea.l (8,%fp),%a2
+moveq #1,%d0
+movea.l (0xc,%fp),%a3
+cmp.w (2,%a2),%d0
+bne.s 1f
+cmp.w (2,%a3),%d0
+bne.s 3f
+pea (%a2)
+bra.s 5f
+1:
+cmp.w (2,%a3),%d0
+beq.s 4f
+pea (%a3)
+5:
+jsr (USE).l
+4:
+3:
+movem.l (-8,%fp),%a2-%a3
+unlk %fp
+rts
 .balignw 4,0x2048

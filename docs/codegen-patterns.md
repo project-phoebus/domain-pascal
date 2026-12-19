@@ -10064,8 +10064,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `move.w (A2),D0` then takes its register.  Another comparison between
   ends the run (0xE49E8C, 0xE49E9A).  Implemented in `isel.rs`
   (`plan_const_runs`, `run_const`), for plain objects (no index), where
-  the first comparison has run whenever a later one does; not for a
-  program's plain `and`/`or` chains (no site looked for).  The place of
+  the first comparison has run whenever a later one does.  Programs do the
+  same (2026-12-19: `exfld` 0x828C, `fpatb` 0x8F6A, 0x9012, `cmsrf` 0x84BA,
+  `ed` 0x96A8; the two that repeat, `ed` 0xA1CE and `edstr` 0x95A6, compare
+  elements by an index), and so does an `if` with the `if`s its parts begin
+  with (`plan_nested_run`; Reported by ../source, gprlib gap 93: `0x702DC`;
+  bead domain-pascal-y6fe).  Survey of /lib (`tools/construn.py`): of two
+  such comparisons with only a branch between, 15 share the register and
+  none repeats the constant; at the branch's target alone, 3 repeat it.
+  The place of
   the constant against a `clr Dn` before it has no rule (17 to 17 in SAU2).
   Golden `expr/const_run`, exec test `const_run`.
 - **A tested longword read again (Verified by survey; implemented; bead

@@ -10573,6 +10573,10 @@ pub struct Selector {
     const_runs: Vec<(*const Expr, usize, bool)>,
     /// The run being selected, with the register of its constant.
     const_run: Option<(usize, RegNo)>,
+    /// The same over an `if` and the `if`s its parts begin with
+    /// ([`Self::plan_nested_run`]): the comparisons' left operands and, once
+    /// the first is selected, the register.
+    nested_runs: Vec<(Vec<*const Expr>, Option<RegNo>)>,
     /// Inside a jumping condition whose runs are planned.
     in_jumping: bool,
     /// Whether a later update of the run takes the constant of the one
@@ -11338,6 +11342,7 @@ impl Selector {
             update_held: None,
             const_runs: Vec::new(),
             const_run: None,
+            nested_runs: Vec::new(),
             in_jumping: false,
             update_shared: false,
             data_label: DATA_BASE_LABEL.into(),
@@ -12574,6 +12579,7 @@ impl Selector {
         next: Tail,
     ) -> Res<()> {
         let span = self.span;
+        self.plan_nested_run(cond, then_, else_);
         if let (
             IrCond::Compare {
                 lhs: Expr::Load { addr, .. },
@@ -15950,9 +15956,7 @@ impl Selector {
                 if !self.in_jumping {
                     self.const_runs.clear();
                     self.const_run = None;
-                    if !self.in_program {
-                        self.plan_const_runs(c);
-                    }
+                    self.plan_const_runs(c);
                     self.in_jumping = true;
                     let r = self.branch(c, when, l);
                     self.in_jumping = false;
@@ -21255,6 +21259,7 @@ impl Selector {
             update_held: _,
             const_runs: _,
             const_run: _,
+            nested_runs: _,
             in_jumping: _,
             update_shared: _,
             vregs: _,
@@ -25770,22 +25775,7 @@ impl Selector {
         let mut held: Option<(i64, Width)> = None;
         let mut n = 0;
         for leaf in leaves.iter().map(Some).chain([None]) {
-            let part = leaf.and_then(|&l| {
-                let mut x = l;
-                while let IrCond::Not(y) = x {
-                    x = y;
-                }
-                match x {
-                    IrCond::Compare {
-                        lhs: lhs @ Expr::Load { addr, ty },
-                        rhs: Expr::Const { value, .. },
-                        ..
-                    } if *value != 0 && !ty.pointer && self.compared_in_memory(addr) => {
-                        Some((l, lhs, (imm(*value, ty.width), ty.width)))
-                    }
-                    _ => None,
-                }
-            });
+            let part = leaf.and_then(|&l| self.run_part(l).map(|(lhs, k)| (l, lhs, k)));
             if let Some((l, lhs, k)) = part {
                 if held == Some(k) && runs_before(c, run[0].0, l) {
                     run.push((l, lhs));
@@ -25807,12 +25797,85 @@ impl Selector {
         }
     }
 
+    /// What the comparison `l` gives a run of [`Self::plan_const_runs`]: its
+    /// left operand, the constant and the width.
+    fn run_part<'a>(&self, l: &'a IrCond) -> Option<(&'a Expr, (i64, Width))> {
+        let mut x = l;
+        while let IrCond::Not(y) = x {
+            x = y;
+        }
+        match x {
+            IrCond::Compare {
+                lhs: lhs @ Expr::Load { addr, ty },
+                rhs: Expr::Const { value, .. },
+                ..
+            } if *value != 0 && !ty.pointer && self.compared_in_memory(addr) => {
+                Some((lhs, (imm(*value, ty.width), ty.width)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The same run over an `if` whose `then` part begins with an `if` that
+    /// compares with the same constant first, the `else` part's then too
+    /// (Reported by ../source, gprlib gap 93: tri_decomp edge_pair 0x702DC
+    /// `moveq #-1,D0; cmp.w (24,A2),D0; ...; cmp.w (24,A3),D0`, three
+    /// comparisons; bead domain-pascal-y6fe).  Two such comparisons with
+    /// only a branch between never repeat a constant of -128..127 in /lib
+    /// (15 of 15 share it, `tools/construn.py`); the one at the branch's
+    /// target alone does (3 of 3).
+    fn plan_nested_run(&mut self, cond: &IrCond, then_: &[Stmt], else_: &[Stmt]) {
+        fn leaves(c: &IrCond) -> Vec<&IrCond> {
+            let mut v = Vec::new();
+            jumping_leaves(c, &mut v);
+            v
+        }
+        let outer = leaves(cond);
+        let Some((last, key)) = outer.last().and_then(|l| self.run_part(l)) else {
+            return;
+        };
+        let known = |s: &Self| {
+            s.nested_runs.iter().position(|(e, _)| e.iter().any(|e| std::ptr::eq(*e, last)))
+        };
+        if key.1 == Width::Byte
+            || !(-128..128).contains(&key.0)
+            || !has_run(cond, true, outer[outer.len() - 1])
+            || outer.len() > 1
+                && self.run_part(outer[outer.len() - 2]).is_some_and(|(_, k)| k == key)
+        {
+            return;
+        }
+        let first = |s: &Self, part: &[Stmt]| match part.first() {
+            Some(Stmt {
+                kind: StmtKind::If { cond, .. },
+                ..
+            }) => s
+                .run_part(leaves(cond)[0])
+                .filter(|(_, k)| *k == key)
+                .map(|(e, _)| e as *const Expr),
+            _ => None,
+        };
+        let Some(t) = first(self, then_) else {
+            return;
+        };
+        let e = first(self, else_).filter(|_| has_run(cond, false, outer[outer.len() - 1]));
+        let more = std::iter::once(t).chain(e);
+        match known(self) {
+            Some(n) => self.nested_runs[n].0.extend(more),
+            None => self
+                .nested_runs
+                .push((std::iter::once(last as *const Expr).chain(more).collect(), None)),
+        }
+    }
+
     /// Whether a comparison of the object at `a` with a constant reads it in
     /// memory, without an index.
     fn compared_in_memory(&self, a: &Addr) -> bool {
         match a {
             Addr::Frame(o) => *o <= 0 && self.pinned(*o).is_none(),
-            Addr::Static(_) | Addr::OtherStatic { .. } => true,
+            // Another unit's: ROUTE_$INIT_ROUTING 0xE69CE2 `moveq #2,D1;
+            // cmp.w sym,D1; bne.w; cmp.w sym2,D1`, 0xE69E9C.
+            Addr::Static(_) | Addr::OtherStatic { .. } | Addr::Symbol { .. } => true,
             Addr::Indirect { base, .. } => matches!(**base, Expr::Load { .. }),
             _ => false,
         }
@@ -25821,6 +25884,18 @@ impl Selector {
     /// The register of the constant `c` that the comparison of `lhs` takes
     /// ([`Self::plan_const_runs`]), loaded for the run's first.
     fn run_const(&mut self, lhs: &Expr, c: i64, w: Width) -> Res<Option<RegNo>> {
+        if let Some(n) = self
+            .nested_runs
+            .iter()
+            .position(|(e, _)| e.iter().any(|e| std::ptr::eq(*e, lhs)))
+        {
+            if self.nested_runs[n].1.is_none() {
+                let r = self.alloc_d()?;
+                self.const_into(c, w, r);
+                self.nested_runs[n].1 = Some(r);
+            }
+            return Ok(self.nested_runs[n].1);
+        }
         let Some(&(_, n, first)) = self.const_runs.iter().find(|(e, ..)| std::ptr::eq(*e, lhs)) else {
             return Ok(None);
         };
