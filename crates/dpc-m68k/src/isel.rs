@@ -21042,8 +21042,9 @@ impl Selector {
     /// variable of the unit's data or another unit's.  Not a variable of
     /// the enclosing routine (re-read even within one statement, R8:
     /// 0xE03FEE/0xE03FF8, 0xE135DA/0xE135E2, MST_ 0xE30B5C), nor a local
-    /// held in a register (12.5) or reached by a nested routine, nor an
-    /// element or a field reached through a pointer (not surveyed).
+    /// reached by a nested routine, nor an element.  Locals held in a
+    /// register and variables through a held pointer count for scaled
+    /// indexes and products only ([`Self::scaled_leaf`]).
     fn cse_leaf(&self, e: &Expr) -> Option<(Addr, u32)> {
         let Expr::Load { addr, ty } = e else {
             return None;
@@ -21304,27 +21305,27 @@ impl Selector {
     /// Whether the computation `c` still holds its value here, for every
     /// path that reaches here (codegen-patterns 12.4 R7):
     ///
-    /// - neither it nor this point is inside a loop (a value computed
-    ///   before a loop is reused after it, past its back edge, as in the
-    ///   image: module-local 0xE1C9FC's `n * 4`, D1 from 0xE1CA0C, read
-    ///   at 0xE1CA4A after the `dbf` loop 0xE1CA2C..0xE1CA46; whether the
-    ///   image reuses one inside a loop is not checked), and no label
-    ///   between them is the target of a
+    /// - both are in the same pass of the same loop, or outside any
+    ///   ([`Cse::pass`]; a value computed before a loop is reused after
+    ///   it, past its back edge, as in the image: module-local 0xE1C9FC's
+    ///   `n * 4`, D1 from 0xE1CA0C, read at 0xE1CA4A after the `dbf` loop
+    ///   0xE1CA2C..0xE1CA46), and no label between them is the target of a
     ///   branch or `case` table from before it (so it dominates this
     ///   point: a value computed in an `if`'s condition is valid after
     ///   the `if`, one computed in a `then` part is not);
-    /// - no call between (the image mostly computes again after a call:
-    ///   by `tools/csesurvey.py agg`, sums 16 reused and 74 computed
-    ///   again, differences 9 and 88, shifts 8 and 24; when it keeps one
-    ///   in a callee-saved register is not known);
-    /// - no store between that may write the variable it reads: one to
+    /// - the variable is held in a data register: no instruction between
+    ///   writes it.  Calls and stores do not count;
+    /// - it is in memory: no call between (the image mostly computes again
+    ///   after a call: by `tools/csesurvey.py agg`, sums 16 reused and 74
+    ///   computed again, differences 9 and 88, shifts 8 and 24);
+    /// - and no store between that may write the variable it reads: one to
     ///   the variable itself (or to an element of the same array, frame
     ///   or unit data at a run-time index), or through a pointer when the
-    ///   variable is in the unit's data or another unit's (the image
-    ///   computes again after such stores: 0xE53462, 0xE6E924, 0xE71C0E,
-    ///   and 0xE4B388 after a `bchg` of the variable's low byte) or in the
-    ///   frame and some frame object's address escaped (as for
-    ///   [`Self::forwarded`]).  Stores to other named objects do not
+    ///   variable is in the unit's data or itself reached through one (the
+    ///   image computes again after such stores: 0xE53462, 0xE6E924,
+    ///   0xE71C0E, and 0xE4B388 after a `bchg` of the variable's low
+    ///   byte), or in the frame, or another unit's, and its address
+    ///   escaped ([`store_may_write`]).  Stores to other named objects do not
     ///   count (0xE0A9A6 before 0xE0A9B0), nor stores through a pointer
     ///   parameter when the variable is a parameter or a local (0xE177C0,
     ///   0xE177CA before 0xE177D0).  An instruction that writes memory
@@ -21385,7 +21386,7 @@ impl Selector {
         // A store statement since the computation that may write the
         // variable, whatever it emitted: one to a variable held in a
         // register writes no memory, but is recorded here all the same:
-        // register-held locals are not leaves, and an assignment to a
+        // an assignment to a
         // parameter (in its slot or in the register of its entry load,
         // codegen-patterns 12.2, "Assigned parameters") is followed by
         // [`Self::wrote`] with its address, so a computation from the
