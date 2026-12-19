@@ -562,6 +562,62 @@ fn leading_pair(c: &IrCond) -> Option<(Addr, Scalar)> {
         .then(|| (addr.clone(), *ty))
 }
 
+/// The one-byte integer in memory, widened to a word, that every term of
+/// the chain `c` compares with a constant, or its first two terms as in
+/// [`leading_pair`]: widened once for them all (21 of 21 sites of SAU2
+/// whose compare falls into another of the same byte, ACL_$GET_OBJ_ACL_ATTRS
+/// 0xE46104 `clr.w D0; move.b (1,A2),D0; cmpi.w #2,D0; beq.s; cmpi.w
+/// #1,D0; bne.s`; codegen-patterns 7.1, "Compared twice"; bead
+/// domain-pascal-26my).
+fn chain_byte(c: &IrCond) -> Option<Expr> {
+    fn byte(e: &Expr) -> bool {
+        matches!(e, Expr::Convert { value, ty, .. }
+            if ty.width == Width::Word
+                && !ty.pointer
+                && matches!(&**value, Expr::Load { addr, ty }
+                    if ty.width == Width::Byte && !matches!(addr, Addr::Volatile { .. })))
+    }
+    fn all<'a>(c: &'a IrCond, or: bool, out: &mut Vec<&'a IrCond>) {
+        match c {
+            IrCond::OrElse(a, b) if or => {
+                all(a, or, out);
+                all(b, or, out);
+            }
+            IrCond::AndThen(a, b) if !or => {
+                all(a, or, out);
+                all(b, or, out);
+            }
+            x => out.push(x),
+        }
+    }
+    if cond_has_call(c) {
+        return None;
+    }
+    let mut ls = Vec::new();
+    all(c, matches!(c, IrCond::OrElse(..)), &mut ls);
+    let [IrCond::Compare { lhs, rhs: Expr::Const { .. }, .. }, IrCond::Compare { lhs: again, .. }, ..] =
+        ls[..]
+    else {
+        return None;
+    };
+    (byte(lhs) && same_widening(lhs, again)).then(|| lhs.clone())
+}
+
+/// Whether `a` and `b` widen the same object to the same width, read
+/// signed or unsigned afterwards: one value.
+fn same_widening(a: &Expr, b: &Expr) -> bool {
+    fn widened(e: &Expr) -> Option<(&Expr, Width)> {
+        match e {
+            Expr::Convert { value, ty, .. } if !ty.pointer => match widened(value) {
+                Some((x, w)) if w == ty.width => Some((x, w)),
+                _ => Some((value, ty.width)),
+            },
+            _ => None,
+        }
+    }
+    widened(a).is_some() && widened(a) == widened(b)
+}
+
 /// `(x op y) op z` as `x op (y op z)`, the same jumps, when `y` and `z` are
 /// a [`leading_pair`].
 /// Not for a variable `held` in a register, which needs no load.
@@ -10626,6 +10682,9 @@ pub struct Selector {
     /// constants compares, loaded once for the chain, and its data
     /// register ([`Self::branch`]).
     chain_var: Option<(Addr, RegNo)>,
+    /// The widened byte such a chain compares ([`chain_byte`]), and the
+    /// data register that holds it.
+    chain_wide: Option<(Expr, RegNo)>,
     /// The index in `out` of the load of [`Self::chain_var`].
     chain_load: Option<usize>,
     /// The assignments to those locals: frame offset, index in `out` of
@@ -11154,6 +11213,7 @@ impl Selector {
             ptr_locals: Vec::new(),
             free_ptrs: Vec::new(),
             chain_var: None,
+            chain_wide: None,
             chain_load: None,
             ptr_defs: Vec::new(),
             elem_ptrs: Vec::new(),
@@ -15354,6 +15414,19 @@ impl Selector {
                 r
             }
             IrCond::AndThen(..) | IrCond::OrElse(..)
+                if self.chain_var.is_none()
+                    && self.chain_wide.is_none()
+                    && chain_byte(c).is_some_and(|e| !self.in_register(&e)) =>
+            {
+                let e = chain_byte(c).unwrap();
+                let v = self.eval(&e)?;
+                let d = self.in_tmp(v, Width::Word)?;
+                self.chain_wide = Some((e, d));
+                let r = self.branch(c, when, l);
+                self.chain_wide = None;
+                r
+            }
+            IrCond::AndThen(..) | IrCond::OrElse(..)
                 if self.chain_var.is_none() && self.regrouped(c).is_some() =>
             {
                 self.branch(&self.regrouped(c).unwrap(), when, l)
@@ -15763,6 +15836,13 @@ impl Selector {
             });
             Ok((count, false))
         }
+    }
+
+    /// Whether the byte `e` widens is in a register already.
+    fn in_register(&self, e: &Expr) -> bool {
+        matches!(e, Expr::Convert { value, .. }
+            if matches!(&**value, Expr::Load { addr: Addr::Frame(o), .. }
+                if self.pinned(*o).is_some()))
     }
 
     /// [`regrouped`], a variable held in a register left out.
@@ -20714,6 +20794,7 @@ impl Selector {
             ptr_locals: _,
             free_ptrs: _,
             chain_var: _,
+            chain_wide: _,
             chain_load: _,
             elem_ptrs: _,
             elem_by_value: _,
@@ -24003,6 +24084,9 @@ impl Selector {
     ///   [`Self::unary`], [`Self::convert`]), a comparison into a boolean
     ///   ([`Self::test_value`]).
     fn eval(&mut self, e: &Expr) -> Res<Val> {
+        if let Some((_, d)) = self.chain_wide.as_ref().filter(|(x, _)| same_widening(x, e)) {
+            return Ok(Val::Reg(Reg::D(*d)));
+        }
         match e {
             Expr::Const { value, ty } => Ok(Val::Imm(imm(*value, ty.width))),
             Expr::Load {

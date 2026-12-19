@@ -158,6 +158,14 @@
 //! (../source tabulates it per /com unit, beside `--compiler-date`): the
 //! 8.7(10) word sums, the v2057 large-static threshold.
 //!
+//! `--bytes-in-place` (a per-unit build setting; 2026-12-19): a `[byte]`
+//! integer in memory is tested and compared with a constant or with
+//! another `[byte]` as the byte it is (`tst.b M`, `cmpi.b #k,M`,
+//! `cmp.b M,Dn`), and only a packed field of a word's type (`0..255`) is
+//! widened first, as the kernel and Rev 8.89 do; without it both are
+//! widened.  Every field of the image has one form, so it needs the
+//! sources' declarations to tell the two apart (bead domain-pascal-j1uy).
+//!
 //! `--redundant-zero-test` (a per-unit build setting; 2026-11-27): the
 //! load of a chain of comparisons of one variable is tested with a `tst`
 //! before its comparison with 0 (`move.l x,D0; tst.l D0; beq`), as some
@@ -279,7 +287,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
-                     [--redundant-zero-test] [--with-pointer-slots] [--pic] \
+                     [--redundant-zero-test] [--bytes-in-place] [--with-pointer-slots] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos \
                      (ILP32: 4-byte pointers)] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
@@ -333,6 +341,8 @@ struct Args {
     program_forms: bool,
     /// `--redundant-zero-test`: [`dpc_sema::Program::redundant_zero_test`].
     redundant_zero_test: bool,
+    /// `--bytes-in-place`: [`dpc_sema::Program::bytes_in_place`].
+    bytes_in_place: bool,
     /// `--with-pointer-slots`: [`dpc_sema::Program::with_pointer_slots`].
     with_pointer_slots: bool,
     /// `--compiler-revision=REV`: [`dpc_sema::Program::compiler_revision`].
@@ -524,6 +534,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut compiler_date: Option<u32> = None;
     let mut program_forms = false;
     let mut redundant_zero_test = false;
+    let mut bytes_in_place = false;
     let mut with_pointer_slots = false;
     let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
@@ -735,6 +746,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 redundant_zero_test = true;
             }
+            "--bytes-in-place" => {
+                if bytes_in_place {
+                    return Err("--bytes-in-place given more than once".into());
+                }
+                bytes_in_place = true;
+            }
             "--with-pointer-slots" => {
                 if with_pointer_slots {
                     return Err("--with-pointer-slots given more than once".into());
@@ -874,6 +891,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         compiler_date,
         program_forms,
         redundant_zero_test,
+        bytes_in_place,
         with_pointer_slots,
         compiler_revision,
         size_class_layout,
@@ -945,6 +963,7 @@ fn compile(
     program.compiler_date = args.compiler_date;
     program.program_forms = args.program_forms;
     program.redundant_zero_test = args.redundant_zero_test;
+    program.bytes_in_place = args.bytes_in_place;
     program.with_pointer_slots = args.with_pointer_slots;
     program.compiler_revision = args.compiler_revision.clone();
     warnings.extend(program.warnings.iter().cloned());
@@ -1893,6 +1912,9 @@ mod tests {
         assert!(args(&["--program-forms", "m.pas"]).unwrap().program_forms);
         assert!(args(&["--program-forms", "--program-forms", "m.pas"]).is_err());
         assert!(!args(&["m.pas"]).unwrap().redundant_zero_test);
+        assert!(!args(&["m.pas"]).unwrap().bytes_in_place);
+        assert!(args(&["--bytes-in-place", "m.pas"]).unwrap().bytes_in_place);
+        assert!(args(&["--bytes-in-place", "--bytes-in-place", "m.pas"]).is_err());
         assert!(!args(&["m.pas"]).unwrap().with_pointer_slots);
         assert!(args(&["--with-pointer-slots", "m.pas"]).unwrap().with_pointer_slots);
         assert!(args(&["--with-pointer-slots", "--with-pointer-slots", "m.pas"]).is_err());

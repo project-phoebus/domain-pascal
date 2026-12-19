@@ -7720,22 +7720,34 @@ fn rev_8_89(p: &Program) -> bool {
 /// `clr.w D0; move.b (A1),D0; cmpi.w #2,D0; seq`).  Against 0 the same:
 /// 31 of 32 displacements have one form only, `tst.b M` (the two `[byte]`
 /// classes, +7 and +18, 12 sites) or `clr.w; move.b; tst.w` (+0, +38).
+///
+/// The kernel has the rule too, each field one form (a census of SAU2
+/// against 0: `tst.b M` 48 sites, the MMAP entry's (-8192) all 11 of its
+/// own, MMAP_$UNWIRE 0xE0CD3C; widened 75, SOCK_$CLOSE 0xE15FB8), and
+/// compares two such fields as bytes, unsigned (AST_$ALLOCATE_AOTE
+/// 0xE01E22 `move.b (16,A1),D0; cmp.b (16,A4),D0; bls.s`).  It is an
+/// option there, `--bytes-in-place`, until ../source's declarations tell
+/// the two apart.
 fn byte_in_place(p: &Program, x: &SExpr, v: &Expr, other: &SExpr) -> bool {
-    let packed_word = match &x.kind {
+    let byte = |x: &SExpr| match &x.kind {
         ExprKind::Field { base, name, .. } => match p.types.kind(p.types.canon(base.ty)) {
-            TypeKind::Record(r) => r.field(name).is_some_and(|f| p.types.size(f.ty) > 1),
-            _ => false,
+            TypeKind::Record(r) => r.field(name).is_none_or(|f| p.types.size(f.ty) == 1),
+            _ => true,
         },
-        _ => false,
+        _ => true,
     };
-    rev_8_89(p)
-        && !packed_word
-        && matches!(v, Expr::Load { .. })
-        && other
-            .value
-            .as_ref()
-            .and_then(|c| c.ordinal())
-            .is_some_and(|c| fits(c, v.ty()))
+    if !(rev_8_89(p) || p.bytes_in_place) || !byte(x) || !matches!(v, Expr::Load { .. }) {
+        return false;
+    }
+    match &other.value {
+        Some(c) => c.ordinal().is_some_and(|c| fits(c, v.ty())),
+        None => {
+            p.bytes_in_place
+                && p.types.is_integer(other.ty)
+                && byte(other)
+                && matches!(value_of(p, other), Ok(w @ Expr::Load { .. }) if w.ty() == v.ty())
+        }
+    }
 }
 
 fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Cond> {

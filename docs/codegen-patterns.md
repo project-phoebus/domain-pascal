@@ -9882,10 +9882,23 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     `--compiler-revision=8.89`, widened otherwise.  A byte compared twice in
     a chain is loaded once, but as a byte (best effort: the image's is the
     word).
-  - **Open:** whether the kernel's compiler has the same rule, the MMAP
-    entry's bytes being `[byte]` and the widened ones packed `0..255`
-    fields; gprlib's two in-place fields are packed `0..255` in ../source's
-    reading.
+  - **The kernel has the same rule (Verified by survey for the split,
+    `tools/bytesites.py`; what the two declarations are, Reported from
+    Rev 8.89):** against 0, `tst.b M` at about 50 sites and widened at
+    about 80, and each field has one form (the MMAP entry's (-8192)
+    always in place, MMAP_$UNWIRE 0xE0CD3C; the ASTE's and AOTE's
+    counters too, AST_$UPDATE 0xE01718 `tst.b (190,A2)`).  Two such bytes
+    are compared as bytes, unsigned: 0xE01E22 `move.b (16,A1),D0; cmp.b
+    (16,A4),D0; bls.s`; one against a word is widened (MMAP_$RELEASE_PAGES
+    0xE0D050).  **Implemented** as the option `--bytes-in-place`, off by
+    default: ../source declares most of the widened fields `[byte]` too
+    (with the option 68 SAU2 routines further, 28 nearer, before they are
+    changed).
+  - A widened byte compared with a constant and, falling through, with
+    another value is widened once (21 of 21 sites; ACL_$GET_OBJ_ACL_ATTRS
+    0xE46104 `clr.w D0; move.b (1,A2),D0; cmpi.w #2,D0; beq.s; cmpi.w
+    #1,D0`; `isel.rs` `chain_byte`; bead domain-pascal-26my).  Golden
+    `control/bytes_in_place`.
 - **Booleans compared (`b = true`, `b1 = b2`; Uncertain, refused):** the
   survey (kind `cmpb`) finds 2 `cmpi.b #-1` (0xE1B96C, 0xE53FDE, not
   shown to be booleans), 134 other `cmpi.b` and 16 `cmp.b`, which chars

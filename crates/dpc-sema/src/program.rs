@@ -131,6 +131,12 @@ pub struct Program {
     /// `tst` before its comparison with 0 (`dpc_ir::Function::
     /// redundant_zero_test`).
     pub redundant_zero_test: bool,
+    /// `--bytes-in-place` (a per-unit build setting; codegen-patterns 7.1,
+    /// "A one-byte integer in memory against a constant"; bead
+    /// domain-pascal-j1uy): a `[byte]` integer in memory is compared as the
+    /// byte it is (`dpc-ir` `byte_in_place`), as `--compiler-revision=8.89`
+    /// does too.
+    pub bytes_in_place: bool,
     /// The driver's `--with-pointer-slots`: a `with p^` reserves a 4-byte
     /// frame slot as an array element's `with` does (`dpc-ir` `with_stmt`;
     /// bead domain-pascal-njy0).

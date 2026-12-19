@@ -1195,6 +1195,7 @@ impl<'t> Checker<'t> {
             pic: false,
             pic_runtime_calls: Vec::new(),
             redundant_zero_test: false,
+            bytes_in_place: false,
             with_pointer_slots: false,
             code_section: self.code_section,
             data_section: self.data_section,
