@@ -7183,6 +7183,11 @@ fn store_may_write(w: &Addr, wbytes: u32, l: &Addr, lbytes: u32, escaped: bool) 
         // #3,(12,A2)`.
         ((Root::Pointer, _), Addr::Frame(_) | Addr::Symbol { .. }) => escaped,
         ((Root::Pointer, _), _) => true,
+        // A variable through a pointer: any store but one to the frame
+        // (AST_$ACTIVATE_ASTE_CANNED 0xE2F2D6..0xE2F30C scales `(14,A2)`
+        // again after each store to an element of another unit's array).
+        ((Root::Frame(_), _), Addr::Indirect { .. }) => escaped,
+        (_, Addr::Indirect { .. }) => true,
         _ => false,
     }
 }
@@ -10918,6 +10923,8 @@ struct Cse {
     leaf: (Addr, u32),
     /// The register the variable is held in, when it is a local in one.
     var: Option<Reg>,
+    /// The address register it is reached through, when it is.
+    through: Option<RegNo>,
     /// Its number ([`Selector::cse_next`]).
     id: u32,
     /// The register holding the value.
@@ -21057,14 +21064,37 @@ impl Selector {
         }
     }
 
-    /// [`Self::cse_leaf`], or a local held in a data register.
+    /// [`Self::cse_leaf`], a local held in a data register, or a variable
+    /// through a pointer held in an address register
+    /// (ACL_$CHECK_FAULT_RIGHTS 0xE48A60..0xE48ABE: the products of `pid1`
+    /// and `pid2`, by address, formed once for four compares).
     fn scaled_leaf(&self, e: &Expr) -> Option<(Addr, u32)> {
         self.cse_leaf(e).or_else(|| match e {
-            Expr::Load { addr, ty } if self.held_reg(addr).is_some() => {
+            Expr::Load { addr, ty }
+                if self.held_reg(addr).is_some() || self.held_base(addr).is_some() =>
+            {
                 Some((addr.clone(), ty.bytes()))
             }
             _ => None,
         })
+    }
+
+    /// The address register of the pointer the variable `addr` is reached
+    /// through, when it is held in one (a by-address parameter).
+    fn held_base(&self, addr: &Addr) -> Option<RegNo> {
+        let Addr::Indirect { base, .. } = addr else {
+            return None;
+        };
+        match &**base {
+            Expr::Load {
+                addr: Addr::Frame(o),
+                ..
+            } if !self.is_uplevel(*o) => match self.pinned(*o) {
+                Some(Reg::A(a)) => Some(a),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// A computation `key` of the plain variable `leaf`, reusable
@@ -21165,6 +21195,7 @@ impl Selector {
             self.cse.push(Cse {
                 key,
                 var: self.held_reg(&leaf.0),
+                through: self.held_base(&leaf.0),
                 leaf,
                 id,
                 reg,
@@ -21310,7 +21341,7 @@ impl Selector {
         if from_before {
             return false;
         }
-        if c.var != self.held_reg(&c.leaf.0) {
+        if c.var != self.held_reg(&c.leaf.0) || c.through != self.held_base(&c.leaf.0) {
             return false;
         }
         // In the probe its users may still modify it in place.
@@ -21320,7 +21351,10 @@ impl Selector {
         };
         let written = |i: &Insn| {
             let defs = crate::regs::access(i).defs;
-            held && defs.contains(&c.reg) || c.base.is_some_and(|b| defs.contains(&Reg::A(b)))
+            held && defs.contains(&c.reg) || [c.base, c.through]
+                    .iter()
+                    .flatten()
+                    .any(|&b| defs.contains(&Reg::A(b)))
         };
         // A variable in a register: only an instruction writes it.
         if let Some(var) = c.var {
