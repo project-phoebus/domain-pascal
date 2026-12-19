@@ -9350,6 +9350,11 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
     words otherwise.  The conformance manifest passes the option per unit
     (`tests/conformance/README.md`); `tools/loopalign.py switch SEG`
     shows the interval in which a segment's switch lies.
+    For the kernel, `tools/alignflags.py SAU ASMDIR` writes the option of
+    every module from that SAU's image.  With the lists the routines whose
+    image has an unaligned head and no filler, and that dpc aligned, fall
+    from 134..172 per SAU to 0..2 (a lone unaligned head before the last
+    filler, MMAP_$WS_SCAN 0xE0D364, AST_$ADD_ASTES SAU4 0xF80158C).
   - **Hypotheses refuted:**
     - *Another alignment base.*  All 210 `I` segments start at 0 mod 4
       and have a size that is a multiple of 4.  Aligning code aligns to

@@ -32,8 +32,8 @@ IMAGES = os.path.expanduser(
 )
 
 
-def image_routines(sau):
-    """{name: loads A5} of the map's routines that start with `link A6'."""
+def image(sau):
+    """(bytes, [(address, symbol)], address of file offset 0) of a SAU."""
     with open(f"{IMAGES}/{sau}/domain_os", "rb") as f:
         b = f.read()
     with open(f"{IMAGES}/{sau}/domain_os.map", errors="replace") as f:
@@ -50,7 +50,12 @@ def image_routines(sau):
         for o in links:
             if (a - o) & 0x3FF == 0:
                 count[a - o] += 1
-    delta = count.most_common(1)[0][0]
+    return b, syms, count.most_common(1)[0][0]
+
+
+def image_routines(sau):
+    """{name: loads A5} of the map's routines that start with `link A6'."""
+    b, syms, delta = image(sau)
     out = {}
     for a, n in syms:
         o = a - delta
@@ -82,6 +87,29 @@ def asm_routines(path):
             if k <= 3 and re.match(r"\tlea\t\(\.Ldata.*\)\.l,%a5$", line):
                 out[cur] = True
     return out
+
+
+def modules(asmdir):
+    """[(MODULE, path)] of the directory's assembly files, by name."""
+    out = []
+    for d, _, files in os.walk(asmdir):
+        for f in files:
+            if f.endswith(".s"):
+                path = os.path.join(d, f)
+                out.append((os.path.relpath(path, asmdir)[:-2], path))
+    return sorted(out)
+
+
+def warn_missing(src, asmdir):
+    """Name the kernel's Pascal modules the directory has no .s of (a plain
+    `make' leaves none of those whose objects it had)."""
+    names = subprocess.run(
+        [sys.executable, "tools/pascal_modules.py"], cwd=src, capture_output=True, text=True, check=True
+    ).stdout.split()
+    have = {m for m, _ in modules(asmdir)}
+    gone = sorted(n[:-4] for n in names if n[:-4] not in have)
+    if gone:
+        print(f"warning: no .s of {len(gone)} modules in {asmdir}: {' '.join(gone)}", file=sys.stderr)
 
 
 def accepted(args, module, names):
@@ -117,33 +145,30 @@ def main():
     args = ap.parse_args()
     if args.dpc:
         args.dpc = os.path.abspath(args.dpc)
+    if args.src:
+        warn_missing(args.src, args.asmdir)
     image = image_routines(args.sau)
-    total = refused = modules = 0
-    for d, dirs, files in sorted(os.walk(args.asmdir)):
-        dirs.sort()
-        for f in sorted(files):
-            if not f.endswith(".s"):
-                continue
-            path = os.path.join(d, f)
-            ours = asm_routines(path)
-            if not any(image.get(n) and not loads for n, loads in ours.items()):
-                continue
-            # Every routine that loads it: a call to a listed routine is no
-            # use, so its callers must be listed too.
-            names = [n for n in ours if image.get(n)]
-            module = os.path.relpath(path, args.asmdir)[:-2]
-            if args.src:
-                kept = accepted(args, module, names)
-                refused += len(names) - len(kept)
-                names = kept
-            if any(not ours[n] for n in names):
-                print(module, "--a5-always=" + ",".join(names))
-                modules += 1
-                total += sum(not ours[n] for n in names)
+    total = refused = count = 0
+    for module, path in modules(args.asmdir):
+        ours = asm_routines(path)
+        if not any(image.get(n) and not loads for n, loads in ours.items()):
+            continue
+        # Every routine that loads it: a call to a listed routine is no use,
+        # so its callers must be listed too.
+        names = [n for n in ours if image.get(n)]
+        if args.src:
+            kept = accepted(args, module, names)
+            refused += len(names) - len(kept)
+            names = kept
+        if any(not ours[n] for n in names):
+            print(module, "--a5-always=" + ",".join(names))
+            count += 1
+            total += sum(not ours[n] for n in names)
     print(
-        f"{args.sau}: {modules} modules, {total} routines more load A5, {refused} refused",
+        f"{args.sau}: {count} modules, {total} routines more load A5, {refused} refused",
         file=sys.stderr,
     )
 
 
-main()
+if __name__ == "__main__":
+    main()

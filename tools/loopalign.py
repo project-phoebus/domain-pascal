@@ -97,6 +97,7 @@ IMG = os.environ.get('DOMAIN_OS_IMAGE', os.path.expanduser(
     '~/src/domainos-archeology/sr10.2-install/install/ri.apollo.os.v.10.2/sau2/domain_os'))
 LO, HI = 0xE00800, 0xE88834
 OFF = 0xDFFC00
+CPU = '68010'              # alignflags.py: 68020 for SAU6..9
 
 _LINE = re.compile(r'^\s*([0-9a-f]+):\s+((?:[0-9a-f]{4} ?)+)\s*\t(.*)$')
 _BR = re.compile(r'^(bra|b(?:hi|ls|cc|cs|ne|eq|vc|vs|pl|mi|ge|lt|gt|le)|db\w+)[sw]?\s+(?:%d\d,)?0x([0-9a-f]+)')
@@ -127,7 +128,7 @@ def disasm(start, size):
         f.write(data)
     try:
         out = subprocess.run(
-            ['m68k-elf-objdump', '-D', '-b', 'binary', '-m', 'm68k:68010',
+            ['m68k-elf-objdump', '-D', '-b', 'binary', '-m', 'm68k:' + CPU,
              '--adjust-vma=0x%x' % start, path],
             capture_output=True, text=True, check=True).stdout
     finally:
