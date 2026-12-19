@@ -4771,9 +4771,9 @@ model run against the bit model of Figure 3-6).
     0xE76A78 `andi.b #-0x19,(0x44,A2)` (`- [12, 11]`); also mt_$shutdown
     0xE75720 `andi.b #-0x71,(0x32,A2)` (../source reads a packed field).
     No `ori.w`/`andi.w` to memory touching only the high byte is a set's
-    in either image (a scan of both: the real sites are integer `!`/`&`,
-    AST_$COPY_AREA 0xE03BF2 `ori.w #0x6000` and AST_$PURIFY 0xE0591E
-    `andi.w #-0x4001` in ../source's reading).  The low byte alone stays
+    in either image (a scan of both: the real sites are on the page
+    frame table, hardware: AST_$COPY_AREA 0xE03BF2 `ori.w #0x6000` and
+    AST_$PURIFY 0xE0591E `andi.w #-0x4001`).  The low byte alone stays
     word-wide (TTY_$I_RCV above), as do both bytes (PROC2_$INIT above).  A
     reading (not verified): the immediate's low byte is dropped only where
     the address stays the same.  A longword set: no site; `dpc` keeps it longword-wide.
@@ -10461,6 +10461,16 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     - `odd(x)`: section 8 (`lsr.b #1` for a word or longword in memory,
       `btst #0` in a register).
 
+    **Bit 7 of a word through an address register is `tst.b` of its low
+    byte (Verified; bead domain-pascal-vxig):** the AOTE's flags at 0xBE,
+    whose bits 4..6 are tested with the word loaded (the 9 sites as
+    0xE013BA), AST_$LOCATE_ASTE 0xE070AC, AST_$UPDATE 0xE01710 and
+    0xE017D0, AST_$PROCESS_AOTE 0xE01AF0 `tst.b (191,An)`.  A word
+    another bit's test loaded is tested there (0xE01DAA `move.w (190,A2),D0;
+    btst #6,D0; beq.s; tst.b D0`).  The one `move.w; tst.b Dn` in SAU2
+    reads a controller's register (WIN_ 0xE19106).  `isel.rs`
+    `low_byte_sign_tests`, after the register cache.
+
     A loaded copy is tested again for another bit later in 11 places
     (TTY_$I_ERR 0xE1BE54 `move.l (20,A0),D2; btst #10,D2; ...` then
     0xE1BE62 `btst #11,D2` in the next `else if`; AREA_ 0xE07C78 `move.w
@@ -13439,6 +13449,38 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   - `dpc` (`isel.rs`, `update_const`) keeps the register over a run of
     such updates, one after the other in the source.  `&` and `!` in
     memory are `andi`/`ori` and registers both (5.1): not this rule.
+- **One bit set or cleared in memory (Verified by survey; implemented,
+  bead domain-pascal-vxig).**  `x := x ! c`, `x := x & ~c` of an integer
+  word, one bit in `c`: `bset`/`bclr #k` on its byte, as a word set's
+  member (5.1, "Set operators") and as `xor` below.
+  - Through an address register: AREA_$GROW_TO 0xE08D66 `bset #4,(47,A3)`
+    and 0xE08DA4 `bclr`, the word at 46 it tests with `move.w (A2),D1; btst
+    #4,D1` at 0xE08D40; NETWORK_$PROCESS_PAGING_REQUEST 0xE10ABC `bset
+    #7,(-440,A2)`; TIME_$ITIMER_TO_CLOCK 0xE58C5C `bset #7,(-8,A6)`.
+  - Through an indexed or an absolute operand the address stays the
+    word's: a bit of the high byte by its number in the word (MMAP_$INIT
+    0xE31B56 `bset #15`), one of the low byte with `ori.w`/`andi.w`
+    (PROC2_$DELIVER_PENDING_INTERNAL 0xE3ED80 `ori.w #128,(0,A1,D1.w)`,
+    XPD_$COPY_MEMORY 0xE5B85A, PARITY_$CHK 0xE0B11C).
+  - A longword keeps its size: AREA_$DEACTIVATE_ASTE 0xE0A1DE `ori.l
+    #16,(8,A0)`.  So do several bits (TTY_$I_RCV 0xE1B98E `andi.w
+    #-0xe1,(8,A2)`).
+  - Not for a volatile or device word: the one-bit `andi.w` through an
+    address register in SAU2 are all on the page frame table (AST_$PURIFY
+    0xE0591E, PMAP_$FLUSH 0xE138DA), hardware, which the source must
+    declare so (`[device]` on its entry gives those routines' code).
+  Survey (ad-hoc scan, not kept): through an address register, SAU2's
+  compiled code has no other one-bit `ori.w`/`andi.w`; /lib/gprlib's 31 are
+  on a device register (28680), and the streams, ld and cc sites are data
+  between routines; `bset`/`bclr` there: 465 in gprlib, 1561 in cc.a88k.
+  Three gprlib routines became identical with it
+  (gdm_$$blt_src_clip_code_i2 in gdm_dn560_blt, 570 and 580).
+  So a word the original updates with `bset` is not thereby a set: the
+  *tests* tell the two apart, `btst #k` on the byte for `in`, the word
+  loaded for `&` (7.1, "One bit").  AREA's flags at 46 and the AOTE's at
+  0xBE are integers by that reading: declared so, 20 AREA, AST and MST
+  routines come nearer and none goes further.
+  Golden `expr/word_bit_update`, exec test `word_bit_update`.
 - **One bit inverted in memory (Verified at the sites given;
   implemented, gprlib gap 115, bead domain-pascal-7di7).**
   - `r.b := not r.b` of a packed record's boolean: `bchg #k` on its byte

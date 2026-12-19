@@ -3764,21 +3764,22 @@ fn select_body_once(
             k += 1;
             !dead.contains(&(k - 1))
         });
-        // A register only a removed load took is not saved.
-        let mut used = RegSet::of(&[Reg::A(5)]);
-        for i in &out {
-            let a = crate::regs::access(i);
-            for r in a.uses.iter().chain(a.defs.iter()) {
-                used.insert(*r);
-            }
-        }
-        saves = saves.intersection(used);
         units
             .iter()
             .map(|&(a, b)| (shift(a), shift(b)))
             .filter(|(a, b)| b - a > 1)
             .collect()
     };
+    let units = low_byte_sign_tests(&mut out, units, &mut volatile_insns, exit);
+    // A register only a removed load took is not saved.
+    let mut used = RegSet::of(&[Reg::A(5)]);
+    for i in &out {
+        let a = crate::regs::access(i);
+        for r in a.uses.iter().chain(a.defs.iter()) {
+            used.insert(*r);
+        }
+    }
+    saves = saves.intersection(used);
     let units = read_back_before_test(
         &mut out,
         units,
@@ -6979,6 +6980,59 @@ enum BlockForm {
     /// Another form of bead domain-pascal-21xu: another unit's object, a
     /// pointer in a data register, a loop's stepped element pointer.
     New,
+}
+
+/// `move.w <ea>,Dn; tst.b Dn` of a word through an address register, `Dn`
+/// not read again: `tst.b` of the word's low byte, the load gone.  Bit 7 of
+/// the AOTE's flags at 0xBE (AST_$LOCATE_ASTE 0xE070AC, AST_$UPDATE
+/// 0xE01710 `tst.b (191,A2)`), after the register cache, as a word another
+/// bit's test loaded is tested there (AST_'s 0xE01DAA `move.w (190,A2),D0;
+/// btst #6,D0; beq.s; tst.b D0`).  Not a volatile word (WIN_ 0xE19106).
+/// The units and the volatile instructions' indices follow (codegen-patterns
+/// 7.1, "One bit"; bead domain-pascal-vxig).
+fn low_byte_sign_tests(
+    out: &mut Vec<Insn>,
+    units: Vec<crate::sched::Unit>,
+    volatile_insns: &mut [usize],
+    exit: &[Reg],
+) -> Vec<crate::sched::Unit> {
+    let mut gone = Vec::new();
+    let mut live = None;
+    for k in 0..out.len().saturating_sub(1) {
+        let (Insn::Move { size: Size::W, src, dst: Ea::Reg(d @ Reg::D(_)) }, Insn::Tst { size: Size::B, dst: t }) =
+            (&out[k], &out[k + 1])
+        else {
+            continue;
+        };
+        let (d, t) = (*d, t.clone());
+        if t != Ea::Reg(d) || !matches!(src, Ea::Ind(_) | Ea::Disp(..)) || volatile_insns.contains(&k) {
+            continue;
+        }
+        let Some(byte) = ea_plus(src, 1) else { continue };
+        let live: &Vec<_> = live.get_or_insert_with(|| crate::regs::liveness(out, exit, &[]));
+        if live[k + 1].contains(&crate::regs::RegKey(d)) {
+            continue;
+        }
+        out[k + 1] = Insn::Tst { size: Size::B, dst: byte };
+        gone.push(k);
+    }
+    if gone.is_empty() {
+        return units;
+    }
+    let shift = |i: usize| i - gone.iter().filter(|&&d| d < i).count();
+    for k in volatile_insns.iter_mut() {
+        *k = shift(*k);
+    }
+    let mut k = 0;
+    out.retain(|_| {
+        k += 1;
+        !gone.contains(&(k - 1))
+    });
+    units
+        .iter()
+        .map(|&(a, b)| (shift(a), shift(b)))
+        .filter(|(a, b)| b - a > 1)
+        .collect()
 }
 
 /// The operand `n` bytes after `ea` (a memory operand by displacement or
@@ -26030,6 +26084,16 @@ impl Selector {
             }
         }
         let dst = self.ea_of(addr)?;
+        // `x := x ! c`, `x := x & c` of a word: one bit as `bset`/`bclr #k`
+        // on its byte, as a word set's member (codegen-patterns 8, "One bit set or cleared
+        // in memory"; bead domain-pascal-vxig).
+        if ty.width == Width::Word
+            && matches!(alu, AluOp::And | AluOp::Or)
+            && !matches!(addr, Addr::Volatile { .. })
+            && self.word_bit_in_byte(&dst, alu, c as u64 & 0xffff)?
+        {
+            return Ok(true);
+        }
         self.out.push(match alu {
             AluOp::Add if (1..=8).contains(&c) => Insn::Addq {
                 size,
@@ -26047,6 +26111,34 @@ impl Selector {
                 imm: c,
                 dst,
             },
+        });
+        Ok(true)
+    }
+
+    /// `ori`/`andi #c` of one bit of the word at `dst`, as `bset`/`bclr #k`
+    /// on its byte; false, nothing done, for other masks (codegen-patterns
+    /// 8, "One bit set or cleared in memory").
+    ///
+    /// The SAU2 image's compiled code has no one-bit `ori.w` or `andi.w`
+    /// through an address register but on the page frame table (AST_$PURIFY
+    /// 0xE0591E), which is hardware; AREA_$GROW_TO 0xE08D66 `bset
+    /// #4,(47,A3)` on the word it tests with `move.w (A2),D1; btst #4,D1`,
+    /// an integer's test.  On an indexed or absolute operand the address is
+    /// the word's: a bit of the high byte unreduced (MMAP_$SET_WS_INDEX
+    /// 0xE0D254 `bset #15,(0x2c,A5,D0.w)`), one of the low byte still
+    /// `ori.w`/`andi.w` (PROC2_$DELIVER_PENDING_INTERNAL 0xE3ED80 `ori.w
+    /// #128,(0,A1,D1.w)`, PARITY_$CHK 0xE0B11C).
+    fn word_bit_in_byte(&mut self, dst: &Ea, alu: AluOp, c: u64) -> Res<bool> {
+        let mask = if alu == AluOp::Or { c } else { !c & 0xffff };
+        let fixed = matches!(dst, Ea::AbsL(..) | Ea::Idx(..) | Ea::Idx2(..));
+        if mask.count_ones() != 1 || (fixed && mask & 0xff != 0) {
+            return Ok(false);
+        }
+        let byte = self.byte_of(dst.clone(), u32::from(mask & 0xff != 0))?;
+        self.out.push(Insn::BitImm {
+            op: if alu == AluOp::Or { BitOp::Set } else { BitOp::Clr },
+            bit: Self::word_bit_number(&byte, mask.trailing_zeros()),
+            dst: byte,
         });
         Ok(true)
     }
@@ -31127,11 +31219,14 @@ impl Selector {
     ///   (AST_$FORCE_ACTIVATE_SEGMENT 0xE021B6 `tst.w (12,A6); smi D0`,
     ///   SIO2681_$SET_LINE 0xE1D2F4, BAT_$MOUNT 0xE3B77E; DISK_$GET_MNT_INFO
     ///   0xE6BFDE `tst.w (8,A4); spl D0`).
-    /// - Bit 7 of a word or longword: loaded whole, as for the other bits
-    ///   ([`Self::one_bit_test`]), then `tst.b Dn` (WIN_ 0xE19106 `move.w
-    ///   (6,A0),D3; tst.b D3; bpl`); a byte tested in memory is a set
-    ///   member's test (/lib/gprlib gsr_pgon_cnvx 0x394C0 `tst.b (1,A3)`,
-    ///   so read by ../source).
+    /// - Bit 7 of a word through an address register: `tst.b` of its low
+    ///   byte (the AOTE's flags at 0xBE, whose other bits are loaded whole:
+    ///   AST_$LOCATE_ASTE 0xE070AC, AST_$UPDATE 0xE01710 `tst.b
+    ///   (191,A2)`; bead domain-pascal-vxig).
+    /// - Bit 7 of another word or of a longword: loaded whole, as for the
+    ///   other bits ([`Self::one_bit_test`]), then `tst.b Dn` (WIN_ 0xE19106
+    ///   `move.w (6,A0),D3; tst.b D3; bpl`, a controller's register: the
+    ///   SAU2 image's only one).
     /// - Bit 7 of a word in 8.7(127): copied, then `andi.w #128` and `cc`
     ///   on Z (7 of 7 in /lib/gprlib, file offset 0x24FAC `move.w D4,D0;
     ///   andi.w #128,D0; beq`, `(opcode & 16#80) <> 0`; none in the

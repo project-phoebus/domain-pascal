@@ -116,7 +116,7 @@ link.w %fp,#-4
 addq.w #1,(W).l
 subi.l #0x100,(L).l
 andi.w #0xff,(W).l
-ori.w #-0x8000,(U).l
+bset #15,(U).l
 unlk %fp
 rts
 .balignw 4,0x2048
