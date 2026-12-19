@@ -10493,6 +10493,9 @@ pub struct Selector {
     /// (a `while`'s or `repeat`'s test, a `for`'s step) and the label
     /// `exit` goes to (after the loop), once made ([`Self::loop_target`]).
     loops: Vec<(Option<u32>, Option<u32>)>,
+    /// A number for each of [`Self::loops`], and the last one given.
+    loop_ids: Vec<u32>,
+    last_loop: u32,
     /// The pointers of the `for` loops being selected, stepped through
     /// arrays by the element size ([`Self::for_`]): the index's frame
     /// offset, the array, and the (virtual) address register.
@@ -10788,6 +10791,8 @@ struct Cse {
     reg: RegNo,
     /// The index in `out` after the computation.
     at: usize,
+    /// The innermost loop it is in ([`Selector::loop_ids`]).
+    pass: Option<u32>,
 }
 
 /// Whether `body` has a `next` or a `goto`, after which the rest of a
@@ -10982,6 +10987,8 @@ impl Selector {
             elem8_row: None,
             other_base_loads: Vec::new(),
             loops: Vec::new(),
+            loop_ids: Vec::new(),
+            last_loop: 0,
             stepped: Vec::new(),
             loop_jumps: Vec::new(),
             ptr_locals: Vec::new(),
@@ -11047,6 +11054,19 @@ impl Selector {
     /// selected so far, so not that back edge.
     fn in_loop(&self) -> bool {
         !self.loops.is_empty() || self.open_back > 0
+    }
+
+    /// A loop's body starts, with its labels for `next` and `exit`.
+    fn enter_loop(&mut self, targets: (Option<u32>, Option<u32>)) {
+        self.loops.push(targets);
+        self.last_loop += 1;
+        self.loop_ids.push(self.last_loop);
+    }
+
+    /// The body of the innermost loop ends.
+    fn leave_loop(&mut self) -> Option<(Option<u32>, Option<u32>)> {
+        self.loop_ids.pop();
+        self.loops.pop()
     }
 
     /// The local label of the routine's label `id`.
@@ -12330,7 +12350,7 @@ impl Selector {
         // the body is popped (codegen-patterns 1.1).  `next` goes to the
         // test, `exit` past it (codegen-patterns 7.4); their labels are
         // made when one is used.
-        self.loops.push((None, None));
+        self.enter_loop((None, None));
         self.seq(
             f,
             body,
@@ -12339,7 +12359,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        let (test, exit) = self.loops.pop().expect("pushed above");
+        let (test, exit) = self.leave_loop().expect("pushed above");
         (self.span, self.multi) = (span, multi);
         // A call in the test is followed by the conditional branch: popped.
         (self.call_no_pop, self.called) = (false, false);
@@ -12407,7 +12427,7 @@ impl Selector {
         self.jump(Cond::T, test);
         self.out.push(Insn::Align4);
         self.place(head);
-        self.loops.push((Some(test), Some(exit)));
+        self.enter_loop((Some(test), Some(exit)));
         // The test follows the body: a call in it is popped.
         self.seq(
             f,
@@ -12417,7 +12437,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        self.loops.pop();
+        self.leave_loop();
         (self.span, self.multi) = (span, multi);
         (self.call_no_pop, self.called) = (false, false);
         self.place(test);
@@ -13038,7 +13058,7 @@ impl Selector {
         self.out.push(Insn::Align4);
         self.place(head);
         let body_start = self.out.len();
-        self.loops.push((Some(step), Some(exit)));
+        self.enter_loop((Some(step), Some(exit)));
         let begun = index.is_some() && self.begin_next_value(Addr::Frame(off), l.down, &body);
         self.seq(
             f,
@@ -13048,7 +13068,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        self.loops.pop();
+        self.leave_loop();
         // A part of a stepped element at displacement 0 (the low word of a
         // longword element at -2, say): `(An)` or `(An)+` as for a whole
         // element at 0 ([`Self::index_ea`]), never `(0,An)`; not seen.
@@ -13687,7 +13707,7 @@ impl Selector {
         let step = self.new_label();
         self.out.push(Insn::Align4);
         self.place(head);
-        self.loops.push((Some(step), Some(exit)));
+        self.enter_loop((Some(step), Some(exit)));
         let begun = match (&home, index) {
             (Some(h), _) => self.begin_next_value(h.clone(), l.down, &l.body),
             (None, Some(_)) => self.begin_next_value(Addr::Frame(off), l.down, &l.body),
@@ -13701,7 +13721,7 @@ impl Selector {
                 clean: false,
             },
         )?;
-        self.loops.pop();
+        self.leave_loop();
         (self.span, self.multi) = (span, multi);
         (self.call_no_pop, self.called) = (false, false);
         self.place(step);
@@ -20539,6 +20559,8 @@ impl Selector {
             open_back: _,
             label_clean: _,
             link_at_entry: _,
+            loop_ids: _,
+            last_loop: _,
         } = self;
         // The positions after an instruction recorded so far are at or
         // before the statement's start (the store's value and destination
@@ -20957,7 +20979,7 @@ impl Selector {
             }
         }
         let d = compute(self)?;
-        if !self.in_loop() {
+        if self.open_back == 0 {
             let var = self.held_reg(&leaf.0);
             self.cse.push(Cse {
                 key,
@@ -20966,6 +20988,7 @@ impl Selector {
                 id,
                 reg: d,
                 at: self.out.len(),
+                pass: self.loop_ids.last().copied(),
             });
         }
         if hold {
@@ -21019,7 +21042,7 @@ impl Selector {
     /// - when it is held, its register not written since (an internal
     ///   check; in the probe its users modify it in place).
     fn cse_valid(&self, c: &Cse) -> bool {
-        if self.in_loop() || c.at > self.out.len() {
+        if self.open_back > 0 || c.pass != self.loop_ids.last().copied() || c.at > self.out.len() {
             return false;
         }
         let region = &self.out[c.at..];
