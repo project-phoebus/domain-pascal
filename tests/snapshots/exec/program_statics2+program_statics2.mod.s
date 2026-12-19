@@ -7,8 +7,7 @@ lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 move.w (%a0),%d0
 ext.l %d0
-add.l (%a5),%d0
-move.l %d0,(%a5)
+add.l %d0,(%a5)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

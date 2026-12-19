@@ -310,8 +310,7 @@ clr.b %d1
 addq.l #1,(%a5)
 clr.w %d2
 move.b %d1,%d2
-add.w (0x14,%a5),%d2
-move.w %d2,(0x14,%a5)
+add.w %d2,(0x14,%a5)
 addq.b #1,%d1
 dbf %d0,2b
 move.l (%a5),-(%sp)
@@ -339,8 +338,7 @@ moveq #-0x80,%d1
 addq.l #1,(%a5)
 move.b %d1,%d2
 ext.w %d2
-add.w (0x14,%a5),%d2
-move.w %d2,(0x14,%a5)
+add.w %d2,(0x14,%a5)
 addq.b #1,%d1
 dbf %d0,8b
 move.l (%a5),-(%sp)
@@ -358,11 +356,10 @@ clr.b %d1
 clr.w %d2
 move.b %d1,%d2
 ext.l %d2
-add.l (%a5),%d2
-move.l %d2,(%a5)
+add.l %d2,(%a5)
 addq.b #1,%d1
 dbf %d0,11b
-move.l %d2,-(%sp)
+move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
@@ -465,8 +462,7 @@ andi.w #0xff,%d0
 addq.l #1,(%a5)
 move.b %d2,%d1
 ext.w %d1
-add.w (0x14,%a5),%d1
-move.w %d1,(0x14,%a5)
+add.w %d1,(0x14,%a5)
 addq.b #1,%d2
 dbf %d0,2b
 1:

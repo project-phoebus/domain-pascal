@@ -19,8 +19,7 @@ bpl.s 1f
 addq.l #3,%d0
 1:
 asr.l #2,%d0
-add.w (0x100,%a5),%d0
-move.w %d0,(0x100,%a5)
+add.w %d0,(0x100,%a5)
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts

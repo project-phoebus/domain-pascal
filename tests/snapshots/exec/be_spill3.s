@@ -503,7 +503,7 @@ unlk %fp
 rts
 .globl RV2_$WITHLOOP
 RV2_$WITHLOOP:
-link.w %fp,#-0x1c
+link.w %fp,#-0x20
 movem.l %d2-%d7/%a2-%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -518,7 +518,8 @@ add.w %d0,%d0
 move.w %d0,%d1
 add.w %d1,%d1
 add.w %d1,%d0
-lea (0,%a5,%d0.w),%a2
+lea (0,%a5,%d0.w),%a0
+move.l %a0,(-0x20,%fp)
 move.w %d3,%d0
 add.w %d0,%d0
 move.w %d0,%d1
@@ -533,7 +534,7 @@ move.w %d1,%d0
 add.w %d0,%d0
 add.w %d0,%d1
 move.w %d4,%d0
-lea (0,%a5,%d1.w),%a3
+lea (0,%a5,%d1.w),%a2
 add.w %d0,%d0
 move.w %d0,%d1
 add.w %d1,%d1
@@ -545,9 +546,8 @@ add.w %d0,%d0
 move.w %d0,%d1
 add.w %d1,%d1
 add.w %d1,%d0
-lea (0,%a5,%d0.w),%a0
+lea (0,%a5,%d0.w),%a3
 move.w %d6,%d0
-move.l %a0,%d5
 add.w %d0,%d0
 move.w %d0,%d1
 add.w %d1,%d1
@@ -556,39 +556,39 @@ lea (0,%a5,%d0.w),%a4
 move.w %d7,%d0
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d6
-moveq #1,%d7
+move.w %d0,%d5
+moveq #1,%d6
 .balignw 4,0x2048
 2:
 jsr (EXEC_$CLOBBER).l
 movea.l %d3,%a0
 move.w (-2,%a0),%d0
+movea.l (-0x20,%fp),%a0
 ext.l %d0
-add.l (-6,%a2),%d0
-move.l %d0,(-6,%a2)
+add.l %d0,(-6,%a0)
 jsr (EXEC_$CLOBBER).l
 movea.l %d4,%a0
 move.w (-2,%a0),%d0
-movea.l %d5,%a0
+move.w (-2,%a3),%d1
 ext.l %d0
-move.w (-2,%a0),%d1
-add.l (-6,%a3),%d0
 ext.l %d1
+add.l (-6,%a2),%d0
 add.l %d1,%d0
 move.w (-2,%a4),%d1
 ext.l %d1
 add.l %d1,%d0
-move.w %d7,%d1
+move.w %d6,%d1
 ext.l %d1
 add.l %d1,%d0
-move.l %d0,(-6,%a3)
-move.l (-6,%a2),%d0
-add.l (-6,%a3),%d0
+move.l %d0,(-6,%a2)
+movea.l (-0x20,%fp),%a0
+move.l (-6,%a0),%d0
+add.l (-6,%a2),%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-addq.w #1,%d7
-dbf %d6,2b
+addq.w #1,%d6
+dbf %d5,2b
 1:
 move.w %d2,%d0
 add.w %d0,%d0
@@ -606,7 +606,7 @@ add.w %d0,%d0
 add.w %d0,%d1
 move.l (-6,%a5,%d1.w),-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x44,%fp),%d2-%d7/%a2-%a5
+movem.l (-0x48,%fp),%d2-%d7/%a2-%a5
 unlk %fp
 rts
 .balignw 4,0x2048

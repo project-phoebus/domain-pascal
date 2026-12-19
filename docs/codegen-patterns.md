@@ -13220,7 +13220,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   and widening"; the only widened one in the SAU2, SAU3 and SAU7 kernels
   and /lib), which /lib/gprlib clear_rect does not: the divide is
   **Uncertain**.
-  Elements and volatile objects keep the load, add and store,
+  A computed `y` without a call is added in place too (Verified by
+  survey, SAU2; bead domain-pascal-yooj): a widened word into a longword
+  at 27 sites (0xE031E4 `clr.l D5; move.w D2,D5; add.l D5,(1112,A5)`),
+  against 3 that load the target's pointer twice (0xE39D46, 0xE09902,
+  0xE4E186); into an element at 14 (0xE02F24 `add.l D4,(-4,A0,D0.w)`)
+  against 1 (0xE4F384, unexplained); a word into a one-byte integer adds
+  its low byte, 0xE034D0 `add.b D2,(16,A0)`, 0xE039CE, 0xE03F7E.  Goldens
+  `stores/add_computed`, exec `add_computed`.
+  Volatile objects keep the load, add and store,
   and so does a target reached through a pointer in the enclosing
   routine's frame (an up-level `var` parameter): DIR_$DIR_READU_VIA_DO_OP
   0xE4E2CC `movea.l (36,A3),A0; move.l (A0),D0; add.l (-16,A6),D0;

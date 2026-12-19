@@ -365,8 +365,7 @@ jsr (FPP_$).l
 move.l (-0x14,%fp),(-0xc,%fp)
 move.w %d6,%d0
 ext.l %d0
-add.l (-8,%fp),%d0
-move.l %d0,(-8,%fp)
+add.l %d0,(-8,%fp)
 addq.w #1,(-2,%fp)
 dbf %d7,24b
 23:

@@ -50,8 +50,7 @@ and.b (-0xe,%fp),%d0
 bpl.s 6f
 move.w (-8,%fp),%d0
 ext.l %d0
-add.l (-0x14,%fp),%d0
-move.l %d0,(-0x14,%fp)
+add.l %d0,(-0x14,%fp)
 6:
 move.b (-0xc,%fp),%d0
 move.w (-8,%fp),%d1

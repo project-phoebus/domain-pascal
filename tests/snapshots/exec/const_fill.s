@@ -235,8 +235,7 @@ move.w %d0,%d1
 add.w %d1,%d1
 move.w (0x4c,%a5,%d1.w),%d1
 ext.l %d1
-add.l (-8,%fp),%d1
-move.l %d1,(-8,%fp)
+add.l %d1,(-8,%fp)
 addq.w #1,%d0
 5:
 cmpi.w #0x12c,%d0

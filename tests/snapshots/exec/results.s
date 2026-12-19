@@ -19,9 +19,8 @@ addq.w #4,%sp
 move.l %d0,(4,%a5)
 move.w (%a5),%d0
 ext.l %d0
-add.l (4,%a5),%d0
-move.l %d0,(4,%a5)
-move.l %d0,-(%sp)
+add.l %d0,(4,%a5)
+move.l (4,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 pea (8,%fp)

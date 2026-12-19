@@ -29,8 +29,7 @@ lea (0xc,%a5),%a0
 5:
 move.w (0xa,%a0),%d1
 ext.l %d1
-add.l (4,%a0),%d1
-move.l %d1,(4,%a0)
+add.l %d1,(4,%a0)
 lea (0xc,%a0),%a0
 dbf %d0,5b
 movea.l %a5,%a0

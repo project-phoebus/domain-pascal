@@ -165,16 +165,15 @@ moveq #1,%d2
 lea (0x88,%a0),%a0
 .balignw 4,0x2048
 2:
-move.w %d0,%d3
-lsl.w #3,%d3
-move.w %d3,%d4
-lsl.w #4,%d4
-add.w %d4,%d3
-lea (0,%a5,%d3.w),%a1
 move.w %d2,%d3
+move.w %d0,%d4
 ext.l %d3
-add.l (0x84,%a1),%d3
-move.l %d3,(0x84,%a1)
+lsl.w #3,%d4
+move.w %d4,%d5
+lsl.w #4,%d5
+add.w %d5,%d4
+lea (0,%a5,%d4.w),%a1
+add.l %d3,(0x84,%a1)
 btst #0,%d2
 beq.s 4f
 addq.w #1,%d0
@@ -190,9 +189,8 @@ add.l %d3,(0x84,%a1)
 addq.w #1,(2,%a5,%d4.w)
 cmpi.w #4,%d2
 beq.s 3f
-move.l (0x84,%a0),%d3
-add.l (0x84,%a1),%d3
-move.l %d3,(0x84,%a0)
+move.l (0x84,%a1),%d3
+add.l %d3,(0x84,%a0)
 3:
 addq.w #1,%d2
 lea (0x88,%a0),%a0
@@ -459,21 +457,14 @@ move.w %d2,%d0
 .balignw 4,0x2048
 1:
 move.w %d0,%d1
-lsl.w #3,%d1
-move.w %d1,%d2
-lsl.w #4,%d2
-add.w %d2,%d1
-lea (0,%a5,%d1.w),%a0
-move.w %d0,%d1
 move.w %d0,%d2
 ext.l %d1
 lsl.w #3,%d2
-add.l (0x84,%a0),%d1
 move.w %d2,%d3
 lsl.w #4,%d3
 add.w %d3,%d2
 lea (0,%a5,%d2.w),%a0
-move.l %d1,(0x84,%a0)
+add.l %d1,(0x84,%a0)
 move.w %d0,%d1
 lsl.w #3,%d1
 move.w %d1,%d2
@@ -696,9 +687,8 @@ move.w #2,(0x882,%a0)
 lea (-0x34,%a5,%d1.w),%a1
 move.l (%a1)+,(0x8d4,%a0)
 move.l (%a1)+,(0x8d8,%a0)
-move.l (0x84,%a0),%d0
-add.l (0x8d8,%a0),%d0
-move.l %d0,(0x84,%a0)
+move.l (0x8d8,%a0),%d0
+add.l %d0,(0x84,%a0)
 bsr.w TOTAL
 move.l %d0,-(%sp)
 bsr.w MARK
@@ -727,10 +717,9 @@ move.l %d0,(0x84,%a2)
 move.w (0,%a1,%d1.w),%d0
 addq.w #4,%d0
 move.w %d0,(2,%a1,%d1.w)
+move.l (0x84,%a2),%d0
 lea (0,%a0,%d1.w),%a0
-move.l (0x84,%a0),%d0
-add.l (0x84,%a2),%d0
-move.l %d0,(0x84,%a0)
+add.l %d0,(0x84,%a0)
 movea.l (-0xc,%fp),%a2
 unlk %fp
 rts

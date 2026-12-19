@@ -119,8 +119,7 @@ move.w %d0,%d0
 26:
 clr.l %d3
 move.w %d1,%d3
-add.l (%a5),%d3
-move.l %d3,(%a5)
+add.l %d3,(%a5)
 addq.w #1,%d1
 dbf %d0,26b
 25:
@@ -538,8 +537,7 @@ move.w %d1,%d0
 6:
 move.w (-2,%a1),%d1
 ext.l %d1
-add.l (%a5),%d1
-move.l %d1,(%a5)
+add.l %d1,(%a5)
 addq.l #2,%a1
 dbf %d0,6b
 5:
@@ -553,11 +551,10 @@ lea (2,%fp),%a0
 9:
 move.w (-0x1a,%a0),%d1
 ext.l %d1
-add.l (%a5),%d1
-move.l %d1,(%a5)
+add.l %d1,(%a5)
 addq.l #2,%a0
 dbf %d0,9b
-move.l %d1,-(%sp)
+move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 movem.l (-0x2c,%fp),%d2-%d4/%a5
 unlk %fp

@@ -24818,6 +24818,38 @@ impl Selector {
             _ => None,
         };
         let value = halved.as_ref().unwrap_or(value);
+        // `b := b + w`, `b` a one-byte integer and `w` a word: the low byte
+        // of `w`'s register added in memory (AST_$ 0xE034D0 `add.b
+        // D2,(16,A0)`, 0xE039CE `add.b D5,(-4,A0,D0.l)`, 0xE03F7E; none
+        // loaded, widened, changed and stored; bead domain-pascal-yooj).
+        if let Expr::Convert { value: v, ty: t, .. } = value {
+            if let (Width::Byte, Expr::Binary { op: op @ (BinOp::Add | BinOp::Sub), lhs, rhs, ty }) =
+                (t.width, &**v)
+            {
+                let same = matches!(&**lhs, Expr::Convert { value: x, .. }
+                    if matches!(&**x, Expr::Load { addr: a, ty: xt } if a == addr && xt.width == Width::Byte));
+                if same
+                    && ty.width == Width::Word
+                    && !matches!(addr, Addr::Volatile { .. })
+                    && !matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
+                    && !matches!(**rhs, Expr::Const { .. })
+                    && !expr_calls(rhs)
+                {
+                    let d = match self.eval(rhs)? {
+                        Val::Reg(Reg::D(r)) => r,
+                        v => self.in_tmp(v, Width::Word)?,
+                    };
+                    let dst = self.ea_of(addr)?;
+                    self.out.push(Insn::AluToMem {
+                        op: if *op == BinOp::Add { AluOp::Add } else { AluOp::Sub },
+                        size: Size::B,
+                        src: d,
+                        dst,
+                    });
+                    return Ok(true);
+                }
+            }
+        }
         let Expr::Binary { op, lhs, rhs, ty } = value else {
             return Ok(false);
         };
@@ -24904,7 +24936,17 @@ impl Selector {
             }
             _ => None,
         };
-        if matches!(&**rhs, Expr::Load { .. }) || product || low_word.is_some() {
+        // `x := x + e`, any other computed `e` without a call: in place too.
+        // (Not an address, whose immediate form is its own: `.short 0x90bc`,
+        // `sub.l #sym,Dn`.)
+        let computed = !matches!(&**rhs, Expr::Const { .. } | Expr::Load { .. })
+            && !expr_calls(rhs)
+            && {
+                let mut addresses = false;
+                walk_expr(rhs, &mut |n| addresses |= matches!(n, Node::Expr(Expr::AddrOf(_))));
+                !addresses
+            };
+        if matches!(&**rhs, Expr::Load { .. }) || product || low_word.is_some() || computed {
             let (b, bt) = match &**rhs {
                 Expr::Load { addr: b, ty: bt } => (b, *bt),
                 _ if low_word.is_some() => low_word.expect("tested above"),
@@ -24916,7 +24958,7 @@ impl Selector {
                 && b != addr
                 && matches!(op, BinOp::Add | BinOp::Sub)
                 && !ty.pointer
-                && !matches!(addr, Addr::Index { .. } | Addr::Volatile { .. })
+                && !matches!(addr, Addr::Volatile { .. })
                 // An own-frame local held in memory too (TIME_$ADJUST_TIME_OF_DAY
                 // 0xE169B8 `add.l D2,(-24,A6)`; Reported by ../source:
                 // /lib/gprlib gdm_dn560_rec `add.w D0,(-172,A6)`, gap 31;

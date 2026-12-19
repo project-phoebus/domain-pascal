@@ -36,9 +36,7 @@ movea.l (8,%fp),%a0
 move.w (%a0),%d0
 movea.l (0xc,%fp),%a0
 ext.l %d0
-add.l (%a0),%d0
-movea.l (0xc,%fp),%a0
-move.l %d0,(%a0)
+add.l %d0,(%a0)
 jsr (EXEC_$NOSAVE).l
 subq.l #2,%sp
 movea.l (8,%fp),%a0
