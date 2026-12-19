@@ -11,8 +11,9 @@ module of a directory of dpc's assembly, the list dpc needs:
     MODULE --a5-always=ROUTINE,...
 
 A module is left out when dpc already loads A5 in all of its routines.  With
---src, every list is tried with dpc, and routines it refuses (a data section
-in which the unit has no static data, not supported) are dropped and counted.
+--src, every list is tried with dpc, and routines it refuses (before bead
+domain-pascal-yoaq, a data section in which the unit has no static data) are
+dropped and counted.
 
 usage: tools/a5flags.py SAU ASMDIR [--src KERNELDIR --dpc DPC]
   SAU      sau2 .. sau9

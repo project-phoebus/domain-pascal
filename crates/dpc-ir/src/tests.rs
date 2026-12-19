@@ -1787,12 +1787,12 @@ fn data_base_option_errors() {
         &e(db(None, &[], &["b_$not"])),
         "--a5-absolute: `B_$NOT` does not address the unit's static data",
     );
-    // A unit without data has no area to load (the 4-byte blocks with A5
-    // at their end are not covered).
+    // A unit without data gets an empty block (bead domain-pascal-yoaq).
     let nodata = "module m;\nprocedure p(out y: integer);\nbegin\n  y := 0;\nend;\n";
     for o in [db(Some("p"), &[], &[]), db(None, &["p"], &[])] {
-        let e = lower_src_with(nodata, &o).unwrap_err();
-        has(&e, "the unit has no static data");
+        let m = lower_src_with(nodata, &o).unwrap();
+        assert!(m.functions[0].loads_data_base);
+        assert_eq!((m.data.len(), m.data[0].size), (1, 0));
     }
     let e = lower_src_with(nodata, &db(None, &[], &["p"])).unwrap_err();
     has(&e, "does not address the unit's static data");

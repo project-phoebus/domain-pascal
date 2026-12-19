@@ -4262,8 +4262,9 @@ variables.  Each module's static data is a data segment, addressed off
       for themselves (any switch point up to them reproduces the
       image, as every earlier routine of their segments is `S`).  All
       three blocks are ordinary (A5 = block start).
-    - Not covered: the 4-byte blocks with A5 at their end (a unit with
-      no static data in always mode); the DIR negative offsets; the 3
+    - Not covered by the recommendation: the 4-byte blocks with A5 at
+      their end (a unit with no static data in always mode; implemented
+      later, below); the DIR negative offsets (header cells, above); the 3
       used-mode routines that address their block absolutely instead of
       loading A5 (they would need the opposite override, e.g. a
       per-routine "absolute, no A5" list, or a source construct not yet
@@ -4321,16 +4322,21 @@ variables.  Each module's static data is a data segment, addressed off
       `--a5-always` and `--a5-absolute`; an empty procedure in either;
       an `internal` routine in `--a5-absolute`; an absolute routine that
       does not address the data, or calls an `internal` routine that uses
-      it through the inherited A5; `--a5-always` / `--a5-always-from` in
-      a unit without static data (in the image such a unit's A5 points
-      past a 4-byte block no code reads, which `dpc` does not lay out:
-      not covered, nor are the DIR negative offsets).
+      it through the inherited A5.
     - `tools/a5flags.py SAU ASMDIR` derives the `--a5-always` lists of the
       kernel's modules from a SAU's image: 171 (SAU2) to 209 (SAU7) routines
-      in 18 to 22 modules that load A5 where `dpc` does not.  With them the
-      SAU2 routines with the image's opcode sequence go from 327 to 405 of
-      1660, none lost (2026-12-19).  33 to 46 more per SAU are refused, their
-      data section being without static data (bead domain-pascal-yoaq).
+      in 18 to 22 modules that load A5 where `dpc` does not, and 33 to 46
+      more whose data section has no static data (the 4-byte blocks below).
+      With them the SAU2 routines with the image's opcode sequence go from
+      327 to 409 of 1660, none lost (2026-12-19).
+    - *A data section without static data* (implemented, bead
+      domain-pascal-yoaq; driver test `a5_after_an_empty_block`): a routine
+      in always mode gets the 4 zero bytes of the images there, A5 their
+      end: PROC2_$INIT 0xE303E0 `lea 0xE35034,A5`, PROC2's block in
+      OS_INIT_DATA at 0xE35030, size 4 in the map; also 0xE35000 (AST_),
+      0xE35028 (RING), 0xE35148 (XPD), 0xE35150 (FILE_), 0xE3537C (SMD),
+      0xE81810 (XPD), 0xE85710 (MST_UNWIRED), 0xE86050 and 0xE8605C (PROC2),
+      0xE86060 (ACL_), all zero.
     - The conformance manifest records the options per unit as tokens
       (`a5-always-from=`, `a5-always=`, `a5-absolute=`), as it does
       `loop-align-off-from=`.  Byte-identical in `make conform`:

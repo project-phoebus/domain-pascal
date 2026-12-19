@@ -233,6 +233,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
                 })
             })
             .collect();
+        add_empty_blocks(&functions, &mut data, db);
         if let Err(d) = set_loads_data_base(&mut functions, &data, db, main, &runtime, &celled) {
             errors.extend(d);
         }
@@ -2777,6 +2778,36 @@ fn set_call_sections(
     }
 }
 
+/// The blocks of the data sections where the unit has no static data but a
+/// routine that loads A5 in always mode (`--a5-always`,
+/// `--a5-always-from`): an empty [`DataArea`], which the m68k emitter makes
+/// 4 zero bytes with A5 after them (codegen-patterns 4, 18 segments of the
+/// SAU2: PROC2 in OS_INIT_DATA 0xE35030, PROC2_$INIT 0xE303E0 `lea
+/// 0xE35034,A5`; bead domain-pascal-yoaq).
+fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOptions) {
+    let named = |names: &[String], f: &Function| {
+        names.iter().any(|n| f.symbol.eq_ignore_ascii_case(n))
+    };
+    for (i, f) in fs.iter().enumerate() {
+        let from = || {
+            fs[..=i]
+                .iter()
+                .any(|g| g.code_section == f.code_section && named(&db.always_from, g))
+        };
+        if f.is_empty_procedure() || !(named(&db.always, f) || (f.global && from())) {
+            continue;
+        }
+        if !data.iter().any(|a| a.section == f.data_section) {
+            data.push(DataArea {
+                section: f.data_section.clone(),
+                size: 0,
+                globals: Vec::new(),
+                init: Vec::new(),
+            });
+        }
+    }
+}
+
 /// Decide [`Function::loads_data_base`] and [`Function::data_absolute`]
 /// for every routine of the unit (codegen-patterns 4; on m68k `lea
 /// <area>.l,A5` after saving A5).
@@ -2840,8 +2871,6 @@ fn set_loads_data_base(
     let fsr: &[Function] = fs;
     let mut errors = Vec::new();
     let find = |name: &str| fsr.iter().position(|f| f.symbol.eq_ignore_ascii_case(name));
-    // Whether routine `i`'s data section has a block of this unit.
-    let has_data = |i: usize| data.iter().any(|a| a.section == fsr[i].data_section);
     let mut always = vec![false; fsr.len()];
     let mut absolute = vec![false; fsr.len()];
     for (opt, names, set) in [
@@ -2877,17 +2906,6 @@ fn set_loads_data_base(
             )));
         }
         switched.push(sec);
-        if !has_data(k) {
-            // In the image such a unit's A5 is the end of a 4-byte block
-            // no code reads (OS_INIT_DATA AST_ 0xE35000 -> 0xE35004); dpc
-            // does not lay out that block.
-            errors.push(Diagnostic::error_nopos(format!(
-                "--a5-always-from: the unit has no static data in the data section of `{}`, so \
-                 there is no data area to load (a unit without data that loads A5 points it past a 4-byte \
-                 block, codegen-patterns 4; not supported)",
-                fsr[k].symbol
-            )));
-        }
         for i in k..fsr.len() {
             if fsr[i].code_section == sec {
                 always_mode[i] = true;
@@ -2895,14 +2913,6 @@ fn set_loads_data_base(
         }
     }
     for (i, f) in fsr.iter().enumerate() {
-        if always[i] && !has_data(i) {
-            errors.push(Diagnostic::error_nopos(format!(
-                "--a5-always: the unit has no static data in the data section of `{}`, so there \
-                 is no data area to load (a unit without data that loads A5 points it past a 4-byte block, \
-                 codegen-patterns 4; not supported)",
-                f.symbol
-            )));
-        }
         if always[i] && absolute[i] {
             errors.push(Diagnostic::error_nopos(format!(
                 "`{}` is in both --a5-always and --a5-absolute",
@@ -3038,6 +3048,8 @@ fn set_loads_data_base(
     if !errors.is_empty() {
         return Err(errors);
     }
+    // Whether routine `i`'s data section has a block of this unit.
+    let has_data = |i: usize| data.iter().any(|a| a.section == fsr[i].data_section);
     let has: Vec<bool> = (0..fsr.len()).map(has_data).collect();
     for (i, f) in fs.iter_mut().enumerate() {
         f.data_absolute = absolute[i];
