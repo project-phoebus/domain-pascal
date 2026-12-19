@@ -226,8 +226,8 @@ lea (2,%a5),%a0
 .balignw 4,0x2048
 11:
 moveq #0x1f,%d2
-and.w (4,%a0),%d2
 move.l #-0x7fffffff,%d3
+and.w (4,%a0),%d2
 btst %d2,%d3
 beq.s 13f
 addq.w #1,(-4,%fp)

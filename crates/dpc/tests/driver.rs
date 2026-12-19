@@ -8431,7 +8431,7 @@ begin if d.class in [1..15] then d.f7 := true end;
         let (_, asm, err) = compile_default("g52.pas", src, revision);
         let asm = asm.unwrap_or_else(|| panic!("{err}"));
         let want = format!(
-            "\t{clr}\t%d0\n\tmove.b\t(%a0),%d0\n\tmove.l\t#0xfffe,%d1\n\tbtst\t%d0,%d1\n"
+            "\t{clr}\t%d0\n\tmove.l\t#0xfffe,%d1\n\tmove.b\t(%a0),%d0\n\tbtst\t%d0,%d1\n"
         );
         assert!(asm.contains(&want), "{asm}");
     }

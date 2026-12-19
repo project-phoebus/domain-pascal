@@ -17883,6 +17883,21 @@ survey).**
   #2,SP; move.b (A0),-(SP)`; with nothing to put there the two are
   adjacent (0xE1CE48, SAU9 0x3C41FB56), the only other such sites of the
   SAU2 and SAU9 images and the Pascal /lib files.
+- *A set's constant* (Verified by survey, ad-hoc script; implemented, bead
+  domain-pascal-oev7): in `x in [..]` with the set in a data register the
+  constant is loaded after the index (/lib 75 of 75 without a stall),
+  unless the computation of the index has a stall, which the constant
+  fills: ROUTE_$OUTGOING 0xE87A9C `muls.w D0,D1; moveq #3,D2; lea
+  (0,A0,D1.l),A0; move.w (44,A0),D1; btst D1,D2`; through a pointer of
+  the module's data /lib/gprlib 45 of 45 (0xB296); cc.a88k 0x23CE76
+  (Reported by domain-c) `clr.b D0; moveq #31,D1; moveq #126,D2; and.b
+  (3,A0),D1; btst D1,D2`.  It does not pass an instruction the index does
+  not use (the `clr.b D0`; ROUTE_$CLOSE_PORT 0xE69F26).  Not filled: the
+  stall after the load of a parameter that is the index's base
+  (ROUTE_$SERVICE 0xE6A1F4 `movea.l (12,A6),A0; move.w (4,A0),D1; moveq
+  #62,D3; btst D1,D3`; SAU2 and /lib 7 of 8, SAU9 5 of 5), also one of the enclosing routine
+  (ROUTE_$CLOSE_PORT 0xE69F00, which `dpc` does not tell from a field),
+  and after a shifted index (0xE6899A, one site).
 - *Constants first* (Verified by survey, ad-hoc script; implemented, bead
   domain-pascal-gkyv): when an instruction waits for a constant (`clr`,
   `moveq`, `move #`, `movea.l #`) and nothing later fills the stall, the

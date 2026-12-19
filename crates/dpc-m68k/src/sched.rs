@@ -188,6 +188,12 @@ struct Fx {
     /// An address formed or copied into an address register, which fills
     /// the stall after a constant only in some places ([`constants_first`]).
     address: Option<Address>,
+    /// `btst Dn,Dm`: the register tested and its index.
+    member: Option<(Reg, Reg)>,
+    /// `movea.l (d,A6),An` of a parameter.
+    parameter: bool,
+    /// A shift.
+    shift: bool,
     /// Its `loads` are addresses taken (`pea`, `lea`), not reads.
     address_only: bool,
 }
@@ -328,6 +334,7 @@ fn fx(insn: &Insn) -> Fx {
             if matches!(src, Ea::Reg(_)) {
                 f.address = Some(Address::Copy);
             }
+            f.parameter = matches!(src, Ea::Disp(d, 6) if *d > 0);
             f.src(src, *size);
             f.def(Reg::A(*dst));
         }
@@ -361,6 +368,9 @@ fn fx(insn: &Insn) -> Fx {
         // Z is tested after it today, `sne`/`beq`/`bne`; MC68000 PRM).
         Insn::Btst { bit, dst } => {
             f.use_(Reg::D(*bit));
+            if let Ea::Reg(r) = dst {
+                f.member = Some((*r, Reg::D(*bit)));
+            }
             f.src(dst, Size::B);
             f.cc_set = true;
             f.cc_use = true;
@@ -475,6 +485,7 @@ fn fx(insn: &Insn) -> Fx {
             }
             f.rmw(&Ea::Reg(Reg::D(*dst)), Size::L);
             f.cc_set = true;
+            f.shift = true;
         }
     }
     // Writing the data base or the frame pointer is the prologue's or a
@@ -789,6 +800,9 @@ fn schedule_run(
             f.again.extend(x.again.iter().cloned());
             f.pointer |= x.pointer;
             f.address = f.address.or(x.address);
+            f.member = f.member.or(x.member);
+            f.parameter |= x.parameter;
+            f.shift |= x.shift;
         }
         nodes.push(Node {
             first: k,
@@ -817,8 +831,15 @@ fn schedule_run(
         if nodes[j].fx.cc_use {
             if let Some(&s) = setters.iter().rev().find(|&&s| s < j) {
                 preds[j].push(s);
-                for &t in setters.iter().filter(|&&t| t < s) {
-                    preds[s].push(t);
+                let index = index_of_constant(&nodes, s, j);
+                for t in 0..s {
+                    let after = match &index {
+                        Some(index) => !index.contains(&t),
+                        None => setters.contains(&t),
+                    };
+                    if after {
+                        preds[s].push(t);
+                    }
                 }
             }
             for &t in setters.iter().filter(|&&t| t > j) {
@@ -915,6 +936,43 @@ fn schedule_run(
         }
     }
     out
+}
+
+/// When the setter `s` before the `btst Dn,Dm` at `j` is the load of the
+/// constant set it tests, the instructions before it that compute the
+/// index: no flag of `s` is ever read, and it goes among them where it
+/// fills a stall (codegen-patterns 12.4 R11, "A set's constant"; bead
+/// domain-pascal-oev7), as at ROUTE_$OUTGOING 0xE87A9C `muls.w D0,D1;
+/// moveq #3,D2; lea (0,A0,D1.l),A0; move.w (44,A0),D1; btst D1,D2`.  Not
+/// after a shift (0xE6899A), nor into the stall after the load of a
+/// parameter that is the index's base: ROUTE_$SERVICE 0xE6A1F4 `movea.l
+/// (12,A6),A0; move.w (4,A0),D1; moveq #62,D3; btst D1,D3`.
+fn index_of_constant(nodes: &[Node], s: usize, j: usize) -> Option<Vec<usize>> {
+    let (set, bit) = nodes[j].fx.member?;
+    let f = &nodes[s].fx;
+    if !(f.defs.contains(set) && f.uses.is_empty() && f.loads.is_empty() && f.stores.is_empty()) {
+        return None;
+    }
+    let mut wanted = RegSet::EMPTY;
+    wanted.insert(bit);
+    let mut index = Vec::new();
+    for i in (0..s).rev() {
+        let f = &nodes[i].fx;
+        if f.defs.intersection(wanted).is_empty() {
+            continue;
+        }
+        if index.is_empty() {
+            let parameter = i > 0
+                && nodes[i - 1].fx.parameter
+                && !nodes[i - 1].fx.defs.intersection(f.uses).is_empty();
+            if parameter || f.shift {
+                return None;
+            }
+        }
+        index.push(i);
+        wanted = wanted.union(f.uses);
+    }
+    Some(index)
 }
 
 /// A constant (`clr`, `moveq`, `move #`, `movea #`) whose next instruction
@@ -2001,6 +2059,29 @@ mod tests {
         let mut b = g.to_vec();
         schedule(&mut b, &[], &[], R11);
         assert_eq!(b, vec![pad(), g[2].clone(), pad(), g[3].clone()]);
+    }
+
+    /// A member test's constant set fills a stall of its index's
+    /// computation (gprlib 0xB296), not the one after a parameter's load
+    /// (ROUTE_$SERVICE 0xE6A1F4) and not above anything else.
+    #[test]
+    fn set_constant_fills_the_index_stall() {
+        let g = |base| {
+            vec![
+                clr(Size::L, dr(0)),
+                movea(base, 0),
+                mv(Size::W, Ea::Disp(6, 0), dr(1)),
+                Insn::Moveq { value: 3, dst: 2 },
+                Insn::Btst {
+                    bit: 1,
+                    dst: dr(2),
+                },
+            ]
+        };
+        let data = order(&g(Ea::Disp(-20, 5)), &[], R11);
+        assert_eq!(data, vec![0, 1, 3, 2, 4]);
+        let parameter = order(&g(Ea::Disp(12, 6)), &[], R11);
+        assert_eq!(parameter, vec![0, 1, 2, 3, 4]);
     }
 
     /// A constant changes places with the instruction before it when the
