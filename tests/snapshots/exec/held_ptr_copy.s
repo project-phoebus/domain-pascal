@@ -93,10 +93,10 @@ move.l %a0,(-0xc,%fp)
 pea (-0xc,%fp)
 bsr.w MANY
 moveq #0x64,%d0
-move.w (6,%a5),%d1
 muls.w (%a5),%d0
-ext.l %d1
 add.l (8,%a5),%d0
+move.w (6,%a5),%d1
+ext.l %d1
 add.l %d1,%d1
 move.l %d1,%d2
 lsl.l #2,%d2

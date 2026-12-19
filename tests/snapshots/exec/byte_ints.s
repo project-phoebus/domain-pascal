@@ -65,8 +65,8 @@ move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 clr.w %d0
-move.b (2,%a5),%d1
 move.b (1,%a5),%d0
+move.b (2,%a5),%d1
 ext.w %d1
 add.w %d1,%d0
 move.w %d0,(4,%a5)

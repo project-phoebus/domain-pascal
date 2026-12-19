@@ -12,8 +12,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 2:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -109,8 +109,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 14:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -206,8 +206,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 26:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -312,8 +312,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 38:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -409,8 +409,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 50:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -532,8 +532,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 65:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -616,8 +616,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 76:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -710,8 +710,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 91:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -807,8 +807,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 103:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3
@@ -904,8 +904,8 @@ clr.w (-2,%fp)
 .balignw 4,0x2048
 115:
 moveq #1,%d1
-move.w (-2,%fp),%d3
 and.w (-2,%fp),%d1
+move.w (-2,%fp),%d3
 ext.l %d3
 move.w (-2,%fp),%d4
 lsr.l #1,%d3

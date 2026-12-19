@@ -10835,6 +10835,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   the program routines' forms (every rule below and elsewhere keyed on
   "in a program", `dpc_ir::Function::in_program`).  Golden
   `program/program_forms`.
+  Pascal Rev 8.89 does not have them (Reported by domain-c, DOMAIN C 6.9's
+  compilers, not checked here): a plain `and`/`or` of two comparisons is
+  computed whole, as in a module (can_join, cc.a88k 0x259B92..0x259BB8;
+  n_instrs, cc.a88k 0x235D86; is_scale_candidate, cc.m68k
+  0x0D6412..0x0D643A), `case` labels are tested in the written order, and
+  no `seq; tst.b` follows a call's result compared with 0.
 - **A plain `and`/`or` of comparisons in a program (Reported by
   ../source, from Apollo's own source of SR10.2 /com/siotf and siorf;
   implemented):** jumping code, as `and then`/`or else`, with no Scc:
@@ -17790,6 +17796,32 @@ survey).**
   order of the stores of XPD_$RESET_PTRACE_OPTS (0xE5B15E..0xE5B16C,
   offsets 0xC, 0, 0xD, 4, 8) is then the source's own (conformance unit
   `xpd_reset_ptrace_opts.pas`, Uncertain).
+- **Two reads through one base** (Verified by survey; implemented, bead
+  domain-pascal-dqtn): an instruction that reads memory does not pass an
+  earlier one that reads through the same base register (A6 and A5
+  included), though nothing it needs is in the way.  After `move.w X,Da`,
+  an operation with a memory operand on Da and an independent load of
+  another register:
+  - same base, the order kept: /lib/gprlib 0x2B486 `move.w (-140,A6),D0;
+    sub.w (-144,A6),D0; move.w (-134,A6),D2`, 0xADAC, 0x13EF4, 0x2459E,
+    0x35DEC; SAU2 0xE0FD30, 0xE6C74E, 0xE6DAB0;
+  - another base, the load in the stall: /lib/gprlib 0x48276 `move.w
+    (A4),D5; move.w (2,A4),D4; sub.w (A3),D5`, 0x1995A, 0x484AE, 0x22AA4;
+    /lib/dialoglib 0x19BCE.
+  - *Counts* (ad-hoc script), Da set from memory or a register, the load
+    to a data register: ten Pascal /lib files, same base 45 kept and 1
+    passed, another base 2 and 28; SAU2 same base 5 and 1, another base 2
+    and 2.  A load to an address register: same base 18 and 1 (SAU2 3 and
+    0), another base 10 and 14 (SAU2 2 and 2).
+  - A zero-extension is such an operation: `clr.l D0; move.w (-882,A2),D0;
+    move.w (-520,A2),D1` 0xE10A86, /lib/gprlib 0x29484 and 11 more there
+    and in ddslib, pmlib and streams; 25 sites with another load between
+    are two zero-extensions together (`clr.l D0; clr.l D2; move; move`),
+    3 others do pass.
+  - After an immediate (`moveq #8,D4; sub.w (-30,A6),D4; movea.l
+    (8,A6),A0` 0xE1B1DE, 0xE120CA; the other way at 0xE0F28A, 0xE0F2DC) it
+    is not settled; `dpc` applies the rule.
+  - `pea` and `lea` read nothing.
 - Pushes are not interleaved with the loads of later arguments
   (0xE00D26 `move.w (-8,A4),-(SP)` before 0xE00D2A `movea.l
   (-0x10,A4),A0`, which nothing else orders).

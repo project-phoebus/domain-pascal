@@ -92,8 +92,8 @@ lea (8,%a5),%a0
 move.w (0x18,%a0),%d2
 ext.l %d2
 add.l %d0,%d2
-move.w (0x1a,%a0),%d0
 add.l (0x1c,%a0),%d2
+move.w (0x1a,%a0),%d0
 ext.l %d0
 addq.l #8,%a0
 add.l %d0,%d2

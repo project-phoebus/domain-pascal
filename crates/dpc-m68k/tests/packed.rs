@@ -316,13 +316,14 @@ fn multi_bit_values_merged() {
         ]
     );
     // A word into a longword unit: zero-extended first (0xE0E346 `clr.l
-    // D0; move.w (-80,A6),D0; andi.l ...; lsl.l #8,D0; or.l`).
+    // D0; move.w (-80,A6),D0; andi.l ...; lsl.l #8,D0; or.l`);
+    // the pointer, read through A6 too, after it (12.4 R10).
     assert_eq!(
         body("procedure t(var x: r; in v: integer); options(val_param); begin x.u16 := v end;"),
         [
             "clr.l\t%d0",
-            "movea.l\t(8,%fp),%a0",
             "move.w\t(0xc,%fp),%d0",
+            "movea.l\t(8,%fp),%a0",
             "andi.l\t#-0xffff01,(2,%a0)",
             "lsl.l\t#8,%d0",
             "andi.l\t#0xffff00,%d0",

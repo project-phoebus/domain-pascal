@@ -38,8 +38,8 @@ bra.s 2f
 1:
 jsr (EXEC_$CLOBBER).l
 move.l %d5,%d0
-move.l (0xc,%fp),%d1
 add.l (8,%fp),%d0
+move.l (0xc,%fp),%d1
 add.l (0x10,%fp),%d1
 cmp.l %d1,%d0
 ble.s 4f

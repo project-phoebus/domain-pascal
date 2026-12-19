@@ -167,6 +167,8 @@ struct Fx {
     boundary: bool,
     /// References a volatile object (marked by the selector).
     volatile: bool,
+    /// Its `loads` are addresses taken (`pea`, `lea`), not reads.
+    address_only: bool,
 }
 
 impl Fx {
@@ -288,6 +290,7 @@ fn fx(insn: &Insn) -> Fx {
         | Insn::MoveToSr { .. }
         | Insn::MoveFromSr { .. } => f.barrier = true,
         Insn::Pea(ea) => {
+            f.address_only = true;
             f.address(ea);
             f.address_taken(ea);
             f.use_(Reg::A(SP));
@@ -304,6 +307,7 @@ fn fx(insn: &Insn) -> Fx {
             f.def(Reg::A(*dst));
         }
         Insn::Lea { src, dst } => {
+            f.address_only = true;
             f.address(src);
             f.address_taken(src);
             f.def(Reg::A(*dst));
@@ -511,6 +515,25 @@ fn depends(i: &Fx, j: &Fx, between_defs: RegSet) -> bool {
     i.stores.iter().chain(&j.stores).any(|s| *s != Loc::Stack)
 }
 
+/// Whether `i` and `j` read memory through the same base register: the
+/// later read does not pass the earlier one (codegen-patterns 12.4 R10,
+/// "Two reads through one base"; bead domain-pascal-dqtn).  Kept: SR10.2
+/// /lib/gprlib 0x2B486 `move.w (-140,A6),D0; sub.w (-144,A6),D0; move.w
+/// (-134,A6),D2`, SAU2 0xE0FD30; through another base it passes:
+/// gprlib 0x48276 `move.w (A4),D5; move.w (2,A4),D4; sub.w (A3),D5`.
+fn same_base(i: &Fx, j: &Fx, between_defs: RegSet) -> bool {
+    if i.address_only || j.address_only {
+        return false;
+    }
+    i.loads.iter().any(|a| {
+        j.loads.iter().any(|b| match (a, b) {
+            (Loc::Frame(_), Loc::Frame(_)) | (Loc::Static(_), Loc::Static(_)) => true,
+            (Loc::Ptr(x, _), Loc::Ptr(y, _)) => x == y && !between_defs.contains(Reg::A(*x)),
+            _ => false,
+        })
+    })
+}
+
 /// How an instruction treats the condition codes: (reads them, sets
 /// them).  A call clobbers them; `andi`/`ori` to SR read and write them;
 /// `move.w SR,Dn` reads them.
@@ -685,6 +708,7 @@ fn schedule_run(
             f.cc_set |= x.cc_set;
             f.cc_use |= x.cc_use;
             f.volatile |= x.volatile;
+            f.address_only |= x.address_only;
         }
         nodes.push(Node {
             first: k,
@@ -699,7 +723,9 @@ fn schedule_run(
     for j in 0..n {
         let mut between = RegSet::EMPTY;
         for i in (0..j).rev() {
-            if depends(&nodes[i].fx, &nodes[j].fx, between) {
+            if depends(&nodes[i].fx, &nodes[j].fx, between)
+                || same_base(&nodes[i].fx, &nodes[j].fx, between)
+            {
                 preds[j].push(i);
             }
             between = between.union(nodes[i].fx.defs);

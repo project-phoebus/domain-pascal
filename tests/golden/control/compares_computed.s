@@ -30,8 +30,8 @@ lea (.Ldata).l,%a5
 move.l (4,%a5),%d0
 clr.l %d1
 add.l (8,%a5),%d0
-move.w (0x10,%a5),%d1
 add.l (0xc,%a5),%d0
+move.w (0x10,%a5),%d1
 cmp.l %d1,%d0
 bge.s 1f
 move.w #3,(%a5)

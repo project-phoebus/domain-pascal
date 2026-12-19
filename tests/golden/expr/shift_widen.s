@@ -15,8 +15,8 @@ lsr.l #8,%d0
 lsr.l #4,%d0
 move.l %d0,(0x20,%a5)
 clr.l %d0
-move.w (0x18,%a5),%d1
 move.w (4,%a5),%d0
+move.w (0x18,%a5),%d1
 lsl.l %d1,%d0
 move.l %d0,(0x20,%a5)
 clr.l %d0
