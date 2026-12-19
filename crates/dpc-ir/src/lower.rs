@@ -12033,7 +12033,11 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
             // (28,A3),D5; and.w (26,A1),D5` (find_rights, a byte set `*`
             // a longword's low word), `move.b (199,A3),D3; or.b
             // D3,(136,A2)` (a union into a byte set).
-            if v.ty().width != ty.width && (v.ty().width == Width::Long || ty.width == Width::Long) {
+            // A word set used as a byte set: its low byte the same way
+            // (Reported by domain-c, gap 64; checked in cc.a88k: 0x22A5D4
+            // `moveq #3,D0; and.b (1,A0),D0; or.b D0,(33,A2)`; bead
+            // domain-pascal-gme0).
+            if v.ty().width != ty.width {
                 let unsigned = |t: Scalar| Scalar { sign: Sign::Unsigned, ..t };
                 if ty.bytes() > v.ty().bytes() {
                     let from = unsigned(v.ty());
@@ -12045,16 +12049,6 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
                 }
                 let in_place = matches!(v, Expr::Load { ref addr, .. } if !matches!(addr, Addr::Volatile { .. }));
                 return Ok(Expr::Convert { value: Box::new(v), ty, in_place });
-            }
-            if v.ty().width != ty.width {
-                return Err(unsupported(
-                    e.span,
-                    format!(
-                        "a set operation on sets of {} and {} bytes is",
-                        v.ty().bytes(),
-                        ty.bytes()
-                    ),
-                ));
             }
             Ok(v)
         }

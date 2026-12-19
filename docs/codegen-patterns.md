@@ -5458,6 +5458,31 @@ forms are the set forms of the word sets above):
   in `clr.w D5; move.b (28,A3),D5; and.w (26,A1),D5` (find_rights) is
   not reproduced (dpc loads the longword's word first).  Exec test
   `set_mixed_sizes`.
+- **Mixed with a word set, and masked** (Reported by domain-c, gap 64;
+  Verified in the DOMAIN C compiler's cc.a88k, whose operands'
+  restrictions are the low eight elements of its live ranges' word set;
+  implemented, `lower.rs` `set_value`, `isel.rs` `set_op_value`,
+  `set_update`, bead domain-pascal-gme0):
+  - `s * c` of a one-byte set in a word operation or a comparison is
+    widened, then masked: `clr.w Dn; move.b <ea>,Dn; andi.w #c,Dn`, 120
+    sites there, almost all of 3, 12 and 48, pairs of that set's members
+    (0x22A5C8 with `or.w D0,(A0)`; 0x226270 `andi.w #12; beq`; 0x22660C
+    `andi.w #48; cmpi.w #16`), and /lib/kslib 0x11A62..0x11A84.  The
+    integer `&` of a byte is `moveq #c,Dn; and.b <ea>,Dn` (section 8), so
+    the two tell a set from an integer.
+  - Into a one-byte set the operation is of bytes, a word set by its low
+    byte: `b := b + w * [0, 1]` 0x22A5D4 `moveq #3,D0; and.b (1,A0),D0;
+    or.b D0,(33,A2)`; `b + b2 * [0, 1]` 0x22A9A8.
+  - Several members taken away, of a byte, word or longword set in
+    memory, with a mask `moveq` can load: `moveq #~c,Dn; and.<s>
+    Dn,<ea>` (0x22A99E `moveq #-4,D3; and.b D3,(1,A4)`; a word's -13 at 9
+    sites, 0x22B2C2; SAU2 TTY module-local 0xE1C006 `moveq #-8,D1; and.w
+    D1,(8,A2)` for `- [0, 1, 2]`, SIO 0xE1C6A2 `- [0, 4]`), which settles
+    the TTY site left open below; other masks stay `andi` (TTY_$I_RCV
+    0xE1B98E).  PROC2's `andi.w #-49,(-186,A4)` (0xE3F438, XPD_$RESTART
+    0xE5B61C) are not against it: that word takes packed booleans' stores
+    (0xE3F5D4), two fields cleared by one `andi`.
+  Golden `sets/byte_and_word`, exec test `set_byte_word`.
 - **`k in s`, a constant member:** `btst #k` on the byte, the "constant
   member in memory" rule above, whose low-order byte is here the whole
   set: ACL_$MIN_RIGHTS 0xE46922, 0xE46934, 0xE46946 `btst.b

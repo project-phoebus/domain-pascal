@@ -34586,9 +34586,12 @@ impl Selector {
     /// left one's register).
     fn set_op_value(&mut self, op: SetOp, lhs: &Expr, rhs: &Expr, ty: Scalar) -> Res<RegNo> {
         let w = ty.width;
-        if w == Width::Byte {
+        let masked = op == SetOp::Inter && matches!((lhs, rhs), (Expr::Const { .. }, _) | (_, Expr::Const { .. }));
+        if w == Width::Byte && !masked {
             // A one-byte set is widened to a word when combined with one
-            // (lowering's `set_value`); one-byte operations have no site.
+            // (lowering's `set_value`); of one-byte operations only `s * c`
+            // has sites, `moveq #c,Dn; and.b <ea>,Dn` (cc.a88k 0x22A5D4,
+            // 0x22A9A8; bead domain-pascal-gme0).
             best_effort(
                 self.span,
                 "a set operation on one-byte sets as a value (no site; codegen-patterns 5.1, \
@@ -34597,7 +34600,28 @@ impl Selector {
         }
         let konst = |e: &Expr| matches!(e, Expr::Const { .. });
         match op {
-            SetOp::Inter if konst(lhs) || konst(rhs) => self.binary(BinOp::And, lhs, rhs, ty),
+            SetOp::Inter if konst(lhs) || konst(rhs) => {
+                // A one-byte set in a word operation is widened first, its
+                // mask then `andi.w`, where the integer `&` of a byte is
+                // `moveq #c,Dn; and.b <ea>,Dn` (Verified in cc.a88k, 120
+                // sites of 3, 12, 48, pairs of its operand set's members:
+                // 0x22A5C8 `clr.w D0; move.b (33,A2),D0; andi.w #3,D0; or.w
+                // D0,(A0)`; domain-c's gap 64, bead domain-pascal-gme0).
+                let (x, c) = if konst(rhs) { (lhs, rhs) } else { (rhs, lhs) };
+                if let (Expr::Convert { value: b, .. }, Expr::Const { value: c, .. }) = (x, c) {
+                    if w == Width::Word && matches!(&**b, Expr::Load { ty, .. } if ty.width == Width::Byte) {
+                        let d = self.in_tmp_widened(b)?;
+                        self.out.push(Insn::AluImm {
+                            op: AluOp::And,
+                            size: Size::W,
+                            imm: imm(*c, w),
+                            dst: Ea::Reg(Reg::D(d)),
+                        });
+                        return Ok(d);
+                    }
+                }
+                self.binary(BinOp::And, lhs, rhs, ty)
+            }
             SetOp::Inter | SetOp::Diff if !konst(rhs) => {
                 let d = self.eval_d(rhs)?;
                 if op == SetOp::Diff {
@@ -34798,7 +34822,16 @@ impl Selector {
         };
         let one_member = matches!(&**rhs, Expr::Const { value: c, .. }
             if ((*c as u64) & all).count_ones() == 1);
-        if w == Width::Byte && !one_member {
+        // `s := s + x`, `or.b Dn,<ea>` (cc.a88k 0x22A5DA `or.b D0,(33,A2)`),
+        // and several members taken away, `and.b Dn,<ea>` (0x22A9A4; bead
+        // domain-pascal-gme0), have sites.
+        let several = matches!(&**rhs, Expr::Const { value: c, .. }
+            if ((*c as u64) & all).count_ones() > 1);
+        let seen = match op {
+            SetOp::Union => !matches!(&**rhs, Expr::Const { .. } | Expr::SetOf { .. }),
+            _ => several,
+        };
+        if w == Width::Byte && !one_member && !seen {
             // Only `bset`/`bclr` of one member is seen on a one-byte set.
             best_effort(
                 self.span,
@@ -34885,6 +34918,24 @@ impl Selector {
                     op: alu,
                     size: Size::B,
                     imm: imm(m as i64, Width::Byte),
+                    dst,
+                });
+            } else if let (SetOp::Diff, false, m @ -128..=-1) = (*op, device, match w {
+                Width::Byte => !mask as i8 as i64,
+                Width::Word => !mask as i16 as i64,
+                _ => !mask as i32 as i64,
+            }) {
+                // Several members taken away, the mask `moveq` can load:
+                // `moveq #~c,Dn; and.<s> Dn,<ea>` (cc.a88k 0x22A99E `moveq
+                // #-4,D3; and.b D3,(1,A4)`, bead domain-pascal-gme0; TTY
+                // module-local 0xE1C006 `moveq #-8,D1; and.w D1,(8,A2)`,
+                // `- [0, 1, 2]`).
+                let k = self.alloc_d()?;
+                self.out.push(Insn::Moveq { value: m as i8, dst: k });
+                self.out.push(Insn::AluToMem {
+                    op: AluOp::And,
+                    size,
+                    src: k,
                     dst,
                 });
             } else {

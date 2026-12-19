@@ -167,7 +167,8 @@ jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 move.w #0x1f,(-2,%fp)
 clr.w (-4,%fp)
-andi.w #-0x16,(-2,%fp)
+moveq #-0x16,%d0
+and.w %d0,(-2,%fp)
 move.w (-2,%fp),(-6,%fp)
 pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
