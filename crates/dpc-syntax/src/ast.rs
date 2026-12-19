@@ -736,3 +736,160 @@ pub enum ExprKind {
     /// `(e)`: kept so diagnostics and later phases can see the grouping.
     Paren(Box<Expr>),
 }
+
+/// The folded names `body` mentions anywhere in its statements and in
+/// those of the routines declared in it, but not the index variables its
+/// `for` statements step (`for <name> :=`), which [`for_indices`] gives.
+/// Names declared again inside, field names and statement labels count
+/// as mentions too.
+pub fn names_used(body: &RoutineBody) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    body_names(body, &mut out);
+    out
+}
+
+/// The names of the `for` statements' index variables in `block`, each
+/// with how many `for` statements it is in, itself counted (the most for
+/// a name that steps several loops).
+pub fn for_indices(block: &Block) -> Vec<(String, u32)> {
+    fn stmt(s: &Stmt, depth: u32, out: &mut Vec<(String, u32)>) {
+        match &s.kind {
+            StmtKind::For { var, body, .. } => {
+                match out.iter_mut().find(|(n, _)| *n == var.name) {
+                    Some(e) => e.1 = e.1.max(depth + 1),
+                    None => out.push((var.name.clone(), depth + 1)),
+                }
+                stmt(body, depth + 1, out);
+            }
+            _ => nested_stmts(s).into_iter().for_each(|x| stmt(x, depth, out)),
+        }
+    }
+    let mut out = Vec::new();
+    block.stmts.iter().for_each(|s| stmt(s, 0, &mut out));
+    out
+}
+
+/// The statements directly inside `s`.
+fn nested_stmts(s: &Stmt) -> Vec<&Stmt> {
+    match &s.kind {
+        StmtKind::Labeled { stmt, .. } => vec![stmt],
+        StmtKind::Compound(b) => b.stmts.iter().collect(),
+        StmtKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => std::iter::once(&**then_branch)
+            .chain(else_branch.as_deref())
+            .collect(),
+        StmtKind::Case {
+            arms, otherwise, ..
+        } => arms
+            .iter()
+            .map(|a| &a.stmt)
+            .chain(otherwise.iter().flatten())
+            .collect(),
+        StmtKind::While { body, .. } | StmtKind::For { body, .. } | StmtKind::With { body, .. } => {
+            vec![body]
+        }
+        StmtKind::Repeat { body, .. } => body.iter().collect(),
+        StmtKind::Empty
+        | StmtKind::Assign { .. }
+        | StmtKind::Call(_)
+        | StmtKind::Goto(_)
+        | StmtKind::Exit
+        | StmtKind::Next
+        | StmtKind::Return => vec![],
+    }
+}
+
+fn body_names(body: &RoutineBody, out: &mut std::collections::HashSet<String>) {
+    for d in &body.decls {
+        if let Decl::Routine(r) = d {
+            if let Some(b) = &r.body {
+                body_names(b, out);
+            }
+        }
+    }
+    body.block.stmts.iter().for_each(|s| stmt_names(s, out));
+}
+
+fn stmt_names(s: &Stmt, out: &mut std::collections::HashSet<String>) {
+    let mut exprs: Vec<&Expr> = Vec::new();
+    match &s.kind {
+        StmtKind::Assign { target, value } => exprs.extend([target, value]),
+        StmtKind::Call(e) => exprs.push(e),
+        StmtKind::If { cond, .. } | StmtKind::While { cond, .. } | StmtKind::Repeat { cond, .. } => {
+            exprs.push(cond)
+        }
+        StmtKind::Case { expr, arms, .. } => {
+            exprs.push(expr);
+            exprs.extend(arms.iter().flat_map(|a| &a.labels));
+        }
+        StmtKind::For {
+            var,
+            fields,
+            from,
+            to,
+            ..
+        } => {
+            if !fields.is_empty() {
+                out.insert(var.name.clone());
+            }
+            exprs.extend([from, to]);
+        }
+        StmtKind::With { items, .. } => exprs.extend(items.iter().map(|i| &i.record)),
+        _ => {}
+    }
+    exprs.into_iter().for_each(|e| expr_names(e, out));
+    nested_stmts(s).into_iter().for_each(|x| stmt_names(x, out));
+}
+
+fn expr_names(e: &Expr, out: &mut std::collections::HashSet<String>) {
+    match &e.kind {
+        ExprKind::Int(_) | ExprKind::BasedInt(_) | ExprKind::Real(_) => {}
+        ExprKind::Str(parts) => {
+            for p in parts {
+                if let StrPart::Code(e) = p {
+                    expr_names(e, out);
+                }
+            }
+        }
+        ExprKind::Name(n) => {
+            out.insert(n.name.clone());
+        }
+        ExprKind::Set(elems) => {
+            for x in elems {
+                expr_names(&x.lo, out);
+                if let Some(h) = &x.hi {
+                    expr_names(h, out);
+                }
+            }
+        }
+        ExprKind::Unary { operand, .. } => expr_names(operand, out),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            expr_names(lhs, out);
+            expr_names(rhs, out);
+        }
+        ExprKind::Call { callee, args } => {
+            expr_names(callee, out);
+            args.iter().for_each(|a| expr_names(a, out));
+        }
+        ExprKind::FieldWidth {
+            value,
+            width,
+            digits,
+        } => {
+            expr_names(value, out);
+            expr_names(width, out);
+            if let Some(d) = digits {
+                expr_names(d, out);
+            }
+        }
+        ExprKind::Index { base, indices } => {
+            expr_names(base, out);
+            indices.iter().for_each(|i| expr_names(i, out));
+        }
+        ExprKind::Field { base, .. } => expr_names(base, out),
+        ExprKind::Deref(b) | ExprKind::Paren(b) => expr_names(b, out),
+    }
+}

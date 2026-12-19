@@ -2585,7 +2585,13 @@ fn lower_routine_in_context(
     settle_transfers(&mut body);
     drop_transfer_marks(&mut body);
     keep::keep_values(&mut body, uplevel);
-    let counted = counter_slots(r.frame_size, &body);
+    // An index nothing reads lies in its loop's counter's word
+    // (`dpc-sema`, `place_counts`), reserved though the loop be gone.
+    let indices = r.frame_vars.iter().filter_map(|&v| match p.var(v).storage {
+        Storage::Frame { offset } => Some(offset.min(0).unsigned_abs()),
+        _ => None,
+    });
+    let counted = indices.fold(counter_slots(r.frame_size, &body), u32::max);
     let frame = real::place_temps(&mut body, with_slots(counted, elem_temps));
     // Before August 1988 (`--compiler-date`) no call reuses another's
     // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16

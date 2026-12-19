@@ -1990,6 +1990,17 @@ module supplies the two run-time routines).
       explained.
     - *Rev 8.89* too: cc.m68k and cc.a88k, 4588 routines, 437 frames
       nearer and 192 further, equal 2257 to 2316.
+    - *An index nothing reads* (`for i := 1 to n do` a body without `i`)
+      has no place of its own (Reported for two /lib/gprlib routines by
+      ../source; Verified by survey for the kernel's compiler; bead
+      domain-pascal-dg46): NETBUF_$DEL_PAGES 0xE0EB26 `link #-16` is two
+      longwords, three words and the counter; also SIO_$I_TSTART `#-40`,
+      OS_$BOOT_ERRCHK `#-132`, WIN_$DO_IO `#-32`.  Of 35 SAU2 routines
+      with such an index 21 have the image's `link` so, 13 with a place
+      for it; AST_$COUNT_VALID_PAGES (`link #-16`) is against it.  It
+      does not hold for the units laid out by size class (5 frames to the
+      image's, 10 from it) nor Rev 8.89 (one and two), which keep the
+      place.  `dpc-sema` `place_counts`.
     - A pointer stepped by a loop has no slot: with the word,
       HINT_$LOOKUP_CACHE 0xE49D06 and HINT_$ADD_CACHE (`link #-4`, index
       and counter) and RING_$FIND_PKT_TYPE are met; of 72
@@ -2005,15 +2016,8 @@ module supplies the two run-time routines).
     Verified on ../source's Pascal and implemented, the rest not
     settled; beads domain-pascal-s9g0, -kwu, -nda).**  Which objects the
     code keeps in registers still have a slot?  Register-held *declared*
-    locals do (section 12.5).  So does
-    a `for` index that only counts, read nowhere (survey, bead
-    domain-pascal-dg46): without its slot 9 routines lose the image's
-    `link` and 3 meet it, of the 18 in ../source's SAU2 Pascal that have
-    one (IO_$MAP_CSR `link #-12`, IO_$UNMAP_CSR `#-8`, PEB_$TOUCH `#-20`,
-    OS_$SHUTDOWN `#-612`, ...), and in /com/bind 4 lose it and none meets
-    it.  Two /lib/gprlib routines read the other way (gpr_$$wide_line
-    0xA8C6, gpr_dn600_multiline 0x5BD90; Reported by ../source): not
-    explained.  For the compiler's own objects:
+    locals do (section 12.5), but for an index that nothing reads ("A
+    loop's counter" above).  For the compiler's own objects:
     - *`with` temporaries of element addresses: a 4-byte slot each;
       of pointers: none (Uncertain).*  ../source's Pascal at
       e534fb11, with every local its translators marked as a stand-in

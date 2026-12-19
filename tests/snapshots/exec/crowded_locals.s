@@ -376,8 +376,8 @@ movem.l %d2-%d7,-(%sp)
 move.w (8,%fp),%d6
 move.l #0x40000000,(-4,%fp)
 move.w #0xc,(-6,%fp)
+clr.w (-8,%fp)
 clr.w (-0xa,%fp)
-clr.w (-0xc,%fp)
 clr.l (-0x10,%fp)
 clr.l (-0x14,%fp)
 moveq #3,%d7
@@ -388,10 +388,10 @@ move.l (-4,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x002c,0x4000,0x0000,0xff3e
 move.l (-0x1c,%fp),(-4,%fp)
-addq.w #3,(-0xa,%fp)
+addq.w #3,(-8,%fp)
 clr.w %d0
 move.b (0xe,%fp),%d0
-add.w %d0,(-0xc,%fp)
+add.w %d0,(-0xa,%fp)
 move.l (0xa,%fp),%d0
 add.l %d0,(-0x10,%fp)
 move.l (0x10,%fp),%d0
@@ -432,7 +432,7 @@ addq.w #4,%sp
 pea (0x10,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-move.w (-0xa,%fp),%d0
+move.w (-8,%fp),%d0
 ext.l %d0
 move.l %d0,(-0x20,%fp)
 pea (-0x20,%fp)
@@ -441,7 +441,7 @@ addq.w #4,%sp
 pea (-0x10,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-move.w (-0xc,%fp),%d0
+move.w (-0xa,%fp),%d0
 ext.l %d0
 move.l %d0,(-0x20,%fp)
 pea (-0x20,%fp)

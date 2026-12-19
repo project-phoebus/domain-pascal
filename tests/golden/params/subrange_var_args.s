@@ -65,7 +65,7 @@ unlk %fp
 rts
 .globl SA_$REG
 SA_$REG:
-link.w %fp,#-8
+link.w %fp,#-4
 movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d0
 move.w #0x1170,%d2
@@ -82,7 +82,7 @@ addq.w #4,%sp
 addq.w #1,%d2
 dbf %d3,2b
 1:
-movem.l (-0x10,%fp),%d2-%d3
+movem.l (-0xc,%fp),%d2-%d3
 unlk %fp
 rts
 .globl SA_$MORE

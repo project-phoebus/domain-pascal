@@ -183,6 +183,17 @@ const PREDECLARED_ATTRIBUTES: &[&str] = &[
     "natural",
 ];
 
+/// The names that `body` steps `for` loops with and mentions nowhere else,
+/// nested routines included, with the depth of the deepest such loop.
+fn count_only_indices(body: &ast::RoutineBody) -> HashMap<String, u32> {
+    let indices = ast::for_indices(&body.block);
+    if indices.is_empty() {
+        return HashMap::new();
+    }
+    let used = ast::names_used(body);
+    indices.into_iter().filter(|(n, _)| !used.contains(n)).collect()
+}
+
 /// The routine whose body is being checked.
 struct RoutineCtx {
     id: RoutineId,
@@ -205,6 +216,12 @@ struct RoutineCtx {
     /// order, allocated once the declarations are done
     /// ([`Checker::place_size_classes`]).
     deferred: Vec<VarId>,
+    /// The local names that only step `for` loops, which nothing reads or
+    /// assigns, with the depth of the (deepest) loop
+    /// ([`Checker::place_counts`]).
+    counts: HashMap<String, u32>,
+    /// The locals of [`Self::counts`], with their depths.
+    count_vars: Vec<(VarId, u32)>,
     /// [`Checker::label_gotos`]' length when the body began: the earlier
     /// entries come from the declarations' nested routines (non-local).
     nonlocal_mark: usize,
@@ -640,6 +657,35 @@ impl<'t> Checker<'t> {
         let bytes = self.frame_bytes(ty);
         self.place_pending(Some(bytes));
         self.alloc_frame(ty)
+    }
+
+    /// The loop depth of `name`, a local of type `ty`, when it only steps
+    /// `for` loops of its routine and takes a word: it has no place of its
+    /// own ([`Checker::place_counts`]).  Not under `--size-class-layout`
+    /// (the older compilers: ../source's /lib and /com units, 5 frames to
+    /// the image's and 10 from it) nor in Rev 8.89 (one and two).
+    fn count_only(&self, name: &str, ty: TypeId) -> Option<u32> {
+        if self.compiler_revision.as_deref() == Some("8.89") {
+            return None;
+        }
+        let depth = *self.ctx.last()?.counts.get(name)?;
+        (self.frame_bytes(ty) == 2).then_some(depth)
+    }
+
+    /// Give the locals that only step `for` loops, which nothing reads or
+    /// assigns, their offsets: the word below the locals that the loop's
+    /// counter takes (codegen-patterns 2, "A loop's counter"), so no frame
+    /// bytes of their own here; `dpc-ir` reserves the counters' words.
+    /// NETBUF_$DEL_PAGES 0xE0EB26 (`link #-16`: two longwords, three words and
+    /// the counter); bead domain-pascal-dg46.
+    fn place_counts(&mut self) {
+        let ctx = self.ctx.last_mut().unwrap();
+        let base = round_up(ctx.frame, 2);
+        for (var, depth) in std::mem::take(&mut ctx.count_vars) {
+            self.vars[var.0 as usize].storage = Storage::Frame {
+                offset: -((base + 2 * depth) as i32),
+            };
+        }
     }
 
     /// Place the pending compiler objects that take more than `above`
@@ -2593,6 +2639,7 @@ impl<'t> Checker<'t> {
             // overlay section without an initial value is allocated with
             // the others once the unit is complete, a frame local once
             // the routine's declarations are done.
+            let mut count = None;
             let mut defer = false;
             let mut defer_big: Option<u32> = None;
             let data_section = match owner {
@@ -2686,6 +2733,9 @@ impl<'t> Checker<'t> {
                     } else if self.size_class_layout {
                         defer = true;
                         Storage::Frame { offset: 0 }
+                    } else if let Some(depth) = self.count_only(&name.name, ty) {
+                        count = Some(depth);
+                        Storage::Frame { offset: 0 }
                     } else {
                         Storage::Frame {
                             offset: self.alloc_local(ty),
@@ -2705,6 +2755,9 @@ impl<'t> Checker<'t> {
             });
             if let (true, Some(r)) = (frame_var, owner) {
                 self.routines[r.0 as usize].frame_vars.push(id);
+            }
+            if let Some(depth) = count {
+                self.ctx.last_mut().unwrap().count_vars.push((id, depth));
             }
             if let Some(at) = defer_big {
                 self.ctx.last_mut().unwrap().big_deferred.push((id, at));
@@ -3995,6 +4048,8 @@ impl<'t> Checker<'t> {
             big_bytes: 0,
             big_deferred: Vec::new(),
             deferred: Vec::new(),
+            counts: count_only_indices(body),
+            count_vars: Vec::new(),
             nonlocal_mark: 0,
         });
         self.scopes.push(Scope::default());
@@ -4088,6 +4143,7 @@ impl<'t> Checker<'t> {
             self.place_local_classes();
         }
         self.place_pending(None);
+        self.place_counts();
         self.ctx.last_mut().unwrap().nonlocal_mark = self.label_gotos.len();
         let block = self.block(&body.block);
 
