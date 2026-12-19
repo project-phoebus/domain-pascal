@@ -8669,3 +8669,31 @@ fn odd_of_a_word_in_memory() {
     let asm = compile_default("od2.pas", src, &[]).1.unwrap();
     assert_eq!(asm.matches("lsr.b\t#1").count(), 2, "{asm}");
 }
+
+/// `x * x` of a single: a frame variable is loaded for each push
+/// (Reported by ../source: /lib/gprlib spline gpr_$$dtau 0x77272 `move.l
+/// (-960,A6),-(SP)` twice), a static one copied from the stack (/com/lst
+/// 0x91F0); gap 168, bead domain-pascal-vrry.
+#[test]
+fn single_times_itself() {
+    let src = "module sq;
+var s: static real;
+define f, g;
+procedure f(in x: real; out r: real);
+var d: real;
+begin
+  d := x;
+  r := d * d;
+end;
+procedure g(out r: real);
+begin
+  r := s * s;
+end;
+";
+    let (_, asm, err) = compile_default("single_sq", src, &[]);
+    let asm = asm.unwrap_or_else(|| panic!("{err}"));
+    let (f, g) = asm.split_at(asm.find("\nG:").unwrap());
+    let load = "move.l\t(-4,%fp),-(%sp)\n";
+    assert!(f.contains(&format!("{load}\t{load}")), "{f}");
+    assert!(g.contains("-(%sp)\n\tmove.l\t(%sp),-(%sp)\n"), "{g}");
+}

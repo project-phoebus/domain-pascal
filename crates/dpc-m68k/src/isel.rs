@@ -6632,7 +6632,8 @@ thread_local! {
 ///
 /// `pea (An)`, a value at `(An)` and one in a register are pushed again
 /// (35, 8 and 27 sites, none copied: 0xE06A32, 0xE5921E, 0xE036A2).  A
-/// volatile object is read for each.
+/// volatile object is read for each.  The values pushed for a floating
+/// point call are settled when it is selected ([`Selector::call`]).
 ///
 /// Run by the emitter after cross-jumping (`crate::crossjump`), on the
 /// routine [`select_in_unit`] selected last: the second push of a pair
@@ -6652,8 +6653,17 @@ pub fn copy_repeated_pushes(out: &mut [Insn]) {
                 | Ea::ImmSym(_)
         )
     };
+    // Whether the push at `i` is a value for a floating point call: its
+    // words follow the next `jsr`.
+    let fpp = |out: &[Insn], i: usize| {
+        matches!(out[i], Insn::Move { .. })
+            && out[i..]
+            .iter()
+            .position(|x| matches!(x, Insn::Jsr(_) | Insn::Bsr { .. }))
+            .is_some_and(|j| matches!(out.get(i + j + 1), Some(Insn::Words(_))))
+    };
     for i in (1..out.len()).rev() {
-        if out[i] != out[i - 1] || volatile.contains(&out[i]) {
+        if out[i] != out[i - 1] || volatile.contains(&out[i]) || fpp(out, i) {
             continue;
         }
         let size = match &out[i] {
@@ -21212,7 +21222,11 @@ impl Selector {
             // A floating point operand pushed by value right after the
             // same one: `move.l (SP),-(SP)` (/com/lst 0x91EC..0x91F0
             // `move.l (40,A5),-(SP); move.l (SP),-(SP)` for `cur[1] *
-            // cur[1]`, and four more there; codegen-patterns 8.9).
+            // cur[1]`, and four more there; codegen-patterns 8.9).  Not
+            // a variable of the frame or the enclosing one, loaded for
+            // each (/lib/gprlib spline gpr_$$dtau 0x7665C `move.l
+            // (-960,A2),-(SP)` twice, 0x77272 `(-960,A6)`: 12 of 12; gap
+            // 168, bead domain-pascal-vrry).
             if let (
                 Callee::Fpp { .. },
                 Arg::Value {
@@ -21225,7 +21239,12 @@ impl Selector {
                 }),
             ) = (&c.callee, a, c.args.get(k))
             {
-                if v == prev && !matches!(addr, Addr::Volatile { .. }) {
+                if v == prev
+                    && !matches!(
+                        addr,
+                        Addr::Volatile { .. } | Addr::Frame(_) | Addr::Enclosing(_)
+                    )
+                {
                     self.out.push(Insn::Move {
                         size: Size::L,
                         src: Ea::Ind(SP),
