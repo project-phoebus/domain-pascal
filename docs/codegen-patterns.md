@@ -17946,6 +17946,11 @@ survey).**
     0xE70074 (constant A0, parameter A1), parameter first at 0xE478EA,
     0xE4BC8E (parameter A0) and 0xE5083E (A2); `dpc` has the parameter
     first.
+  - A constant into a data register (`clr`, `moveq`, `move.w #`)
+    likewise, 19 of 19 places: VTOCE_$WRITE 0xE396F0 `clr.w D2; movea.l
+    (18,A6),A4; move.b (28,A0),D2`, 0xE04558, 0xE39400, 0xE691CA.  Where
+    the next instruction reads the parameter too the parameter is first,
+    13 of 14 (0xE15F80; the exception 0xE1C7B6).
 - *The pad and the last entry load* (Verified by survey; implemented,
   bead domain-pascal-dfjh).  The pad part of the paragraph above has a
   rule of its own.  When the first statement starts with a call's pad

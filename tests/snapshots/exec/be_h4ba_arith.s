@@ -72,8 +72,8 @@ link.w %fp,#0
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d2
-move.w (0xc,%fp),%d0
 moveq #0x3f,%d1
+move.w (0xc,%fp),%d0
 and.l %d2,%d1
 lsl.l #2,%d1
 move.l %d1,%d3
@@ -374,8 +374,8 @@ BH_A_$UOUT:
 link.w %fp,#0
 movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d2
-move.w (0xa,%fp),%d3
 clr.l %d0
+move.w (0xa,%fp),%d3
 move.w %d2,%d0
 cmpi.l #-1,%d0
 bne.s 1f

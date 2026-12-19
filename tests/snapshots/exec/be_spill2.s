@@ -252,8 +252,8 @@ move.l (0x10,%fp),%d2
 move.l (0x14,%fp),%d3
 move.l (0x18,%fp),%d4
 move.l (0x1c,%fp),%d5
-move.l (0x20,%fp),%d6
 moveq #1,%d0
+move.l (0x20,%fp),%d6
 move.l %d0,(-4,%fp)
 moveq #5,%d1
 move.l %d1,(-0x18,%fp)

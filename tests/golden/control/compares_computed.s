@@ -6,8 +6,8 @@ movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
-movea.l (0xc,%fp),%a0
 clr.l %d2
+movea.l (0xc,%fp),%a0
 move.w %d0,%d2
 move.w %d1,%d0
 ext.l %d0

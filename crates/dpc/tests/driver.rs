@@ -3347,10 +3347,13 @@ end;
         "{asm}"
     );
     // MMAP_$ALLOC_PURE 0xE0D7CA..0xE0D7D4: unsigned, the word widened
-    // with zeros, the longword compared and moved from memory.
+    // with zeros, the longword compared and moved from memory.  Here
+    // the statement is the first: its `clr` is above the last entry load
+    // (codegen-patterns 12.4 R11, bead domain-pascal-u1jw).
     assert!(
         asm.contains(
-            "clr.l\t%d2\n\tmove.w\t%d0,%d2\n\tcmp.l\t(0xc,%a5),%d2\n\tbls.s\t1f\n\t\
+            "clr.l\t%d2\n\tmove.w\t(0xa,%fp),%d1\n\tmove.w\t%d0,%d2\n\t\
+             cmp.l\t(0xc,%a5),%d2\n\tbls.s\t1f\n\t\
              move.l\t(0xc,%a5),%d2"
         ),
         "{asm}"

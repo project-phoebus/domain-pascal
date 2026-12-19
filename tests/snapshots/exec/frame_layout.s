@@ -130,8 +130,8 @@ rts
 FL_$NESTED:
 link.w %fp,#-0x28
 move.l %d2,-(%sp)
-move.l (8,%fp),%d0
 moveq #5,%d1
+move.l (8,%fp),%d0
 move.l %d1,(-0x10,%fp)
 move.l %d0,(-0xc,%fp)
 moveq #7,%d0

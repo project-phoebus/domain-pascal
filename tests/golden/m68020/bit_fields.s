@@ -52,8 +52,8 @@ rts
 SET_VALS:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (0xc,%fp),%a1
 moveq #2,%d0
+movea.l (0xc,%fp),%a1
 bfins %d0,(0x28,%a0){#1:#8}
 moveq #2,%d0
 bfins %d0,(0x29,%a0){#1:#2}

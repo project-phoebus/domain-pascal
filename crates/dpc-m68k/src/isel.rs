@@ -5834,6 +5834,10 @@ fn read_back_before_test(
 /// #UID_$NIL,A0; movea.l (20,A6),A2; move.l (A0)+,(A3)`; where the next
 /// instruction reads the parameter too both orders are seen (0xE00F80,
 /// 0xE478EA): left alone.
+/// A constant into a data register likewise, 19 of 19: VTOCE_$WRITE
+/// 0xE396F0 `clr.w D2; movea.l (18,A6),A4; move.b (28,A0),D2`; where the
+/// next instruction reads the parameter too the parameter is first, 13 of
+/// 14 (0xE15F80 `move.w (8,A6),D2; clr.l D0; move.w D2,D0`).
 fn first_load_above_entry_load(out: &mut [Insn], last: &Insn) {
     let Some(p) = out.iter().take(16).position(|i| i == last) else {
         return;
@@ -5866,13 +5870,23 @@ fn first_load_above_entry_load(out: &mut [Insn], last: &Insn) {
             dst,
             ..
         } => Reg::A(*dst),
+        Insn::Clr {
+            dst: Ea::Reg(r @ Reg::D(_)),
+            ..
+        }
+        | Insn::Move {
+            src: Ea::Imm(_),
+            dst: Ea::Reg(r @ Reg::D(_)),
+            ..
+        } => *r,
+        Insn::Moveq { dst, .. } => Reg::D(*dst),
         _ => return,
     };
     let entry = crate::regs::access(&out[p]);
     let next = crate::regs::access(&out[p + 2]);
     if *d > 0
         && !entry.defs.contains(r)
-        && next.uses.contains(r)
+        && (next.uses.contains(r) || next.defs.contains(r))
         && !entry.defs.iter().any(|e| next.uses.contains(e))
     {
         out.swap(p, p + 1);

@@ -11,8 +11,8 @@ link.w %fp,#0
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.b (8,%fp),%d0
-move.b (0xa,%fp),%d2
 clr.w %d1
+move.b (0xa,%fp),%d2
 move.b %d0,%d1
 move.w %d1,(4,%a5)
 subq.l #2,%sp
@@ -255,8 +255,8 @@ link.w %fp,#0
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.b (8,%fp),%d2
-move.b (0xa,%fp),%d3
 clr.w %d0
+move.b (0xa,%fp),%d3
 move.b %d2,%d0
 move.w %d0,(4,%a5)
 subq.l #2,%sp

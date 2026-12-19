@@ -4,8 +4,8 @@ MIX:
 link.w %fp,#-0x1c
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.l (8,%fp),%d0
-move.l (0xc,%fp),%d1
 move.w #0x7fff,%d2
+move.l (0xc,%fp),%d1
 and.w (0x10,%fp),%d2
 cmpi.w #5,%d2
 seq %d2
