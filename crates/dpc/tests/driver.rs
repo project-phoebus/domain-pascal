@@ -6293,7 +6293,7 @@ procedure flush(var d: d_t); options(extern);
 function lock(var l: integer): integer; options(extern);
 var (l$)
   spin: extern integer;
-define k_flush, k_set, get_pc, arp, line;
+define k_flush, k_set, get_pc, arp, line, trait;
 procedure k_flush(in line: integer; out st: st_t);
 var
   tty: dp_t;
@@ -6339,6 +6339,19 @@ begin
     if b then peek(seg);
   end;
 end;
+type
+  bm_t = record n: integer32; vdh: dp_t; end;
+  bm_ptr_t = ^bm_t;
+procedure validate(d: dp_t; out st: st_t); options(extern, val_param);
+procedure trait(b: bm_ptr_t; out st: st_t); options(val_param);
+begin
+  with b^: bm, bm.vdh^ do begin
+    validate(bm.vdh, st);
+    if st <> 0 then return;
+    validate(bm.vdh, st);
+    a := 0;
+  end;
+end;
 ";
     let (_, asm, err) = compile_default("with_ptr_temp", src, &["--with-pointer-slots"]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
@@ -6376,6 +6389,10 @@ end;
     // is an `in` one (bead domain-pascal-meqe).
     let t = routine("LINE");
     assert!(t.contains("link.w\t%fp,#0\n"), "{t}");
+    // A pointer field the second `with` opens, named again: /lib/gprlib
+    // gpr_trait_line 0x6B8B2, 0x6B918 (bead domain-pascal-w3jw).
+    let t = routine("TRAIT");
+    assert_eq!(t.matches("pea\t(%a3)\n\tjsr\t(VALIDATE).l").count(), 2, "{t}");
 }
 
 /// `f := nil` as a pointer function's only assignment, not its last

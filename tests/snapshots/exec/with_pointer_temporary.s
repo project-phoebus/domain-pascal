@@ -154,6 +154,96 @@ jsr (EXEC_$LOG_L).l
 movea.l (-8,%fp),%a2
 unlk %fp
 rts
+FIELD:
+link.w %fp,#-8
+pea (%a2)
+movea.l (8,%fp),%a0
+movea.l (0xa,%a0),%a2
+pea (%a2)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+pea (%a2)
+bsr.w SHOW
+addq.w #4,%sp
+moveq #0x1e,%d0
+move.l %d0,(4,%a2)
+pea (4,%a2)
+jsr (EXEC_$LOG_L).l
+movea.l (-0xc,%fp),%a2
+unlk %fp
+rts
+FIELD_SET:
+link.w %fp,#-0x10
+movem.l %a2-%a3,-(%sp)
+move.l (8,%fp),%d0
+movea.l %d0,%a0
+movea.l %d0,%a2
+movea.l (0xa,%a2),%a3
+move.l (0xa,%a3),(0xa,%a0)
+move.l (0xa,%a2),-(%sp)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+pea (%a3)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+lea (%a3),%a0
+move.l %a0,(0xa,%a2)
+pea (%a0)
+jsr (EXEC_$LOG_L).l
+movem.l (-0x18,%fp),%a2-%a3
+unlk %fp
+rts
+RECORD_SET:
+link.w %fp,#-0x20
+movem.l %a2-%a4,-(%sp)
+movea.l (8,%fp),%a2
+lea (-0x18,%fp),%a1
+lea (%a2),%a0
+move.l (%a0)+,(%a1)+
+move.l (%a0)+,(%a1)+
+move.l (%a0)+,(%a1)+
+move.w (%a0)+,(%a1)+
+movea.l %a2,%a3
+movea.l (0xa,%a3),%a4
+lea (%a3),%a1
+lea (%a4),%a0
+move.l (%a0)+,(%a1)+
+move.l (%a0)+,(%a1)+
+move.l (%a0)+,(%a1)+
+move.w (%a0)+,(%a1)+
+move.l (0xa,%a3),-(%sp)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+pea (%a4)
+jsr (EXEC_$LOG_L).l
+lea (-0x18,%fp),%a0
+lea (%a2),%a1
+move.l (%a0)+,(%a1)+
+move.l (%a0)+,(%a1)+
+move.l (%a0)+,(%a1)+
+move.w (%a0)+,(%a1)+
+movem.l (-0x2c,%fp),%a2-%a4
+unlk %fp
+rts
+FIELD_PASSED:
+link.w %fp,#-0x10
+movem.l %d2/%a2-%a4,-(%sp)
+movea.l (8,%fp),%a2
+move.l (0xa,%a2),%d2
+movea.l %a2,%a3
+movea.l (0xa,%a3),%a4
+pea (0xa,%a3)
+bsr.w ADVANCE
+addq.w #4,%sp
+move.l (0xa,%a3),-(%sp)
+jsr (EXEC_$LOG_L).l
+addq.w #4,%sp
+pea (%a4)
+jsr (EXEC_$LOG_L).l
+move.l %d2,(0xa,%a2)
+movem.l (-0x20,%fp),%d2/%a2-%a4
+unlk %fp
+rts
 LOOP:
 link.w %fp,#-0xc
 movem.l %a2-%a3,-(%sp)
@@ -221,6 +311,18 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (-0x20,%fp)
 bsr.w PARAM_CHANGED
+addq.w #4,%sp
+pea (-0x10,%fp)
+bsr.w FIELD
+addq.w #4,%sp
+pea (-0x10,%fp)
+bsr.w FIELD_SET
+addq.w #4,%sp
+pea (-0x10,%fp)
+bsr.w RECORD_SET
+addq.w #4,%sp
+pea (-0x10,%fp)
+bsr.w FIELD_PASSED
 addq.w #4,%sp
 pea (-0x10,%fp)
 bsr.w LOOP

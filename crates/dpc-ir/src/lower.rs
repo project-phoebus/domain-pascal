@@ -4825,6 +4825,10 @@ thread_local! {
     /// ([`Cx::with_stable`]), and a reference to it reads the temporary.
     static WITH_POINTERS: std::cell::RefCell<Vec<(VarId, Addr)>> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// The same for a pointer that is a field of an enclosing `with`'s
+    /// record (`with p^, q^ do`, `q` a field of `p^`; [`with_field`]).
+    static WITH_FIELDS: std::cell::RefCell<Vec<((u32, u32), Addr)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Whether offset `o` of the routine's own data block ([`Addr::Static`])
@@ -4874,12 +4878,13 @@ fn try_with_binding(w: dpc_sema::WithId) -> Option<(SExpr, Addr)> {
 
 /// Pops the bindings a `with` statement pushed ([`WITHS`]), however its
 /// lowering ends.
-struct WithScope(usize, usize);
+struct WithScope(usize, usize, usize);
 
 impl Drop for WithScope {
     fn drop(&mut self) {
         WITHS.with(|ws| ws.borrow_mut().truncate(self.0));
         WITH_POINTERS.with(|ws| ws.borrow_mut().truncate(self.1));
+        WITH_FIELDS.with(|ws| ws.borrow_mut().truncate(self.2));
     }
 }
 
@@ -4981,84 +4986,129 @@ fn var_touched(stmts: &[SStmt], v: VarId, assign: bool) -> bool {
     stmts.iter().any(|s| stmt(s, v, assign))
 }
 
-/// How many times `stmts` name variable `v`, read or assigned, not counting
-/// its address passed as an argument (which leaves it in its slot).
-fn var_mentions(stmts: &[SStmt], v: VarId) -> usize {
-    fn expr(e: &SExpr, v: VarId) -> usize {
+/// How a statement uses an expression ([`walk_body`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    Read,
+    /// Assigned, or a `for` index.
+    Written,
+    /// An argument passed by address.
+    Passed,
+    /// `addr(e)`.
+    Addr,
+}
+
+/// Every expression in `stmts`, its parts after it: `f` is told how each is
+/// used, the parts of a designator being read (`p` in `p^.n := 0`).
+fn walk_body(stmts: &[SStmt], f: &mut dyn FnMut(&SExpr, Use)) {
+    fn expr(e: &SExpr, u: Use, f: &mut dyn FnMut(&SExpr, Use)) {
+        f(e, u);
         match &e.kind {
-            ExprKind::Var { var, .. } => (*var == v) as usize,
-            ExprKind::Const
+            ExprKind::Var { .. }
+            | ExprKind::Const
             | ExprKind::Result { .. }
             | ExprKind::WithRecord(_)
-            | ExprKind::RoutineAddr(_) => 0,
-            ExprKind::Field { base, .. } => expr(base, v),
-            ExprKind::Index { base, index, .. } => expr(base, v) + expr(index, v),
-            ExprKind::Deref(x) | ExprKind::Unary { operand: x, .. } | ExprKind::Transfer(x) => {
-                expr(x, v)
+            | ExprKind::RoutineAddr(_) => {}
+            ExprKind::Field { base, .. } => expr(base, Use::Read, f),
+            ExprKind::Index { base, index, .. } => {
+                expr(base, Use::Read, f);
+                expr(index, Use::Read, f);
             }
-            ExprKind::Binary { lhs, rhs, .. } => expr(lhs, v) + expr(rhs, v),
-            ExprKind::SetCons(items) => items
-                .iter()
-                .map(|(a, b)| expr(a, v) + b.as_ref().map_or(0, |b| expr(b, v)))
-                .sum(),
-            ExprKind::Call(c) => call(c, v),
-            ExprKind::Builtin { args, .. } => args.iter().map(|a| expr(a, v)).sum(),
+            ExprKind::Deref(x) | ExprKind::Unary { operand: x, .. } | ExprKind::Transfer(x) => {
+                expr(x, Use::Read, f)
+            }
+            ExprKind::Binary { lhs, rhs, .. } => {
+                expr(lhs, Use::Read, f);
+                expr(rhs, Use::Read, f);
+            }
+            ExprKind::SetCons(items) => {
+                for (a, b) in items {
+                    expr(a, Use::Read, f);
+                    if let Some(b) = b {
+                        expr(b, Use::Read, f);
+                    }
+                }
+            }
+            ExprKind::Call(c) => call(c, f),
+            ExprKind::Builtin { builtin, args } => {
+                let u = if *builtin == Builtin::Addr {
+                    Use::Addr
+                } else {
+                    Use::Read
+                };
+                for a in args {
+                    expr(a, u, f);
+                }
+            }
         }
     }
-    fn call(c: &SCall, v: VarId) -> usize {
-        c.args
-            .iter()
-            .filter(|a| {
-                !(a.conv.passing == Passing::ByAddress
-                    && matches!(a.expr.kind, ExprKind::Var { var, .. } if var == v))
-            })
-            .map(|a| expr(&a.expr, v))
-            .sum::<usize>()
-            + match &c.callee {
-                SCallee::Pointer(x) => expr(x, v),
-                _ => 0,
-            }
+    fn call(c: &SCall, f: &mut dyn FnMut(&SExpr, Use)) {
+        if let SCallee::Pointer(x) = &c.callee {
+            expr(x, Use::Read, f);
+        }
+        for a in &c.args {
+            let u = if a.conv.passing == Passing::ByAddress {
+                Use::Passed
+            } else {
+                Use::Read
+            };
+            expr(&a.expr, u, f);
+        }
     }
-    stmts
-        .iter()
-        .map(|s| match &s.kind {
+    fn one(s: &SStmt, f: &mut dyn FnMut(&SExpr, Use)) {
+        walk_body(std::slice::from_ref(s), f)
+    }
+    for s in stmts {
+        match &s.kind {
             SStmtKind::Empty
             | SStmtKind::Goto(_)
             | SStmtKind::Exit
             | SStmtKind::Next
-            | SStmtKind::Return => 0,
-            SStmtKind::Labeled { stmt, .. } => var_mentions(std::slice::from_ref(stmt), v),
-            SStmtKind::Assign { target, value } => expr(target, v) + expr(value, v),
-            SStmtKind::Call(c) => call(c, v),
-            SStmtKind::Builtin { args, .. } => args.iter().map(|a| expr(a, v)).sum(),
-            SStmtKind::Compound(b) => var_mentions(&b.stmts, v),
+            | SStmtKind::Return => {}
+            SStmtKind::Labeled { stmt, .. } => one(stmt, f),
+            SStmtKind::Assign { target, value } => {
+                expr(target, Use::Written, f);
+                expr(value, Use::Read, f);
+            }
+            SStmtKind::Call(c) => call(c, f),
+            SStmtKind::Builtin { args, .. } => {
+                for a in args {
+                    expr(a, Use::Written, f);
+                }
+            }
+            SStmtKind::Compound(b) => walk_body(&b.stmts, f),
             SStmtKind::If {
                 cond,
                 then_branch,
                 else_branch,
             } => {
-                expr(cond, v)
-                    + var_mentions(std::slice::from_ref(then_branch), v)
-                    + else_branch
-                        .as_ref()
-                        .map_or(0, |e| var_mentions(std::slice::from_ref(e), v))
+                expr(cond, Use::Read, f);
+                one(then_branch, f);
+                if let Some(e) = else_branch {
+                    one(e, f);
+                }
             }
             SStmtKind::Case {
                 expr: x,
                 arms,
                 otherwise,
             } => {
-                expr(x, v)
-                    + arms
-                        .iter()
-                        .map(|a| var_mentions(std::slice::from_ref(&a.stmt), v))
-                        .sum::<usize>()
-                    + otherwise.as_ref().map_or(0, |o| var_mentions(o, v))
+                expr(x, Use::Read, f);
+                for a in arms {
+                    one(&a.stmt, f);
+                }
+                if let Some(o) = otherwise {
+                    walk_body(o, f);
+                }
             }
             SStmtKind::While { cond, body } => {
-                expr(cond, v) + var_mentions(std::slice::from_ref(body), v)
+                expr(cond, Use::Read, f);
+                one(body, f);
             }
-            SStmtKind::Repeat { body, cond } => var_mentions(body, v) + expr(cond, v),
+            SStmtKind::Repeat { body, cond } => {
+                walk_body(body, f);
+                expr(cond, Use::Read, f);
+            }
             SStmtKind::For {
                 var,
                 from,
@@ -5066,17 +5116,73 @@ fn var_mentions(stmts: &[SStmt], v: VarId) -> usize {
                 body,
                 ..
             } => {
-                expr(var, v)
-                    + expr(from, v)
-                    + expr(to, v)
-                    + var_mentions(std::slice::from_ref(body), v)
+                expr(var, Use::Written, f);
+                expr(from, Use::Read, f);
+                expr(to, Use::Read, f);
+                one(body, f);
             }
             SStmtKind::With { items, body } => {
-                items.iter().map(|(_, r)| expr(r, v)).sum::<usize>()
-                    + var_mentions(std::slice::from_ref(body), v)
+                for (_, r) in items {
+                    expr(r, Use::Read, f);
+                }
+                one(body, f);
             }
-        })
-        .sum()
+        }
+    }
+}
+
+/// How many times `stmts` name variable `v`, read or assigned, not counting
+/// its address passed as an argument (which leaves it in its slot).
+fn var_mentions(stmts: &[SStmt], v: VarId) -> usize {
+    let mut n = 0;
+    walk_body(stmts, &mut |e, u| {
+        if u != Use::Passed && matches!(e.kind, ExprKind::Var { var, .. } if var == v) {
+            n += 1;
+        }
+    });
+    n
+}
+
+/// A field of an enclosing `with` statement's record, `x.f` or `x.f.g`:
+/// the `with` and the field's offset in its record.
+fn with_field(e: &SExpr) -> Option<(u32, u32)> {
+    let ExprKind::Field {
+        base,
+        offset,
+        bits: None,
+        ..
+    } = &e.kind
+    else {
+        return None;
+    };
+    match &base.kind {
+        ExprKind::WithRecord(w) => Some((w.0, *offset)),
+        _ => with_field(base).map(|(w, o)| (w, o + offset)),
+    }
+}
+
+/// Whether `stmts` change pointer field `e` (`x.f`) of a record as far as
+/// they themselves say: that field of any record of its type assigned,
+/// passed by address or its address taken, or such a record, or one that
+/// holds it, assigned whole.  A callee's changes are not looked for, as the
+/// image does not ([`Cx::with_stmt`]).
+fn field_touched(p: &Program, stmts: &[SStmt], e: &SExpr) -> bool {
+    let ExprKind::Field { base, offset, .. } = &e.kind else {
+        return true;
+    };
+    let size = |t| p.types.size(t);
+    let (ty, at) = (base.ty, *offset..*offset + size(e.ty));
+    let mut touched = false;
+    walk_body(stmts, &mut |x, u| {
+        touched |= match &x.kind {
+            _ if u == Use::Read => false,
+            ExprKind::Field { base, offset, .. } if base.ty == ty => {
+                *offset < at.end && at.start < *offset + size(x.ty)
+            }
+            _ => u == Use::Written && (x.ty == ty || size(x.ty) > size(ty)),
+        };
+    });
+    touched
 }
 
 /// The first offset of the `with` temporaries ([`Function::with_temps`]):
@@ -6577,6 +6683,7 @@ impl Cx<'_> {
         let _scope = WithScope(
             WITHS.with(|ws| ws.borrow().len()),
             WITH_POINTERS.with(|ws| ws.borrow().len()),
+            WITH_FIELDS.with(|ws| ws.borrow().len()),
         );
         for (wid, rec) in items {
             // `with g(...) do` over a call's record result through a hidden
@@ -6774,6 +6881,20 @@ impl Cx<'_> {
                         if let ExprKind::Var { var, uplevel: 0 } = ptr.kind {
                             WITH_POINTERS
                                 .with(|ws| ws.borrow_mut().push((var, Addr::Frame(tmp))));
+                        }
+                    }
+                }
+                // A pointer field of an enclosing `with`'s record, named
+                // again in the body: the temporary too, past calls (SR10.2
+                // /lib/gprlib gpr_trait_line 0x6B8B2 and 0x6B918, `with
+                // cur_bitmap^: bm, bm.vdh^ do`, the argument `bm.vdh` `pea
+                // (A3)`; gpr_frame_multiline 0x6A644 `attr = nil` `cmpa.w
+                // #0,A3`; bead domain-pascal-w3jw).
+                if let ExprKind::Deref(ptr) = &rec.kind {
+                    if let Some(f) = with_field(ptr) {
+                        if own && !field_touched(p, std::slice::from_ref(body), ptr) {
+                            WITH_FIELDS
+                                .with(|ws| ws.borrow_mut().push((f, Addr::Frame(tmp))));
                         }
                     }
                 }
@@ -12584,6 +12705,15 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
         let tmp = WITH_POINTERS.with(|ws| {
             let ws = ws.borrow();
             ws.iter().rev().find(|(v, _)| *v == var).map(|(_, a)| a.clone())
+        });
+        if let Some(addr) = tmp {
+            return Ok(Expr::Load { addr, ty: ptr_ty() });
+        }
+    }
+    if let Some(f) = with_field(e).filter(|_| p.types.is_pointer(e.ty)) {
+        let tmp = WITH_FIELDS.with(|ws| {
+            let ws = ws.borrow();
+            ws.iter().rev().find(|(g, _)| *g == f).map(|(_, a)| a.clone())
         });
         if let Some(addr) = tmp {
             return Ok(Expr::Load { addr, ty: ptr_ty() });

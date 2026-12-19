@@ -7346,6 +7346,15 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     #-8`, `movea.l A2,A0`.  An `in` parameter has the temporary: /lib/dblib
     xpstk_$get_pc 0x12166 `link #-4` (three routines, one unit:
     **Uncertain**);
+  - **a pointer field of an enclosing `with`'s record, named again** (bead
+    domain-pascal-w3jw): the temporary, past calls too, unless the body
+    itself assigns the field or its record or passes the field by address.
+    SR10.2 /lib/gprlib gpr_trait_line 0x6B8B2 and 0x6B918, `with
+    cur_bitmap^: bm, bm.vdh^ do`, the argument `bm.vdh` `pea (A3)`;
+    gpr_frame_multiline 0x6A644, `with cur_bitmap^, attr^ do`, `attr = nil`
+    `cmpa.w #0,A3`; gpr_trait_write_pixels 0x199E0 `pea (A2)` twice;
+    gpr_trait_drw_trpl 0x6BE3C, the temporary in the frame, `move.l
+    (-620,A6),-(SP)`;
   - the variable's data register stays its own as far as the temporary's
     last use before a call: the scratch values of TTY_$K_SET_INPUT_FLAG
     0xE6768E are in D1 and D2 with D0 otherwise free; SR10.2 /lib/gprlib
