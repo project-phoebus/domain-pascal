@@ -196,7 +196,7 @@ COMPUTER INC.").
   call among the arguments is popped at once too.  No such site is
   catalogued.
 
-#### Two calls in one statement (implemented, best effort; bead domain-pascal-ej8m)
+#### Two calls in one statement (Verified; implemented, beads domain-pascal-ej8m, domain-pascal-r9sq)
 
 - A call whose result is consumed before the next call needs nothing
   more:
@@ -206,22 +206,35 @@ COMPUTER INC.").
     under `or else`.  Each is popped (`lea (0x10,SP),SP`), then tested
     (`tst.b D0; bpl.s`).  SMD_$BORROW_DISPLAY 0xE6F59E is the same, with
     `addq.w #4,SP`.
-- Where an earlier result is still needed when the next call is made
-  (`f(x) + g(y)`, `f(x) < g(y)`, two M$ARITH products added), `dpc`
-  selects the statement again:
-  - every call of the statement is popped;
-  - each result is copied out of D0 (or A0) right after the call,
-    `move.l D0,Dn`.  The allocator gives a copy that is live across a
-    later call a callee-saved register (12.4 R3).
-- This form is not the image's.  PACCT_$CLOCK_TO_COMP 0xE5AA3A..0xE5AA8A
-  (`lshft(h div k, 16) + (lshft(h mod k, 16) + l) div k`) evaluates the
-  right operand first.  It keeps that M$ARITH result in a frame temporary
-  (`move.l D0,(-0x18,A6)` at 0xE5AA6C), then makes the left call and adds
-  (`add.l (-0x18,A6),D0` at 0xE5AA86).  That is one site, and the rule for
-  the order is not known.  The reference fixes the order only for `and
-  then` / `or else` (C.3.3, p. C-6).
-- Tests: `tests/exec/two_calls.pas`; `crates/dpc-m68k/tests/expr.rs`
-  `two_calls_in_one_statement`.
+- **An operator on two results keeps the first in a frame temporary**
+  and applies it to the second in D0: `move.<s> D0,(-n,A6); ...; jsr;
+  <op>.<s> (-n,A6),D0`.
+  - 116 sites in the SAU2 kernel, /lib and /com (ad-hoc script, not
+    kept): `or.b` 72, `add.l` 32, `sub.l` 7, `and.b` 4, `cmp.l` 1.
+    AST_$REMOVE_CORRUPTED_PAGE 0xE072AA `or.b (-18,A6),D0`,
+    XNS_ERROR_$SEND 0xE17AAC, SMD_$BLT_U 0xE6FB2A `and.b (-4,A6),D0`,
+    PACCT_$CLOCK_TO_COMP 0xE5AA86 `add.l (-24,A6),D0`; SR10.2
+    /lib/gprlib signed_area 0x6FF8A `sub.l (-12,A6),D0`.
+  - In a register at /lib/tfp 0x133F4 (`move.b D0,D3`) and perhaps
+    /lib/streams 0x22C26, 0x22E5A and /com/db 0x225AC (a variable's
+    register, or the result's: the source is not known).
+  - The slot is below the locals: 4-aligned for a longword (40 of 40), a
+    word for a byte.  It is used again once read: /lib/gprlib
+    0x20368..0x2038C, `add.l (-1060,A6),D0; move.l D0,(-1060,A6)`, a sum
+    of three squares.
+  - Which is first: the right operand of `-` (section 8, "Differences");
+    otherwise the left, but the right where it makes more calls
+    (**Uncertain**, one site: PACCT_$CLOCK_TO_COMP, `lshft(h div k, 16) +
+    (lshft(h mod k, 16) + l) div k`).  The reference fixes the order only
+    for `and then` / `or else` (C.3.3, p. C-6).
+  - `dpc`: isel `kept_results` rewrites the statement.
+- Other shapes (a comparison of two results, a `while` condition, an
+  operand of `min` or of a product) are best effort: every call popped,
+  each result copied out of D0 (or A0) right after it, `move.l D0,Dn`, a
+  callee-saved register across a later call (12.4 R3).  MST_$INIT
+  0xE30CD2 `cmp.l (-32,A6),D0` (`min` of two products) is not produced.
+- Tests: golden `calls/kept_result`; `tests/exec/two_calls.pas`;
+  `crates/dpc-m68k/tests/expr.rs` `two_calls_in_one_statement`.
 
 ### 1.2 By reference vs. by value: the routine's options decide (Verified + reference)
 

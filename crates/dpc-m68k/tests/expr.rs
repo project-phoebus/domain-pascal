@@ -193,56 +193,41 @@ fn unsupported_expressions() {
 /// `tools/arithsurvey.py scale`): the constant first, `moveq #c,Dn;
 /// mul<s>.w x,Dn` (TPAD_$SET_UNIT_MODE 0xE69824 `moveq #44,D2; mulu.w
 /// (A4),D2`); 128 and more: `mul<s>.w #c` on the loaded value.
-/// Two calls in one statement (bead domain-pascal-ej8m; isel `CallMode`):
-/// the statement is selected again with each call popped and its result
-/// copied out of D0, into a callee-saved register when another call
-/// follows (best effort: PACCT_$CLOCK_TO_COMP 0xE5AA6C keeps an M$ARITH
-/// result in a frame temporary instead).
+/// Two calls in one statement: an operator on two results keeps the first
+/// in a frame temporary (codegen-patterns 1.1; bead domain-pascal-r9sq;
+/// XNS_ERROR_$SEND 0xE17AAC).
 #[test]
 fn two_calls_in_one_statement() {
-    // A best-effort form: refused under `--strict`.
-    let src = "function t: integer32; internal;\nbegin\n  t := f(w) + f(w);\nend;\n";
-    assert!(error(src).contains("a call whose result is still needed at a later call"));
+    // The slot is below the 4 bytes an `internal` routine reserves.
+    let src = "function t: integer; internal;\nbegin\n  t := f(w) + f(w);\nend;\n";
+    assert_eq!(
+        body(src),
+        [
+            "subq.l\t#2,%sp",
+            "move.w\t(W).l,-(%sp)",
+            "jsr\t(F).l",
+            "addq.w\t#4,%sp",
+            "move.w\t%d0,(-8,%fp)",
+            "subq.l\t#2,%sp",
+            "move.w\t(W).l,-(%sp)",
+            "jsr\t(F).l",
+            "add.w\t(-8,%fp),%d0",
+        ]
+    );
+    // A comparison of two results: best effort, refused under `--strict`.
+    assert!(error("function t: boolean; internal;\nbegin\n  t := f(w) = f(w);\nend;\n")
+        .contains("calls"));
     // An M$ARITH result stored into a by-address argument's temporary
     // compiles under `--strict`, as before (review of the bead, S1).
     let b = body(
         "procedure h(in v: integer32); extern;\nprocedure t; internal;\nbegin\n  h(l * l);\nend;\n",
     );
     assert!(b.contains(&"pea\t(-8,%fp)".to_string()), "{b:?}");
-    let strict = dpc_syntax::diag::set_strict(false);
-    assert_eq!(
-        body("function t: integer32; internal;\nbegin\n  t := f(w) + f(w);\nend;\n"),
-        [
-            "move.l\t%d2,-(%sp)",
-            "subq.l\t#2,%sp",
-            "move.w\t(W).l,-(%sp)",
-            "jsr\t(F).l",
-            "addq.w\t#4,%sp",
-            "move.l\t%d0,%d2",
-            "subq.l\t#2,%sp",
-            "ext.l\t%d2",
-            "move.w\t(W).l,-(%sp)",
-            "jsr\t(F).l",
-            "addq.w\t#4,%sp",
-            "move.l\t%d0,%d1",
-            "ext.l\t%d1",
-            "add.l\t%d1,%d2",
-            "move.l\t%d2,%d0",
-            "move.l\t(-0xc,%fp),%d2",
-        ]
-    );
-    // Two M$ARITH results: the first kept in D1, which M$ARITH preserves
-    // (codegen-patterns 12.4 R3; PROC1_$LOADAV_CALLBACK 0xE14C56..0xE14C84
-    // holds D1 across `jsr M$DIS$LLL`).
+    // Two M$ARITH results, the same (/lib/gprlib 0x197C8).
     let b = body("function t: integer32; internal;\nbegin\n  t := l * l + l * l;\nend;\n");
-    assert_eq!(
-        b.iter()
-            .filter(|l| l.starts_with("jsr\t(M$MIS$LLL)"))
-            .count(),
-        2,
-        "{b:?}"
-    );
-    assert!(b.contains(&"move.l\t%d0,%d1".to_string()), "{b:?}");
+    assert!(b.contains(&"move.l\t%d0,(-0xc,%fp)".to_string()), "{b:?}");
+    assert_eq!(b.last().unwrap(), "add.l\t(-0xc,%fp),%d0", "{b:?}");
+    let strict = dpc_syntax::diag::set_strict(false);
     // A call among another call's arguments: made where its argument is
     // pushed and popped at once (PROC2_$SIGNAL_PGROUP_OS 0xE3F296).
     assert_eq!(
