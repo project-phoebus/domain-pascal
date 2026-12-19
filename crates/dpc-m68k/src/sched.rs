@@ -854,6 +854,16 @@ fn schedule_run(
         for &t in &setters[..setters.len() - 1] {
             preds[last].push(t);
         }
+        // A `tst`, `cmp` or `btst` stays right before its branch: no `lea`
+        // or `movea` stands between them anywhere in SAU2's image, and
+        // `lea`/`movea`, then `tst` and the branch, over 1200 times
+        // (BAT_$DISMOUNT 0xE3B92A `lea (0,A5,D0.w),A2; tst.b D3; bmi.w`;
+        // codegen-patterns 12.4 R10).  A value's own flags wait (`move.w
+        // (8,A6),D0; movea.l (10,A6),A0; beq.s`, 0xE14774).
+        let f = &nodes[last].fx;
+        if f.defs.is_empty() && f.stores.is_empty() {
+            preds[last].extend(0..last);
+        }
     }
     let mut placed = vec![false; n];
     let mut seq: Vec<usize> = Vec::with_capacity(n);

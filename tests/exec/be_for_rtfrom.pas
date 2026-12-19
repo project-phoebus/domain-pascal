@@ -1,19 +1,21 @@
 { Execution test (bead domain-pascal-sq4a): `for` loops with a run-time
   lower bound (ref "For", pp. 4-88..4-90; codegen-patterns 7.4,
   "Run-time lower bounds"): `to` into a value of its own, `sub.w from,T;
-  blt` (`bcs` for an unsigned index), the count copied into a counter and
+  bmi` (`bcs` for an unsigned index), the count copied into a counter and
   the index loaded from `from`.  Bounds from value parameters, a sum, a
   call's result, the unit's data and a record element (KBD's
   module-local 0xE1CA10 form); loops that run 0 times, once and several
-  times, and 40001 times (`to - from` above 32767); negative bounds; a call in the body; arrays reached by the index
-  (indexed, not stepped); an unsigned index; a volatile lower bound (a
+  times, and 32768 times (`to - from` the largest the original's `bmi`
+  lets through; above it the loop is skipped, as in the image: bead
+  domain-pascal-w28b); negative bounds; a call in the body; arrays reached
+  by the index (indexed, not stepped); an unsigned index; a volatile lower bound (a
   counter that steps at each read), read once into a register.
 
   call: BF_$SUM w:3 w:6
   call: BF_$SUM w:5 w:5
   call: BF_$SUM w:6 w:3
   call: BF_$SUM w:-4 w:2
-  call: BF_$COUNT w:-20000 w:20000
+  call: BF_$COUNT w:-16384 w:16383
   call: BF_$CALLS w:2 w:4
   call: BF_$CALLS w:4 w:2
   call: BF_$ARRAYS w:2 w:4

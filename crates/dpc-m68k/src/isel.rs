@@ -15963,9 +15963,13 @@ impl Selector {
         // size: `beq`/`bne`/`bmi`/`bpl` on the move's flags (Reported by
         // ../source: SR10.2 /com/uctnode find_server, rd_info,
         // rd_dir_c_ent, mk_uid `move.l (14,A0),(A3); bne`, a reply's
-        // status into the status parameter).  Kernel modules test the
-        // memory again or not by a rule not known (above).
-        if self.in_program
+        // status into the status parameter).  So too elsewhere through a
+        // pointer without a displacement: 37 sites of SAU2, never a `tst`
+        // of the memory (ACL_$COPY 0xE493A6 `move.l (-180,A6),(A2);
+        // bne.w`, AREA_$TRANSFER 0xE0825C, DIR_$OPEN_DIR 0xE4BA2E).  With
+        // a displacement or an index the kernel does either by a rule not
+        // known (13 on the flags, 0xE4B02A; 10 with the `tst`, 0xE160CA).
+        if (self.in_program || matches!(ea, Ea::Ind(_)))
             && !matches!(ea, Ea::Reg(_))
             && matches!(cc, Cond::Eq | Cond::Ne | Cond::Mi | Cond::Pl)
         {

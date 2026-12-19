@@ -10058,7 +10058,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   is another block); SAU9 30 to 1.  Compares: 10 to 3 (0xE5D546, 0xE6404E,
   0xE641C6: the same local changed or pushed later; no rule); SAU9 8 to 3.
   A push, a `pea` of it or a `movea.l` from it leaves the test on memory,
-  152 to 0 (0xE00B72).  *Before a compare with a constant* a word and an
+  152 to 0 (0xE00B72).  *Before a compare with another value*, `(x <> 0)
+  and (x <= y)`, the variable is loaded first whatever it is (bead
+  domain-pascal-3mbm): AREA_$GROW 0xE08BFA `move.w (10,A6),D0; beq.s;
+  cmp.w (1506,A5),D0`; SAU2 words and bytes 20 to 0, longwords 5 to 2
+  (0xE0DE50, 0xE449CA).  *Before a compare with a constant* a word and an
   object elsewhere too: through a pointer or in the unit's data, 0 of the
   SAU2's are tested in memory (longwords 28, words 50 loaded:
   MST_$LOOKUP_OBJECT 0xE43DC4 `move.l (A2),D0; beq.s; cmpi.l
@@ -10121,7 +10125,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   rule extended without evidence).  Driver test
   `ordered_branch_on_a_store_is_refused`.  A label between them
   (a join) keeps the `tst` of the slot (the image tests the register
-  there, not reproduced); other memory is tested again, as before.
+  there, not reproduced).  *Memory through a pointer without a
+  displacement* (Verified by survey; implemented; bead
+  domain-pascal-stuk): a branch right after a `move` to `(An)`, whatever
+  its source, is on the move's flags, 37 sites of SAU2 to 0 (ACL_$COPY
+  0xE493A6 `move.l (-180,A6),(A2); bne.w`, AREA_$TRANSFER 0xE0825C,
+  DIR_$OPEN_DIR 0xE4BA2E `move.l A0,(A1); bne.s`; 0xE5DF86 tests the
+  register).  With a displacement or an index the kernel does either,
+  13 on the flags to 10 tested again: no rule, tested again (bead
+  domain-pascal-v1oj).
   Golden `tests/golden/control/store_flags`; driver test
   `branch_on_the_store_flags_only_right_after_the_store`.
 - **A compare with a nonzero constant right after a store (Verified by
@@ -12507,8 +12519,10 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     `for_count_tested`);
   - a run-time lower bound, ascending: **best effort (not
     byte-identical; bead domain-pascal-sq4a)**, `to` into `T`, `sub.w
-    from,T`, `blt EXIT` (the image's `bmi`, which would skip a count
-    above 32767; `bcs` for an unsigned index, no site), `move.w
+    from,T`, `bmi EXIT` (Verified by survey: 56 `sub.w; bmi` before a
+    `dbf` loop in SAU2, no `blt`, AREA_$RESIZE 0xE088E4; it skips a
+    count above 32767, the original's own, bead domain-pascal-w28b;
+    `bcs` for an unsigned index, no site), `move.w
     T,Dc`, the index `move.w from,Di` (`from` read a second time, as
     KBD's module-local 0xE1CA10..0xE1CA1C; a volatile `from`, or one
     with a call, is read once into a data register both use, no site
@@ -12738,9 +12752,11 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   and 1988-08-16); without the option, the later form.  Golden
   `program/for_guard_1988`.
 - the run-time guard is `to - from` (`from - to` for `downto`) into the
-  count, then `blt` (in a program's routines `tst; bmi`, Reported by
+  count, then `blt` (a longword or unusual form of the loop only; the
+  plain word loop has `bmi`, above; in a program's routines `tst; bmi`,
+  Reported by
   ../source: SR10.2 /com/help append_hlp 0x8236 `sub.w D1,D2; tst.w D2;
-  bmi.s`, edsd, mtvol, dmtvol, uctnode; no kernel site known) (`bcs`
+  bmi.s`, edsd, mtvol, dmtvol, uctnode) (`bcs`
   for an unsigned index; `tst; bmi` from a signed
   0; none from an unsigned 0), except a `linteger` bound from 1
   (Verified; implemented, gprlib gap 113, bead domain-pascal-raov): the
@@ -17939,6 +17955,15 @@ survey).**
   order of the stores of XPD_$RESET_PTRACE_OPTS (0xE5B15E..0xE5B16C,
   offsets 0xC, 0, 0xD, 4, 8) is then the source's own (conformance unit
   `xpd_reset_ptrace_opts.pas`, Uncertain).
+- **A compare stays next to its branch** (Verified by survey;
+  implemented, bead domain-pascal-si9z): in SAU2's image no `lea`,
+  `movea` or `pea` stands between a `tst`, `cmp`, `cmpi` or `btst` and
+  the `b<cc>` that reads it, while `lea`/`movea` right before the `tst`
+  and its branch is seen over 1200 times (BAT_$DISMOUNT 0xE3B92A `lea
+  (0,A5,D0.w),A2; tst.b D3; bmi.w`).  Every instruction of the run before
+  such a compare is ordered before it.  A loaded or computed value's own
+  flags may wait (`move.w (8,A6),D0; movea.l (10,A6),A0; beq.s`,
+  0xE14774).
 - **Two reads through one base** (Verified by survey; implemented, bead
   domain-pascal-dqtn): an instruction that reads memory does not pass an
   earlier one that reads through the same base register (A6 and A5
