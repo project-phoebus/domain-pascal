@@ -944,9 +944,10 @@ fn schedule_run(
 /// fills a stall (codegen-patterns 12.4 R11, "A set's constant"; bead
 /// domain-pascal-oev7), as at ROUTE_$OUTGOING 0xE87A9C `muls.w D0,D1;
 /// moveq #3,D2; lea (0,A0,D1.l),A0; move.w (44,A0),D1; btst D1,D2`.  Not
-/// after a shift (0xE6899A), nor into the stall after the load of a
-/// parameter that is the index's base: ROUTE_$SERVICE 0xE6A1F4 `movea.l
-/// (12,A6),A0; move.w (4,A0),D1; moveq #62,D3; btst D1,D3`.
+/// after a shift (0xE6899A), nor when a parameter is loaded for the index
+/// there: ROUTE_$SERVICE 0xE6A1F4 `movea.l (12,A6),A0; move.w (4,A0),D1;
+/// moveq #62,D3; btst D1,D3`, cc.a88k 0x281B30 `movea.l (8,A6),A0; moveq
+/// #31,D0; and.b (3,A0),D0; move.l #4094,D1`.
 fn index_of_constant(nodes: &[Node], s: usize, j: usize) -> Option<Vec<usize>> {
     let (set, bit) = nodes[j].fx.member?;
     let f = &nodes[s].fx;
@@ -961,13 +962,11 @@ fn index_of_constant(nodes: &[Node], s: usize, j: usize) -> Option<Vec<usize>> {
         if f.defs.intersection(wanted).is_empty() {
             continue;
         }
-        if index.is_empty() {
-            let parameter = i > 0
-                && nodes[i - 1].fx.parameter
-                && !nodes[i - 1].fx.defs.intersection(f.uses).is_empty();
-            if parameter || f.shift {
-                return None;
-            }
+        // A shift last, or a parameter loaded for the index alone, nothing
+        // else between them.
+        let whole = index.len() + 1 == s - i;
+        if (index.is_empty() && f.shift) || (whole && f.parameter) {
+            return None;
         }
         index.push(i);
         wanted = wanted.union(f.uses);

@@ -17897,6 +17897,9 @@ survey).**
   (ROUTE_$SERVICE 0xE6A1F4 `movea.l (12,A6),A0; move.w (4,A0),D1; moveq
   #62,D3; btst D1,D3`; SAU2 and /lib 7 of 8, SAU9 5 of 5), also one of the enclosing routine
   (ROUTE_$CLOSE_PORT 0xE69F00, which `dpc` does not tell from a field),
+  also with the field's mask between them (cc.a88k 0x281B30, Reported by
+  domain-c: `movea.l (8,A6),A0; moveq #31,D0; and.b (3,A0),D0; move.l
+  #4094,D1`),
   and after a shifted index (0xE6899A, one site).
 - *Constants first* (Verified by survey, ad-hoc script; implemented, bead
   domain-pascal-gkyv): when an instruction waits for a constant (`clr`,
@@ -17918,6 +17921,7 @@ survey).**
     references no memory, 14 and 8 when it does; done only for the first.
     `lea (An),Am` (SAU9 0x3C44A0EC, before `clr.l D1; move.w D2,D1`) and
     `lea abs` stay;
+  - *`st Dn`:* 3 and 4 (swtlib 0x10CD6, 0xE5F02A); done;
   - *pushes and stores* are not passed: SAU2 3 and 112 for pushes, 5 and
     268 for stores before a reference of memory, 16 and 70 before none.
   The `clr` of a zero-extended argument (`clr; move; push`, one unit, R10)
