@@ -15381,10 +15381,9 @@ impl Selector {
     /// 61 compare chains, `tools/casesurvey.py`, codegen-patterns 7.3):
     ///
     /// - **compare chain** when `n <= 3` (all 49 chains of 2 or 3 labels,
-    ///   32 of them dense, e.g. SYSBUS_$INIT 0xE0AB64 labels 0..2; no
-    ///   table has fewer than 4 labels), or when `3r >= 13n` (every chain
-    ///   of 4 or more labels but one has `r/n >= 4.33`: TTY_$I_SIGNAL
-    ///   0xE1B832 26/6, module-local 0xE1CC70 48/8):
+    ///   32 of them dense, e.g. SYSBUS_$INIT 0xE0AB64 labels 0..2), or when
+    ///   `r > 4 * (n - 1)` (TTY_$I_SIGNAL 0xE1B832 26/6, SAU7
+    ///   WIN7_$ERROR_QUE 0x3C41C30C 17/5, one past the limit):
     ///
     ///   ```text
     ///           cmpi.w  #k1,Dn          ; label 0: tst.w Dn, or nothing
@@ -15393,8 +15392,11 @@ impl Selector {
     ///           bra     OTHERWISE       ; or JOIN
     ///   ```
     ///
-    /// - **jump table** when `n >= 4` and `7r <= 19n` (every table has
-    ///   `r/n <= 2.71`, module-local 0xE63376 19/7, 0xE6A766 59/22):
+    /// - **jump table** when `n >= 4` and `r <= 4 * (n - 1)` (module-local
+    ///   0xE63376 19/7, 0xE6A766 59/22; the limit Reported by domain-c from
+    ///   every table and chain of DOMAIN C 6.9's two programs: tables at
+    ///   12/4, 32/9 (`deltest`, cc.m68k 0x10C7DE) and 124/32, chains at
+    ///   13/4, 37/10 and 69/18; bead domain-pascal-y3kmt):
     ///
     ///   ```text
     ///           subq.w  #min,Dn         ; subi.w for min > 8, addq.w
@@ -15411,15 +15413,13 @@ impl Selector {
     ///   (`subq.w #3`); ACL_$SERVER 0xE495CE (`subi.w #100`);
     ///   MST_$PRIV_SET_TOUCH_AHEAD_CNT 0xE44534 (`addq.w #4`).
     ///
-    /// Between the two (2.71 < r/n < 3.4 with `n >= 4`; chains are seen
-    /// down to 3.4, SAU7 WIN7_$ERROR_QUE 0x3C41C30C) nothing in the
-    /// kernels decides; a table, best effort (the DOMAIN C compiler's
-    /// tables, reported by domain-c: 12 labels over 35, 4 over 13, 46
-    /// over 136).  The one exception, the 41-label chain of
-    /// ASKNODE_$INTERNET_INFO 0xE6463E (r/n 2.20, where a table is
-    /// predicted), is not explained (`tools/casesurvey.py`).  The arms follow in source order; each but the last ends
-    /// with a `bra` to the join, the last falls through to it when there is
-    /// no `otherwise` (CAL_$WEEKDAY 0xE68716..0xE68730); an `otherwise`
+    /// The kernel's one exception, the 41-label chain of
+    /// ASKNODE_$INTERNET_INFO 0xE6463E over 90, is not explained
+    /// (`tools/casesurvey.py`).
+    ///
+    /// The arms follow in source order; each but the last ends with a `bra`
+    /// to the join, the last falls through to it when there is no
+    /// `otherwise` (CAL_$WEEKDAY 0xE68716..0xE68730); an `otherwise`
     /// part comes after all the arms and falls through to the join, the
     /// last arm branching over it (MAC_OS_$OPEN 0xE0B3BA..0xE0B3DC;
     /// module-local 0xE1CCA2..0xE1CCBC).  An empty arm's labels go to the
@@ -15485,31 +15485,7 @@ impl Selector {
         let lo = labels.iter().map(|l| l.0).min().unwrap();
         let hi = labels.iter().map(|l| l.0).max().unwrap();
         let range = hi - lo + 1;
-        let table = if n <= 3 {
-            false
-        } else if 7 * range <= 19 * n {
-            true
-        } else if 5 * range >= 17 * n {
-            // The densest compare chain: SAU7 WIN7_$ERROR_QUE 0x3C41C30C,
-            // labels 2, 3, 17, 18, 16 (r/n 3.4; ../source finding 950);
-            // before it SAU9 SCSI_$C90_INT 0x3C4A59CE, 6 labels over
-            // 0..24 (codegen-patterns 7.3).
-            false
-        } else {
-            // Between the two: a table, best effort (bead domain-pascal-338r,
-            // domain-c's gap 2).  Reported, not checked here: the DOMAIN C
-            // compiler (Pascal Rev 8.89) dispatches 12 labels over 35
-            // (cc.m68k 0x0498B0), 4 over 13 and 46 over 136 with tables.
-            best_effort(
-                span,
-                format!(
-                    "a `case` of {n} labels over a range of {range} (between the sparsest jump \
-                     table and the densest compare chain seen, codegen-patterns 7.3), as a \
-                     table, is"
-                ),
-            )?;
-            true
-        };
+        let table = n >= 4 && range <= 4 * (n - 1);
         // Arms ending in calls of the same argument bytes share the pop
         // at the join (codegen-patterns 1.1): the emitter's cross-jumping
         // merges the pops (`crate::crossjump`).

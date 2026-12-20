@@ -11748,29 +11748,29 @@ T:      .short  ARM0-T, ARM1-T, ...     ; 0xE5C6D6: 000a 0026 0032 00a4 006c
   0xE65614 `cmpi.w #81,D0; beq.s 0xE6568A`, the target of the chain's
   final `bra`).
 
-**Which form (Verified by survey, one exception).**
+**Which form (Verified by survey, one exception; implemented).**  With n
+labels, the empty arms' included, over a range r: **a table when n >= 4 and
+r <= 4 * (n - 1)**, else a chain (bead domain-pascal-y3kmt).
 
-- **n <= 3: always a chain.**  All 49 chains of 2 or 3 labels, 32 of them
-  dense (r = n: SYSBUS_$INIT 0..2, DISK_INIT 0xE19B24 3..5, RIP_$SERVER
-  0xE68B62 1..3); no table has fewer than 4 labels (the 4 tables that
-  count fewer have labels hidden in the default: SMD_$INIT 0xE34D5E
-  dispatches a constant 0 over 4 entries; 0xE5197C, 0xE4DDB2, 0xE4DE7A
-  subtract a lower bound whose label goes to the default).
-- **n >= 4:** tables have r/n <= 2.71 (module-local 0xE63376 19/7,
-  module-local 0xE6A766 59/22, 0xE1077A 15/6; most are near 1); chains
-  have r/n >= 3.4 (SAU7 WIN7_$ERROR_QUE 0x3C41C30C 17/5, labels 2, 3,
-  17, 18, 16 in that order, `cmpi.w #2,(-52,A6)` ... on a frame copy of
-  the selector; ../source finding 950; SAU9 SCSI_$C90_INT 0x3C4A59CE 25/6, `cmpi.w #2 ..
-  #24` on a frame copy of the selector; in the SAU2 image >= 4.33:
-  TTY_$I_SIGNAL 26/6, REM_FILE_$SERVER 0xE6429A 139/29,
-  0xE63A02 139/26, module-local 0xE1CC70 48/8, ASKNODE_$INTERNET_INFO
-  0xE655D8 72/12, 0xE657DA 25/4, ...) **except one:** the 41-label chain
-  of ASKNODE_$INTERNET_INFO 0xE6463E over 2..91 (r/n 2.20) where a table
-  is predicted (ASKNODE_$SERVER 0xE65A5C, 44 labels over 92, and
-  DIR_$DO_OP, 26 over 51, are tables).  Not explained: the size of the
-  table (180 bytes) does not separate it from ASKNODE_$SERVER's (184);
-  the selector is in D2 there (`move.w (A2),D2`, 0xE6463C), not D0.
-  **Uncertain:** the threshold between 2.71 and 3.4; no site lies there.
+- The limit is Reported by domain-c, from every table and chain of DOMAIN C
+  6.9's two programs: tables at it with n = 4 (r = 12), 9 (32, `deltest`
+  cc.m68k 0x10C7DE) and 32 (124, cc.a88k 0x0B3F82), chains one past it with
+  n = 4 (13, nine of them), 10 (37) and 18 (69, two).  Six of its routines
+  have denser chains, perhaps not `case` in the source.
+- All of the kernel's 50 tables and 61 chains fit but one: n <= 3 always a
+  chain, 49 of them, 32 dense (SYSBUS_$INIT 0..2, DISK_INIT 0xE19B24 3..5,
+  RIP_$SERVER 0xE68B62 1..3); tables to 19/7 (module-local 0xE63376) and
+  59/22 (module-local 0xE6A766), four of them with labels hidden in the
+  default (SMD_$INIT 0xE34D5E dispatches a constant 0 over 4 entries;
+  0xE5197C, 0xE4DDB2, 0xE4DE7A subtract a lower bound whose label goes to
+  the default); chains from 17/5, one past the limit (SAU7 WIN7_$ERROR_QUE
+  0x3C41C30C, labels 2, 3, 17, 18, 16 in that order; ../source finding 950),
+  25/6 (SAU9 SCSI_$C90_INT 0x3C4A59CE) and 26/6 (TTY_$I_SIGNAL).
+- **Not explained:** the 41-label chain of ASKNODE_$INTERNET_INFO 0xE6463E
+  over 2..91, where a table is predicted (ASKNODE_$SERVER 0xE65A5C, 44
+  labels over 92, is one).  The table's size (180 bytes) does not separate
+  it from ASKNODE_$SERVER's (184); the selector is in D2 there (`move.w
+  (A2),D2`, 0xE6463C), not D0.
 
 **Arms and the join (Verified).**
 

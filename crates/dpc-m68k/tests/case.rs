@@ -309,10 +309,9 @@ end;",
     );
 }
 
-/// The choice (codegen-patterns 7.3): up to 3 labels a chain
-/// however dense; from 4, a table when `7r <= 19n` (r/n <= 2.71), a chain
-/// when `5r >= 17n` (r/n >= 3.4), refused between under `--strict`, a
-/// table otherwise (best effort; bead domain-pascal-338r).
+/// The choice (codegen-patterns 7.3): up to 3 labels a chain however dense;
+/// from 4, a table when the range is at most 4 * (n - 1), else a chain
+/// (bead domain-pascal-y3kmt).
 #[test]
 fn table_or_chain() {
     let is_table = |labels: &str| {
@@ -327,37 +326,21 @@ fn table_or_chain() {
     assert!(is_table("91, 92, 93"));
     // 4 labels over 18 (4.5): a chain.
     assert!(!is_table("83, 84, 85"));
-    // The boundaries: 7 labels over 19 (module-local 0xE63376, the
-    // sparsest table) and 5 over 17 (SAU7 WIN7_$ERROR_QUE 0x3C41C30C, the
-    // densest chain); one more or one less in range is in the refused
-    // band.
-    let case_of = |labels: &str| format!("case w of {labels}: x := 2; end;");
-    assert!(proc_body(&case_of("1, 2, 3, 4, 5, 6: x := 1; 19"))
-        .iter()
-        .any(|l| l.starts_with("jmp")));
-    assert!(error(&case_of("1, 2, 3, 4, 5, 6: x := 1; 20")).contains("7 labels over a range of 20"));
-    assert!(!proc_body(&case_of("2, 3: x := 1; 17, 18, 16"))
-        .iter()
-        .any(|l| l.starts_with("jmp")));
-    assert!(error(&case_of("2, 3: x := 1; 16, 17, 15")).contains("5 labels over a range of 16"));
-    let e = error("case w of 89, 90, 91: x := 1; 100: x := 2; end;");
-    assert!(
-        e.contains("a `case` of 4 labels over a range of 12 (between the sparsest jump table"),
-        "{e}"
-    );
-    // Without `--strict`, the band between is a table (the DOMAIN C
-    // compiler's, reported: 12 labels over 35, 4 over 13, 46 over 136).
-    let was = dpc_syntax::diag::set_strict(false);
+    // The limit: 4 labels over 12 and 13, 5 over 16 and 17 (SAU7
+    // WIN7_$ERROR_QUE 0x3C41C30C, a chain), 7 over 19 (module-local
+    // 0xE63376), 24 and 25.
     assert!(is_table("89, 90, 91"));
-    assert!(proc_body(&case_of("1, 2, 3, 4, 5, 6: x := 1; 20"))
-        .iter()
-        .any(|l| l.starts_with("jmp")));
-    let w = dpc_syntax::diag::take_best_effort();
-    assert!(
-        w.iter().any(|d| d.message.contains("4 labels over a range of 12")),
-        "{w:?}"
-    );
-    dpc_syntax::diag::set_strict(was);
+    assert!(!is_table("88, 89, 90"));
+    let table = |labels: &str| {
+        proc_body(&format!("case w of {labels}: x := 2; end;"))
+            .iter()
+            .any(|l| l.starts_with("jmp"))
+    };
+    assert!(table("2, 3: x := 1; 16, 17, 15"));
+    assert!(!table("2, 3: x := 1; 17, 18, 16"));
+    assert!(table("1, 2, 3, 4, 5, 6: x := 1; 19"));
+    assert!(table("1, 2, 3, 4, 5, 6: x := 1; 24"));
+    assert!(!table("1, 2, 3, 4, 5, 6: x := 1; 25"));
 }
 
 /// codegen-patterns 1.1: a call at the end of an arm, whose `bra` goes to
