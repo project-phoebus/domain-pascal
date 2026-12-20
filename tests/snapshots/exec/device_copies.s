@@ -15,9 +15,9 @@ move.w %d1,%d0
 moveq #1,%d1
 .balignw 4,0x2048
 2:
-move.w (-4,%fp),%d2
-add.w %d1,%d2
-subq.w #1,%d2
+move.b (-3,%fp),%d2
+add.b %d1,%d2
+subq.b #1,%d2
 move.b %d2,(-1,%a0,%d1.w)
 addq.w #1,%d1
 dbf %d0,2b

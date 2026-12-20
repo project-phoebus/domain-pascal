@@ -2184,8 +2184,8 @@ movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
-move.w %d2,%d0
-addq.w #8,%d0
+move.b %d2,%d0
+addq.b #8,%d0
 clr.l (0xba,%a5)
 clr.l (0xbe,%a5)
 clr.l (0xc2,%a5)
@@ -2205,9 +2205,9 @@ pea (.Lc3,%pc)
 pea (0xba,%a5)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
-move.w %d3,%d0
+move.b %d3,%d0
 clr.w %d1
-addq.w #8,%d0
+addq.b #8,%d0
 move.w #0xff,%d3
 move.b %d0,%d1
 lea (0xba,%a5),%a0
@@ -2219,9 +2219,9 @@ move.b %d3,(0x7d2,%a5)
 pea (0x7d2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
-move.w %d2,%d0
+move.b %d2,%d0
 clr.w %d1
-addq.w #8,%d0
+addq.b #8,%d0
 move.w #0xff,%d2
 move.b %d0,%d1
 lea (0xba,%a5),%a0

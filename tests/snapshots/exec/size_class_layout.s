@@ -102,7 +102,7 @@ moveq #1,%d1
 .balignw 4,0x2048
 2:
 moveq #0x20,%d2
-add.w %d1,%d2
+add.b %d1,%d2
 move.b %d2,(0xf,%a5,%d1.w)
 addq.w #1,%d1
 dbf %d0,2b

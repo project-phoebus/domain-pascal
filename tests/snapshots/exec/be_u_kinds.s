@@ -1018,8 +1018,7 @@ move.w #0x3e8,-(%sp)
 move.l %d2,-(%sp)
 jsr (M$OIS$WLW).l
 addq.w #8,%sp
-move.w %d0,%d3
-ext.l %d3
+move.b %d0,%d3
 move.b %d3,%d0
 ext.w %d0
 ext.l %d0

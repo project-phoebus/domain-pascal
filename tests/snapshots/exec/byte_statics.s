@@ -4,10 +4,7 @@ COUNT:
 link.w %fp,#-4
 pea (%a5)
 lea (.Ldata).l,%a5
-clr.w %d0
-move.b (0x10,%a5),%d0
-addq.w #1,%d0
-move.b %d0,(0x10,%a5)
+addq.b #1,(0x10,%a5)
 clr.w %d0
 move.b (0x10,%a5),%d0
 movea.l (-8,%fp),%a5

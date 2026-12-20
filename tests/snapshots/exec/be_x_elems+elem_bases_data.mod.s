@@ -86,7 +86,7 @@ bra.s 11f
 move.w %d1,%d0
 lea (0,%a5,%d1.w),%a0
 lsl.w #4,%d0
-addi.w #0xf,%d0
+addi.b #0xf,%d0
 move.b %d0,(0x138,%a0)
 addq.w #1,%d1
 11:

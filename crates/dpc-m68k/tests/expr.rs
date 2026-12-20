@@ -1201,7 +1201,7 @@ fn division_forms() {
 }
 
 /// A word `div`/`mod` narrowed to a byte (`chr`) is the word operation,
-/// its low byte used; only a longword one goes through the narrowing of
+/// its low byte used; a longword one goes through the narrowing of
 /// codegen-patterns 8 (`div<s>.w` in place, `M$OI*$WLW`).
 #[test]
 fn word_div_mod_narrowed_to_a_byte() {
@@ -1214,8 +1214,14 @@ fn word_div_mod_narrowed_to_a_byte() {
             "swap\t%d0",
         ]
     );
-    let e = error("function t: char; internal;\nbegin\n  t := chr(l mod 10);\nend;\n");
-    assert!(e.contains("a longword `div`/`mod` used as a byte"), "{e}");
+    // A longword's remainder as its low word (VFMT_ 0xE6A8C4 `jsr
+    // M$OIU$WLW`).
+    assert_eq!(
+        body("function t: char; internal;\nbegin\n  t := chr(l mod 10);\nend;\n").last().unwrap(),
+        "jsr\t(M$OIS$WLW).l"
+    );
+    let e = error("function t: char; internal;\nbegin\n  t := chr(l div 10);\nend;\n");
+    assert!(e.contains("a longword `div` used as a byte"), "{e}");
 }
 
 /// `x[i] := x[i] op c` (codegen-patterns 8, "Array elements"; bead

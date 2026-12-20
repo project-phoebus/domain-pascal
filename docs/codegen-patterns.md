@@ -14955,6 +14955,31 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
 
 ---
 
+- **`chr` of a sum is formed in the byte (Verified at the sites;
+  implemented, `chr_sum`; bead domain-pascal-3nqms).**  `chr(x + k)` and
+  `chr(x - k)` take the low bytes first and add them: `c := chr(ord(c) +
+  32)` in a register `addi.b #32,D0` (0xE4E126, 0xE53FC2, VFMT_$MAIN
+  0xE6AB9C); `chr(ord(ch) + 64)` `moveq #64,D0; add.b D2,D0` (0xE1B422,
+  0xE1B676); a word or longword operand too, `lsr.w #4,D6; ...; addi.b
+  #48,D0` (0xE54012), `jsr M$OIU$WLW; addq.w #8,SP; addi.b #48,D0` for
+  `v mod base + 48` (0xE6A8C4; SAU7 `divul.l; addi.b #48,D6`).  No compiled
+  code of the SAU2, the SAU7 or DOMAIN C 6.9 widens the char first
+  (`clr.w; move.b; addi.w`).
+  - Rev 8.89 adds to a `div` or `mod` in words (`addi.w #48,D0`, cc.m68k
+    0x053298, 0x0734E6); `chr(r + 40)` of a word variable is a byte sum
+    there (cc.m68k 0x083414 `move.b D2,D0; addi.b #40,D0`).
+  - The 8.7(10) programs add in longwords (8.8a).
+  - An element changed by itself is updated in place: `moveq #32,D5;
+    add.b D5,(-1,A5,D0.w)` (NAME_$INIT 0xE3184E, 0xE4CD0A, 0xE4E69E;
+    /lib/pmlib six routines, /com/db 0x11CAC through pointers).  Two
+    sites load, change and store it instead, both through a pointer:
+    /com/uctnode cvt_name 0x9258 and TAPE_$BOOT of the SAU7.  Not settled;
+    `dpc` updates in place.
+  - A word variable in memory is loaded whole at the one site seen
+    (/com/db format_index_scale 0x45162 `move.w (-8,A2),D0; addi.b
+    #48,D0`); `dpc` adds its low byte from memory.
+  Golden `expr/chr_sum`, `expr/chr_sum_rev889`, exec `chr_sums`.
+
 ### 8.8a 8.7(10) word sums (programs; Reported by ../source)
 
 Apollo's 8.7(10) compiler, and no other build seen (8.7(127), PRISM
@@ -15042,7 +15067,7 @@ from evidence/com/db/amap.codegen.md:
   kernel's (disasm_d_mc68020 bit_stream_ptr 0x42A66 `add.w D0,D0; lea
   (0,A5,D0.w),A0`).  Where the image strength-reduces the loop (dbcmds
   0xBAB6..0xBAD4) the sum is not seen.  `dpc-ir` `addr_of`.
-- `chr(ord(c) ± k)` in the byte, as the 1987 compilers' (upcase 0x9F64
+- `chr(ord(c) ± k)` in the byte, as every compiler's (upcase 0x9F64
   `subi.b #32,D3`); a char's ordinal used as a longword zero-extended to
   it at once (parse_hex 0x9E7A..0x9E80 `clr.l D5; ...; move.b D4,D5;
   subi.l #48,D5`).  `dpc-ir` `Builtin::Chr`, `isel.rs` `widen`.
@@ -19722,9 +19747,10 @@ followed; execution test `be_u_kinds`.
   `cmp.b (0x38,A4),D1`, SIO2681_$SET_LINE 0xE1D30C `cmp.b D5,D1; seq`);
   `true` is 0xFF, and an ordering (`false < true`) is the reversed
   signed relation, a boolean being a signed byte in the IR.
-- **A longword `div`/`mod` used as a byte** (8): the longword quotient
-  or remainder (M$ARITH or a shift), its low byte read, as an
-  assignment narrows (correct modulo 256; no site looked at).
+- **A longword `div` used as a byte** (8; a `mod` is the word remainder,
+  `chr` of a sum, 8): the longword quotient (M$ARITH or a
+  shift), its low byte read, as an assignment narrows (correct modulo
+  256; no site looked at).
 - **A unit longer than a 16-bit displacement reaches** (1.6, 7; bead
   domain-pascal-pxov).  DIR's .TEXT is 0x8FD0 bytes.  A call of a
   routine of the unit out of `bsr.w`'s reach is `jsr abs.l`, as DIR
