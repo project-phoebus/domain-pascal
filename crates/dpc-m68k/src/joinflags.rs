@@ -71,7 +71,7 @@ pub fn branch_past_tests(out: &mut Vec<Insn>, rev_8_89: bool) {
         // The target, after the test; or after the loop's closing branch.
         let mut to = q + 1;
         let mut over = Cond::T;
-        if rev_8_89 && matches!(out[i - 1], Insn::Move { .. }) {
+        if rev_8_89 {
             let head = out[i + 1..].iter().find(|x| !matches!(x, Insn::Align4));
             if let (Some(Insn::Label(h)), Insn::Branch { cond, label, .. }) = (head, &out[to]) {
                 if h == label && *cond != Cond::T {

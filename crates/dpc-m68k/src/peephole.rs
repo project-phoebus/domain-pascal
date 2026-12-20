@@ -467,6 +467,10 @@ impl Pass {
         let (a, b) = (&self.cells[x], &self.cells[y]);
         match (&a.insn, &b.insn) {
             (Insn::Branch { cond: c, .. }, Insn::Branch { cond: d, .. }) => c == d,
+            // Loops whose bodies agree are one (the `dbcc_instyp` of
+            // `crossjump`; cc.m68k pool_strings 0x6DB7E, 0x6DB9A into
+            // 0x6DBB6, cc_walk_it 0x664EE into 0x664FE).
+            (Insn::Dbf { reg: c, until: t, .. }, Insn::Dbf { reg: d, until: u, .. }) => self.rev_8_89 && c == d && t == u,
             (i, j) => {
                 straight(i) && i == j && !absolute_access(i) && (a.seen == b.seen || !rewritten(i))
             }

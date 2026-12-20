@@ -729,6 +729,31 @@ of 4,137 in the image's register against 2,955, the same saved registers in
 1,295 routines of 2,712 against 1,253 (2026-12-20, both on the same
 sources).
 
+A body of one simple statement loads the parameters the model holds at entry
+like any other (the kernel's compilers read them from their slots,
+codegen-patterns 12.2).  Verified by survey of the routines in cc.a88k whose
+code it changes (`tmp/lead/one.py`, not kept): 69 slots now as in the image,
+3 not (ADJUST_PTR 0x2AEFCC reads `p` once from its slot in an addition).
+COMPARE_BYTES 0x9A280, STRINGS_$MEMCPY 0x9A384; reported by domain-c.  Golden
+`control/one_statement_rev889`.
+
+A range's last use costs a load only inside a block: at a block's end, also
+one that only falls into a label, the loads of the successors it does not
+reach count alone (`ends_basic_block`, which `opt_main` sets on every
+block's last statement).  Verified: all nine registers of cc.a88k
+CONSIDER_ALL_USES 0x287150 come out only so (golden
+`control/block_end_rev889`); 3,095 parameters in the image's register
+against 3,078 (2026-12-20).
+
+A by-address parameter whose address `addr` takes, or the address of a part
+of it, stays in its slot (`opt_livevar.pas`: `varcheck` gives the operand of
+`addr` flag 3; `compute_costs` gives a range with flag 3 no register).
+Verified: cc.a88k MEM_$OPEN_POOL 0x6B134 reads `pname` from (12,A6) three
+times, and the routine's other registers come out right only so; c_syntax's
+DECLARATION reads (16,A6) 24 times, ABSTRACT_DECL (18,A6) 9 times (both
+Reported by domain-c).  Passing a part by address does not count.  Golden
+`control/addr_byref_rev889`, exec test `addr_byref_rev889`.
+
 **The kernel's compilers** (SAU2, 3,054 parameters): the same classes in
 78% unfitted (A/A 1,436, D/D 938, A/D 224, D/A 108), below the fitted rules
 of codegen-patterns 12.2.  So they seem to have an earlier form of it; their

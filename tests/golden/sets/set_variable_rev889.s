@@ -11,7 +11,7 @@ movea.l (8,%fp),%a3
 sub.w %d2,%d0
 bcs.s 1f
 lsr.w #3,%d0
-lea (%a3),%a0
+movea.l %a3,%a0
 tst.w %d2
 btst %d2,(0,%a0,%d0.w)
 bls.s 1f
@@ -21,7 +21,7 @@ move.w #0xff,%d0
 sub.w %d2,%d0
 bcs.s 4f
 lsr.w #3,%d0
-lea (%a3),%a0
+movea.l %a3,%a0
 tst.w %d2
 btst %d2,(0,%a0,%d0.w)
 bhi.s 3f
@@ -30,7 +30,7 @@ move.w #0xff,%d0
 sub.w %d2,%d0
 bcs.s 2f
 lsr.w #3,%d0
-lea (%a2),%a0
+movea.l %a2,%a0
 tst.w %d2
 btst %d2,(0,%a0,%d0.w)
 bls.s 2f
@@ -48,7 +48,7 @@ lea (.Ldata).l,%a5
 move.w (0xc,%fp),%d0
 movea.l (8,%fp),%a0
 move.w #0xff,%d1
-lea (%a0),%a1
+movea.l %a0,%a1
 sub.w %d0,%d1
 lsr.w #3,%d1
 btst %d0,(0,%a1,%d1.w)

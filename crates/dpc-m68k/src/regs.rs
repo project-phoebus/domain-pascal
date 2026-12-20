@@ -877,6 +877,18 @@ thread_local! {
 
 pub(crate) fn set_join_copies(join: bool) {
     JOIN_COPIES.with(|j| j.set(join));
+    KEPT_COPIES.with(|k| k.borrow_mut().clear());
+}
+
+thread_local! {
+    /// Copies `(dst, src)` that [`JOIN_COPIES`] leaves alone
+    /// ([`keep_copy`]).
+    static KEPT_COPIES: std::cell::RefCell<Vec<(Reg, Reg)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The copy of `src` into `dst` keeps two registers.
+pub(crate) fn keep_copy(dst: Reg, src: Reg) {
+    KEPT_COPIES.with(|k| k.borrow_mut().push((dst, src)));
 }
 
 /// A copy of an address register into another.
@@ -1054,7 +1066,8 @@ fn colour(
                     && !insns.iter().map(access).any(|a| a.defs.contains(&d) && a.uses.contains(&d))
                     || JOIN_COPIES.with(|j| j.get()) && pointer_copy(insn);
                 for &u in &acc.reg_operands {
-                    if !coalesce.contains(&(d, u)) && !result {
+                    let kept = KEPT_COPIES.with(|k| k.borrow().contains(&(d, u)));
+                    if !coalesce.contains(&(d, u)) && (!result || kept) {
                         edge(d, u);
                     }
                 }

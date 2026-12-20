@@ -34,12 +34,13 @@ link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
-ext.l %d0
-add.l %d0,%d0
-move.l %d0,%d1
-lsl.l #2,%d1
-add.l %d1,%d0
-addq.w #1,(-6,%a5,%d0.l)
+move.w %d0,%d1
+ext.l %d1
+add.l %d1,%d1
+move.l %d1,%d0
+lsl.l #2,%d0
+add.l %d0,%d1
+addq.w #1,(-6,%a5,%d1.l)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

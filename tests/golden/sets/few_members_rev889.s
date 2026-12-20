@@ -80,7 +80,6 @@ bra.s 2f
 1:
 clr.b %d0
 2:
-movea.l (8,%fp),%a0
 move.b %d0,(2,%a0)
 movea.l (-4,%fp),%a5
 unlk %fp

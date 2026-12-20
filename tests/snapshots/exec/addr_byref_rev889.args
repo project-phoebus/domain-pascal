@@ -1,0 +1,1 @@
+tests/exec/addr_byref_rev889.pas -I tests/exec --compiler-revision=8.89

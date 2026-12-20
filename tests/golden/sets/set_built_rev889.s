@@ -2,43 +2,44 @@
 ADD:
 link.w %fp,#-8
 move.w (0xc,%fp),%d0
+movea.l (8,%fp),%a0
 clr.l (-8,%fp)
 moveq #0x1f,%d1
 sub.w %d0,%d1
 bcs.s 1f
 lsr.w #3,%d1
-lea (-8,%fp),%a0
-bset %d0,(0,%a0,%d1.w)
+lea (-8,%fp),%a1
+bset %d0,(0,%a1,%d1.w)
 1:
 move.l (-8,%fp),%d0
-movea.l (8,%fp),%a0
 or.l %d0,(%a0)
 unlk %fp
 rts
 SUB16:
 link.w %fp,#-8
 move.w (0xc,%fp),%d0
+movea.l (8,%fp),%a0
 clr.w (-6,%fp)
 moveq #0xf,%d1
 sub.w %d0,%d1
 bcs.s 1f
 lsr.w #3,%d1
-lea (-6,%fp),%a0
-bset %d0,(0,%a0,%d1.w)
+lea (-6,%fp),%a1
+bset %d0,(0,%a1,%d1.w)
 1:
 move.w (-6,%fp),%d0
-movea.l (8,%fp),%a0
 not.w %d0
 and.w %d0,(%a0)
 unlk %fp
 rts
 WORD_MASK:
-moveq #0x1f,%d0
-and.w (8,%sp),%d0
-clr.l %d1
+move.w (8,%sp),%d0
+moveq #0x1f,%d1
 movea.l (4,%sp),%a0
-bset %d0,%d1
-or.l %d1,(%a0)
+and.w %d0,%d1
+clr.l %d0
+bset %d1,%d0
+or.l %d0,(%a0)
 rts
 .globl RUN
 RUN:
