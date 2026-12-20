@@ -5319,6 +5319,14 @@ model run against the bit model of Figure 3-6).
   `[k]`; best effort).  MC68020 (`-cpu mathchip`): one `bftst` with
   `not k` as the offset from the set's end, the constant set guarded
   with `cmpi.l`/`bcs` for any element size (section 14, "Bit fields").
+- **Rev 8.89: a large set cleared, and a complement (Verified; implemented,
+  bead domain-pascal-seg75).**  A set of 12 bytes or more given `[]` is
+  stepped through: need_copy_in_this_bb, cc.a88k 0x262D36, `lea
+  (-40,A6),A1; clr.l (A1)+` x3 `; clr.l (A1)`; 55 walks of 3 to 8
+  longwords in cc.a88k, none of 4 to 7 stored directly.  An address loaded
+  for it is stepped itself.  `[0..31] - x` is the complement alone,
+  0x262D46 `move.l (A1),D1; not.l D1; move.l D1,(-24,A6)`: no `andi #-1`
+  in cc.m68k or cc.a88k.
 - **Sets of more than a longword as operands (Reported; implemented best
   effort, bead domain-pascal-g6l7):** the image builds and combines them
   in frame temporaries: `[k]` as `lea (-20,A6),A0; clr.l (A0)+; clr.l
