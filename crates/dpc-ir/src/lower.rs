@@ -6916,9 +6916,18 @@ impl Cx<'_> {
                             Expr::Convert { value, .. } => value,
                             _ => &index,
                         };
+                        // Rev 8.89 steps no pointer through a pointer's
+                        // array: folded as outside a loop (Reported by domain-c:
+                        // mmt_$allocate_ltss_to_refs, cc.a88k 0x254CCA
+                        // `lea (0,A0,D3.l),A2`; bead domain-pascal-kyr9w).
                         let at_for_index = matches!(&**plain,
                             Expr::Load { addr: Addr::Frame(o), .. }
-                            if self.for_indices.borrow().contains(o));
+                            if self.for_indices.borrow().contains(o)
+                                && !(rev_8_89(p)
+                                    && matches!(
+                                        base_displacement((*base).clone()).0,
+                                        Addr::Indirect { .. }
+                                    )));
                         // An array of an overlay section that the selector
                         // reaches through a biased base or refuses at its
                         // offset ([`Selector::symbol_bias`]: 60000 bytes in
@@ -7626,6 +7635,24 @@ fn cond_of(p: &Program, e: &SExpr) -> Res<Cond> {
                         Cond::Or(a, b)
                     });
                 }
+                BinOp::In if rev_8_89(p) && few_members(p, lhs, rhs).is_some() => {
+                    let order = few_members(p, lhs, rhs).expect("checked");
+                    let mut out: Option<Cond> = None;
+                    for k in order {
+                        let c = SExpr {
+                            kind: ExprKind::Const,
+                            ty: lhs.ty,
+                            value: Some(ConstValue::Int(k)),
+                            span: rhs.span,
+                        };
+                        let c = compare(p, e, Rel::Eq, lhs, &c)?;
+                        out = Some(match out {
+                            None => c,
+                            Some(o) => Cond::OrElse(Box::new(o), Box::new(c)),
+                        });
+                    }
+                    return Ok(out.expect("a member"));
+                }
                 // `k in a + b` of a set larger than a longword, the set an
                 // expression: `(k in a) or (k in b)`; `*` `and`, `-` `and
                 // not` (ref "Set Operations", p. 4-176), when evaluating
@@ -7693,6 +7720,32 @@ fn cond_of(p: &Program, e: &SExpr) -> Res<Cond> {
             v => Ok(Cond::Test(v)),
         },
     }
+}
+
+/// The members `elem in set` is compared with, in order, where Rev 8.89
+/// makes it a chain of compares: a constant constructor of up to four
+/// members, ascending with the last two exchanged (Reported by domain-c:
+/// do_coerce, cc.a88k 0x04C1F8 `move.w (2,A0),D0; cmpi.w #80; beq;
+/// cmpi.w #82; beq; cmpi.w #81; bne` for `[80..82]`; 63 of 67 chains of
+/// four there; bead domain-pascal-7ocwt).  Not an element of 0..31, a five
+/// bit field or `x & 15` say, which is tested in a longword constant (0x2275C0), nor a
+/// named set constant, a `btst` at any size (the one wide set of four so
+/// tested, `[0,24,32,33]`, is tested 19 times: cc.m68k 0x108BD8;
+/// inferred).
+fn few_members(p: &Program, elem: &SExpr, set: &SExpr) -> Option<Vec<i64>> {
+    let (ExprKind::SetCons(_), Some(ConstValue::Set(m))) = (&set.kind, &set.value) else {
+        return None;
+    };
+    let narrow = p.types.ordinal_range(elem.ty).is_some_and(|(lo, hi)| lo >= 0 && hi <= 31)
+        || masked(elem).is_some_and(|(_, m)| m <= 31);
+    if !(1..=4).contains(&m.len()) || narrow || !plain_element(elem) {
+        return None;
+    }
+    let mut m = m.clone();
+    if let [.., a, b] = &mut m[..] {
+        std::mem::swap(a, b);
+    }
+    Some(m)
 }
 
 /// Whether evaluating `e` twice is the same as once: a variable, a
@@ -13633,6 +13686,11 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         BinOp::Mod => IrBinOp::Mod,
         BinOp::BitAnd => IrBinOp::And,
         BinOp::BitOr => IrBinOp::Or,
+        // cc.a88k 0x2810EC `cmpi.w #75,D0; beq; cmpi.w #161,D0; beq; cmpi.w
+        // #144,D0; bne; st D2; bra; clr.b D2`.
+        BinOp::In if rev_8_89(p) && few_members(p, lhs, rhs).is_some() => {
+            return Ok(Expr::Test(Box::new(cond_of(p, e)?)));
+        }
         BinOp::In if bit_field(p, rhs)?.is_some() => {
             return bit_field_member(p, lhs, rhs);
         }
@@ -17849,9 +17907,17 @@ fn fill(
         .ok_or_else(|| unsupported(s.span, "a `for` loop of more than 65536 iterations is"))?;
     let first = i32::try_from((lo - array_lo) * *elem_size as i64)
         .map_err(|_| unsupported(s.span, "an array offset beyond 32 bits is"))?;
+    let start = addr_of(p, base)?;
+    if rev_8_89(p) && (ty.bytes() == 1 || matches!(base_displacement(start.clone()).0, Addr::Indirect { .. })) {
+        // By the index: add_be_eval, cc.a88k 0x05C26C `moveq #9,D0; moveq
+        // #4,D1; clr.l (30,A0,D1.l); addq.l #4,D1; dbf`; bytes 0x0925A2
+        // `moveq #15,D0; moveq #1,D1; clr.b (-25,A6,D1.w); addq.w #1,D1;
+        // dbf` (bead domain-pascal-bsw02).
+        return Ok(None);
+    }
     Ok(Some(Stmt {
         kind: StmtKind::Fill {
-            start: addr_of(p, base)?.offset_by(first),
+            start: start.offset_by(first),
             count,
             value: stored,
         },
