@@ -37373,6 +37373,23 @@ impl Selector {
         between: &mut dyn FnMut(&mut Self) -> Res<()>,
     ) -> Res<RegNo> {
         let signed = x.ty().is_signed();
+        // Under Rev 8.7.127 an unsigned word: zero-extended, then the
+        // longword times `c` by shifts and adds ([`Self::mul_digits`]),
+        // not `mulu.w` (Reported by ../source: SR10.2 /sys/boot_shell
+        // load_global_managers 0x815F4C..0x815F5A `clr.l D5; move.w
+        // (A5),D5; add.l D5,D5; move.l D5,D0; add.l D0,D0; add.l D0,D5;
+        // lsl.l #6,D0; add.l D0,D5`, ×262; load_vstreams 0x816C34, ×38;
+        // bead domain-pascal-40h9e).  Its signed words stay `muls.w`
+        // (0x3D30, 0x44C8 in the file `muls.w #200` for `.l` indices), and
+        // /com/db's `mulu.w #336`, `#552` are of `.w` indices.  The kernel
+        // multiplies (0xE54D76 `mulu.w #150`; 43 `mulu.w #c` feed `.l`
+        // indices).
+        if self.rev_8_7_127 && !signed {
+            let d = self.zero_extend(x)?;
+            between(self)?;
+            self.mul_digits(d, c as u32, Width::Long)?;
+            return Ok(d);
+        }
         if c < 128 && !in_place(x) {
             if !signed {
                 // Best effort (not byte-identical): `mulu.w`, the sign
