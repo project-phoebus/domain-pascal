@@ -123,7 +123,6 @@ movea.l (8,%fp),%a0
 move.w (%a0),%d0
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d0
 moveq #1,%d1
 .balignw 4,0x2048
 2:
@@ -194,7 +193,6 @@ move.w %d0,(%a5)
 move.w %d2,%d0
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d0
 moveq #1,%d1
 lea (2,%a5),%a0
 .balignw 4,0x2048

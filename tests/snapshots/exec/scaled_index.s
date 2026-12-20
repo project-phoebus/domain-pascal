@@ -262,7 +262,6 @@ moveq #7,%d0
 move.w %d2,%d1
 subq.w #1,%d1
 bmi.s 1f
-move.w %d1,%d1
 move.w %d2,%d3
 ext.l %d3
 moveq #8,%d2

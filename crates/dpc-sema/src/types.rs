@@ -446,6 +446,15 @@ pub struct TypeTable {
     /// a date, as the kernel is built.  Target-independent: it applies to
     /// every target given such a date.
     pub rule_1988: bool,
+    /// Pascal Rev 8.89: the half of that rule that is about an alignment
+    /// attribute, which places a record (as a field, as an array element)
+    /// and does not pad its own size.  Reported by domain-c: a 62-byte
+    /// record `[aligned(2)]`, 64 apart in its array, is copied as 62 bytes,
+    /// five passes of three longwords and a word (swap_top cc.m68k 0x4BD74,
+    /// 27 sites).  Its other records are not raised: the fields of 163
+    /// routines more lie as the word rules put them (bead
+    /// domain-pascal-1m05y).
+    pub attr_places: bool,
 }
 
 /// The first `--compiler-date` (YYYYMMDD) whose compiler follows the
@@ -499,6 +508,7 @@ impl TypeTable {
             builtins: Builtins::default(),
             unaligned_access: false,
             rule_1988: false,
+            attr_places: false,
         };
         let b = Builtins {
             error: t.push_raw(TypeKind::Error, None, 0, 1, 1, 1),
@@ -734,7 +744,7 @@ impl TypeTable {
             if let TypeKind::Record(r) = &info.kind {
                 let a2 = a.max(2);
                 info.size = round_up(self.record_end(r), a2).max(2);
-                if self.rule_1988 {
+                if self.rule_1988 || self.attr_places {
                     // Apollo's 1988-10 rule ([`Self::rule_1988`]): the
                     // attribute places the record (as a field, an array
                     // element: [`Self::stride`]) but does not pad its own
@@ -1000,7 +1010,7 @@ impl TypeTable {
     /// strides.  Equal to the size without the rule.
     pub fn stride(&self, id: TypeId) -> u32 {
         let info = self.get(id);
-        if self.rule_1988 {
+        if self.rule_1988 || self.attr_places {
             if let TypeKind::Record(r) = &info.kind {
                 if !r.packed {
                     return round_up(info.size, info.field_align.max(1));

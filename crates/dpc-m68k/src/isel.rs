@@ -7362,6 +7362,39 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// A `for` loop's count tested by `subq.w #1,Dn; bmi` and copied into a
+/// counter that got the same register: no `move.w Dn,Dn`.  Of the loops of
+/// that form in the SAU2 image, cc.m68k and cc.a88k 712 copy the count to
+/// another register, 286 count in place and none has the move to itself.
+/// The count of `for i := 0 to n`, only tested, is copied so twice
+/// (0xE17EBA..0xE17EC2 `move.w (1336,A5),D2; tst.w D2; bmi; move.w D2,D2`,
+/// 0xE19020): kept (codegen-patterns 7.4; bead domain-pascal-lvfmp).
+pub(crate) fn drop_count_moves(out: &mut Vec<Insn>) {
+    let mut i = 2;
+    while i < out.len() {
+        let same = match (&out[i - 2], &out[i - 1], &out[i]) {
+            (
+                Insn::Subq {
+                    size: z,
+                    value: 1,
+                    dst: Ea::Reg(Reg::D(t)),
+                },
+                Insn::Branch { .. },
+                Insn::Move {
+                    size,
+                    src: Ea::Reg(Reg::D(a)),
+                    dst: Ea::Reg(Reg::D(b)),
+                },
+            ) => a == b && a == t && size == z,
+            _ => false,
+        };
+        if same {
+            out.remove(i);
+        }
+        i += 1;
+    }
+}
+
 /// A push right after the same one is copied from the stack, `move.<s>
 /// (SP),-(SP)`, when its operand has an extension word (codegen-patterns
 /// 1.5, "The same push twice"; gprlib gaps 116 and 121, beads
@@ -21097,7 +21130,7 @@ impl Selector {
                             && !self.cpu.is_68020()
                             && !self.rev_8_89
                             && !matches!(addr, Addr::Index { base, .. }
-                                if self.array_by_pointer(base)) =>
+                                if matches!(**base, Addr::Indirect { .. })) =>
                     {
                         self.through_element(src, addr)?
                     }
@@ -36322,7 +36355,10 @@ impl Selector {
     /// itself reached through a pointer and whose index is a longword (DOMAIN
     /// C 6.9's cc.m68k, 254 of 262; with a word index 3 of 83, of a symbol's
     /// array 8 of 190; the kernel has no site), and one assigned under Rev
-    /// 8.89 or out of an array reached through a pointer (/lib: 10 of 10).
+    /// 8.89 or out of an array reached through a pointer (/lib: 10 of 10),
+    /// a cell that holds a symbol's address included (/lib/gprlib
+    /// GPR_$INQ_HORIZONTAL_SPACING 0x13B02 `movea.l (-36,A5),A3`, 0x13B2A
+    /// `movea.l (-16,A3,D0.w),A2`; bead domain-pascal-6pql1).
     ///
     /// A routine pointer's call: [`Self::call_target`].
     fn through_element(&mut self, src: Ea, element: &Addr) -> Res<Ea> {
@@ -37255,6 +37291,38 @@ mod tests {
 
     /// Entry loads follow parameter order, not the order of first use,
     /// and a parameter the body does not read is not loaded.
+    /// `subq.w #1,Dn; bmi; move.w Dn,Dn`: the move goes; after `tst.w`
+    /// (0xE17EC2) and into another register (0xE4F2BC) it stays.
+    #[test]
+    fn count_moves_to_themselves_dropped() {
+        let d = |n| Ea::Reg(Reg::D(n));
+        let branch = Insn::Branch {
+            cond: Cond::Mi,
+            label: 1,
+            short: true,
+            back: false,
+        };
+        let mv = |a, b| Insn::Move {
+            size: Size::W,
+            src: d(a),
+            dst: d(b),
+        };
+        let sub = Insn::Subq {
+            size: Size::W,
+            value: 1,
+            dst: d(0),
+        };
+        let tst = Insn::Tst {
+            size: Size::W,
+            dst: d(0),
+        };
+        for (first, to, left) in [(&sub, 0, 2), (&sub, 1, 3), (&tst, 0, 3)] {
+            let mut out = vec![first.clone(), branch.clone(), mv(0, to)];
+            drop_count_moves(&mut out);
+            assert_eq!(out.len(), left, "{out:?}");
+        }
+    }
+
     #[test]
     fn entry_loads_in_parameter_order() {
         let mut f = func(

@@ -1318,6 +1318,11 @@ impl<'t> Checker<'t> {
         self.types.rule_1988 = date.is_some_and(|d| d >= crate::types::RULE_1988_DATE);
     }
 
+    pub(crate) fn set_compiler_revision(&mut self, rev: Option<String>) {
+        self.types.attr_places = rev.as_deref() == Some("8.89");
+        self.compiler_revision = rev;
+    }
+
     fn pragma(&mut self, p: &ast::PragmaMark) {
         match p.pragma {
             Pragma::NaturalAlignment => self.natural = true,

@@ -11,7 +11,6 @@ movea.l %d1,%a1
 move.w %d2,%d0
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 move.l (%a0)+,(%a1)+
@@ -56,7 +55,6 @@ movea.l %d0,%a0
 move.w %d1,%d0
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 clr.l (%a0)+

@@ -6113,6 +6113,14 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       "Record" and "Array of non-characters" take an "exact number of
       words required; word aligned" (the table is for packed arrays'
       elements; it supports the rule, it does not state it).
+    - **Rev 8.89: by longwords where both sides are known to be even**
+      (Verified; implemented, `even_chars`, bead domain-pascal-tsb8n): the
+      frame, the unit's own data and a pointer's target (ref 3.15.6.7, p.
+      3-75, "assumes that the object is naturally aligned").  By bytes
+      where one side is an argument passed by address or another unit's
+      variable: the only byte loops of cc.m68k are addarg 0x5A610,
+      preprocess 0x5A978 and obj_$get_my_obj_info 0x887CA (four `move.b` a
+      pass).  Golden `data/char_copy_rev889`.
     - **Sizes and counts** (the loops' constant `moveq`, bytes): 8 ×1
       (PROC1_$BIND 0xE14DB6 `moveq #7,D3`, from a code cell: a constant
       of a byte type, its construct not known), 10 ×1 (0xE40C0C), 12 ×9
@@ -7012,7 +7020,12 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
         (0,A5,D0.w),A2`; 0xE0BCE4) and through `lea` at another
         (AREA_$FREE_SEGMENTS 0xE086AA `lea (0,A5,D4.w),A2; movea.l
         (104,A2),A2`).  0xE12F42 `movea.l (-16,A1,D7.l),A2`, at a
-        loop's start, is the one compiled site against it.
+        loop's start, is the one compiled site against it. Where the array is reached through
+        a pointer, the direct load at any displacement, a cell that holds
+        another unit's address included (/lib/gprlib
+        GPR_$INQ_HORIZONTAL_SPACING 0x13B02 `movea.l (-36,A5),A3`, 0x13B2A
+        `movea.l (-16,A3,D0.w),A2`; /lib 12 of 15; bead
+        domain-pascal-6pql1).
       - *The whole target by address*, `f(a[i]^)`: `lea (0,A1,D1.w),A1;
         move.l (A1),-(SP)` (NET_IO_$CLEANUP_NIL 0xE74EF4,
         ASKNODE_$INTERNET_INFO 0xE650B6, 0xE6530A); the pointer by value,
@@ -8635,6 +8648,14 @@ rule_1988`, `raised`, `stride`, `record_layout`, `layout_fields`,
   or with an earlier one, nothing changes: all eight kernels compile to
   the same assembly.  The rule lives in `dpc-sema` and is
   target-independent, so it applies on aarch64 too when a date is given.
+- **Rev 8.89** (`--compiler-revision=8.89`, no date) has the half about
+  an alignment attribute only: it places the record and does not pad its
+  own size.  Reported by domain-c: a 62-byte record `[aligned(2)]`, 64
+  apart in its array, is copied as 62 bytes (swap_top cc.m68k 0x4BD74, 27
+  sites).  Its other records are not raised: with the date's whole rule
+  163 of domain-c's routines move away from the image and 10 nearer
+  (flush_externs' field stays at 0x322).  `TypeTable::attr_places`, bead
+  domain-pascal-1m05y.
 - A raised record's field alignment is 4 (`record_layout`: the record's
   allocation, 3.10.5.6, of 4 or more).  The record's own alignment
   attribute decides instead: `[ALIGNED(2)]` raises it, and
@@ -12816,7 +12837,12 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
   | `L > T`: `T`'s register taken in the loop | 0 | 29 |
 
   So the copy is no decision of its own; what is open is which value of
-  the loop gets `T`'s dying register.
+  the loop gets `T`'s dying register.  In place there is no instruction:
+  dpc's allocator may leave `move.w Dn,Dn`, which goes
+  (`drop_count_moves`, bead domain-pascal-lvfmp; after `subq #1; bmi`
+  neither the SAU2 image nor cc.m68k or cc.a88k has one).  The count of
+  `for i := 0 to n`, `tst.w D2; bmi; move.w D2,D2`, is in the image twice
+  (0xE17EC2, 0xE19028) and stays.
   - *`L < T`* (18): `T` stands above a register free over the loop, kept
     out of it by a bound variable that dies at `move.w Dv,T` (R2, 6: the
     MAC_OS_ module-locals 0xE0B1BC at 0xE0B1C8..0xE0B1D2 `move.w

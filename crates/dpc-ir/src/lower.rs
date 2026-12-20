@@ -10897,6 +10897,12 @@ fn copy(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
     check_device_access(p, target, false)?;
     check_device_access(p, value, true)?;
     let chars = match (byte_copy(p, target.ty), byte_copy(p, value.ty)) {
+        // Rev 8.89: by longwords where both are known to be even.
+        (ByteCopy::Chars, ByteCopy::Chars)
+            if p.compiler_revision.as_deref() == Some("8.89") =>
+        {
+            !(bytes % 2 == 0 && even_chars(p, target) && even_chars(p, value))
+        }
         (ByteCopy::Chars, ByteCopy::Chars) => true,
         (ByteCopy::Unsettled(what), _) | (_, ByteCopy::Unsettled(what)) => {
             best_effort(
@@ -15572,6 +15578,49 @@ fn even(p: &Program, e: &SExpr) -> Option<bool> {
             Storage::OutOfFrame { .. } => Some(true),
         },
         _ => None,
+    }
+}
+
+/// Whether Rev 8.89 copies the array of char `e` by words and longwords: it
+/// is at an address known to be even, a pointer's target taken to be so
+/// (ref 3.15.6.7, p. 3-75: the target is assumed naturally aligned).  An
+/// argument passed by address and another unit's object are not, whatever
+/// their type says (Reported by domain-c: addarg 0x5A610, preprocess
+/// 0x5A978 and obj_$get_my_obj_info 0x887CA are the only byte loops of
+/// cc.m68k, each with such a side, the last declared `[aligned(1)]` by
+/// domain-c; open_include 0x54A80, preprocess 0x5ACAC go through pointers,
+/// by longwords; bead domain-pascal-tsb8n).
+fn even_chars(p: &Program, e: &SExpr) -> bool {
+    match &e.kind {
+        ExprKind::Field { base, offset, .. } => offset % 2 == 0 && even_chars(p, base),
+        ExprKind::Index {
+            base,
+            index,
+            lo,
+            elem_size,
+            elem_bits: None,
+        } => {
+            even_chars(p, base)
+                && (elem_size % 2 == 0
+                    || index
+                        .value
+                        .as_ref()
+                        .and_then(ConstValue::ordinal)
+                        .is_some_and(|i| (i - lo) % 2 == 0))
+        }
+        ExprKind::Deref(_) => true,
+        ExprKind::WithRecord(w) => even_chars(p, &with_binding(*w).0),
+        ExprKind::Transfer(x) => even_chars(p, x),
+        ExprKind::Var { var, .. } => match &p.var(*var).storage {
+            Storage::Extern { .. } | Storage::HiddenResult { .. } => false,
+            Storage::Param { index } => {
+                let owner = p.var(*var).owner.expect("a parameter has an owner routine");
+                let prm = &p.routine(owner).params[*index];
+                prm.passing() != Passing::ByAddress || prm.copy_offset.is_some()
+            }
+            _ => even(p, e) == Some(true),
+        },
+        _ => even(p, e) == Some(true),
     }
 }
 

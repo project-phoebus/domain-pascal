@@ -122,7 +122,6 @@ movea.l (8,%fp),%a0
 move.w (%a0),%d0
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d0
 movea.l #.Ldata+120036,%a1
 moveq #1,%d1
 lea (0x200,%a1),%a1
