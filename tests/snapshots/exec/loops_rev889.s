@@ -272,13 +272,12 @@ bne.s 4f
 movea.l (0,%a0,%d4.l),%a0
 move.w %d3,%d0
 muls.w (2,%a0),%d0
-bra.s 5f
+bra.s 1f
 4:
 addq.w #1,%d3
 addq.l #4,%d4
 dbf %d2,2b
 1:
-5:
 move.l (-0x18,%fp),%d2
 move.l (-0x14,%fp),%d3
 move.l (-0x10,%fp),%d4
@@ -296,7 +295,7 @@ cmpi.w #0x83,%d0
 bne.s 1f
 2:
 moveq #1,%d0
-bra.s 3f
+bra.s 6f
 1:
 cmpi.w #0x29,%d0
 beq.s 5f
@@ -308,7 +307,6 @@ bra.s 6f
 4:
 clr.w %d0
 6:
-3:
 rts
 MEMBER:
 move.w (4,%sp),%d0

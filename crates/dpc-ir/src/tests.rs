@@ -217,7 +217,8 @@ end;
                     addr: Addr::Frame(12),
                     ty: Scalar::unsigned(Width::Word)
                 }),
-                ty: long
+                ty: long,
+                built: None,
             }),
             ty: long,
         }

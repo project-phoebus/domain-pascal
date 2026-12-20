@@ -4181,7 +4181,8 @@ fn lower_body(
     if let (Some(res), Some(v)) = (result, r.result.as_ref().and_then(|x| x.var)) {
         if let dpc_sema::Storage::Frame { offset } = p.var(v).storage {
             let nested = uplevel.iter().any(|&(o, _)| o == offset) && !is_hidden_result(r);
-            if nested || parts || (is_record_result(r) && !record_result_once(&out)) {
+            let transferred = res.class == ResultClass::Address && transfers_integer_result(p, &block.stmts, id);
+            if nested || parts || transferred || (is_record_result(r) && !record_result_once(&out)) {
                 if parts || is_record_result(r) {
                     record_result_note(&out, r.span, nested)?;
                 }
@@ -9608,6 +9609,35 @@ fn is_record_result(r: &Routine) -> bool {
 /// Whether `stmts` assign an element or field of routine `id`'s result
 /// (an assignment target whose innermost base is its result variable).
 fn assigns_result_part(stmts: &[SStmt], id: RoutineId) -> bool {
+    stmts.iter().any(|s| assigns_result_as(s, id, &|target, _| !matches!(target.kind, ExprKind::Result { .. })))
+}
+
+/// Whether a pointer function's result goes through its frame slot in Rev
+/// 8.89: assigned an integer variable under a type transfer (gspace_$mark
+/// cc.m68k 0x7D64E, `univ_ptr(next_free)`: `move.l (4,A5),(-4,A6); movea.l
+/// (-4,A6),A0`; gspace32 0x7D51C, allocate_dst_rec 0x6D892).  Pointers,
+/// transferred or not, and computed values take a register
+/// (spos_$region_user_name 0x727A6; bead domain-pascal-c4z5h).
+fn transfers_integer_result(p: &Program, stmts: &[SStmt], id: RoutineId) -> bool {
+    let transfer = |target: &SExpr, value: &SExpr| {
+        let ExprKind::Transfer(x) = &value.kind else {
+            return false;
+        };
+        matches!(target.kind, ExprKind::Result { .. })
+            && p.types.ordinal_range(x.ty).is_some()
+            && p.types.size(x.ty) == 4
+            && matches!(
+                x.kind,
+                ExprKind::Var { .. } | ExprKind::Field { .. } | ExprKind::Index { .. } | ExprKind::Deref(_)
+            )
+    };
+    rev_8_89(p) && stmts.iter().any(|s| assigns_result_as(s, id, &transfer))
+}
+
+/// Whether `s` assigns routine `id`'s result, or a part of it, where
+/// `test` holds of an assignment's target and value; a `with` over the
+/// result counts.
+fn assigns_result_as(s: &SStmt, id: RoutineId, test: &dyn Fn(&SExpr, &SExpr) -> bool) -> bool {
     fn base_is_result(e: &SExpr, id: RoutineId) -> bool {
         match &e.kind {
             ExprKind::Result { routine, .. } => *routine == id,
@@ -9615,30 +9645,26 @@ fn assigns_result_part(stmts: &[SStmt], id: RoutineId) -> bool {
             _ => false,
         }
     }
-    fn st(s: &SStmt, id: RoutineId) -> bool {
-        match &s.kind {
-            SStmtKind::Assign { target, .. } => {
-                !matches!(target.kind, ExprKind::Result { .. }) && base_is_result(target, id)
-            }
-            SStmtKind::Labeled { stmt, .. } => st(stmt, id),
-            SStmtKind::Compound(b) => b.stmts.iter().any(|x| st(x, id)),
-            SStmtKind::If { then_branch, else_branch, .. } => {
-                st(then_branch, id) || else_branch.as_ref().is_some_and(|x| st(x, id))
-            }
-            SStmtKind::Case { arms, otherwise, .. } => {
-                arms.iter().any(|a| st(&a.stmt, id)) || otherwise.iter().flatten().any(|x| st(x, id))
-            }
-            // `with f do ...` over the result: its fields assigned in the
-            // body (db's eval find_add_symbol).
-            SStmtKind::With { items, body } => {
-                items.iter().any(|(_, r)| base_is_result(r, id)) || st(body, id)
-            }
-            SStmtKind::While { body, .. } | SStmtKind::For { body, .. } => st(body, id),
-            SStmtKind::Repeat { body, .. } => body.iter().any(|x| st(x, id)),
-            _ => false,
+    let st = |s: &SStmt, id: RoutineId| assigns_result_as(s, id, test);
+    match &s.kind {
+        SStmtKind::Assign { target, value } => base_is_result(target, id) && test(target, value),
+        SStmtKind::Labeled { stmt, .. } => st(stmt, id),
+        SStmtKind::Compound(b) => b.stmts.iter().any(|x| st(x, id)),
+        SStmtKind::If { then_branch, else_branch, .. } => {
+            st(then_branch, id) || else_branch.as_ref().is_some_and(|x| st(x, id))
         }
+        SStmtKind::Case { arms, otherwise, .. } => {
+            arms.iter().any(|a| st(&a.stmt, id)) || otherwise.iter().flatten().any(|x| st(x, id))
+        }
+        // `with f do ...` over the result: its fields assigned in the
+        // body (db's eval find_add_symbol).
+        SStmtKind::With { items, body } => {
+            items.iter().any(|(_, r)| base_is_result(r, id)) || st(body, id)
+        }
+        SStmtKind::While { body, .. } | SStmtKind::For { body, .. } => st(body, id),
+        SStmtKind::Repeat { body, .. } => body.iter().any(|x| st(x, id)),
+        _ => false,
     }
-    stmts.iter().any(|s| st(s, id))
 }
 
 fn is_hidden_result(r: &Routine) -> bool {
@@ -12062,6 +12088,7 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
             [(x, None)] => Ok(Expr::SetOf {
                 elem: Box::new(set_element(p, x)?),
                 ty,
+                built: set_built(p, x, ty),
             }),
             // Several members or a run-time range, in a register: each
             // member's bit (`[x]`) or range's mask `(~0 << lo) & ~(~0 <<
@@ -12104,6 +12131,7 @@ fn set_value(p: &Program, e: &SExpr, ty: Scalar) -> Res<Expr> {
                             None => Expr::SetOf {
                                 elem: Box::new(set_element(p, x)?),
                                 ty,
+                                built: set_built(p, x, ty),
                             },
                         },
                         Some(h) => {
@@ -12765,6 +12793,26 @@ fn long_host_word(types: &TypeTable, ty: TypeId) -> bool {
     types.size(ty) == 2
         && matches!(types.kind(ty), TypeKind::Subrange { base, .. }
             if matches!(types.kind(*base), TypeKind::Integer32))
+}
+
+/// The frame temporary Rev 8.89 builds the register-sized set `[x]` of
+/// type `ty` in ([`Expr::SetOf`]): where `x`'s type has values beyond the
+/// set's bits, an `integer32` masked to them among them, `clr.l (-56,A6);
+/// moveq #31,D5; sub.w D2,D5; bcs; lsr.w #3,D5; lea (-56,A6),A4; bset
+/// D2,(0,A4,D5.w)` (lir_$reinitialize cc.a88k 0x248780; cc.m68k 0xBC6D8, a
+/// set of 16; 8 sites in cc.m68k, 45 in cc.a88k).  A member within the set
+/// by its type or a mask of at most 16 bits is set in a register (bv_$set
+/// cc.a88k 0x224DCE `y & 31`, y unsigned).  Reported by domain-c, its gap
+/// 105; bead domain-pascal-p7au5.  SR10.2's compiler builds both in a
+/// register, with no check.
+fn set_built(p: &Program, x: &SExpr, ty: Scalar) -> Option<Box<Addr>> {
+    let top = ty.bytes() as i64 * 8 - 1;
+    let within = |r: Option<(i64, i64)>| r.is_some_and(|(lo, hi)| lo >= 0 && hi <= top);
+    let masked = masked(x).is_some_and(|(y, m)| m <= top && p.types.size(y.ty) <= 2);
+    if !rev_8_89(p) || ty.width == Width::Byte || within(p.types.ordinal_range(x.ty)) || masked {
+        return None;
+    }
+    Some(Box::new(real::pool_temp(ty.bytes())))
 }
 
 /// A run-time set member as a word (ref 3.9.3: ordinals 0..1023): an

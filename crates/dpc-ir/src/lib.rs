@@ -1673,8 +1673,14 @@ pub enum Expr {
     },
     /// The register-sized set `[elem]` of one run-time member (ref "Set
     /// Operations", p. 4-173, `paint7 := [c]`), of type `ty`: bit `elem`
-    /// set, the others clear.  `elem` is a word.
-    SetOf { elem: Box<Expr>, ty: Scalar },
+    /// set, the others clear.  `elem` is a word.  With `built`, a frame
+    /// temporary the set is built in: a member beyond the set's bits gives
+    /// the empty set there (Rev 8.89; `lower`'s `set_built`).
+    SetOf {
+        elem: Box<Expr>,
+        ty: Scalar,
+        built: Option<Box<Addr>>,
+    },
     /// The address of the object at `addr`, as a pointer value (`addr(x)`,
     /// ref p. 4-13).
     AddrOf(Addr),

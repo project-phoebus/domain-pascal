@@ -500,21 +500,17 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                         crate::crossjump::fold_result_copies(&mut i, f);
                     }
                     crate::regs::drop_result_copies(&mut i);
-                    crate::crossjump::merge_tails(
-                        &mut i,
-                        f.in_program,
-                        f.in_program || f.pic,
-                        f.compiler_revision.as_deref() == Some("8.89"),
-                    );
-                    if f.compiler_revision.as_deref() == Some("8.89") {
-                        crate::crossjump::fold_pads(&mut i);
+                    if crate::isel::rev_8_89(f) {
+                        crate::peephole::run(&mut i);
+                    } else {
+                        crate::crossjump::merge_tails(&mut i, f.in_program, f.in_program || f.pic);
                     }
                     crate::joinflags::branch_past_tests(&mut i);
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::drop_count_moves(&mut i);
                     isel::copy_repeated_pushes(&mut i);
                     if f.compiler_revision.as_deref() == Some("8.89") {
-                        crate::leaf::drop_frame(&mut i, f);
+                        crate::leaf::drop_frame(&mut i);
                     }
                     for insn in i.iter_mut() {
                         if let Insn::Jsr(crate::insn::Ea::AbsL(sym, 0)) = insn {

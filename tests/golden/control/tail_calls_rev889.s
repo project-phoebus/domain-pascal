@@ -26,8 +26,6 @@ move.w %d2,-(%sp)
 move.l (6,%a2),-(%sp)
 bsr.s ADJUST
 addq.l #6,%sp
-move.w %d2,-(%sp)
-move.l (0xa,%a2),-(%sp)
 bra.s 7f
 3:
 subq.l #2,%sp
@@ -39,14 +37,15 @@ move.w %d2,-(%sp)
 move.l (6,%a2),-(%sp)
 bsr.s ADJUST
 addq.l #6,%sp
+7:
 move.w %d2,-(%sp)
 move.l (0xa,%a2),-(%sp)
-bra.s 7f
+bra.s 8f
 4:
 subq.l #2,%sp
 move.w %d2,-(%sp)
 move.l (2,%a2),-(%sp)
-7:
+8:
 bsr.s ADJUST
 bra.s 1f
 5:

@@ -2556,9 +2556,13 @@ module supplies the two run-time routines).
   test"; bead domain-pascal-pkle).
 - **Rev 8.89: no frame in a leaf (Reported by domain-c, spot-checked;
   implemented, `crates/dpc-m68k/src/leaf.rs`, bead domain-pascal-m8q6a).**
-  A routine that calls nothing, saves no register (A5 counts), has no local
-  in memory and reads no variable of its parent has no `link`/`unlk`; its
-  parameters are read at `(4,SP)` up.  In cc.a88k all 162 such routines (of
+  A routine that calls nothing, saves no register (A5 counts) and has no
+  local in memory has no `link`/`unlk`; its parameters are read at
+  `(4,SP)` up.  One that reads its parent's variables through A1 has none
+  either (cpbyte cc.m68k 0xD3BAC `movea.l A1,A0; move.b (4,SP),D0`,
+  called by siblings; bead domain-pascal-eefmb); one that reads the link
+  at `(A6)`, called by its parent only, keeps its own
+  (final_$local_var_refs 0x1101C0 takes `(A6)` for a local).  In cc.a88k all 162 such routines (of
   up to 0x400 bytes) and none of the 448 other leaf routines; cc.m68k the
   same where read: end_of_text_chain 0x59C84, push_current_state 0x409C0
   `move.w (72,A5),D0; add.w D0,D0; move.w (74,A5),(0,A5,D0.w); rts`.
@@ -2797,6 +2801,19 @@ module supplies the two run-time routines).
   assignment, the one with none is in D0 (0xE6C21A: `move.l A0,D0` at
   0xE6C244, `clr.l D0` on another path, `movea.l D0,A0` at 0xE6C2AA),
   others are in their frame slot (TTY_$I_GET_DESC 0xE667BA).
+- **Rev 8.89: no slot for a pointer result (Reported by domain-c, its gap
+  104; Verified at the sites; implemented; bead domain-pascal-c4z5h):** `f
+  := g` is `movea.l (d,A5),A0`, each path of an `if` loads A0
+  (lnktbl_first_name cc.m68k 0x4552C `suba.l A0,A0; bra; movea.l
+  (48,A5),A1; movea.l (16,A1),A0`), and a computed value is `movea.l
+  Dn,A0` (adjust_ptr 0xE1DDC).  **An integer variable under a type
+  transfer keeps the slot:** gspace_$mark 0x7D64E, `univ_ptr(next_free)`,
+  `move.l (4,A5),(-4,A6); movea.l (-4,A6),A0`; gspace32 0x7D51C;
+  allocate_dst_rec 0x6D892; a pointer so returned does not
+  (spos_$region_user_name 0x727A6).  The other slots of cc.m68k (22
+  epilogues in all) are variables held in the frame, and `addr` of a
+  constant table (mrh_$get_map 0x87E3C: not done).  Golden
+  `results/pointer_rev889`.
 - **`nil` results (Verified at the sites; implemented in part; bead
   domain-pascal-bdi0).**  Every function of `../source`'s Pascal (at
   116a82b6) with a `f := nil`, against the image (`tools/nilsurvey.py
@@ -4883,6 +4900,17 @@ model run against the bit model of Figure 3-6).
   (AST_$GET_SEG_MAP 0xE06E44..0xE06E54 `clr.l (-124,A6); moveq #31,D5;
   sub.w D0,D5; bcs.s; lsr.w #3,D5; lea (-124,A6),A1; bset D0,(0,A1,D5.w)`;
   FILE_$GET_SEG_MAP 0xE740CE, REM_FILE_$GET_SEG_MAP 0xE62044): refused.
+- **Rev 8.89: `[k]` of a wider member is built in the frame (Verified by
+  survey of cc.m68k and cc.a88k; implemented; bead domain-pascal-p7au5;
+  reported by domain-c, its gap 105):** where `k`'s type has values beyond
+  the set's bits, `clr.l (-56,A6); moveq #31,D5; sub.w D2,D5; bcs; lsr.w
+  #3,D5; lea (-56,A6),A4; bset D2,(0,A4,D5.w)`, then the longword read
+  from the frame: 8 sites in cc.m68k (0xBC6D8, a set of 16) and 45 in
+  cc.a88k (lir_$reinitialize 0x248780), so a `k` beyond the set gives `[]`.
+  In a register, as above, where the type keeps `k` within, or a mask of a
+  word does (bv_$set cc.a88k 0x224DCE `k & 31`); the mask of an
+  `integer32` does not.  Golden `sets/set_built_rev889`, exec test
+  `set_built_rev889`.
 - **`s := s + t`, `s := s - t`, `s := s + (t * c)` (Verified at the TTY
   sites):** the right operand into a register, then `or` (for `-`, `not`
   and `and`) into the set: 0xE1C034 `move.l (0x18,A2),D1; or.l
@@ -11046,13 +11074,6 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   further; SAU7 2 and 0; SAU2 2 and 1
   (PROC2_$WAIT_TRY_ZOMBIE 0xE3FD74/0xE3FDC0, whose two copies of a store
   differ in their address register).  Golden `control/cross_jump_inner`.
-  Rev 8.89: a copy already cut to a tail shared with a third one goes on
-  into it only up to its last call (Verified; bead domain-pascal-m8q6a):
-  il_utils_$adjust_uc cc.m68k 0x7DDF4..0x7DE12 and 0x7DE86..0x7DEA4 are
-  the same three calls, and both stay up to the `bra` to the last `bsr`
-  (0x7DFE0), which eleven branches reach.  100 routines nearer, 16 further over
-  domain-c's units.  Uncertain: two copies that share more than one call
-  before any third joins them.  Golden `control/tail_calls_rev889`.
   **A conditional branch to one place is part of the tail too** (Verified;
   gap 77): TIME_$Q_ENTER_ELEM and TIME_$Q_REENTER_ELEM `tst.b; bra.s` to
   the other arm's `bmi.s`; RIP_$COMPARE_SOURCE; XPD_$CAPTURE_FAULT 0xE5B2A6
@@ -11123,12 +11144,8 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   down (at most 0.009).  Not yet: tails that hold a loop (decode_type_
   uid's shared copy-and-fill loops), which the straight-line rule
   leaves apart.
-  Rev 8.89 merges a tail of one instruction only with a call (Reported by
-  domain-c, "Rev 8.89 shares tails of two instructions" below: of the
-  groups of identical arms each ending in a `bra` to one place, the two
-  images of DOMAIN C 6.9 keep 510 without a call apart and 54 with one;
-  fetch_uc cc.m68k 0xEA276; the exceptions at `crossjump.rs`
-  `merge_tails`; bead domain-pascal-qlz1).
+  Rev 8.89's merging is the peephole pass's own ("Rev 8.89's cross-jumping"
+  below).
 - **Rev 8.89 stores 0 and `true` by the variable (Verified by survey of
   cc.m68k and cc.a88k; implemented; bead domain-pascal-hha4):** `move.<s>
   #0,M` and `move.b #-1,M`, or `clr.<s> M` and `st M`.  No variable has
@@ -11145,16 +11162,35 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     locals are `clr`.
   SAU2 has `clr` 2181 times and `move #0` 33.  Driver test
   `rev_8_89_zero_stores_go_by_the_variable`.
-- **Rev 8.89 shares tails of two instructions (Reported by domain-c;
-  implemented; bead domain-pascal-acbl):** 7.1's merge without a call
-  needs two instructions and no push: tails of one are left repeated 2744
-  times in its images, of two or more 53 times.  A conditional branch
-  counts as one (`beq; addq.l #1,D4` shared eight times, cc.a88k
-  0x279820), but not the branch inside a boolean's value (chk_sz_restr
-  0xB6952 and 0xB696A keep `bne end; st D0` each).  An arm that was
-  nothing but the tail leaves `b<cc> next; bra kept` (usewalk 0xE732A; 19
-  in cc.m68k, 30 in cc.a88k).  Driver test
-  `rev_8_89_shares_tails_of_two`.
+- **Rev 8.89's cross-jumping is the peephole pass's (Reported by domain-c,
+  whose `final.pas` reconstructs the pass from DOMAIN C 6.9; checked
+  against the images by the code it gives; implemented,
+  `crates/dpc-m68k/src/peephole.rs`, bead domain-pascal-t5fsp).**  In place
+  of 7.1's merging.  `peepholer_ops` (cc.m68k 0x111950) goes over the
+  routine from front to back, again while a pass changed something, then
+  once more, and `peepholer_cleanup` 0x110982 a last time:
+  - at a label (`plab` 0x10BD9E) and at each `bra` (`puncondjmp` 0x10C0D2),
+    the code before two ways to one place is compared backwards
+    (`crossjump` 0x10B5D2); the first pair equal over **two
+    instructions** or more is made one at once, the first a `bra` into the
+    second.  So tails of one instruction stay apart (fetch_uc 0xEA276
+    `move.w (16,A0),D0; bra.s` four times), and an arm that was nothing
+    but the tail leaves `b<cc> next; bra kept` (usewalk 0xE732A);
+  - an instruction the pass rewrites (`pea (An)`, `clr`, `st`, `lea
+    (n,SP),SP`) differs from one it has not come to yet;
+  - the label put before shared code ends later comparisons at it and is
+    never removed;
+  - the pop before the `unlk` goes only after the loop, and counts as an
+    instruction until then.
+  print_opmod_use 0x7F43A..0x7F6D6 shows all four: six arms end in `pea
+  (A2); bra` to the last one's `bsr` (pop 8, an `addq` from the start),
+  seven share from their first equal push (pop 12, a `lea` only after the
+  first pass).  342 routines of domain-c's units nearer, 154 further
+  against the merging dpc had before, which was fitted to the counts.
+  Uncertain: whether the kernel's compilers (8.7) run an earlier form of
+  the same pass, which could explain 7.1's choice of the kept copy.
+  Goldens `control/split_arms_rev889`, `control/tail_calls_rev889`; driver
+  test `rev_8_89_shares_tails_of_two`.
 - **Rev 8.89 tests a packed boolean in its byte (Verified by survey;
   implemented; bead domain-pascal-ygrz):** `btst #k,M` of an even absolute
   byte 222 times in cc.m68k (0x47C66) and 666 in cc.a88k, never through a
@@ -11212,8 +11248,8 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `lst_$prtlit`, cc.a88k 0x24F97C.  Where nothing stands between the two,
   cc.m68k folds 1083 and leaves 2 apart (0x4BACC, 0xBDEC4), cc.a88k 4729 and
   1 (0x4BD4C); where the pad is a branch's target, or an instruction comes
-  first, they stay apart.  After the tail merging (`crossjump.rs`
-  `fold_pads`).  The kernel's compiler never folds.
+  first, they stay apart.  Part of the peephole pass
+  (`merge_stack_adjusts` 0x10EE1E; `peephole.rs`).  The kernel's compiler never folds.
 - **Constants for reaching definitions (Verified at the SAU3 sites;
   implemented as a per-unit option, bead domain-pascal-pvy8).**  Ref
   6.4.24 (p. 6-28) lists for `-opt 2` "Substitutes constants for

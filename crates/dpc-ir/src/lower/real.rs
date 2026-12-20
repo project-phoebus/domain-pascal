@@ -333,8 +333,13 @@ pub(super) fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
             }
             Expr::Unary { operand: x, .. }
             | Expr::Convert { value: x, .. }
-            | Expr::SetSr(x)
-            | Expr::SetOf { elem: x, .. } => expr(x, f),
+            | Expr::SetSr(x) => expr(x, f),
+            Expr::SetOf { elem, built, .. } => {
+                expr(elem, f);
+                if let Some(a) = built {
+                    addr(a, f);
+                }
+            }
             Expr::Call { call: c, .. } => call(c, f),
             Expr::Test(c) => cond(c, f),
         }
