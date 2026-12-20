@@ -36,7 +36,7 @@ rts
 .globl PASSED
 PASSED:
 link.w %fp,#-0xc
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 pea (-4,%fp)
 bsr.s GET
@@ -46,19 +46,20 @@ pea (-6,%fp)
 pea (-4,%fp)
 bsr.s SAME
 addq.w #8,%sp
+move.b (-6,%fp),%d2
 pea (-8,%fp)
 pea (0xc,%a5)
 bsr.s SAME
 addq.w #8,%sp
-move.b (-6,%fp),%d0
-and.b (-8,%fp),%d0
+move.b (-8,%fp),%d0
+and.b %d0,%d2
 bpl.s 1f
 moveq #7,%d0
 bra.s 2f
 1:
 clr.w %d0
 2:
-movea.l (-0x10,%fp),%a5
+movem.l (-0x14,%fp),%d2/%a5
 unlk %fp
 rts
 .globl MASK
@@ -89,7 +90,7 @@ rts
 .globl MM_$RUN
 MM_$RUN:
 link.w %fp,#-0xc
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l #0x12345678,(%a5)
 move.w #0x1234,(4,%a5)
@@ -143,17 +144,17 @@ pea (-8,%fp)
 pea (.Lc0,%pc)
 bsr.w BOTH
 lea (0xc,%sp),%sp
+move.b (-0xa,%fp),%d2
 pea (-8,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-move.b (-0xa,%fp),%d0
-clr.w %d1
-lsr.b #7,%d0
-move.b %d0,%d1
-move.w %d1,(-0xc,%fp)
+clr.w %d0
+lsr.b #7,%d2
+move.b %d2,%d0
+move.w %d0,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (EXEC_$LOG_W).l
-movea.l (-0x10,%fp),%a5
+movem.l (-0x14,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

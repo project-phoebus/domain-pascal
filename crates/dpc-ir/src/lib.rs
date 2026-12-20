@@ -644,13 +644,58 @@ pub fn by_mul_insn(c: i64) -> bool {
 /// backend decides which it holds ([`Self::local`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BodyStatic {
-    /// The variable's offset in the data block (`Addr::Static(home)`).
-    pub home: i32,
+    /// The variable's place: in the data block from the lowering; a
+    /// backend adds the routine's own locals whose address a call takes
+    /// (bead domain-pascal-cjlr4), in the frame.
+    pub home: Home,
     pub ty: Scalar,
     /// Set by a backend that holds the variable as a register local: the
     /// pseudo frame offset (from [`BODY_STATIC_BASE`] down, outside any
     /// frame) that stands for it in the body.  `None` from the lowering.
     pub local: Option<i32>,
+}
+
+/// The pseudo locals ([`BodyStatic::local`]) a call by address goes with:
+/// the one stored to the object before the pushes, and the one read back
+/// from it after the call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeldArg {
+    pub store: Option<i32>,
+    pub load: Option<i32>,
+}
+
+/// Where a [`BodyStatic`] lives when it is not in a register.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+    /// `Addr::Static(_)`.
+    Static(i32),
+    /// `Addr::Frame(_)`.
+    Frame(i32),
+}
+
+impl Home {
+    pub fn of(a: &Addr) -> Option<Home> {
+        match a {
+            Addr::Static(o) => Some(Home::Static(*o)),
+            Addr::Frame(o) => Some(Home::Frame(*o)),
+            _ => None,
+        }
+    }
+
+    pub fn addr(self) -> Addr {
+        match self {
+            Home::Static(o) => Addr::Static(o),
+            Home::Frame(o) => Addr::Frame(o),
+        }
+    }
+
+    /// Whether `a` is in the `n` bytes at this home.
+    pub fn covers(self, a: &Addr, n: i32) -> bool {
+        match (self, a) {
+            (Home::Static(h), Addr::Static(o)) | (Home::Frame(h), Addr::Frame(o)) => h <= *o && *o < h + n,
+            _ => false,
+        }
+    }
 }
 
 /// The first pseudo frame offset a backend gives a held [`BodyStatic`]
@@ -1466,6 +1511,9 @@ pub enum Arg {
         addr: Addr,
         slot: u32,
         writable: bool,
+        /// Set by a backend that holds the object in registers around the
+        /// call ([`HeldArg`]).
+        held: HeldArg,
     },
     /// The address of a frame temporary holding `value`: an expression
     /// (not a variable, not a constant) passed by address to a value or

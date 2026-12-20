@@ -260,7 +260,6 @@ dbf %d0,4b
 lea (0x34,%a5),%a0
 move.w (2,%a2),%d0
 bmi.s 5f
-move.w %d0,%d0
 clr.w %d1
 lea (%a0),%a1
 .balignw 4,0x2048
@@ -293,7 +292,6 @@ clr.l %d2
 clr.l %d3
 move.w (2,%a0),%d0
 bmi.s 1f
-move.w %d0,%d0
 clr.w %d1
 .balignw 4,0x2048
 2:

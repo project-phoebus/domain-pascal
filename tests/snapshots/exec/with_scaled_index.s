@@ -58,7 +58,6 @@ beq.s 1f
 move.w (%a0),%d1
 subq.w #1,%d1
 lea (0x30,%a0),%a2
-move.w %d1,%d1
 .balignw 4,0x2048
 2:
 movea.l %a2,%a3
@@ -82,7 +81,6 @@ beq.s 6f
 move.w (2,%a0),%d1
 subq.w #1,%d1
 move.l #0x94,%d2
-move.w %d1,%d1
 .balignw 4,0x2048
 7:
 lea (0,%a0,%d2.l),%a2
@@ -93,7 +91,6 @@ beq.s 10f
 move.w (4,%a0),%d3
 subq.w #1,%d3
 lea (0x62,%a0,%d2.l),%a2
-move.w %d3,%d3
 moveq #0x30,%d4
 .balignw 4,0x2048
 11:

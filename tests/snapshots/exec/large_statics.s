@@ -144,7 +144,6 @@ move.w (%a0),%d0
 subq.w #1,%d0
 bmi.s 4f
 movea.l #.Ldata+120036,%a0
-move.w %d0,%d0
 lea (0x200,%a0),%a0
 .balignw 4,0x2048
 5:

@@ -58,11 +58,12 @@ unlk %fp
 rts
 SWAPPED:
 link.w %fp,#-0xc
-pea (%a2)
+movem.l %d2/%a2,-(%sp)
 movea.l (8,%fp),%a0
-move.l (0xa,%a0),(-8,%fp)
-movea.l (-8,%fp),%a2
+move.l (0xa,%a0),%d2
+movea.l %d2,%a2
 move.l #0xcd,(4,%a2)
+move.l %d2,(-8,%fp)
 pea (-8,%fp)
 bsr.w ADVANCE
 addq.w #4,%sp
@@ -71,7 +72,7 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (4,%a2)
 jsr (EXEC_$LOG_L).l
-movea.l (-0x10,%fp),%a2
+movem.l (-0x14,%fp),%d2/%a2
 unlk %fp
 rts
 INNER:

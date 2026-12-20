@@ -162,6 +162,7 @@ moveq #1,%d2
 pea (-0xc,%fp)
 bsr.s ZERO
 addq.w #4,%sp
+move.l (-0xc,%fp),%d1
 sub.w %d0,%d2
 move.w %d2,(-2,%fp)
 clr.w (-4,%fp)
@@ -172,12 +173,12 @@ bpl.s 1f
 move.w #1,(-4,%fp)
 1:
 clr.w (-6,%fp)
-move.l (-0xc,%fp),%d0
+move.l %d1,%d0
 andi.l #0xffff,%d0
 beq.s 2f
 move.w #1,(-6,%fp)
 2:
-move.l (-0xc,%fp),%d0
+move.l %d1,%d0
 andi.w #-0x1000,%d0
 clr.w (-8,%fp)
 tst.l %d0

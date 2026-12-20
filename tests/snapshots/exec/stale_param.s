@@ -20,6 +20,7 @@ rts
 .globl STALE_PARAM_$MAIN
 STALE_PARAM_$MAIN:
 link.w %fp,#0
+move.l %d2,-(%sp)
 subq.l #2,%sp
 move.w (8,%fp),-(%sp)
 jsr (EXEC_$LOGV_W).l
@@ -34,15 +35,16 @@ addq.w #4,%sp
 pea (0xa,%fp)
 bsr.s INCL
 addq.w #4,%sp
-move.l (0xa,%fp),%d0
-addq.l #1,%d0
-move.l %d0,-(%sp)
+move.l (0xa,%fp),%d2
+addq.l #1,%d2
+move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 pea (8,%fp)
 bsr.s INCW
 addq.w #4,%sp
-cmpi.w #0x1e,(8,%fp)
+move.w (8,%fp),%d2
+cmpi.w #0x1e,%d2
 ble.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -53,10 +55,11 @@ bra.s 2f
 jsr (EXEC_$CLOBBER).l
 2:
 subq.l #2,%sp
-move.w (8,%fp),%d0
+move.w %d2,%d0
 addq.w #1,%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
+move.l (-4,%fp),%d2
 unlk %fp
 rts
 SETK:

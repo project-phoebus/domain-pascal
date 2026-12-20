@@ -15,6 +15,9 @@
   0xE5CD1A), with and without a call in the body, a body that sums the
   index, and arrays the body reaches by the index (stepped pointers, as
   MMAP_$RELEASE_PAGES 0xE0D03A `lea (0x4,A0),A3`).
+  On the m68k both bounds of an unsigned word index are formed in words,
+  as the original's (codegen-patterns 7.4, "An unsigned word index"; bead
+  domain-pascal-fjg2l): `n - 1' of n = 0 is 65535 and the loop runs.
 
   call: FORUI_$A w:0
   call: FORUI_$A w:1
@@ -52,8 +55,8 @@
     0
     0
     1
-    0
-    0
+    65535
+    65536
     0
     1
     0

@@ -425,7 +425,8 @@ fn nil_passed_by_address_is_a_cell_nil_result_lowered() {
                     addr: Addr::Const(k),
                     slot: 4,
                     writable: false,
-                }] => (k.bytes.clone(), k.key),
+                ..
+            }] => (k.bytes.clone(), k.key),
                 a => panic!("{a:?}"),
             },
             k => panic!("{k:?}"),
@@ -869,8 +870,9 @@ end;
         Arg::Address {
             addr: Addr::Frame(-20),
             slot: 4,
-            writable: true
-        }
+            writable: true,
+                ..
+            }
     ));
     assert!(matches!(
         &f.body[2].kind,
@@ -2035,7 +2037,8 @@ end;
                         offset: 0
                     },
                     slot: 4,
-                    writable: true
+                    writable: true,
+                    held: crate::HeldArg::default(),
                 },
                 Arg::Value {
                     value: Expr::Const {
@@ -3350,7 +3353,8 @@ fn uplevel_references() {
                 offset: 0
             },
             slot: 4,
-            writable: true
+            writable: true,
+            held: crate::HeldArg::default(),
         }
     );
     let StmtKind::Call(c) = &first.body[1].kind else {
@@ -3699,6 +3703,7 @@ end;
                 addr: Addr::Const(k),
                 slot: 4,
                 writable: false,
+                ..
             } => k.bytes.clone(),
             a => panic!("{a:?}"),
         })
@@ -3970,6 +3975,7 @@ end;
                 addr: Addr::Const(k),
                 slot: 4,
                 writable: false,
+                ..
             } => (k.bytes.clone(), k.key),
             a => panic!("{a:?}"),
         })
@@ -4060,6 +4066,7 @@ end;
                 addr: Addr::Const(k),
                 slot: 4,
                 writable: false,
+                ..
             } => (k.bytes.clone(), k.key),
             a => panic!("{a:?}"),
         })
@@ -4135,6 +4142,7 @@ end;
                 addr: Addr::Const(k),
                 slot: 4,
                 writable: false,
+                ..
             } => k.clone(),
             a => panic!("{a:?}"),
         })
@@ -4271,6 +4279,7 @@ end;
                 addr: Addr::Const(k),
                 slot: 4,
                 writable: false,
+                ..
             } => (k.bytes.clone(), k.key),
             a => panic!("{a:?}"),
         })
@@ -6694,7 +6703,7 @@ fn body_statics_of_a_program() {
     )
     .unwrap();
     let body = m.functions.iter().find(|f| f.symbol == "P").unwrap();
-    let homes: Vec<i32> = body.body_statics.iter().map(|b| b.home).collect();
+    let homes: Vec<i32> = body.body_statics.iter().map(|b| match b.home { crate::Home::Static(o) => o, crate::Home::Frame(_) => unreachable!() }).collect();
     assert_eq!(homes, vec![0, 2]);
     assert!(body.body_statics.iter().all(|b| b.local.is_none()));
     let q = m.functions.iter().find(|f| f.symbol == "Q").unwrap();

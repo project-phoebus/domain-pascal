@@ -10,7 +10,6 @@ tst.w %d2
 beq.s 1f
 move.w %d2,%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -35,7 +34,6 @@ tst.w (4,%a5)
 beq.s 7f
 move.w (4,%a5),%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 8:
 addq.l #1,(%a5)
@@ -54,36 +52,25 @@ move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (%a5)
-clr.l %d0
 move.w %d2,%d0
-subq.l #1,%d0
-subq.l #1,%d0
-bmi.s 13f
+subq.w #1,%d0
+beq.s 13f
+subq.w #1,%d0
 .balignw 4,0x2048
 14:
 addq.l #1,(%a5)
 dbf %d0,14b
-clr.w %d0
-subq.l #1,%d0
-bcc.s 14b
 13:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (%a5)
-clr.l %d0
 move.w %d2,%d0
-subq.l #1,%d0
-tst.l %d0
-bmi.s 16f
+subq.w #1,%d0
 .balignw 4,0x2048
 17:
 addq.l #1,(%a5)
 dbf %d0,17b
-clr.w %d0
-subq.l #1,%d0
-bcc.s 17b
-16:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
@@ -114,7 +101,6 @@ beq.s 25f
 move.w %d2,%d0
 subq.w #1,%d0
 moveq #1,%d1
-move.w %d0,%d0
 .balignw 4,0x2048
 26:
 clr.l %d3
@@ -128,20 +114,14 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 clr.l (%a5)
 move.w %d2,%d0
-clr.l %d1
 lsr.w #1,%d0
-move.w %d0,%d1
-tst.l %d1
+tst.w %d0
 beq.s 28f
-move.l %d1,%d0
-subq.l #1,%d0
+subq.w #1,%d0
 .balignw 4,0x2048
 29:
 addq.l #1,(%a5)
 dbf %d0,29b
-clr.w %d0
-subq.l #1,%d0
-bcc.s 29b
 28:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
@@ -151,7 +131,6 @@ cmpi.w #2,%d2
 bcs.s 31f
 move.w %d2,%d0
 subq.w #2,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 32:
 addq.l #1,(%a5)
@@ -188,7 +167,6 @@ tst.w (%a0)
 beq.s 1f
 move.w (%a0),%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -210,7 +188,6 @@ tst.w (%a3)
 beq.s 1f
 move.w (%a3),%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -239,7 +216,6 @@ tst.w (%a3)
 beq.s 7f
 move.w (%a3),%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 8:
 addq.l #1,(%a5)
@@ -262,7 +238,6 @@ tst.w (-2,%a0)
 beq.s 1f
 move.w (-2,%a0),%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -296,7 +271,6 @@ tst.w (-2,%fp)
 beq.s 1f
 move.w (-2,%fp),%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -311,7 +285,6 @@ tst.w %d2
 beq.s 4f
 move.w %d2,%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 5:
 addq.l #1,(%a5)
@@ -395,14 +368,14 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
 clr.l (%a5)
+cmp.w %d3,%d2
+bhi.s 1f
 move.w %d3,%d0
 sub.w %d2,%d0
-bcs.s 1f
-move.w %d0,%d1
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
-dbf %d1,2b
+dbf %d0,2b
 1:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
@@ -428,14 +401,14 @@ movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 clr.l (%a5)
+cmpi.w #0x9c40,%d2
+bhi.s 1f
 move.w #-0x63c0,%d0
 sub.w %d2,%d0
-bcs.s 1f
-move.w %d0,%d1
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
-dbf %d1,2b
+dbf %d0,2b
 1:
 move.l (%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l
@@ -465,7 +438,6 @@ tst.w %d2
 beq.s 1f
 move.w %d2,%d0
 subq.w #1,%d0
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(%a5)
@@ -512,7 +484,6 @@ beq.s 2f
 move.w %d0,%d1
 subq.w #1,%d1
 moveq #1,%d2
-move.w %d1,%d1
 lea (2,%fp),%a0
 .balignw 4,0x2048
 3:

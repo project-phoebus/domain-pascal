@@ -18,7 +18,7 @@ rts
 .globl NARROW_$WORDS
 NARROW_$WORDS:
 link.w %fp,#-0x28
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d2
 move.w (0xc,%fp),%d3
@@ -75,12 +75,13 @@ subq.l #2,%sp
 move.w %d2,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-move.w %d2,(-8,%fp)
+move.w %d2,%d4
+move.w %d4,(-8,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_UW).l
 addq.w #4,%sp
 clr.l %d0
-move.w (-8,%fp),%d0
+move.w %d4,%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
@@ -98,7 +99,7 @@ addq.w #4,%sp
 subq.l #2,%sp
 move.w (2,%a5),-(%sp)
 jsr (EXEC_$LOGV_W).l
-movem.l (-0x34,%fp),%d2-%d3/%a5
+movem.l (-0x38,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl NARROW_$BYTES

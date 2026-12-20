@@ -89,6 +89,7 @@ fn item(p: &Program, v: &SExpr) -> Res<Arg> {
             addr: Addr::Const(pool_const(p, v.value.as_ref().unwrap(), v.ty, v.span)?),
             slot: 4,
             writable: false,
+            held: crate::HeldArg::default(),
         });
     }
     if let Some(q) = real::prec_of(p, v.ty) {
@@ -101,6 +102,7 @@ fn item(p: &Program, v: &SExpr) -> Res<Arg> {
             addr: addr_of(p, v)?,
             slot: 4,
             writable: false,
+            held: crate::HeldArg::default(),
         });
     }
     Ok(Arg::Temp {
@@ -144,6 +146,7 @@ fn long_item(p: &Program, v: &SExpr) -> Res<Option<Arg>> {
             }),
             slot: 4,
             writable: false,
+            held: crate::HeldArg::default(),
         }));
     }
     if !v.is_designator() || bit_field(p, v)?.is_some() {
@@ -326,6 +329,7 @@ fn file(p: &Program, name: &str) -> Arg {
         addr: extern_addr(p, name),
         slot: 4,
         writable: true,
+        held: crate::HeldArg::default(),
     }
 }
 
@@ -351,6 +355,7 @@ fn call(p: &Program, routine: &str, f: Format, ty: TypeId, file_arg: Arg, item_a
             }),
             slot: 4,
             writable: false,
+            held: crate::HeldArg::default(),
         },
         None => Arg::Value {
             value: Expr::Const {
@@ -382,6 +387,7 @@ fn file_var(p: &Program, f: &SExpr) -> Res<Arg> {
         addr: addr_of(p, f)?,
         slot: 4,
         writable: true,
+        held: crate::HeldArg::default(),
     })
 }
 
@@ -479,6 +485,7 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
             addr: addr_of(p, v)?,
             slot: 4,
             writable: true,
+            held: crate::HeldArg::default(),
         };
         let c = call(p, "PAS_$READ", f, ty, file(p, "PAS_$INPUT"), item_arg);
         out.push(Stmt {
@@ -559,6 +566,7 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
                     addr: Addr::Const(pool_const(p, v, x.ty, x.span)?),
                     slot: 4,
                     writable: false,
+                    held: crate::HeldArg::default(),
                 });
                 a.push(word(len));
             }
@@ -566,6 +574,7 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
                 addr: addr_of(p, &args[3])?,
                 slot: 4,
                 writable: true,
+                held: crate::HeldArg::default(),
             });
             ("PAS_$OPEN", a)
         }

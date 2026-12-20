@@ -41,6 +41,7 @@ use crate::Cpu;
 mod large;
 mod merge;
 mod statics;
+mod webs;
 mod with_bias;
 
 /// The register a nested routine's static link is passed in
@@ -1078,9 +1079,13 @@ fn select_in_context(
     // allocation of locals takes ([`register_locals`]).  Where that body
     // cannot be selected (registers run out, a form refused), it is
     // selected with them in the block, as before.
+    // Likewise the body's own locals and by-value parameters whose address
+    // a call takes (bead domain-pascal-cjlr4).
+    let framed = statics::with_frame_homes(f);
+    let f = framed.as_ref().unwrap_or(f);
     let cands = statics::candidates(f);
     if !cands.is_empty() {
-        let all = statics::hold(f, &cands);
+        let all = statics::hold(f, &cands, &[]);
         let held: Vec<i32> = register_locals(&all).iter().map(|&(o, _)| o).collect();
         // Pointer variables the address-register rules take (12.5: loop
         // pointers, pointers assigned from calls), not passed by address
@@ -1090,24 +1095,31 @@ fn select_in_context(
         let mut ptrs = loop_pointer_locals(&all, &taken);
         taken.extend(ptrs.iter().copied());
         ptrs.extend(call_pointer_locals(&all, &taken));
-        let locals: Vec<i32> = all.body_statics.iter().filter_map(|b| b.local).collect();
-        let pick = |with_ptrs: bool| -> Vec<usize> {
-            cands
+        taken.extend(ptrs.iter().copied());
+        ptrs.extend(free_pointer_locals(&all, &taken).into_iter().filter(|&o| {
+            statics::held_at(&all, o).is_some_and(|b| matches!(b.home, dpc_ir::Home::Frame(_)))
+        }));
+        let indices: Vec<dpc_ir::Home> = cands
+            .iter()
+            .map(|&k| &f.body_statics[k])
+            .filter(|b| statics::index_only(f, b))
+            .map(|b| b.home)
+            .collect();
+        let locals: Vec<dpc_ir::BodyStatic> = all.body_statics.iter().filter(|b| b.local.is_some()).copied().collect();
+        // The pseudo locals left in their homes.
+        let left = |with_ptrs: bool| -> Vec<i32> {
+            locals
                 .iter()
-                .zip(&locals)
-                .filter(|&(&k, l)| {
-                    let b = &f.body_statics[k];
-                    held.contains(l)
-                        || statics::index_only(f, b)
-                        || (with_ptrs
-                            && b.ty.pointer
-                            && ptrs.contains(l)
-                            && !statics::passed_by_address(f, b.home))
+                .filter_map(|b| b.local.map(|l| (b, l)))
+                .filter(|&(b, l)| {
+                    !(held.contains(&l)
+                        || indices.contains(&b.home)
+                        || (with_ptrs && b.ty.pointer && ptrs.contains(&l)))
                 })
-                .map(|(&k, _)| k)
+                .map(|(_, l)| l)
                 .collect()
         };
-        let (with, without) = (pick(true), pick(false));
+        let (with, without) = (left(true), left(false));
         let mut tries = if with == without { vec![with] } else { vec![with, without] };
         // Where the registers run out ([`STATICS_PRESSURE`]), the held
         // variable with the fewest references is left in its home and the
@@ -1115,21 +1127,21 @@ fn select_in_context(
         // known: register model, step 4; bead domain-pascal-46wh item 5).
         let mut k = 0;
         while k < tries.len() {
-            let keep = tries[k].clone();
+            let skip = tries[k].clone();
             k += 1;
-            let g = statics::hold(f, &keep);
+            let g = statics::hold(f, &cands, &skip);
+            let kept: Vec<i32> = g.body_statics.iter().filter_map(|b| b.local).collect();
             // Every data variable held must be a register local of the
             // body as selected (the read-backs dropped as dead do not
             // change that); the others are checked where selected.
             let taken = register_locals(&g);
-            let consistent = f
+            let consistent = g
                 .body_statics
                 .iter()
-                .zip(&g.body_statics)
-                .filter(|(b, _)| !statics::index_only(f, b) && !b.ty.pointer)
-                .filter_map(|(_, b)| b.local)
+                .filter(|b| !indices.contains(&b.home) && !b.ty.pointer)
+                .filter_map(|b| b.local)
                 .all(|l| taken.iter().any(|&(o, _)| o == l));
-            if keep.is_empty() || !consistent {
+            if kept.is_empty() || !consistent {
                 continue;
             }
             let saved = dpc_syntax::diag::take_best_effort();
@@ -1141,16 +1153,18 @@ fn select_in_context(
             dpc_syntax::diag::restore_best_effort(saved);
             match got {
                 Ok(_) => return got,
-                Err(e) if e.message.contains(STATICS_PRESSURE) && keep.len() > 1 => {
+                Err(e) if e.message.contains(STATICS_PRESSURE) && kept.len() > 1 => {
                     let uses = crate::locals::body_uses(&g);
-                    let refs = |kk: usize| {
-                        g.body_statics[kk]
-                            .local
-                            .and_then(|l| uses.locals.iter().find(|u| u.offset == l))
+                    let refs = |l: i32| {
+                        uses.locals
+                            .iter()
+                            .find(|u| u.offset == l)
                             .map_or(0, |u| u.loads.len() + u.stores.len())
                     };
-                    let drop = *keep.iter().min_by_key(|&&kk| (refs(kk), kk)).unwrap();
-                    tries.push(keep.into_iter().filter(|&kk| kk != drop).collect());
+                    let drop = *kept.iter().min_by_key(|&&l| (refs(l), -l)).unwrap();
+                    let mut more = skip;
+                    more.push(drop);
+                    tries.push(more);
                 }
                 Err(_) => {}
             }
@@ -2493,10 +2507,7 @@ fn select_body_once(
     for b in &f.body_statics {
         let Some(l) = b.local else { continue };
         if s.webs.iter().any(|&(o, _)| o == l) {
-            let mut assigned = false;
-            dpc_ir::visit_stmts(&f.body, &mut |st| {
-                assigned |= matches!(&st.kind, StmtKind::Store { addr: Addr::Frame(o), .. } if *o == l);
-            });
+            let assigned = webs::around_calls(f, l).0;
             s.held_statics.push((b.home, l, size_of(b.ty.width), assigned));
         }
     }
@@ -2887,6 +2898,7 @@ fn select_body_once(
                 .filter_map(|&(_, a)| a.map(Reg::A)),
         )
         .collect();
+    s.join_read_back(exit);
     let mut holds = held_through_calls(
         &s.out,
         &s.call_stmts,
@@ -6497,8 +6509,8 @@ fn register_locals(f: &Function) -> Vec<(i32, bool)> {
             // `flag_count`, `name_len32`) and, for a parameter the call
             // may write, as an assignment (dlf's `name_len`, read back
             // after `cl_$get_name`).  Always a web.
-            if let Some(b) = statics::held_at(f, l.offset) {
-                let defined = !l.stores.is_empty() || statics::written_by_call(f, b.home);
+            if statics::held_at(f, l.offset).is_some() {
+                let defined = !l.stores.is_empty() || webs::around_calls(f, l.offset).1;
                 return !l.other
                     && !l.deref
                     && !l.for_index
@@ -7419,7 +7431,9 @@ pub(crate) fn drop_count_moves(out: &mut Vec<Insn>) {
                 },
             ) => a == b && a == t && size == z,
             _ => false,
-        };
+        } || matches!(&out[i], Insn::Move { src: Ea::Reg(a @ Reg::D(_)), dst: Ea::Reg(b), .. } if a == b
+                && !matches!(&out[i - 2], Insn::Tst { dst: Ea::Reg(t), .. } if t == a)
+                && !matches!(out.get(i + 1), Some(Insn::Branch { .. } | Insn::Scc { .. })));
         if same {
             out.remove(i);
         }
@@ -8308,44 +8322,60 @@ fn neg_form(c: u32) -> bool {
 
 /// Whether [`Selector::for_`] makes `l` with [`Selector::for_wide`]: a
 /// byte or longword index, an index kept in memory ([`ForLoop::home`]), an
-/// unsigned word index from a constant up to a run-time bound of the form
-/// `e - c` or from a constant above 16#7FFF (no site looked at; best
-/// effort, bead domain-pascal-1mtr), or a run-time bound wider than the
-/// index, which `dpc-ir` keeps at its width ([`for_domain`]; best effort,
-/// bead domain-pascal-trdz).  An unsigned word index from a constant in
-/// 0..16#7FFF up to another run-time word bound is [`Selector::for_`]'s,
-/// guarded unsigned as an `integer` index to a `pinteger` bound is
-/// (MMAP_$RELEASE_PAGES 0xE0D01A `tst.w D1; beq.w` for `for i := 1 to
-/// count` of two `pinteger`s, its pointer stepped; bead domain-pascal-e9gw).
+/// unsigned word index from a constant above 16#7FFF (no site looked at;
+/// best effort, bead domain-pascal-1mtr), or a run-time bound wider than a
+/// signed index, which `dpc-ir` keeps at its width ([`for_domain`]; best
+/// effort, bead domain-pascal-trdz).
 fn for_wide_loop(l: &ForLoop) -> bool {
+    if unsigned_word_up(l) {
+        // From a constant above 16#7FFF: no site looked at.
+        return matches!((&l.from, &l.to), (Expr::Const { value, .. }, to)
+            if !(0..=0x7fff).contains(value) && !matches!(to, Expr::Const { .. }));
+    }
     l.index.ty.width != Width::Word
         || l.home.is_some()
-        || (!l.index.ty.is_signed()
-            && !l.down
-            && match (&l.from, &l.to) {
-                (_, Expr::Const { .. }) => false,
-                (Expr::Const { value, .. }, to) => {
-                    !(0..=0x7fff).contains(value) || sub_const(to).is_some()
-                }
-                _ => false,
-            })
         || [&l.from, &l.to]
             .iter()
             .any(|e| !matches!(e, Expr::Const { .. }) && e.ty().bytes() > l.index.ty.bytes())
         || for_domain(l.index.ty, &l.from, &l.to).width != l.index.ty.width
 }
 
-/// `c` of a bound `e - c`, `c` a constant.
-fn sub_const(e: &Expr) -> Option<i64> {
+/// Whether `l` counts an unsigned word up: the original forms both bounds
+/// in words, whatever their own width, and compares them unsigned before
+/// it subtracts (Reported by ../source, bead domain-pascal-fjg2l:
+/// SMD_$SIGNAL SAU7 0x3C48235E `addq.w #1,D0; cmpi.w #2,D0; bcs; subq.w
+/// #2,D0`; AST_$GET_SEG_MAP 0xE06B82, a longword sum, `add.l D2,D0; subq.l
+/// #1,D0; cmp.w D2,D0; bcs; sub.w D2,D0`).
+fn unsigned_word_up(l: &ForLoop) -> bool {
+    l.index.ty.width == Width::Word
+        && !l.index.ty.is_signed()
+        && !l.index.ty.pointer
+        && !l.down
+        && l.home.is_none()
+}
+
+/// The sum or difference `e` of words and constants formed at 32 bits, as
+/// a word (SMD_$SIGNAL SAU7 0x3C48235E `addq.w #1,D0` for `count + 1`); one
+/// with a longword operand stays a longword's (AST_$GET_SEG_MAP 0xE06B82).
+fn word_sum(e: &Expr) -> Option<Expr> {
+    let word = Scalar::unsigned(Width::Word);
     match e {
+        Expr::Const { value, .. } => Some(Expr::Const {
+            value: value & 0xffff,
+            ty: word,
+        }),
+        Expr::Convert { value, .. } if value.ty().width == Width::Word => Some((**value).clone()),
         Expr::Binary {
-            op: BinOp::Sub,
+            op: op @ (BinOp::Add | BinOp::Sub),
+            lhs,
             rhs,
             ..
-        } => match **rhs {
-            Expr::Const { value, .. } => Some(value),
-            _ => None,
-        },
+        } => Some(Expr::Binary {
+            op: *op,
+            lhs: Box::new(word_sum(lhs)?),
+            rhs: Box::new(word_sum(rhs)?),
+            ty: word,
+        }),
         _ => None,
     }
 }
@@ -9424,7 +9454,7 @@ fn held_pointer_locals(f: &Function, exclude: &[i32], free: bool) -> Vec<i32> {
         let mut bad = false;
         let mut deref = false;
         let free = st.free;
-        let (mut pushes, mut called) = (0, false);
+        let (mut pushes, mut called, mut back) = (0, false, false);
         let is_p = |e: &Expr| matches!(e, Expr::Load { addr: Addr::Frame(o), .. } if *o == off);
         go(&mut |n| match n {
             Node::Expr(Expr::Load {
@@ -9439,6 +9469,7 @@ fn held_pointer_locals(f: &Function, exclude: &[i32], free: bool) -> Vec<i32> {
             Node::Call(c) if free => {
                 for a in &c.args {
                     match a {
+                        Arg::Address { held, .. } if held.load == Some(off) => back = true,
                         Arg::Value { value, .. } if is_p(value) => pushes += 1,
                         Arg::Address {
                             addr: Addr::Indirect { base, offset: 0 },
@@ -9473,6 +9504,10 @@ fn held_pointer_locals(f: &Function, exclude: &[i32], free: bool) -> Vec<i32> {
         st.called |= called;
         if loads > 0 && st.first.is_none() {
             st.first = Some(false);
+        }
+        // Read back after a call ([`statics`]).
+        if back && st.first.is_none() {
+            st.first = Some(true);
         }
     }
     fn cond(c: &IrCond, off: i32, st: &mut St) {
@@ -10066,6 +10101,15 @@ fn expr_has_call(e: &Expr) -> bool {
 /// [`expr_has_call`] but not counting the branches of `abs`, a signed
 /// `div` by a power of two or `min`/`max` (a `case` selector,
 /// [`Selector::case`]).
+/// The call whose result `e` is, for [`Selector::read_back_after`].
+fn result_of(e: &Expr) -> Option<(*const Call, Vec<Insn>)> {
+    match e {
+        Expr::Convert { value, .. } => result_of(value),
+        Expr::Call { call, .. } => Some((call as *const Call, Vec::new())),
+        _ => None,
+    }
+}
+
 fn expr_calls(e: &Expr) -> bool {
     let mut hit = false;
     walk_expr(e, &mut |n| match n {
@@ -10883,7 +10927,13 @@ pub struct Selector {
     /// The program variables held in registers ([`statics`]): home in
     /// the block, pseudo local, size, and whether the body assigns it (a
     /// call taking its address then stores the register first).
-    held_statics: Vec<(i32, i32, Size, bool)>,
+    held_statics: Vec<(dpc_ir::Home, i32, Size, bool)>,
+    /// The call whose result the statement stores, and the moves that read
+    /// back what it wrote, put after the store (KBD_$GET_CHAR_AND_MODE
+    /// 0xE724F6 `move.b D0,D2; move.w (-6,A6),D0`).
+    read_back_after: Option<(*const Call, Vec<Insn>)>,
+    /// The last read-back in [`Self::out`].
+    last_read_back: Option<usize>,
     /// The routine is a program's ([`Function::in_program`]).
     in_program: bool,
     /// Under `--pic`: cells loaded into address registers, (offset below
@@ -11586,6 +11636,8 @@ impl Selector {
             reg_locals: Vec::new(),
             webs: Vec::new(),
             held_statics: Vec::new(),
+            read_back_after: None,
+            last_read_back: None,
             in_program: false,
             pic_bases: Vec::new(),
             compiler_date: None,
@@ -12099,9 +12151,20 @@ impl Selector {
             }
             let start = self.out.len();
             match &st.kind {
-                StmtKind::SetResult(e) => self.set_result(f, e)?,
+                StmtKind::SetResult(e) => {
+                    self.read_back_after = result_of(e);
+                    self.set_result(f, e)?;
+                    if let Some((_, late)) = self.read_back_after.take() {
+                        self.put_read_backs(late);
+                    }
+                }
                 StmtKind::Store { addr, value } => {
+                    self.read_back_after = result_of(value);
                     self.store(addr, value)?;
+                    self.order_entry_load(f, addr, value);
+                    if let Some((_, late)) = self.read_back_after.take() {
+                        self.put_read_backs(late);
+                    }
                     match value {
                         Expr::Const { .. } => self.constant_by_move(addr, start),
                         Expr::AddrOf(a) if self.rev_8_89 => {
@@ -13193,6 +13256,33 @@ impl Selector {
     /// whose initial value is the count's (0xE6A8BC `moveq #19,D2; move.w
     /// D2,D1`: the constant is copied, not reloaded).
     fn for_(&mut self, f: &Function, l: &ForLoop, after: bool) -> Res<()> {
+        // Both bounds in words ([`unsigned_word_up`]).
+        if unsigned_word_up(l) {
+            let word = Scalar::unsigned(Width::Word);
+            let fit = |e: &Expr| -> Option<Expr> {
+                if matches!(e, Expr::Const { .. }) || e.ty().width == Width::Word {
+                    return None;
+                }
+                Some(if e.ty().bytes() < 2 {
+                    widen_to(e.clone(), word)
+                } else if let Some(w) = word_sum(e) {
+                    w
+                } else {
+                    Expr::Convert {
+                        value: Box::new(e.clone()),
+                        ty: word,
+                        in_place: false,
+                    }
+                })
+            };
+            let (from, to) = (fit(&l.from), fit(&l.to));
+            if from.is_some() || to.is_some() {
+                let mut m = l.clone();
+                m.from = from.unwrap_or(m.from);
+                m.to = to.unwrap_or(m.to);
+                return self.for_(f, &m, after);
+            }
+        }
         // A run-time bound wider than the loop's domain ([`for_domain`]: a
         // word index's unsigned longword bound): its low word, narrowed as
         // an assignment narrows (/com/lst `for nest := 0 to max_lev`).
@@ -13223,9 +13313,8 @@ impl Selector {
             if l.index.ty.width == Width::Word && l.home.is_none() && !l.index.ty.is_signed() {
                 best_effort(
                     self.span,
-                    "a `for` loop over an unsigned word index to a run-time bound `e - c` or one \
-                     computed at 32 bits, or from a constant above 16#7FFF (`to - from` and `bcs`; no site looked at, \
-                     codegen-patterns 7.4) is",
+                    "a `for` loop over an unsigned word index from a constant above 16#7FFF \
+                     (`to - from` and `bcs`; no site looked at, codegen-patterns 7.4) is",
                 )?;
             }
             return self.for_wide(f, l, after);
@@ -13304,6 +13393,10 @@ impl Selector {
         // (the `(None, _)` arm below), and whether the arrays the body
         // reaches by the index are indexed rather than stepped.
         let mut rt_from: Option<Ea> = None;
+        // The register it was computed in, if its own: the index's
+        // (DIR_$OLD_ADD_ENTRY 0xE552E2 `addq.w #1,D3; cmpi.w #32,D3; bhi;
+        // moveq #32,D4; sub.w D3,D4; clr.l D5; move.w D3,D5`).
+        let mut from_reg: Option<RegNo> = None;
         let mut rt_indexed = false;
         // An index the statements after the loop read, with a run-time
         // bound: set before the guard, so that a loop the guard skips
@@ -13364,7 +13457,7 @@ impl Selector {
                 });
                 (c, a)
             }
-            // An unsigned word index (from 0..16#7FFF, `to` no `e - c`,
+            // An unsigned word index (from 0..16#7FFF,
             // [`for_wide_loop`]) too: its guard unsigned below (bead
             // domain-pascal-e9gw).
             (Some(from), None) if !l.down => {
@@ -13384,6 +13477,9 @@ impl Selector {
                         rhs,
                         ..
                     } => match konst(rhs) {
+                        // An unsigned index: `e - c` first, then compared
+                        // ([`unsigned_word_up`]).
+                        Some(_) if unsigned_word_up(l) => (&l.to, 0),
                         Some(c) if c >= 1 && ((0..=1).contains(&from) || from + c <= 0x7fff) => {
                             (&**lhs, c)
                         }
@@ -13407,7 +13503,11 @@ impl Selector {
                 // gpr_circle_filled 0x53CF6 `move.w (36,A2),D1; bmi.w`,
                 // 0x53D90, 0x53E54, a `pinteger` index (gap 39's second
                 // form, bead domain-pascal-hvrx).
-                let from_zero_tested = self.in_program || self.pic || self.rev_8_89;
+                // A computed bound is not tested there either (gprlib
+                // gpr_bw_read_pixels 0x6938E `move.w (-1026,A6),D5; subq.w
+                // #1,D5`; AST_$TOUCH 0xE0340A `move.w D2,D6; subq.w #1,D6`).
+                let from_zero_tested = (self.in_program || self.pic || self.rev_8_89)
+                    && !(unsigned_word_up(l) && !matches!(e, Expr::Load { .. }));
                 let unsigned_to = from >= 0
                     && !(from_zero_tested && k == 0)
                     && !l.index.ty.is_signed()
@@ -13476,10 +13576,29 @@ impl Selector {
                         };
                         match ea {
                             Some(ea) if k == 1 => {
-                                self.out.push(Insn::Tst {
-                                    size: Size::W,
-                                    dst: ea,
-                                });
+                                // On the flags of the operation that made
+                                // it (FILE_$FW_PAGES SAU7 0x3C472020 `move.w
+                                // D4,D0; subq.w #1,D0; beq; subq.w #1,D0`).
+                                let flags = match (self.out.last(), &ea) {
+                                    (
+                                        Some(
+                                            Insn::Addq { size, dst, .. }
+                                            | Insn::Subq { size, dst, .. }
+                                            | Insn::AluImm { size, dst, .. },
+                                        ),
+                                        ea,
+                                    ) => *size == Size::W && dst == ea,
+                                    (Some(Insn::Alu { size, dst, .. }), Ea::Reg(Reg::D(d))) => {
+                                        *size == Size::W && dst == d
+                                    }
+                                    _ => false,
+                                };
+                                if !flags {
+                                    self.out.push(Insn::Tst {
+                                        size: Size::W,
+                                        dst: ea,
+                                    });
+                                }
                                 self.jump(Cond::Eq, exit);
                                 true
                             }
@@ -13629,13 +13748,16 @@ impl Selector {
                 // reaches by the index are indexed, not stepped (the
                 // stepped pointer's start would need `from` scaled at run
                 // time: no site looked at).
-                best_effort(
+                let unsigned = unsigned_word_up(l);
+                if !unsigned {
+                    best_effort(
                     span,
                     "a `for` loop with a run-time lower bound (`sub.w from,T; bmi`, both \
                      bounds evaluated first and interleaved: 0xE010AC..0xE010B8, \
                      0xE02BFE..0xE02C0A, KBD's module-local 0xE1CA10..0xE1CA1C; not settled, \
                      codegen-patterns 7.4) is",
                 )?;
+                }
                 if !arrays.is_empty() {
                     best_effort(
                         span,
@@ -13646,7 +13768,66 @@ impl Selector {
                     rt_indexed = true;
                 }
                 rt_indexed |= rt_scaled;
-                let t = self.eval_d(&l.to)?;
+                // An unsigned index from a lower bound to a constant or a
+                // variable: the lower bound first, compared with it, then
+                // the variable loaded and the lower bound subtracted
+                // (NAMEQ 0xE49EF4 `addq.w #1,D1; cmp.w (A1),D1; bhi; move.w
+                // (A1),D2; sub.w D1,D2`; REM_NAME_$READ_DIR SAU7 0x3C45AF0A
+                // `addq.w #1,D0; cmpi.w #32,D0; bhi; moveq #32,D1; sub.w
+                // D0,D1`).
+                let twice = |e: &Expr| {
+                    let mut once = expr_calls(e);
+                    walk_expr(e, &mut |n| {
+                        once |= matches!(n, Node::Addr(Addr::Volatile { .. }));
+                    });
+                    !once
+                };
+                let from_first = unsigned
+                    && matches!(l.to, Expr::Const { .. } | Expr::Load { .. })
+                    && twice(&l.to);
+                let mut first = None;
+                let t = if from_first {
+                    let v = self.eval(&l.from)?;
+                    let own = matches!(v, Val::Tmp(_) | Val::Mem(_));
+                    let d = match v {
+                        Val::Tmp(d) | Val::Reg(Reg::D(d)) => d,
+                        v => self.in_tmp(v, Width::Word)?,
+                    };
+                    first = Some(Ea::Reg(Reg::D(d)));
+                    if own {
+                        from_reg = Some(d);
+                    }
+                    if let Expr::Const { value, .. } = l.to {
+                        self.out.push(Insn::Cmpi {
+                            size: Size::W,
+                            imm: value,
+                            dst: Ea::Reg(Reg::D(d)),
+                        });
+                    } else {
+                        let v = self.eval(&l.to)?;
+                        self.out.push(Insn::Cmp {
+                            size: Size::W,
+                            src: Self::ea_val(&v),
+                            dst: d,
+                        });
+                    }
+                    self.jump(Cond::Hi, exit);
+                    let v = self.eval(&l.to)?;
+                    self.in_tmp(v, Width::Word)?
+                } else {
+                    self.eval_d(&l.to)?
+                };
+                let mut from_val = None;
+                if unsigned && !from_first && twice(&l.from) {
+                    // Its own register is the index's too (gprlib
+                    // gpr_bw_read_pixels 0x693C4..0x693E6 `asr.w #4,D1; cmp.w
+                    // D1,D2; bcs; sub.w D1,D2; ...; addq.w #1,D1`).
+                    let v = self.eval(&l.from)?;
+                    if let Val::Tmp(d) = v {
+                        from_reg = Some(d);
+                    }
+                    from_val = Some(v);
+                }
                 // `from` is read twice, by the `sub.w` and by the index's
                 // `move.w`.  A volatile object (ref 3.15.1, p. 3-56: every
                 // reference reads it) or a bound with a call is read once,
@@ -13658,12 +13839,27 @@ impl Selector {
                         once = true;
                     }
                 });
-                let fea = if once {
+                let fea = if let Some(ea) = first {
+                    ea
+                } else if let Some(v) = from_val {
+                    Self::ea_val(&v)
+                } else if once {
                     Ea::Reg(Reg::D(self.eval_d(&l.from)?))
                 } else {
                     let fv = self.eval(&l.from)?;
                     Self::ea_val(&fv)
                 };
+                if unsigned && !from_first {
+                    // Compared before it is subtracted (FILE_$FW_PAGES SAU7
+                    // 0x3C471FF2 `subq.w #1,D1; cmp.w D5,D1; bcs; sub.w
+                    // D5,D1`).
+                    self.out.push(Insn::Cmp {
+                        size: Size::W,
+                        src: fea.clone(),
+                        dst: t,
+                    });
+                    self.jump(Cond::Cs, exit);
+                }
                 self.out.push(Insn::Alu {
                     op: AluOp::Sub,
                     size: Size::W,
@@ -13688,11 +13884,14 @@ impl Selector {
                         });
                     }
                     self.jump(Cond::Mi, exit);
-                } else {
+                } else if !unsigned {
                     self.jump(Cond::Cs, exit);
                 }
                 let c = self.alloc_d()?;
                 setup.push(self.out.len());
+                if unsigned && !stmts_call(&l.body) {
+                    self.colour_coalesce.push((Reg::D(c), Reg::D(t)));
+                }
                 self.out.push(Insn::Move {
                     size: Size::W,
                     src: Ea::Reg(Reg::D(t)),
@@ -13706,13 +13905,18 @@ impl Selector {
         let index = match (early, rt_from.clone()) {
             (Some(d), _) => Some(d),
             (None, Some(fea)) if uses_index => {
-                let d = self.alloc_d()?;
-                setup.push(self.out.len());
-                self.out.push(Insn::Move {
-                    size: Size::W,
-                    src: fea,
-                    dst: Ea::Reg(Reg::D(d)),
-                });
+                let d = if let Some(d) = from_reg {
+                    d
+                } else {
+                    let d = self.alloc_d()?;
+                    setup.push(self.out.len());
+                    self.out.push(Insn::Move {
+                        size: Size::W,
+                        src: fea,
+                        dst: Ea::Reg(Reg::D(d)),
+                    });
+                    d
+                };
                 self.pinned.push((off, Reg::D(d)));
                 self.for_regs.push((off, d));
                 self.index_regs.push((off, d));
@@ -14994,7 +15198,12 @@ impl Selector {
         setup: &mut Vec<usize>,
         signed: bool,
     ) -> Res<RegNo> {
-        if !signed {
+        // `n - 1`: seen (AST_$TOUCH 0xE0340A `move.w D2,D6; subq.w #1,D6`,
+        // gprlib gpr_bw_read_pixels 0x6938E).
+        let less = !signed
+            && matches!(to, Expr::Binary { op: BinOp::Sub, rhs, .. }
+                if matches!(**rhs, Expr::Const { .. }));
+        if !signed && !less {
             best_effort(
                 self.span,
                 "a `for` loop from 0 over a word index to an unsigned word bound, or over an \
@@ -15024,6 +15233,7 @@ impl Selector {
                 )?;
                 true
             }
+            _ if less => true,
             _ => {
                 best_effort(
                     self.span,
@@ -17029,6 +17239,16 @@ impl Selector {
                     size,
                     dst: ea.clone(),
                 });
+                return Ok(());
+            }
+            // Read back after a call ([`Self::call`]): the load's flags
+            // (0xE0B72C, 0xE3CA98, 0xE6ACE2: 55 sites in SAU2's compiled
+            // code, none with a `tst`).
+            if d == r
+                && *s == size
+                && self.last_read_back == Some(self.out.len() - 1)
+                && !self.redundant_zero_test
+            {
                 return Ok(());
             }
             // The longword widened from a word by `clr.l Dn; move.w`: its
@@ -21766,6 +21986,8 @@ impl Selector {
             reg_locals: _,
             webs: _,
             held_statics: _,
+            read_back_after: _,
+            last_read_back: _,
             in_program: _,
             compiler_date: _,
             rev_8_7_127: _,
@@ -22725,33 +22947,21 @@ impl Selector {
         // four pushes, 0x8462 `move.w D6,(0x808,A5)` before `pea
         // (0x808,A5)`), read back after the call (below) when the
         // parameter may be written.
-        let held: Vec<(i32, Size, RegNo, bool, bool)> = c
-            .args
-            .iter()
-            .filter_map(|a| match a {
-                Arg::Address {
-                    addr: Addr::Static(h),
-                    writable,
-                    ..
-                } => self
-                    .held_statics
-                    .iter()
-                    .find(|x| x.0 == *h)
-                    .and_then(|&(h, l, size, asg)| {
-                        let d = self.webs.iter().find(|&&(o, _)| o == l)?.1;
-                        Some((h, size, d, asg, *writable))
-                    }),
-                _ => None,
-            })
-            .collect();
-        for &(h, size, d, assigned, _) in &held {
-            if assigned {
-                let dst = self.ea_of(&Addr::Static(h))?;
+        let mut back: Vec<(&Addr, i32)> = Vec::new();
+        for a in c.args.iter().rev() {
+            let Arg::Address { addr, held, .. } = a else {
+                continue;
+            };
+            if let Some((size, r)) = held.store.and_then(|l| self.held_web(l)) {
+                let dst = self.ea_of(addr)?;
                 self.out.push(Insn::Move {
                     size,
-                    src: Ea::Reg(Reg::D(d)),
+                    src: Ea::Reg(r),
                     dst,
                 });
+            }
+            if let Some(l) = held.load {
+                back.push((addr, l));
             }
         }
         let mut stored: Vec<i32> = Vec::new();
@@ -23320,17 +23530,172 @@ impl Selector {
         // The held variables a writable parameter took, read back from the
         // block (/com/dlf 0x8430 `move.w (0x810,A5),D4` after the pop of
         // `cl_$get_name`'s arguments; above).
-        for &(h, size, d, _, writable) in &held {
-            if writable {
-                let src = self.ea_of(&Addr::Static(h))?;
-                self.out.push(Insn::Move {
+        for (addr, l) in back {
+            if let Some(k) = self.ptr_locals.iter().position(|&(p, _)| p == l) {
+                if self.ptr_locals[k].1.is_none() {
+                    let a = self.alloc_a()?;
+                    self.ptr_locals[k].1 = Some(a);
+                }
+            }
+            let Some((size, r)) = self.held_web(l) else {
+                continue;
+            };
+            let src = self.ea_of(addr)?;
+            let insn = match r {
+                Reg::D(_) => Insn::Move {
                     size,
                     src,
-                    dst: Ea::Reg(Reg::D(d)),
-                });
+                    dst: Ea::Reg(r),
+                },
+                Reg::A(dst) => Insn::Movea { size, src, dst },
+            };
+            let late = match &mut self.read_back_after {
+                Some((of, late)) if std::ptr::eq(*of, c) => {
+                    late.push(insn);
+                    true
+                }
+                _ => {
+                    self.out.push(insn);
+                    self.last_read_back = Some(self.out.len() - 1);
+                    false
+                }
+            };
+            if let Reg::A(_) = r {
+                if !late {
+                    self.ptr_defs.push((l, self.out.len() - 1, self.span));
+                }
+                if self.pinned(l).is_none() {
+                    self.pinned.push((l, r));
+                }
             }
         }
         Ok(())
+    }
+
+    /// The load at entry of a value parameter held as a pseudo local
+    /// ([`statics::hold`]), just selected, moved among the other entry
+    /// loads ([`Self::entry_loads`]): in parameter order, the last first in
+    /// Rev 8.89.
+    fn order_entry_load(&mut self, f: &Function, addr: &Addr, value: &Expr) {
+        let (Addr::Frame(l), Expr::Load { addr: Addr::Frame(o), .. }) = (addr, value) else {
+            return;
+        };
+        if *o <= 0 || statics::held_at(f, *l).map(|b| b.home) != Some(dpc_ir::Home::Frame(*o)) {
+            return;
+        }
+        let slot = |i: &Insn| match i {
+            Insn::Move { src: Ea::Disp(d, FP), dst: Ea::Reg(_), .. } | Insn::Movea { src: Ea::Disp(d, FP), .. } if *d > 0 => Some(*d),
+            _ => None,
+        };
+        let mut at = self.out.len() - 1;
+        if slot(&self.out[at]) != Some(*o) {
+            return;
+        }
+        while at > 0 {
+            match slot(&self.out[at - 1]) {
+                Some(p) if (p > *o) != self.rev_8_89 => {}
+                _ => break,
+            }
+            self.out.swap(at - 1, at);
+            let moved = |i: &mut usize| {
+                if *i == at - 1 {
+                    *i = at;
+                } else if *i == at {
+                    *i = at - 1;
+                }
+            };
+            self.fresh.iter_mut().for_each(|x| moved(&mut x.1));
+            self.ptr_defs.iter_mut().for_each(|x| moved(&mut x.1));
+            at -= 1;
+        }
+    }
+
+    /// Read-backs put after the store of their call's result.
+    fn put_read_backs(&mut self, late: Vec<Insn>) {
+        if !late.is_empty() {
+            self.out.extend(late);
+            self.last_read_back = Some(self.out.len() - 1);
+        }
+    }
+
+    /// The register of a pseudo local held around calls ([`statics`]).
+    fn held_web(&self, l: i32) -> Option<(Size, Reg)> {
+        if let Some(&(_, a)) = self.ptr_locals.iter().find(|&&(o, _)| o == l) {
+            return Some((Size::L, Reg::A(a?)));
+        }
+        let size = self.held_statics.iter().find(|x| x.1 == l)?.2;
+        let d = self.webs.iter().find(|&&(o, _)| o == l)?.1;
+        Some((size, Reg::D(d)))
+    }
+
+    /// A local read back after a call gives its register up at its last
+    /// copy: the copy's value takes it over (NETWORK_$GETHDR 0xE0F3B0
+    /// `move.l (-4,A6),D0; lsl.l #8,D0`; SERVER_UNMAP_NAME 0xE62D1A, the
+    /// loop's count from the same register; MST_$INIT_TABLE_PAGE
+    /// 0xE42D0E, read into the D2 that holds it across the next calls).
+    fn join_read_back(&mut self, exit: &[Reg]) {
+        let held: Vec<i32> = self
+            .held_statics
+            .iter()
+            .filter(|x| matches!(x.0, dpc_ir::Home::Frame(_)) && !x.3)
+            .map(|x| x.1)
+            .collect();
+        for l in held {
+            let Some(k) = self.webs.iter().position(|w| w.0 == l) else {
+                continue;
+            };
+            let u = Reg::D(self.webs[k].1);
+            let key = crate::regs::RegKey(u);
+            let mut at = 0;
+            while at < self.out.len() {
+                let start = at;
+                at += 1;
+                let back = matches!(&self.out[start], Insn::Move { src: Ea::Disp(..), dst: Ea::Reg(r), .. } if *r == u);
+                if !back {
+                    continue;
+                }
+                let live = crate::regs::liveness(&self.out, exit, &[]);
+                // The copy the value dies at, in the same block.
+                let mut end = None;
+                for i in start + 1..self.out.len() {
+                    if matches!(
+                        self.out[i],
+                        Insn::Label(_) | Insn::Branch { .. } | Insn::Dbf { .. } | Insn::DbfFwd { .. } | Insn::Rts | Insn::Jmp(_)
+                    ) {
+                        break;
+                    }
+                    if live[i].contains(&key) {
+                        continue;
+                    }
+                    if let Insn::Move {
+                        src: Ea::Reg(r),
+                        dst: Ea::Reg(d @ Reg::D(_)),
+                        ..
+                    } = &self.out[i]
+                    {
+                        if *r == u && crate::regs::is_virtual(*d) {
+                            end = Some((i, *d));
+                        }
+                    }
+                    break;
+                }
+                let Some((end, d)) = end else { continue };
+                let dk = crate::regs::RegKey(d);
+                let busy = self.out[start..end]
+                    .iter()
+                    .zip(&live[start..end])
+                    .any(|(x, l)| {
+                        let a = crate::regs::access(x);
+                        l.contains(&dk) || a.defs.contains(&d) || a.uses.contains(&d)
+                    });
+                if busy {
+                    continue;
+                }
+                for i in &mut self.out[start..=end] {
+                    crate::regs::rename(i, &|r| if r == u { d } else { r });
+                }
+            }
+        }
     }
 
     /// The address register a call through a routine pointer jumps through
@@ -23808,6 +24173,7 @@ impl Selector {
                             addr: a.clone(),
                             slot: 4,
                             writable: false,
+                            held: dpc_ir::HeldArg::default(),
                         });
                     }
                     // `addr(x)` by value of an element, of an object inside
@@ -23842,6 +24208,7 @@ impl Selector {
                             addr: a.clone(),
                             slot: 4,
                             writable: false,
+                            held: dpc_ir::HeldArg::default(),
                         });
                         self.elem_by_value = false;
                         return r;
@@ -23854,6 +24221,7 @@ impl Selector {
                             addr: a.clone(),
                             slot: 4,
                             writable: false,
+                            held: dpc_ir::HeldArg::default(),
                         });
                     }
                     // `addr(p^)` (or of a field at 0) of a pointer in memory:
@@ -23898,6 +24266,7 @@ impl Selector {
                             addr: a.clone(),
                             slot: 4,
                             writable: false,
+                            held: dpc_ir::HeldArg::default(),
                         });
                     }
                     Expr::AddrOf(_) => {
@@ -23946,6 +24315,7 @@ impl Selector {
                 addr,
                 slot: 4,
                 writable,
+                ..
             } => match addr {
                 // The target of a type transfer of `addr(x)`, `T(addr(x))^`
                 // (or a field of it): `x` itself.  A type transfer "does
@@ -23969,6 +24339,7 @@ impl Selector {
                         addr: x,
                         slot: 4,
                         writable: *writable,
+                        held: dpc_ir::HeldArg::default(),
                     });
                 }
                 // A `for` index held in a register: its frame slot, which
@@ -38273,6 +38644,7 @@ mod tests {
                             addr: Addr::Frame(o),
                             slot: 4,
                             writable: true,
+                            held: dpc_ir::HeldArg::default(),
                         })
                         .collect(),
                     pad: 0,
@@ -39479,6 +39851,7 @@ mod tests {
             addr: a,
             slot: 4,
             writable: true,
+            held: dpc_ir::HeldArg::default(),
         };
         let local = |offset| Addr::Indirect {
             base: Box::new(load(Addr::Frame(-4), Scalar::POINTER)),
@@ -39587,6 +39960,7 @@ mod tests {
             addr: a,
             slot: 4,
             writable: true,
+            held: dpc_ir::HeldArg::default(),
         };
         // After a call, so that the statement may take A0.
         let f = proc_(
@@ -40175,6 +40549,7 @@ mod tests {
                             addr: Addr::Frame(-2),
                             slot: 4,
                             writable: true,
+                            held: dpc_ir::HeldArg::default(),
                         }],
                         pad: 0,
                         link: None,
@@ -40306,11 +40681,13 @@ mod tests {
                         addr: Addr::Frame(-4),
                         slot: 4,
                         writable: true,
+                        held: dpc_ir::HeldArg::default(),
                     },
                     Arg::Address {
                         addr: Addr::Frame(-6),
                         slot: 4,
                         writable: true,
+                        held: dpc_ir::HeldArg::default(),
                     },
                 ],
                 0,
@@ -40366,11 +40743,13 @@ mod tests {
                                 addr: Addr::Frame(-2),
                                 slot: 4,
                                 writable: false,
+                                held: dpc_ir::HeldArg::default(),
                             },
                             Arg::Address {
                                 addr: Addr::Frame(-8),
                                 slot: 4,
                                 writable: true,
+                                held: dpc_ir::HeldArg::default(),
                             },
                         ],
                         pad,
@@ -40404,6 +40783,7 @@ mod tests {
             addr: Addr::Frame(-2),
             slot: 4,
             writable: false,
+            held: dpc_ir::HeldArg::default(),
         };
         let twice = proc_(
             4,
@@ -41060,7 +41440,7 @@ mod tests {
                 }],
             })],
         );
-        assert!(err(&g).contains("unsigned word index"));
+        assert!(err(&g).contains("no call in its body"));
         let was = dpc_syntax::diag::set_strict(false);
         let out = select(&g);
         dpc_syntax::diag::set_strict(was);
@@ -41151,6 +41531,7 @@ mod tests {
                     ),
                     slot: 4,
                     writable: false,
+                    held: dpc_ir::HeldArg::default(),
                 }],
                 0,
             );
@@ -41431,6 +41812,7 @@ mod tests {
                         },
                         slot: 4,
                         writable: true,
+                        held: dpc_ir::HeldArg::default(),
                     }],
                     0,
                 ),
@@ -41834,7 +42216,7 @@ mod tests {
     /// 0xE095A6 / 0xE095BA); passed to a value or `in` parameter, it is
     /// held (MST_$TOUCH 0xE0DD4E, 0xE0DEFC, 0xE0E07A).
     #[test]
-    fn parameters_passed_by_address_for_writing_stay_in_the_frame() {
+    fn parameters_passed_by_address_for_writing_are_read_back() {
         let body = |writable| {
             vec![
                 store(sym("W"), load(Addr::Frame(10), word())),
@@ -41856,6 +42238,7 @@ mod tests {
                         addr: Addr::Frame(8),
                         slot: 4,
                         writable,
+                        held: dpc_ir::HeldArg::default(),
                     }],
                     0,
                 ),
@@ -41889,9 +42272,10 @@ mod tests {
         let mut f = proc_(0, body(true));
         vparams(&mut f, &[(8, word()), (10, word())]);
         let t = body_text(&f);
-        assert_eq!(t[1..3], ["move.w\t(0xa,%fp),%d2", "move.w\t%d2,(W).l"]);
-        assert!(t.contains(&"cmpi.w\t#3,(8,%fp)".to_string()), "{t:?}");
-        assert!(t.contains(&"cmpi.w\t#4,(8,%fp)".to_string()), "{t:?}");
+        assert_eq!(t[1..3], ["move.w\t(8,%fp),%d0", "move.w\t(0xa,%fp),%d2"]);
+        assert!(t.contains(&"cmpi.w\t#3,%d0".to_string()), "{t:?}");
+        let back = t.iter().position(|l| l == "cmpi.w\t#4,%d0").unwrap();
+        assert_eq!(t[back - 1], "move.w\t(8,%fp),%d0");
         assert!(!t.iter().any(|l| l.contains("%d3")), "{t:?}");
     }
 
@@ -41905,6 +42289,7 @@ mod tests {
             addr,
             slot: 4,
             writable,
+            held: dpc_ir::HeldArg::default(),
         };
         let f = proc_(
             0,

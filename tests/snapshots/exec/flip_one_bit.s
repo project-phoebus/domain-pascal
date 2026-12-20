@@ -80,12 +80,12 @@ rts
 .globl WORDS
 WORDS:
 link.w %fp,#-0xc
-movem.l %a2/%a5,-(%sp)
+movem.l %d2/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
 move.w #5,(-8,%fp)
 move.w #5,(-6,%fp)
-move.w #5,(-0xa,%fp)
+moveq #5,%d2
 move.w #5,(%a5)
 move.w #5,(2,%a2)
 bchg #0,(3,%a2)
@@ -104,7 +104,9 @@ lea (0xc,%sp),%sp
 bchg #0,(-8,%fp)
 bchg #4,(1,%a5)
 bchg #4,(1,%a5)
-bchg #7,(-0xa,%fp)
+move.w %d2,%d0
+eori.w #-0x8000,%d0
+move.w %d0,(-0xa,%fp)
 move.w #1,-(%sp)
 pea (-8,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
@@ -217,7 +219,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x14,%fp),%a2/%a5
+movem.l (-0x18,%fp),%d2/%a2/%a5
 unlk %fp
 rts
 .globl FLIP_ONE_BIT_$RUN

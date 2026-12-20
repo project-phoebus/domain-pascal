@@ -50,11 +50,11 @@ add.w (%a5),%d3
 clr.b (7,%a5,%d3.w)
 move.w %d0,%d3
 add.w %d1,%d3
-move.w %d3,(-2,%fp)
 seq %d0
 move.w %d2,%d1
 add.w (%a5),%d1
 move.b %d0,(7,%a5,%d1.w)
+move.w %d3,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_W).l
 movem.l (-0x10,%fp),%d2-%d3/%a5

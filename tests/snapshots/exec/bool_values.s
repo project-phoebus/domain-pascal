@@ -322,7 +322,7 @@ rts
 .globl BOOL_VALUES_$HELD
 BOOL_VALUES_$HELD:
 link.w %fp,#-8
-movem.l %d2-%d5,-(%sp)
+movem.l %d2-%d6,-(%sp)
 move.w (8,%fp),%d2
 clr.w %d3
 clr.w %d4
@@ -331,7 +331,7 @@ clr.b %d5
 1:
 move.b %d5,%d0
 not.b %d0
-move.b %d0,(-6,%fp)
+move.b %d0,%d6
 cmpi.w #1,%d3
 beq.s 4f
 cmpi.w #2,%d3
@@ -343,7 +343,7 @@ bra.s 3f
 clr.b %d0
 3:
 move.b %d0,%d5
-tst.b (-6,%fp)
+tst.b %d6
 bpl.s 5f
 addq.w #1,%d4
 5:
@@ -351,6 +351,7 @@ tst.b %d5
 bpl.s 6f
 addi.w #0xa,%d4
 6:
+move.b %d6,(-6,%fp)
 pea (-6,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -360,7 +361,7 @@ blt.s 1b
 subq.l #2,%sp
 move.w %d4,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0x18,%fp),%d2-%d5
+movem.l (-0x1c,%fp),%d2-%d6
 unlk %fp
 rts
 .globl BOOL_VALUES_$FUNC
@@ -494,7 +495,7 @@ moveq #0xf,%d0
 and.w %d2,%d0
 cmpi.w #0xf,%d0
 seq %d0
-move.b %d0,(-2,%fp)
+move.b %d0,%d1
 bpl.s 1f
 move.w #1,(4,%a5)
 bra.s 2f

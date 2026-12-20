@@ -131,7 +131,7 @@ rts
 .globl ROUTINE_PARAMS_$RUN
 ROUTINE_PARAMS_$RUN:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+movem.l %d2/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 clr.w (%a5)
@@ -206,11 +206,11 @@ pea (.Lc5,%pc)
 pea (-4,%fp)
 bsr.w THROUGH
 addq.w #8,%sp
+movea.l (-4,%fp),%a2
 subq.l #2,%sp
-movea.l (-4,%fp),%a0
-move.w (%a0),-(%sp)
+move.w (%a2),-(%sp)
 jsr (EXEC_$LOGV_W).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

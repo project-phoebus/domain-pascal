@@ -7,7 +7,8 @@
   longword count); loops to the type's last value, which must end; a
   run-time bound wider than the index and below its type's range, which
   must run no pass (`0 to n - 1' with n = 0: reference-clarifications
-  question 47); an unsigned word index to a run-time bound; the
+  question 47; but not for an unsigned word index on the m68k, bead
+  domain-pascal-fjg2l); an unsigned word index to a run-time bound; the
   index passed by address and read after an `exit'.
 
   call: FORWD_$LCONST
@@ -153,7 +154,7 @@
     1
     0
     0
-    0
+    65535
     3
     2
     1

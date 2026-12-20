@@ -12,7 +12,7 @@ move.l %d0,-(%sp)
 jsr (USEL).l
 addq.w #4,%sp
 pea (-4,%fp)
-jsr (TAKEL).l
+jsr (TAKE).l
 1:
 unlk %fp
 rts
@@ -34,7 +34,7 @@ move.b %d0,-(%sp)
 jsr (USB).l
 addq.w #4,%sp
 pea (-2,%fp)
-jsr (TAKEB).l
+jsr (TAKE).l
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

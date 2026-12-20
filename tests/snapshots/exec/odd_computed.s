@@ -194,7 +194,7 @@ rts
 .globl ODD_COMPUTED_$RUN
 ODD_COMPUTED_$RUN:
 link.w %fp,#-0x1c
-movem.l %d2-%d3,-(%sp)
+movem.l %d2-%d4,-(%sp)
 subq.l #2,%sp
 clr.w -(%sp)
 move.l #0x10001,-(%sp)
@@ -211,9 +211,9 @@ move.w #4,(-8,%fp)
 move.w #7,(-6,%fp)
 move.w #-1,(-4,%fp)
 move.w #1,(-2,%fp)
-clr.w (-0x10,%fp)
+clr.w %d2
 clr.w (-0x12,%fp)
-moveq #3,%d2
+moveq #3,%d3
 clr.w (-0xe,%fp)
 .balignw 4,0x2048
 2:
@@ -223,7 +223,7 @@ add.l %d0,%d0
 move.w (-8,%fp,%d0.l),%d1
 lsr.b #1,%d1
 bcc.s 4f
-addq.w #1,(-0x10,%fp)
+addq.w #1,%d2
 4:
 move.w (-8,%fp,%d0.l),%d0
 add.w (-0xe,%fp),%d0
@@ -231,19 +231,18 @@ lsr.b #1,%d0
 subq.l #2,%sp
 scs %d0
 move.w (-0xe,%fp),-(%sp)
-move.b %d0,%d3
+move.b %d0,%d4
 bsr.w NEXT
 addq.w #4,%sp
 lsr.b #1,%d0
 scs %d0
-move.b %d3,%d1
-move.b %d0,%d0
+move.b %d4,%d1
 and.b %d0,%d1
 bpl.s 5f
 addq.w #1,(-0x12,%fp)
 5:
 addq.w #1,(-0xe,%fp)
-dbf %d2,2b
+dbf %d3,2b
 move.w #1,-(%sp)
 pea (-0x12,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
@@ -259,17 +258,17 @@ clr.w (-0x12,%fp)
 .balignw 4,0x2048
 7:
 move.w (-4,%fp),%d1
-move.w (-0x12,%fp),%d2
+move.w (-0x12,%fp),%d3
 ext.l %d1
-lsr.l %d2,%d1
+lsr.l %d3,%d1
 lsr.b #1,%d1
 scs %d1
-move.l #0x8421,%d2
-move.w (-0x12,%fp),%d3
-lsr.l %d3,%d2
-lsr.b #1,%d2
-scs %d2
-and.b %d2,%d1
+move.l #0x8421,%d3
+move.w (-0x12,%fp),%d4
+lsr.l %d4,%d3
+lsr.b #1,%d3
+scs %d3
+and.b %d3,%d1
 bpl.s 9f
 addq.w #1,(-0xe,%fp)
 9:
@@ -277,7 +276,7 @@ addq.w #1,(-0x12,%fp)
 dbf %d0,7b
 clr.w (-0x12,%fp)
 subq.l #2,%sp
-move.w (-0x10,%fp),-(%sp)
+move.w %d2,-(%sp)
 bsr.w NEXT
 addq.w #4,%sp
 lsr.b #1,%d0
@@ -287,6 +286,7 @@ bra.s 11f
 10:
 move.w #1,(-0x12,%fp)
 11:
+move.w %d2,(-0x10,%fp)
 move.w #1,-(%sp)
 pea (-0x10,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
@@ -301,7 +301,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 subq.l #2,%sp
-move.w (-0x10,%fp),%d0
+move.w %d2,%d0
 subq.w #1,%d0
 move.w %d0,-(%sp)
 bsr.w NEXT
@@ -349,7 +349,7 @@ subq.l #2,%sp
 move.w #0x7800,-(%sp)
 pea (-0xc,%fp)
 bsr.w BYTES
-movem.l (-0x24,%fp),%d2-%d3
+movem.l (-0x28,%fp),%d2-%d4
 unlk %fp
 rts
 .balignw 4,0x2048

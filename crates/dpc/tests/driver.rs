@@ -1057,11 +1057,10 @@ fn parameter_passed_to_value_or_in_is_held() {
 }
 
 #[test]
-fn stale_parameter_store_is_not_compiled() {
+fn parameter_passed_to_var_is_reread() {
     // The exact shape of the bead: `h := x; ext_$set(x); g := x` stored
-    // the register loaded at entry after the call.  Storing a parameter
-    // read from its slot is not supported yet; it must not compile to
-    // the stale store.
+    // the register loaded at entry after the call.  It is read back
+    // (codegen-patterns 12.5, "Locals passed by address").
     let src = "module m;
 var g, h: integer;
 procedure ext_$set(var v: integer); extern;
@@ -1072,11 +1071,12 @@ begin
   g := x;
 end;
 ";
-    let (code, err) = compile_with("pe9_stale", src, &[]).unwrap_err();
-    assert_eq!(code, Some(1));
+    let asm = compile_with("pe9_stale", src, &[]).unwrap();
+    let r = routine(&asm, "P");
+    let after = &r[r.find("\tjsr\t").unwrap()..];
     assert!(
-        err.contains("storing a parameter that was not loaded at entry"),
-        "{err}"
+        after.contains("\tmove.w\t(8,%fp),%d0\n\tmove.w\t%d0,(%a5)\n"),
+        "{r}"
     );
 }
 
@@ -1111,8 +1111,8 @@ end;
 
 #[test]
 fn local_passed_to_var_is_reread() {
-    // Locals whose address is passed are never register locals
-    // (codegen-patterns 12.5; `register_locals`).
+    // A local whose address is passed is read back after the call
+    // (codegen-patterns 12.5, "Locals passed by address").
     let src = "module m;
 var g: integer;
 procedure ext_$set(var v: integer); extern;
@@ -1127,16 +1127,19 @@ end;
     let asm = compile_with("pe9_local", src, &[]).unwrap();
     let r = routine(&asm, "P");
     let after = &r[r.find("\tjsr\t").unwrap()..];
-    assert!(after.contains("\tmove.w\t(-2,%fp),(%a5)\n"), "{r}");
+    assert!(
+        after.contains("\tmove.w\t(-2,%fp),%d0\n\tmove.w\t%d0,(%a5)\n"),
+        "{r}"
+    );
 }
 
 #[test]
-fn parameter_passed_through_a_routine_pointer_to_var_stays_in_the_frame() {
+fn parameter_passed_through_a_routine_pointer_to_var_is_reread() {
     // Bead domain-pascal-5aw.16 (review of pe9): whether the callee may
     // write an argument passed by address comes from the routine pointer
     // type's parameter modes (ref 5.3.1 p. 5-6, 5.3.2 p. 5-7).  Through
-    // `var`, the by-value parameter stays in its slot and is read there
-    // after the call; through `in`, it is loaded at entry and held in a
+    // `var`, the by-value parameter is read back from its slot after the
+    // call; through `in`, it is loaded at entry and held in a
     // callee-saved register across the call (codegen-patterns 12.2).
     let src = "module m;
 type setter = ^procedure (var v: integer);
@@ -1162,7 +1165,10 @@ end;
     let asm = compile_with("pe9_pointer", src, &[]).unwrap();
     let ps = routine(&asm, "PS");
     let after = &ps[ps.find("\tjsr\t(%a0)").unwrap()..];
-    assert!(after.contains("\tcmpi.w\t#4,(8,%fp)\n"), "{ps}");
+    assert!(
+        after.contains("\tmove.w\t(8,%fp),%d0\n\tcmpi.w\t#4,%d0\n"),
+        "{ps}"
+    );
     let pr = routine(&asm, "PR");
     assert!(pr.contains("\tmove.w\t(8,%fp),%d2\n"), "{pr}");
     let after = &pr[pr.find("\tjsr\t(%a0)").unwrap()..];
@@ -2756,14 +2762,14 @@ fn branch_on_the_store_flags_only_right_after_the_store() {
     // other path did not store) or another instruction, and the store
     // stays the instruction before the branch
     // whatever the scheduler does with the statement's other
-    // instructions.  Each `x` is also passed to a `var` parameter, which
-    // keeps it in its frame slot (codegen-patterns 12.5: a local read
+    // instructions.  The address of each `x` is also taken with `addr`,
+    // which keeps it in its frame slot (codegen-patterns 12.5: a local read
     // otherwise is held in a register).
     let src = "module m;
 var g, h: integer;
 function getw(k: integer): integer; val_param; extern;
 procedure use(k: integer); val_param; extern;
-procedure take(var k: integer); extern;
+procedure take(p: univ_ptr); val_param; extern;
 procedure a;
 var x: integer;
 begin
@@ -2771,7 +2777,7 @@ begin
   if x = 0 then g := 1;
   use(g);
   use(x);
-  take(x);
+  take(addr(x));
 end;
 procedure b;
 var x: integer;
@@ -2780,7 +2786,7 @@ begin
   if g > 3 then x := getw(g);
   if x = 0 then h := 1;
   use(x);
-  take(x);
+  take(addr(x));
 end;
 procedure c;
 var x: integer;
@@ -2789,7 +2795,7 @@ begin
   use(h);
   if x = 0 then h := 1;
   use(x);
-  take(x);
+  take(addr(x));
 end;
 ";
     let asm = compile_with("store_flags", src, &[]).unwrap();
@@ -2814,23 +2820,23 @@ fn ordered_branch_on_a_store_is_refused() {
     // Bead domain-pascal-1vp, codegen-patterns 7.1: the image's branches
     // on a frame store's flags are all beq/bne/bmi/bpl; `x > 0' (bgt/ble)
     // or `x <= 0' right after `x := ...' is not seen either way, so it is
-    // refused at the comparison, not compiled to `move; ble'.  `x` is
-    // passed to a `var` parameter as well, which keeps it in its frame
-    // slot (codegen-patterns 12.5).
+    // refused at the comparison, not compiled to `move; ble'.  The
+    // address of `x` is taken with `addr` as well, which keeps it in its
+    // frame slot (codegen-patterns 12.5).
     for rel in ["> 0", "<= 0"] {
         let src = format!(
             "module m;
 var g: integer;
 function getw(k: integer): integer; val_param; extern;
 procedure use(k: integer); val_param; extern;
-procedure take(var k: integer); extern;
+procedure take(p: univ_ptr); val_param; extern;
 procedure a;
 var x: integer;
 begin
   x := getw(g);
   if x {rel} then g := 1;
   use(x);
-  take(x);
+  take(addr(x));
 end;
 "
         );
@@ -2851,7 +2857,7 @@ end;
 var g: integer;
 function getw(k: integer): integer; val_param; extern;
 procedure use(k: integer); val_param; extern;
-procedure take(var k: integer); extern;
+procedure take(p: univ_ptr); val_param; extern;
 procedure a;
 var x: integer;
 begin
@@ -2859,7 +2865,7 @@ begin
   use(g);
   if x > 0 then g := 1;
   use(x);
-  take(x);
+  take(addr(x));
 end;
 ",
         &[],

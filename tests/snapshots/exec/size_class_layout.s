@@ -16,6 +16,7 @@ rts
 .globl SC_$LOCALS
 SC_$LOCALS:
 link.w %fp,#-0x40
+movem.l %d2-%d4,-(%sp)
 movea.l (8,%fp),%a0
 move.l (%a0)+,(-0x10,%fp)
 move.l (%a0)+,(-0xc,%fp)
@@ -25,13 +26,13 @@ move.l (-0x10,%fp),(-8,%fp)
 move.l (-0xc,%fp),%d1
 addq.l #1,%d1
 move.l %d1,(-4,%fp)
-move.l %d0,(-0x2c,%fp)
-move.w #4,(-0x38,%fp)
+move.l %d0,%d2
+moveq #4,%d3
 st (-0x3c,%fp)
 clr.b (-0x3a,%fp)
 move.b #0x5a,(-0x3e,%fp)
 bsr.s SC_$FILL
-move.w #7,(-0x36,%fp)
+moveq #7,%d4
 moveq #-1,%d0
 move.l %d0,(-0x10,%fp)
 pea (-8,%fp)
@@ -40,9 +41,11 @@ addq.w #4,%sp
 pea (-4,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
+move.l %d2,(-0x2c,%fp)
 pea (-0x2c,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
+move.w %d3,(-0x38,%fp)
 pea (-0x38,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
@@ -52,6 +55,7 @@ addq.w #4,%sp
 pea (-0x14,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
+move.w %d4,(-0x36,%fp)
 pea (-0x36,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
@@ -67,13 +71,14 @@ addq.w #4,%sp
 pea (.Lc0,%pc)
 pea (-0x28,%fp)
 jsr (EXEC_$LOG_MEM).l
-move.w (-0x38,%fp),%d0
+move.w %d3,%d0
+move.w %d4,%d1
 ext.l %d0
-add.l (-0x2c,%fp),%d0
-move.w (-0x36,%fp),%d1
 ext.l %d1
+add.l %d2,%d0
 add.l %d1,%d0
 addi.l #0x1e,%d0
+movem.l (-0x4c,%fp),%d2-%d4
 unlk %fp
 rts
 .Lc0:
