@@ -32,7 +32,8 @@
 //!   what every branch there agrees on lives on (an `else` part reads what
 //!   its test loaded: DIR_$FIX_DIR 0xE53EEC `move.l D0,(A3)` after the
 //!   `then` part's call; data registers only, and a `tst` there reads
-//!   memory: XNS_IDP_$OPEN 0xE187FA; bead domain-pascal-f7nf8), a call (a stored local is pushed from its
+//!   memory: XNS_IDP_$OPEN 0xE187FA; at the next join only with every
+//!   branch there still holding it; beads domain-pascal-f7nf8, -se7wk), a call (a stored local is pushed from its
 //!   slot after one 38 times, from a callee-saved register 10: 12.5), and
 //!   `Words`/`Encoded` instructions;
 //! - while it lives, a read of L at its size is a read of R, where the
@@ -226,14 +227,17 @@ impl State {
         })
     }
 
+    /// Whether entry `e` of another path is live here too.
+    fn holds(&self, e: &Entry) -> bool {
+        self.entries
+            .iter()
+            .any(|f| f.at == e.at && f.reg == e.reg && f.size == e.size && f.loc == e.loc)
+    }
+
     /// Keep what `o`, the state on another path to the same label, holds
     /// too, made by the same instruction.
     fn meet(&mut self, o: &State) {
-        self.entries.retain(|e| {
-            o.entries
-                .iter()
-                .any(|f| f.at == e.at && f.reg == e.reg && f.size == e.size && f.loc == e.loc)
-        });
+        self.entries.retain(|e| o.holds(e));
         self.base.retain(|a, v| o.base.get(a) == Some(v));
     }
 
@@ -734,6 +738,13 @@ pub fn store_cache(
                     continue;
                 }
                 st.entries.retain(|e| !src.iter().any(|&s| s < e.at || s > k));
+                // One kept from a branch is not live all the way from where it
+                // was made: the part before this one, whose branch comes
+                // here too, may have lost it (MMAP_$INIT, the second test of
+                // a word after an `if` with an `else` part; bead
+                // domain-pascal-se7wk).
+                let there = |e: &Entry| snap.as_ref().is_some_and(|o| o.holds(e));
+                st.entries.retain(|e| !e.from_branch || src.is_empty() || there(e));
                 // Which register holds which pointer is not tracked across
                 // joins.
                 st.base.clear();
