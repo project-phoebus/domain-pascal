@@ -396,6 +396,9 @@ pub struct Function {
     pub univ_locals: Vec<i32>,
     /// The result is of a scalar type other than `univ_ptr`.
     pub plain_result: bool,
+    /// A pointer result goes in the data register as well as in the
+    /// address register (`d0_return`, `c_param`; ref 5.5.10 p. 5-20).
+    pub result_in_both: bool,
     /// A routine of a `program` (ref 7.1), not of a module: its
     /// [`Addr::Static`] data is the program's (codegen-patterns 13: a
     /// merging program merges word constants off A5, /com/login 0x856A,

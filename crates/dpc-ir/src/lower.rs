@@ -2707,6 +2707,7 @@ fn lower_routine_in_context(
         plain_result: r.result.as_ref().is_some_and(|res| {
             register_scalar(p, res.ty).is_some() && !is_univ(p, res.ty)
         }),
+        result_in_both: r.result.as_ref().is_some_and(|res| res.reg == ResultReg::AddressAndData),
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
         section_cells: pic_section_cells(p),
@@ -4107,15 +4108,10 @@ fn result_spec(p: &Program, r: &Routine, res: &dpc_sema::FnResult) -> Res<Result
         // business.
         ResultReg::Address => ResultClass::Address,
         // `d0_return` (ref 5.5.10, p. 5-20: "Puts the value of the
-        // returned pointer in A0 and also in data register D0"): no
-        // compiled routine of the image is known to have it, so how the
-        // value reaches both registers is not seen.
-        ResultReg::AddressAndData => {
-            return Err(unsupported(
-                r.span,
-                "a pointer result in A0 and D0 (`d0_return`, `c_param`) is",
-            ))
-        }
+        // returned pointer in A0 and also in data register D0"): selected
+        // as a pointer result, copied at the end
+        // ([`Function::result_in_both`]).
+        ResultReg::AddressAndData => ResultClass::Address,
         // A 4-byte record: in D0 as a longword (codegen-patterns 3,
         // "Record results"); the result variable stays in its frame slot
         // ([`record_result_assignment`]).

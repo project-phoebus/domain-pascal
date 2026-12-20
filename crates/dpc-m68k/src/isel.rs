@@ -1283,9 +1283,35 @@ pub fn wrap(f: &Function, body: Body) -> Result<Vec<Insn>, Diagnostic> {
     let reached = end_reached(&body.insns);
     out.extend(body.insns);
     if reached {
-        out.extend(frame.epilogue());
+        let mut end = frame.epilogue();
+        if f.result_in_both {
+            end.insert(both_results_at(&out, &end), Insn::Move {
+                size: Size::L,
+                src: Ea::Reg(Reg::A(0)),
+                dst: Ea::Reg(Reg::D(0)),
+            });
+        }
+        out.extend(end);
     }
     Ok(out)
+}
+
+/// Where the epilogue `end` after `body` copies a `d0_return` result to D0
+/// (ref 5.5.10, p. 5-20; bead domain-pascal-wdaxo; the DOMAIN C compiler,
+/// Rev 8.89): before the restores (PDS_$MAKE_FILE_ENTRY, cc.a88k 0x6C374
+/// `move.l A0,D0; move.l (-20,A6),D2`), or after the first one when the
+/// body's last instruction loads A0 and the registers are restored one by
+/// one (PDS_$MAKE_ARG 0x6BFCA `movea.l A1,A0; move.l (-28,A6),D2; move.l
+/// A0,D0; movea.l (-24,A6),A2`; a `movem.l` stays after the copy,
+/// PDS_$MAKE_POINTER_REC).  A restored A5 is not moved up.
+fn both_results_at(body: &[Insn], end: &[Insn]) -> usize {
+    let loads = matches!(body.last(), Some(Insn::Movea { dst: 0, .. }));
+    let single = match end.first() {
+        Some(Insn::Move { src: Ea::Disp(_, FP), .. }) => true,
+        Some(Insn::Movea { src: Ea::Disp(_, FP), dst, .. }) => *dst != 5,
+        _ => false,
+    };
+    usize::from(loads && single)
 }
 
 /// Whether the end of `body` (where the epilogue goes) is reached: by
@@ -38163,6 +38189,7 @@ mod tests {
             result_slot: None,
             univ_locals: Vec::new(),
             plain_result: false,
+            result_in_both: false,
             body: body
                 .into_iter()
                 .map(|kind| Stmt { kind, span: span() })
