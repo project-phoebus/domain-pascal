@@ -88,14 +88,16 @@ dpc: descriptors, cells, program  ---------------------+--> dpc runs there
 While the libraries are still 68k code, native dpc can call them through the
 change of kind.  So neither native libc nor the C compiler is needed first.
 
-Two questions for source:
+Two points that source's lead answered (2026-12-20, from reading; not tried):
 
-- **The stack.**  A process has 256 KB (`as_info_$stack_size`).  dpc wants more
-  for deeply nested input.  Either the program moves to a stack of its own,
-  which faults, cleanup handlers and tracebacks must accept, or dpc refuses
-  deep nesting earlier.  The second needs nothing from source.
-- **The size.**  An image of some megabytes, with its data behind the text:
-  does the loader's range allow it?
+- **The stack** is no obstacle.  A first stack has 256 KB, but an image can say
+  how much it wants: the COFF element carries the size (`coff_$sri_stack_size`),
+  and `pgm` maps an area of that size, with a guard at each end, and calls the
+  program on it.  Faults, cleanup handlers and tracebacks work there.  The
+  element tool writes dpc's 64 MB; dpc does nothing.
+- **The size** is no obstacle either: a process has 948 MB for programs, data
+  and stacks.  Open: how well 17 MB of data and a deep stack do in the memory
+  the system gets, and what backs the pages on the disk.
 
 ### Steps
 
@@ -118,13 +120,15 @@ dpc writes assembly text.  To make a program inside, one also needs:
   manifests no outside crates.  The same way serves, with the same system
   crate.
 - **a linker**: we use `ld.lld` and `m68k-elf-ld`.  They will not come along.
-  The program that makes the element could link too; for m68k programs Apollo's
-  `bind` is there, but it wants Apollo's objects, not ELF.  Open, and shared
-  with source.
+  The program that makes the element reads relocations already and could link,
+  but it would have to take several objects and resolve names between them; not
+  to be counted on yet.  For m68k programs Apollo's `bind` is there, but it
+  wants Apollo's objects, not ELF.  Open, and shared with source.
 
 ### Needs, risk
 
-- **source**: its steps 1 to 3, the two answers above, the element tool.
+- **source**: its steps 1 to 3, the native form of the call that changes the
+  stack, the element tool with the stack size.
 - **domain-assembler**: the same change for `dasm`.
 - **domain-c**: nothing.
 - **sau31-prom**: nothing new; its test machine as today.
