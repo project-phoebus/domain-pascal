@@ -514,7 +514,8 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::drop_count_moves(&mut i);
                     isel::copy_repeated_pushes(&mut i);
-                    if f.compiler_revision.as_deref() == Some("8.89") {
+                    if rev_8_89 {
+                        isel::drop_copies_back(&mut i);
                         crate::leaf::drop_frame(&mut i);
                     }
                     for insn in i.iter_mut() {
@@ -1782,6 +1783,8 @@ mod tests {
             nesting: None,
             uplevel_refs: Vec::new(),
             body_statics: Vec::new(),
+            univ_locals: Vec::new(),
+            plain_result: false,
             in_program: false,
             compiler_date: None,
             section_cells: Vec::new(),
