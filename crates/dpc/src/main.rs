@@ -9,7 +9,7 @@
 //!            [--module-routine=[SECTION:]ROUTINE=0xADDR]...
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
-//!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout]
+//!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout] [--size-class-frames]
 //!            [--data-temps=BYTES]
 //!            [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms]
 //!            [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos] [-g]
@@ -214,6 +214,14 @@
 //! ctnode, lst, fpat).  The kernel's units are laid out in declaration
 //! order, the default.
 //!
+//! `--size-class-frames` (a per-unit build setting; 2026-12-20): frames by
+//! size class, as the kernel's compiler laid them out: 8 bytes or more, 4
+//! to 7, 2 and 3, then 1; in each class the locals in reverse declaration
+//! order, then the value parameters' copies, last parameter first
+//! (`dpc_sema::Options::size_class_frames`; codegen-patterns 2, "Frame
+//! layout"; bead domain-pascal-g1jug).  Off by default: ../source's
+//! declarations were fitted to declaration order.  Statics do not change.
+//!
 //! `--data-temps=BYTES` (a per-unit build setting, with
 //! `--size-class-layout` only; decimal or 0x hex): that many bytes set
 //! aside, 4-aligned, between the size classes and the large statics: a
@@ -272,7 +280,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
-                     [--module-extern-cells] [--rev889-format-words] [--size-class-layout] \
+                     [--module-extern-cells] [--rev889-format-words] [--size-class-layout] [--size-class-frames] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
                      [--redundant-zero-test] [--with-pointer-slots] [--pic] \
@@ -335,6 +343,8 @@ struct Args {
     compiler_revision: Option<String>,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
     size_class_layout: bool,
+    /// `--size-class-frames`: [`dpc_sema::Options::size_class_frames`].
+    size_class_frames: bool,
     /// `--data-temps=BYTES`: [`dpc_sema::Options::data_temps`].
     data_temps: Option<u32>,
     /// `--substitute-constants`: `dpc_ir::constprop`.
@@ -522,6 +532,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut with_pointer_slots = false;
     let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
+    let mut size_class_frames = false;
     let mut data_temps: Option<u32> = None;
     let mut substitute_constants = false;
     let mut strict = false;
@@ -750,6 +761,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 size_class_layout = true;
             }
+            "--size-class-frames" => {
+                if size_class_frames {
+                    return Err("--size-class-frames given more than once".into());
+                }
+                size_class_frames = true;
+            }
             "--module-extern-cells" => {
                 if module_extern_cells {
                     return Err("--module-extern-cells given more than once".into());
@@ -862,6 +879,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         with_pointer_slots,
         compiler_revision,
         size_class_layout,
+        size_class_frames,
         data_temps,
         substitute_constants,
         strict,
@@ -919,6 +937,7 @@ fn compile(
     let sema = dpc_sema::Options {
         natural: args.refs.natural,
         size_class_layout: args.size_class_layout,
+        size_class_frames: args.size_class_frames,
         data_temps: args.data_temps.unwrap_or(0),
         compiler_date: args.compiler_date,
         compiler_revision: args.compiler_revision.clone(),
@@ -1946,6 +1965,13 @@ mod tests {
             "m.pas"
         ])
         .is_err());
+    }
+
+    #[test]
+    fn parses_size_class_frames() {
+        assert!(!args(&["m.pas"]).unwrap().size_class_frames);
+        assert!(args(&["--size-class-frames", "m.pas"]).unwrap().size_class_frames);
+        assert!(args(&["--size-class-frames", "--size-class-frames", "m.pas"]).is_err());
     }
 
     #[test]

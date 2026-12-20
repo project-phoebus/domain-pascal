@@ -737,3 +737,34 @@ begin end;
     assert_eq!(static_at_owned(&m, "s"), 0x10);
     assert_eq!(static_at_owned(&p, "s"), 0x0A);
 }
+
+/// `--size-class-frames`: the kernel's frames, by size alone, each class's
+/// locals in reverse declaration order, then the value copies, last
+/// parameter first; statics stay in declaration order (bead
+/// domain-pascal-g1jug; VOLX_$MOUNT: `pv_idx` -50, the word copies -52 to
+/// -58, the boolean local -60, the boolean copies -62 and -64).
+#[test]
+fn frames_alone() {
+    let src = "module m;
+type clock_t = record high: integer32; low: integer; end;
+var s1: boolean; s2: integer32;
+procedure p(dev: integer; force: boolean; bus: integer); 
+var b1: boolean; w1: integer; l1: integer32; a: array [1..4] of integer;
+    c: clock_t; w2: integer; b2: boolean;
+begin end;
+";
+    let opts = crate::Options {
+        size_class_frames: true,
+        ..crate::Options::default()
+    };
+    let p = analyze_src_with(src, &M68kAbi, &opts).unwrap_or_else(|e| panic!("{e:#?}"));
+    let at = |n: &str| frame_at(&p, "p", n);
+    assert_eq!(
+        [at("a"), at("c"), at("l1"), at("w2"), at("w1"), at("b2"), at("b1")],
+        [-8, -16, -20, -22, -24, -30, -32]
+    );
+    let r = p.routines.iter().find(|r| r.name == "p").unwrap();
+    let copies: Vec<_> = r.params.iter().map(|p| p.copy_offset).collect();
+    assert_eq!(copies, [Some(-28), Some(-34), Some(-26)]);
+    assert_eq!((static_at(&p, "s1"), static_at(&p, "s2")), (0, 4));
+}

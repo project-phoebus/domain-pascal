@@ -339,6 +339,8 @@ pub(crate) struct Checker<'t> {
     lenient_index: bool,
     /// `--size-class-layout` ([`crate::Options::size_class_layout`]).
     size_class_layout: bool,
+    /// `--size-class-frames` ([`crate::Options::size_class_frames`]).
+    size_class_frames: bool,
     /// `--size-class-layout`: the unit's uninitialized statics outside
     /// overlay sections, in declaration order, allocated once the unit is
     /// complete ([`Checker::place_size_classes`]).
@@ -407,6 +409,7 @@ impl<'t> Checker<'t> {
             addr_operand: None,
             lenient_index: false,
             size_class_layout: false,
+            size_class_frames: false,
             deferred_statics: Vec::new(),
             deferred_routine_statics: Vec::new(),
             data_temps: 0,
@@ -701,22 +704,27 @@ impl<'t> Checker<'t> {
             .into_iter()
             .partition(|&(_, ty)| above.is_none_or(|n| self.frame_bytes(ty) > n));
         now.sort_by_key(|&(_, ty)| std::cmp::Reverse(self.frame_bytes(ty)));
-        let id = self.ctx.last().unwrap().id;
         for (obj, ty) in now {
-            let offset = self.alloc_frame(ty);
-            match obj {
-                PendingObject::Copy(i) => {
-                    self.routines[id.0 as usize].params[i].copy_offset = Some(offset)
-                }
-                PendingObject::Result(var) => {
-                    self.vars[var.0 as usize].storage = Storage::Frame { offset }
-                }
-                PendingObject::FpHome(i) => {
-                    self.routines[id.0 as usize].params[i].value_offset = offset
-                }
-            }
+            self.place_object(obj, ty);
         }
         self.ctx.last_mut().unwrap().pending = later;
+    }
+
+    /// Allocate `obj`, of type `ty`, in the current routine's frame.
+    fn place_object(&mut self, obj: PendingObject, ty: TypeId) {
+        let id = self.ctx.last().unwrap().id;
+        let offset = self.alloc_frame(ty);
+        match obj {
+            PendingObject::Copy(i) => {
+                self.routines[id.0 as usize].params[i].copy_offset = Some(offset)
+            }
+            PendingObject::Result(var) => {
+                self.vars[var.0 as usize].storage = Storage::Frame { offset }
+            }
+            PendingObject::FpHome(i) => {
+                self.routines[id.0 as usize].params[i].value_offset = offset
+            }
+        }
     }
 
     /// Allocate `ty` in static data section `section`, in declaration
@@ -823,6 +831,16 @@ impl<'t> Checker<'t> {
                     && r.fields.iter().map(|f| f.offset + self.types.size(f.ty)).max() == Some(3));
         if extent3 {
             return 2;
+        }
+        if frame && !self.size_class_layout {
+            // `--size-class-frames`: the size alone (the SAU2 image: 6-byte
+            // clocks among the longwords, 8-byte arrays above them).
+            return match i.size {
+                8.. => 0,
+                4..=7 => 1,
+                2 | 3 => 2,
+                _ => 3,
+            };
         }
         match i.size {
             // In a frame, an array of word elements of exactly 8 bytes
@@ -1089,6 +1107,27 @@ impl<'t> Checker<'t> {
         }
     }
 
+    /// `--size-class-frames`: the current routine's locals and the
+    /// compiler's objects in one list by size class.  In each class the
+    /// locals in reverse declaration order, then the value parameters'
+    /// copies, last parameter first, then the result variable: the order
+    /// of one list of parameters and locals taken backwards (VOLX_$MOUNT:
+    /// the word copies at -52 to -58 above the boolean local at -60 and
+    /// the boolean copies at -62 and -64; bead domain-pascal-g1jug).
+    fn place_frame_classes(&mut self) {
+        let vars = std::mem::take(&mut self.ctx.last_mut().unwrap().deferred);
+        let pending = std::mem::take(&mut self.ctx.last_mut().unwrap().pending);
+        let locals = vars
+            .into_iter()
+            .rev()
+            .map(|v| (PendingObject::Result(v), self.vars[v.0 as usize].ty));
+        let mut all: Vec<_> = locals.chain(pending).collect();
+        all.sort_by_key(|&(_, ty)| self.size_class(ty, true));
+        for (obj, ty) in all {
+            self.place_object(obj, ty);
+        }
+    }
+
     /// `--size-class-layout`: a static allocated where it is declared,
     /// whose place the images do not settle (see
     /// [`Checker::place_static_classes`]).
@@ -1330,6 +1369,10 @@ impl<'t> Checker<'t> {
 
     pub(crate) fn set_size_class_layout(&mut self, on: bool) {
         self.size_class_layout = on;
+    }
+
+    pub(crate) fn set_size_class_frames(&mut self, on: bool) {
+        self.size_class_frames = on;
     }
 
     pub(crate) fn set_data_temps(&mut self, bytes: u32) {
@@ -2786,6 +2829,9 @@ impl<'t> Checker<'t> {
                     } else if let Some(depth) = self.count_only(&name.name, ty) {
                         count = Some(depth);
                         Storage::Frame { offset: 0 }
+                    } else if self.size_class_frames {
+                        defer = true;
+                        Storage::Frame { offset: 0 }
                     } else {
                         Storage::Frame {
                             offset: self.alloc_local(ty),
@@ -4191,6 +4237,8 @@ impl<'t> Checker<'t> {
         self.decls(&body.decls, Some(id), &mut locals);
         if self.size_class_layout {
             self.place_local_classes();
+        } else if self.size_class_frames {
+            self.place_frame_classes();
         }
         self.place_pending(None);
         self.place_counts();
