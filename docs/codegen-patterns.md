@@ -1232,13 +1232,17 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
       padded size; equal strings share one cell (HINT_$INIT's
       `` `node_data/hint_file`` 0xE313B4 for three calls, PROC2_$INIT's
       `/sys/boot_shell` 0xE3090C for six; no repeated string cell);
-    - a character constant for a larger non-integer parameter keeps its
-      own type, a word with the character in the high byte (KBD_$INIT
-      below, an array formal in ../source's reading; Reported);
+    - a character constant for a larger parameter keeps its own type, a
+      word with the character in the high byte (KBD_$INIT below, an array
+      formal in ../source's reading; Reported), an integer one too
+      (Reported by ../source: SR10.2 /sys/boot_shell command_loop
+      0x8086BC, 0x8086E2 `pea` of `')'`, the cell 0x808778 `2900`, for
+      vfmt_$write5's 4-byte `univ` argument; bead domain-pascal-30q28;
+      golden `calls/char_to_univ_integer`);
     - any other size mismatch is "not supported yet" (no site known): an
       integer constant larger than its parameter, an integer constant
       for a non-integer parameter of 1 to 3 bytes other than its own
-      size, a character for a larger integer parameter, the empty string
+      size, the empty string
       `''` (a cell of no bytes), a boolean, enumeration or set constant
       of another size.
     `dpc-sema` gives the reference's warning (Appendix B message 246) for
