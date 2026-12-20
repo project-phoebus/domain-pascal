@@ -3,13 +3,14 @@
   whose stubs clobber D0-D7 and A0-A4), among them booleans set from a
   comparison's flags, tested bits and a loop counter: each in a frame
   slot, reloaded and stored with the condition codes kept where they are
-  live.
+  live (a difference tested by its sign: `movem.l Dn,(d,A6)' after the
+  `sub.l', bead domain-pascal-z3jwz).
   call: SF_$RUN
   warns: best effort (not byte-identical): a call of an options(nosave) routine
   expect:
-    -8
-    -1
-    -44
+    3
+    -13
+    -69
 }
 module sf;
 %include 'exec.ins.pas';
@@ -35,6 +36,10 @@ begin
     if b or odd(k) then x := x - 1;
     exec_$nosave;
     if c <> a then x := x + y;
+    m := m - k;
+    if m < 0 then x := x + 1;
+    exec_$nosave;
+    if m < -9 then y := y - 1;
   end;
   if a then mix := x - y else mix := x + y;
 end;

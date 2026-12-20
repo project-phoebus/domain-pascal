@@ -93,9 +93,7 @@ move.w (8,%fp),%d0
 clr.w (-4,%fp)
 move.w %d0,%d1
 move.l %d1,(-0xc,%fp)
-move.l %d1,%d0
-subq.w #1,%d0
-movem.l %d0,(-0xc,%fp)
+subq.w #1,(-0xa,%fp)
 bmi.s 1f
 move.w #1,(-2,%fp)
 .balignw 4,0x2048

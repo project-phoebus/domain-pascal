@@ -26,6 +26,7 @@
 //!   slot again (no store); any other value
 //!   goes to a 4-byte frame slot of its own below the locals (`move.l
 //!   Rt,(d,A6)`, `move.l (d,A6),Dt` / `movea.l (d,A6),At`);
+//! - a step by a constant is done where the value is ([`step_home`]);
 //! - the condition codes are kept: a reload into a data register, which
 //!   sets them, is not placed where they are live, and a store, which sets
 //!   them too, only where they are dead or after a `move`, `moveq` or
@@ -50,7 +51,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::insn::{Ea, Insn, Reg, RegSet, Size};
+use crate::insn::{AluOp, Ea, Insn, Reg, RegSet, Size};
 use crate::regs::{access, allocate_blame, is_virtual, liveness, rename, RegKey};
 
 /// Where an instruction of the rewritten body comes from: the body's own
@@ -641,6 +642,50 @@ fn choose(
     best.map(|(_, r, form)| (r.0, form))
 }
 
+/// `insn`, a step of `v` by a constant, done where the spilled value is,
+/// `home`: `addq.l #4,Dw`, `addq.l #4,(d,A6)`, `addi.l #k,...` for a step
+/// `addq` cannot take (AST_$UPDATE_ASTE 0xE01652..0xE01660, its stepped
+/// pointers at -160, -156 and -152 and in D5 and D4; DBUF_$INIT 0xE3ACD8
+/// `addi.l #1024,D7`; DIR_$INIT 0xE3148E `addi.l #12,D4`; codegen-patterns
+/// 12.4, "Spilling"; bead domain-pascal-z3jwz).  A step of an address
+/// register leaves the condition codes, the others do not.
+fn step_home(insn: &Insn, v: Reg, home: &Ea, cc_out: bool) -> Option<Insn> {
+    let low = |size: Size| match home {
+        Ea::Disp(d, n) => {
+            let past = match size {
+                Size::L => 0,
+                Size::W => 2,
+                Size::B => 3,
+            };
+            Ea::Disp(d + past, *n)
+        }
+        _ => home.clone(),
+    };
+    match insn {
+        Insn::Addq { size, value, dst: Ea::Reg(r) } if *r == v => match v {
+            Reg::A(_) if cc_out => None,
+            Reg::A(_) => Some(Insn::Addq { size: Size::L, value: *value, dst: home.clone() }),
+            Reg::D(_) => Some(Insn::Addq { size: *size, value: *value, dst: low(*size) }),
+        },
+        Insn::Subq { size, value, dst: Ea::Reg(r) } if *r == v => match v {
+            Reg::A(_) if cc_out => None,
+            Reg::A(_) => Some(Insn::Subq { size: Size::L, value: *value, dst: home.clone() }),
+            Reg::D(_) => Some(Insn::Subq { size: *size, value: *value, dst: low(*size) }),
+        },
+        Insn::Lea { src: Ea::Disp(k, n), dst }
+            if n == dst && Reg::A(*dst) == v && !cc_out && *k != 0 =>
+        {
+            Some(Insn::AluImm {
+                op: if *k > 0 { AluOp::Add } else { AluOp::Sub },
+                size: Size::L,
+                imm: k.unsigned_abs() as i64,
+                dst: home.clone(),
+            })
+        }
+        _ => None,
+    }
+}
+
 /// `code` with `v` spilled in `form` (to the frame slot `(off,A6)` for
 /// [`Form::Slot`]): reloads before the instructions that read it, stores
 /// after those that write it (see the module comment).  `None` when the
@@ -765,6 +810,7 @@ fn spill(
                     dst: Ea::PreDec(crate::frame::SP),
                 })
             }
+            (i, Some(h)) if !matches!(form, Form::Remat(_)) => step_home(i, v, h, cc_out[j]),
             _ => None,
         };
         if let Some(i) = direct {
@@ -947,6 +993,27 @@ mod tests {
         // The first slot is just below the 8 bytes given.
         assert!(t.iter().any(|l| l.contains("(-0xc,%fp)")), "{t:?}");
         assert!(t.iter().all(|l| !l.contains("(-8,%fp)")), "{t:?}");
+    }
+
+    /// A step by a constant is done in the value's own place: its data
+    /// register or its slot; not where the flags are live for an address.
+    #[test]
+    fn steps_in_place() {
+        let slot = Ea::Disp(-12, 6);
+        let addq = |size, r| Insn::Addq { size, value: 4, dst: Ea::Reg(r) };
+        let at = |i: &Insn, r, h: &Ea, cc| step_home(i, r, h, cc).map(|i| i.to_string());
+        let step = addq(Size::L, va(0));
+        assert_eq!(at(&step, va(0), &slot, false).unwrap(), "addq.l\t#4,(-0xc,%fp)");
+        assert_eq!(at(&step, va(0), &Ea::Reg(Reg::D(5)), false).unwrap(), "addq.l\t#4,%d5");
+        assert_eq!(at(&step, va(0), &slot, true), None);
+        assert_eq!(at(&step, va(1), &slot, false), None);
+        let word = addq(Size::W, vd(0));
+        assert_eq!(at(&word, vd(0), &slot, true).unwrap(), "addq.w\t#4,(-0xa,%fp)");
+        let Reg::A(n) = va(0) else { unreachable!() };
+        let lea = |k, m| Insn::Lea { src: Ea::Disp(k, m), dst: n };
+        assert_eq!(at(&lea(12, n), va(0), &slot, false).unwrap(), "addi.l\t#0xc,(-0xc,%fp)");
+        assert_eq!(at(&lea(-12, n), va(0), &slot, false).unwrap(), "subi.l\t#0xc,(-0xc,%fp)");
+        assert_eq!(at(&lea(12, n + 1), va(0), &slot, false), None);
     }
 
     /// Four address values across a call with the data registers free:

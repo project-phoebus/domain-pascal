@@ -12848,6 +12848,27 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     0xE68D64 (`lea (A6),A1; lea (A6),A0`, `move.w (-10,A1),(-44,A0)`):
     not settled (bead domain-pascal-y1yj).  Different forms never share
     (0xE134D6, 0xE6BB2C).
+  - *Several references to one array* (survey of SAU2, 2026-12-20; bead
+    domain-pascal-z3jwz; **not implemented**, `dpc` forms one pointer for
+    all).  Through a pointer or a parameter: one stepped pointer
+    (AST_$UPDATE_ASTE's `segmap[i]`, five references).  At a fixed
+    address whose displacements do not fit a signed byte: a pointer for
+    each reference, all with the same start (Verified: AST_$UPDATE_ASTE
+    0xE015D0, six for the six references to the array at -136 of the
+    frame, A1, A2, D5 and three frame slots; FILE_$FW_PAGES 0xE5E804;
+    DBUF_$INIT 0xE3AC36, D6, D7 and A3 for the three `addr(dbuf_blks
+    [i])`; DIR_$INIT 0xE3144C; EC2_$WAIT).  Fitting a byte: one pointer
+    (HINT_$INIT_CACHE 0xE313E8, CAL_$DECODE_TIME 0xE68834,
+    NETWORK_$INSTALL_NET 0xE0F20C, XNS_$IS_BROADCAST_ADDR 0xE17EC8).  Another
+    unit's object is seen both ways: one each in PROC1_$GET_LIST 0xE15396
+    and ASKNODE_$INTERNET_INFO 0xE64FF0, one for all in ROUTE_$SHUTDOWN
+    0xE6A5F0 and MST_$UNWIRE_ASID_PAGES 0xE74AE8.  A copy `movea.l
+    A2,A0` before the fields, as in RIP_$UPDATE_INT 0xE15960, is a
+    `with`, which is one reference.  Held back: tried with the byte rule,
+    it takes 10 routines nearer the image and 9 further on SAU2, 5 and 12
+    on SAU7, some of the latter because the loops run out of address
+    registers and `dpc` keeps other values in them than the image does
+    (DBUF_$INIT).
   - *`with a[i] do`:* the body's record is a copy of the stepped pointer,
     `movea.l Ap,Aw` where the `with` stands, the array's offset and the
     field's in each reference (DBUF_$INVALIDATE 0xE3AA12 `movea.l
@@ -19505,6 +19526,12 @@ values live at once than there are registers"):
   VTOC_$ALLOCATE 0xE3890A, 1034 such pushes of a longword parameter
   (values included) against 4 `movea.l (d,A6),An; pea (An)`; compared
   with `nil` it is `tst.l (d,A6)` (bead domain-pascal-gsy6);
+- a step by a constant is done where the value is (Verified):
+  AST_$UPDATE_ASTE 0xE01652 `addq.l #4,(-160,A6)`, 0xE0165E `addq.l
+  #4,D5`; DBUF_$INIT 0xE3ACD8 `addi.l #1024,D7`; DIR_$INIT 0xE3148E
+  `addi.l #12,D4`.  48 frame slots are stepped so in 26 routines of the
+  SAU2 kernel.  Of the routines that change, 14 (SAU2) and 13 (SAU7) come
+  nearer the image and none goes further (bead domain-pascal-z3jwz);
 - any other value gets a 4-byte frame slot of its own, below the
   locals' rounded `link` area (so the `link` grows by 4 per slot, and
   the save area moves down with it): `move.l Rn,(d,A6)` after each
@@ -19518,7 +19545,7 @@ values live at once than there are registers"):
   data register, then `tst` of it again); `dbf` counters and `case`
   dispatch registers are not spilled.
 
-Exec test: `tests/exec/be_spill.pas`.
+Exec tests: `tests/exec/be_spill.pas`, `tests/exec/spill_steps.pas`.
 
 #### Link-test long tail (bead domain-pascal-h4ba)
 
