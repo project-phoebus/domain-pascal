@@ -18773,6 +18773,12 @@ read from it, as an operand 48 / 0, into another data register 35 / 5,
   one load for two tests and the store after them.  A write that may change
   it, a call and a join of ways that differ end it, as for data registers.
   **Implemented** (`crate::cache`).
+  The read is in the register itself, never through a copy `movea.l
+  A0,A1` (Verified, bead domain-pascal-nzt7b): in cc.a88k 2,666 pointers
+  loaded are read again so with nothing stored between, against 7 loaded
+  again into another register; a pointer stored from a register is read
+  through that register 2,092 times, the 85 copies being assignments to
+  another variable (`cache.rs` `fold_copies`).
 - **Rev 8.89, two branches on one compare (Verified by a scan; reported by
   domain-c; bead domain-pascal-w1o09).**  `if a <= b then if a = b`: one
   compare of two registers and two branches, a value in memory loaded first
