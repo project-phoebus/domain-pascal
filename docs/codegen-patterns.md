@@ -4493,6 +4493,19 @@ with `lsr.w #1` (0xE177D8).  `integer`/`integer32` signed (ref 3.2.1);
 boolean signed (the `tst.b`/`bmi` tests above); char, pointers and sets
 unsigned.
 
+**A word that is never negative, widened to a longword, is cleared, not
+sign-extended** (Reported by domain-c, its gaps 119 and 120; beads
+domain-pascal-53kzi, domain-pascal-z0mh0; golden `never_negative_long`):
+
+- a variable of a subrange of `integer` from 0 on compared with a longword:
+  cc.a88k 0x224FAA, 0x225710 `clr.l; move.w ... bls` (12 routines of bv);
+  the comparison is unsigned when the longword is;
+- `ord` of an enumerated value into or against a longword: cc.a88k 0x69D1A,
+  cc.m68k 0x81772 `clr.l; move.w`;
+- an `integer` stays `ext.l` (14 sites in both images).  So PROC2_$LIST2
+  0xE40496 and PROC2_$ZOMBIE_LIST 0xE405DC (`ext.l D2; cmp.l (-32,A6),D2`) declared
+  their slot `integer`.
+
 **A non-negative subrange stored in 4 bytes is unsigned (reference and
 image Verified; implemented, bead domain-pascal-5j9).**  `0..65536` up to
 `0..2147483647`, Apollo's own `linteger = 0..2147483647` ("positive 31
@@ -11713,7 +11726,13 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   callee-saved one free), `tst.b`, `bmi`/`bpl`.  TPAD_$SET_UNIT
   0xE699DC compiles byte-identical (srcsurvey); TPAD_$SET_UNIT_MODE,
   _SET_PUNCH_IMPACT and _INQ_PUNCH_IMPACT then stop at the element
-  scaling by 44 (bead domain-pascal-r3yy).  Refused: a static
+  scaling by 44 (bead domain-pascal-r3yy).  The result
+  masked by a constant, `<> 0` or `= 0`: the `s<cc>` on the mask's own
+  flags, no `tst` (Verified: FIM_$BUILD_DF 0xE0A56A `jsr
+  PROC1_$GET_LOCKS; andi.l #0x0fffe000,D0; sne D2; tst.b D2; bpl`, the
+  same on the eight SAUs; the source `... or else not (12 in
+  fault_class) or ((proc1_$get_locks & 16#0FFFE000) <> 0)`, a plain
+  `or` before the call, where `or else` branches on the flags).  Refused: a static
   variable (D0) or an enclosing routine's (D1), not explained; a frame
   variable, another unit's, an element, one whose address is loaded
   for the compare (not seen in this form); a left operand other than a

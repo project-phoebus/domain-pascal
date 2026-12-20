@@ -14,6 +14,9 @@
   - against 0: `tst.w D0' (FILE_$SET_PROT_INT 0xE5DE5A `tst.w D0; sne
     D2; tst.b D2'); against a constant: `cmpi.w #c,D0' (EC2_$WAIT
     0xE4262A `cmpi.w #2,D0; seq D2; tst.b D2');
+  - masked by a constant, against 0: the `s<cc>' on the mask's flags, no
+    `tst' (FIM_$BUILD_DF 0xE0A56A `andi.l #0x0fffe000,D0; sne D2; tst.b
+    D2; bpl');
   - a register-held local compared, D2 taken: `cmp.l D2,D0; sne D3'
     (0xE5E590 `cmp.l D3,D0; sne D5', D2..D4 live). }
 module and_or_call;
@@ -66,4 +69,10 @@ begin
   m := k + 1;
   if (k > 0) or (count(k) <> m) then
     lg := k;
+end;
+
+procedure aoc_$mask(in k: integer32);
+begin
+  if (lg <> 0) or else (k = 3) or ((count(k) & 16#0FFFE000) <> 0) then
+    u := 4;
 end;

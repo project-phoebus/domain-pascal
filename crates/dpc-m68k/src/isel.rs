@@ -31566,6 +31566,36 @@ impl Selector {
             (false, true) => (swap_rel(op), rhs, lhs),
             _ => return Err(unsupported(self.span, what)),
         };
+        // The result masked by a constant and compared with 0: the `s<cc>`
+        // on the mask's own flags (FIM_$BUILD_DF, the last operand of its
+        // test of the resource locks, the same on the eight SAUs: 0xE0A56A
+        // `andi.l #0x0fffe000,D0; sne D2; tst.b D2; bpl`; found by
+        // ../source).
+        let masked = matches!(other, Expr::Const { value: 0, .. })
+            && matches!(op, Rel::Eq | Rel::Ne)
+            && matches!(call, Expr::Binary { op: BinOp::And, lhs, rhs, .. }
+                if d0_call(lhs) && matches!(**rhs, Expr::Const { .. }));
+        if masked {
+            let at = self.out.len();
+            let v = self.eval(call)?;
+            let on_flags = match (self.out.last(), v) {
+                (
+                    Some(Insn::AluImm {
+                        op: AluOp::And,
+                        size,
+                        dst: Ea::Reg(Reg::D(d)),
+                        ..
+                    }),
+                    Val::Reg(Reg::D(r)) | Val::Tmp(r),
+                ) => *d == r && *size == size_of(call.ty().width) && self.out.len() > at,
+                _ => false,
+            };
+            if !on_flags {
+                return Err(unsupported(self.span, what));
+            }
+            self.formed_and_tested(op, false, when, l)?;
+            return Ok(());
+        }
         best_effort(self.span, what)?;
         let ty = call.ty();
         let size = size_of(ty.width);
@@ -31604,10 +31634,17 @@ impl Selector {
                 });
             }
         }
+        self.formed_and_tested(op, ty.sign == Sign::Signed, when, l)
+    }
+
+    /// The relation the flags tell formed as a boolean in a callee-saved
+    /// register, tested, and the branch to `l` when it is `when`
+    /// ([`Self::call_compare_test`]).
+    fn formed_and_tested(&mut self, op: Rel, signed: bool, when: bool, l: u32) -> Res<()> {
         let d = self.alloc_d()?;
         self.callee_only.push(d);
         self.out.push(Insn::Scc {
-            cond: rel_cond(op, ty.sign == Sign::Signed),
+            cond: rel_cond(op, signed),
             dst: Ea::Reg(Reg::D(d)),
         });
         self.out.push(Insn::Tst {

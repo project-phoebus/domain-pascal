@@ -120,6 +120,29 @@ move.l (%a2),(4,%a5)
 movem.l (-0x14,%fp),%d2-%d3/%a2/%a5
 unlk %fp
 rts
+.globl AOC_$MASK
+AOC_$MASK:
+link.w %fp,#0
+movem.l %d2/%a2/%a5,-(%sp)
+lea (.Ldata).l,%a5
+movea.l (8,%fp),%a2
+tst.l (4,%a5)
+bne.s 3f
+cmpi.l #3,(%a2)
+beq.s 3f
+pea (%a2)
+jsr (COUNT).l
+addq.w #4,%sp
+andi.l #0xfffe000,%d0
+sne %d2
+tst.b %d2
+bpl.s 1f
+3:
+move.w #4,(%a5)
+1:
+movem.l (-0xc,%fp),%d2/%a2/%a5
+unlk %fp
+rts
 .balignw 4,0x2048
 .section ".bss.moddata.AND_OR_CALL","aw",@nobits
 .balign 4
