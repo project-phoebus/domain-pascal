@@ -15,9 +15,8 @@ move.w %d2,(-2,%a5,%d1.l)
 move.w (0xc,%a5),%d0
 ext.l %d0
 add.l %d0,%d0
-move.w (-2,%a5,%d0.l),%d0
-btst #15,%d0
-beq.s 1f
+tst.w (-2,%a5,%d0.l)
+bpl.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 5f
@@ -60,9 +59,8 @@ move.l %d2,(0,%a5,%d1.l)
 move.w (0xc,%a5),%d0
 ext.l %d0
 lsl.l #2,%d0
-move.l (0,%a5,%d0.l),%d0
-btst #31,%d0
-beq.s 1f
+tst.l (0,%a5,%d0.l)
+bpl.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 5f
@@ -76,8 +74,8 @@ move.w (0xc,%a5),%d0
 ext.l %d0
 lsl.l #2,%d0
 move.l (0,%a5,%d0.l),%d0
-btst #15,%d0
-beq.s 3f
+tst.w %d0
+bpl.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 6f

@@ -4687,6 +4687,19 @@ this pair.
   the set's bits (`20 in s` for a word set would test a bit of the
   register above the loaded word; the value is false, ref 3.9.3, p.
   3-16, but the original's code for it is not catalogued).
+- **A member below 8 where a register holds the set (Verified;
+  implemented, bead domain-pascal-5x3e4):** `btst #k` on the register an
+  earlier member's load left the word or longword in, not on the byte in
+  memory: TTY_$I_RCV 0xE1BBC2 `move.w (22,A2),D1; btst #9,D1; bne.w;
+  btst #3,D1; beq.s; btst #4,D1`, whose next block has `btst #0,(23,A2)`
+  (0xE1BBEC); PROC2_$SET_PGROUP 0xE4115E `btst #12,D1; beq.s; btst
+  #3,D1`.  Nothing in the SAU2 or SAU7 image tests a byte in memory while
+  a register still holds its word (`btst` with an immediate, 80 and 153
+  low-byte tests in the register); after a store of the register to the
+  set's word it is the register too (3 and 2 tests, none in memory).  It
+  is a read of the register-contents
+  cache (`cache.rs`, `Insn::BtstImm`).  Golden `sets/word_reused`, exec
+  test `word_set_reused`.
 - **Member 0 (or bit 0) as `lsr.b #1` (Verified at 9 sites; read as
   `odd`, Uncertain; implemented, bead domain-pascal-3xwx):** a value
   loaded whole into a data register, then `lsr.b #1,Dn` and the carry:
@@ -5491,13 +5504,22 @@ model run against the bit model of Figure 3-6).
     /lib/gprlib gsr_$$draw_edges_on_fills 0x48F80, 0x4922A `tst.b D3;
     bpl`, `7 in gsr_op_bits_t(flags)`, gap 183; in the kernel
     0xE19106..0xE1910C `move.w (6,A0),D3; tst.b D3; bpl` on the WIN_
-    controller's status word, the type not known).  Best effort, `btst
-    #k`: member 15 of a word or of a longword's low word and 31 of a
-    longword tested in a register, since no `btst #7`, `#15` or `#31`
-    exists on any operand among the 916 `btst #k` of compiled code; a loaded
-    part reused for several tests (PROC1_$SUSPEND, TTY_$I_RCV 0xE1BBC2
-    `move.w (22,A2),D1` for members 9, 3 and 4) is not reproduced: `dpc`
-    tests each member in memory (bead domain-pascal-ozaq).
+    controller's status word, the type not known).
+  - **Member 15 of a word set, the sign of the word in place (Verified,
+    reported by ../source; bead domain-pascal-mithq):** PROC2_$ACKNOWLEDGE
+    0xE3F3FE `tst.w (-186,A4); bmi.s`, whose word is a set (0xE3F438
+    `andi.w #-49,(-186,A4)`, members 4 and 5 off at once; 0xE3F482 `btst
+    #2,(-185,A0)`); MMAP_$SET_WS_INDEX 0xE0D200, XNS_IDP_$OS_OPEN
+    0xE17F72, MSG_$$SEND 0xE0DBBA, XPD_$POST_EVENT 0xE750BE, and with
+    `bpl` RING_$INT 0xE7576C and XPD_$GET_FP 0xE5C068; as a value
+    MST_$GET_VA_INFO 0xE440F6 `tst.w (-6,A6); smi D1`.  Not loaded first,
+    as members 8..14 are; a register that holds the set is tested there.
+    By the same rule (no site identified) member 15 of a longword set is
+    `tst.w` of its low word and 31 `tst.l`.  No `btst #7`, `#15` or `#31`
+    exists on any operand among the 916 `btst #k` of the kernel's compiled
+    code, nor in the DOMAIN C 6.9 compiler's cc.m68k and cc.a88k; SAU5's
+    `btst #15` at 0xE1F6F4 and 0xE22618 are hand assembly.  It took 33
+    SAU2 routines and 29 SAU7 ones nearer the image, none further.
 
 #### One-byte sets (Verified at the ACL_ and APP_ sites; implemented, bead domain-pascal-tq8w)
 

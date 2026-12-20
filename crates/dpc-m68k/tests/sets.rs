@@ -439,16 +439,27 @@ fn constant_members_in_memory() {
         body("function t(p: rp): boolean; options(val_param); begin t := 7 in p^.w2 end;"),
         ["movea.l\t(8,%fp),%a0", "tst.b\t(0x2f,%a0)", "smi\t%d0"]
     );
-    // The sign member of the loaded part: no `btst #15`/`#31` in compiled
-    // code; refused.
-    assert!(error(
-        "procedure t(p: rp); options(val_param); begin gw := 0; if 15 in p^.w then gw := 1 end;"
-    )
-    .contains("member 7, 15 or 31"));
-    assert!(error(
-        "procedure t(p: rp); options(val_param); begin gw := 0; if e31 in p^.l then gw := 1 end;"
-    )
-    .contains("member 7, 15 or 31"));
+    // The top member: the sign of its word, in place (PROC2_$ACKNOWLEDGE
+    // 0xE3F3FE `tst.w (-186,A4); bmi`; as a value MST_$GET_VA_INFO 0xE440F6
+    // `tst.w (-6,A6); smi D1`; bead domain-pascal-mithq); the same rule for
+    // 15 and 31 of a longword.
+    for (c, tst) in [("15 in p^.w", "tst.w\t(%a0)"), ("e31 in p^.l", "tst.l\t(2,%a0)")] {
+        assert_eq!(
+            t(c),
+            [
+                "movea.l\t(8,%fp),%a0",
+                "clr.w\t(GW).l",
+                tst,
+                "bpl.s\t1f",
+                "move.w\t#1,(GW).l",
+                "1:"
+            ]
+        );
+    }
+    assert_eq!(
+        body("function t(p: rp): boolean; options(val_param); begin t := 15 in p^.w end;"),
+        ["movea.l\t(8,%fp),%a0", "tst.w\t(%a0)", "smi\t%d0"]
+    );
     // Member 7 of a set in a register (read whole, as volatile, here): its
     // byte's sign (0xE19106 `move.w (6,A0),D3; tst.b D3; bpl`; /lib/gprlib
     // 0x48F80, gap 183, bead domain-pascal-nxs6).

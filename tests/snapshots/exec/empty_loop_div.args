@@ -1,0 +1,1 @@
+tests/exec/empty_loop_div.pas -I tests/exec

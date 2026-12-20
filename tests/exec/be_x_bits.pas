@@ -9,7 +9,6 @@
   call: BX_BITS_$LSETS w:31
   call: BX_BITS_$LSETS w:15
   call: BX_BITS_$LSETS w:3
-  warns: best effort (not byte-identical): `in` testing member 7, 15 or 31 of a set in a register
   warns: best effort (not byte-identical): assigning `[x]` with a run-time member to a set
   expect:
     mark 1

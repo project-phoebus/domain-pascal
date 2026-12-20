@@ -14,9 +14,8 @@ cmpi.w #-0x8000,%d1
 bcs.s 1f
 move.w #-0x8000,(-2,%a5,%d2.l)
 1:
-move.w (-2,%a5,%d2.l),%d0
-btst #15,%d0
-beq.s 2f
+tst.w (-2,%a5,%d2.l)
+bpl.s 2f
 move.w #1,(6,%a5)
 bra.s 3f
 2:

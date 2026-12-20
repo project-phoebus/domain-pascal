@@ -84,7 +84,7 @@ move.w (8,%fp),%d0
 clr.w %d1
 bset %d0,%d1
 move.w %d1,(0x10,%a5)
-btst #3,(0x11,%a5)
+btst #3,%d1
 beq.s 1f
 subq.l #2,%sp
 move.w #3,-(%sp)
