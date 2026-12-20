@@ -3819,15 +3819,25 @@ module supplies the two run-time routines).
     `not not x` is `x` (not seen).
   - `not` of an `and then` / `or else` value: the value formed as below,
     then `not.b`.  **Best effort:** not seen.
-  - `a and then b`, `a or else b`: jumping code to a false label (as in
-    a condition, 7.1), then `st Dn; bra.s <join>; <false>: clr.b Dn;
-    <join>:`.  The one known site, PKT_$LIKELY_TO_ANSWER
-    0xE129F4..0xE12A18 (`need_ping := (hops = 0) and then (...)` in
-    ../source), has this shape with `move.b D2,D0` for the true, D2
-    holding a `true` stored earlier.  **Best effort:** `st` for the
-    true; RING_$POLL_STICKY_BPHERR 0xE762A4..0xE762C0 forms its last
-    operand's value with `sne` instead of branching, but ../source writes
-    that routine as an `if`, so the source is not known.
+  - `a and then b`, `a or else b` (**Verified**; bead domain-pascal-vgz0k,
+    reported by domain-c): every operand but the last branches out (as in a
+    condition, 7.1); the last one's *value* is formed as above into the
+    result's register; then come the false exit's `clr.b Dn` and the true
+    exit's `st Dn`, each only when reached and each after a `bra.s` to the
+    join.  RING_$POLL_STICKY_BPHERR 0xE762AC..0xE762BE `beq.s F; move.w
+    (6,A0),D0; btst #12,D0; sne D0; bra.s J; F: clr.b D0; J:`;
+    scl_cmp, cc.m68k 0x4BB6A, with both exits: `move.b (6,A2),D3; not.b D3; bra J; clr.b D3; bra J; st
+    D3; J:`; a call last, cc.m68k 0x93A48 `bsr; bra J; S: st D0; J:`.
+    - `st; bra; clr.b` with the last operand branched on as well is an `if`
+      with an assignment in each arm, so PKT_$LIKELY_TO_ANSWER
+      0xE129F4..0xE12A18 is one (its true a copy of D2, which holds it),
+      and RING_$VALIDATE_RECEIVE 0xE75F36..0xE75F4A (its false a copy).
+    - One variable compared by every operand is loaded once, as in a
+      condition (7.1): assert_byte_reach_is_possible, cc.m68k 0xBA852
+      `move.l (4,SP),D0; cmpi.l #-128,D0; blt.s F; cmpi.l #127,D0; sle D1;
+      move.b D1,D0; bra.s J` (`dpc` sets D0 itself).
+    - The `in` of a few members (Rev 8.89, 5.2) keeps that form: cc.a88k
+      0x2810F0 `bne.s; st D2; bra.s; clr.b D2`.
   - As operands of a plain `and`/`or`, each is formed as above in a
     register of its own (**best effort**, not catalogued).
   - Tests: `tests/golden/stores/not_values`, `tests/exec/bool_values.pas`.
@@ -10855,6 +10865,18 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   statement right after it (a `repeat`'s `until`, a `while` test after
   its body: dpc tests).  Golden `control/label_flags`;
   exec test `dec_flags`.
+- **A branch past a cleared register's test (Verified by survey;
+  implemented; bead domain-pascal-vvwod, reported by domain-c).**  A `bra`
+  right after `clr.<s> Dn` goes past a `tst` of Dn at its target and past
+  the branch after it, or on to where that goes: cc.m68k 0xDA5EA `clr.b D3;
+  bra.w` past `tst.b D3; bpl`; SAU2 0xE11D7A, 0xE1B470.  None of the `bra`s
+  after a `clr` in SAU2, SAU7, cc.a88k and cc.m68k lands on the test
+  (script not kept).  After `moveq` and a `move` of a
+  constant the `bra` goes past the test only (PARITY_$CHK_IO 0xE0B19C `moveq
+  #1,D0; bra.s` to the `beq.s`).  After `st Dn` the kernels pass both
+  (0xE01CDA, 0xE12B40), Rev 8.89 lands on the test (63 sites in cc.a88k,
+  0x408FC).  Done after the cross-jumping (`joinflags::branch_past_known`):
+  before it, PARITY_$CHK_IO's two `clr.w D0` are no longer alike.
 - **A branch past the test of a store (Verified by survey;
   implemented; bead domain-pascal-do4s; ../source
   pascal-translation-notes 374).**  A `bra` right after `move.<s>
@@ -16802,7 +16824,10 @@ kinds from the C in `../source/domain_os`.
     a `tst Dn` (PROC1_$RESUME 0xE14774..0xE1477C `move.w (8,A6),D0;
     movea.l (0xa,A6),A0; beq.s`; 0xE02844, 0xE08CF8, 0xE71214; review
     of bead domain-pascal-s4a5, which first emitted `tst.w D0` there;
-    exec test `entry_load_flags`).  A parameter
+    exec test `entry_load_flags`).  The same where one of the parameters is
+    assigned later (zero, cc.a88k 0x221A60; 87 sites in cc.a88k and 43 in
+    cc.m68k branch, 2 and 1 test; bead domain-pascal-qp51p, golden
+    `control/entry_flags_rev889`).  A parameter
     loaded before another is tested with `tst Dn` (PROC1_$SET_TYPE
     0xE152F2..0xE152FA `move.w (8,A6),D2; move.w (0xa,A6),D3; tst.w D2`;
     12 such sites).  A later load (codegen-patterns 7.1, "Flags of a

@@ -509,6 +509,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                         crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     }
                     crate::peephole::run(&mut i, rev_8_89);
+                    crate::joinflags::branch_past_known(&mut i, rev_8_89);
                     crate::joinflags::branch_past_tests(&mut i);
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::drop_count_moves(&mut i);

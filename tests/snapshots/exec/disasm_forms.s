@@ -29,16 +29,14 @@ move.w #8,(4,%a5)
 clr.l %d0
 subq.l #2,%sp
 and.l (%a5),%d0
-bne.s 3f
+bne.s 2f
 moveq #-1,%d0
 and.w (4,%a5),%d0
-beq.s 1f
-3:
-st %d0
-bra.s 2f
-1:
-clr.b %d0
+sne %d0
+bra.s 3f
 2:
+st %d0
+3:
 clr.w %d1
 lsr.b #7,%d0
 move.b %d0,%d1
@@ -50,16 +48,14 @@ clr.w (4,%a5)
 clr.l %d0
 subq.l #2,%sp
 and.l (%a5),%d0
-bne.s 6f
+bne.s 5f
 moveq #-1,%d0
 and.w (4,%a5),%d0
-beq.s 4f
-6:
-st %d0
-bra.s 5f
-4:
-clr.b %d0
+sne %d0
+bra.s 6f
 5:
+st %d0
+6:
 clr.w %d1
 lsr.b #7,%d0
 move.b %d0,%d1

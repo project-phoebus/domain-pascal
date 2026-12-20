@@ -353,6 +353,24 @@ fn bool_value_cost(c: &IrCond) -> usize {
     }
 }
 
+/// Whether `c` is `x = a or else x = b ..`, what `x in [a, b ..]` of few
+/// members is lowered to.
+fn member_chain(c: &IrCond) -> bool {
+    let value = |c: &IrCond| match c {
+        IrCond::Compare { op: Rel::Eq, lhs, rhs: Expr::Const { .. } } => Some(lhs.clone()),
+        _ => None,
+    };
+    let mut leaves = vec![];
+    let mut c = c;
+    while let IrCond::OrElse(a, b) = c {
+        let (a, rest) = if value(b).is_some() { (b, a) } else { (a, b) };
+        leaves.push(value(a));
+        c = rest;
+    }
+    leaves.push(value(c));
+    leaves.len() > 1 && leaves[0].is_some() && leaves.iter().all(|l| *l == leaves[0])
+}
+
 /// The comparisons of the jumping condition `c` in the order they run.
 fn jumping_leaves<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
     match c {
@@ -1062,7 +1080,7 @@ pub fn select_in_unit(
     VOLATILE_INSNS.with(|v| v.borrow_mut().clear());
     // The unit's large statics through the block's label ([`large`]).
     let f = large::absolute_large_statics(f);
-    crate::regs::set_preferred(vec![]);
+    crate::regs::clear_preferred();
     let insns = select_in_context(&f, sched, overlays, merge, cpu);
     dpc_syntax::diag::set_context(outer);
     insns
@@ -2503,6 +2521,7 @@ fn select_body_once(
         if web {
             let d = s.alloc_d()?;
             s.webs.push((o, d));
+            s.prefer_model(o, Reg::D(d));
             if predef.contains(&o) {
                 // Read before the code first assigns it: 0 at entry, a
                 // defined value for a variable Pascal leaves undefined
@@ -11212,6 +11231,8 @@ pub struct Selector {
     /// Locals assigned from a call, held in D0 and moved to an address
     /// register where dereferenced ([`Park`]).
     parked: Vec<Park>,
+    /// Rev 8.89: the original's registers ([`crate::ralloc`]).
+    model: Vec<crate::ralloc::Range>,
     /// Pointer locals assigned once from a call that no call follows,
     /// held in A0 itself from the call to their last dereference
     /// (bead domain-pascal-78n2; [`select_body_with`]).
@@ -11665,6 +11686,7 @@ impl Selector {
             pinned: Vec::new(),
             reg_locals: Vec::new(),
             webs: Vec::new(),
+            model: Vec::new(),
             held_statics: Vec::new(),
             read_back_after: None,
             last_read_back: None,
@@ -11944,7 +11966,18 @@ impl Selector {
             dst: a,
         });
         self.link = Some(a);
+        self.prefer_model(crate::ralloc::LINK, Reg::A(a));
         Ok(())
+    }
+
+    /// `r`, which holds the variable at `offset` for the body, in the
+    /// register the model gives it, when it gives it one.
+    fn prefer_model(&self, offset: i32, r: Reg) {
+        let mut ranges = self.model.iter().filter(|m| m.offset == offset);
+        if let (Some(Some(g)), None) = (ranges.next().map(|m| m.reg), ranges.next()) {
+            let g = g as RegNo;
+            crate::regs::prefer(r, if g < 8 { Reg::D(g) } else { Reg::A(g - 8) });
+        }
     }
 
     /// The address register that holds the unit's data area: A5
@@ -18562,11 +18595,10 @@ impl Selector {
         // slot at each use ([`crate::spill::crowded_local`]).
         DROPPED_DATA.with(|d| params.retain(|(o, _)| !d.borrow().contains(o)));
         // Rev 8.89: the original's allocator says which parameters are held
-        // and in which class ([`crate::ralloc`]).
-        let model: Option<Vec<crate::ralloc::Range>> =
-            self.rev_8_89.then(|| crate::ralloc::allocate(f));
-        // ... and which register each gets, if it is free.
-        let mut preferred: Vec<(Reg, Reg)> = vec![];
+        // and in which register, taken when it is free ([`crate::ralloc`]).
+        if self.rev_8_89 {
+            self.model = crate::ralloc::allocate(f);
+        }
         for (offset, ty) in params {
             let mine: Vec<ParamUse> = uses
                 .iter()
@@ -18597,9 +18629,9 @@ impl Selector {
                     )?;
                 }
             }
-            let given = model.as_ref().map(|m| {
-                let r = m.iter().find(|r| r.offset == offset && r.at_entry);
-                r.and_then(|r| r.reg)
+            let given = self.rev_8_89.then(|| {
+                let held = |r: &&crate::ralloc::Range| r.offset == offset && r.at_entry;
+                self.model.iter().find(held).and_then(|r| r.reg)
             });
             if given == Some(None)
                 || mine.is_empty()
@@ -18734,7 +18766,7 @@ impl Selector {
             let r = self.alloc(class)?;
             if let Some(Some(g)) = given {
                 let g = g as RegNo;
-                preferred.push((r, if g < 8 { Reg::D(g) } else { Reg::A(g - 8) }));
+                crate::regs::prefer(r, if g < 8 { Reg::D(g) } else { Reg::A(g - 8) });
             }
             if class == RegClass::Data && (ty.is_none() || mine.contains(&ParamUse::Base)) {
                 self.data_ptr_regs.push(r);
@@ -18759,7 +18791,6 @@ impl Selector {
             });
             self.pinned.push((offset, r));
         }
-        crate::regs::set_preferred(preferred);
         Ok(())
     }
 
@@ -20917,6 +20948,17 @@ impl Selector {
                 });
                 return Ok(());
             }
+            Expr::Test(c) if matches!(**c, IrCond::AndThen(..) | IrCond::OrElse(..)) => {
+                let d = self.short_circuit_value(c, Some(web))?;
+                if d != web {
+                    self.out.push(Insn::Move {
+                        size: Size::B,
+                        src: Ea::Reg(Reg::D(d)),
+                        dst,
+                    });
+                }
+                return Ok(());
+            }
             // A comparison: `s<cc>` into the local's register when the
             // compare computes nothing into a data register (TTY_$K_GET
             // 0xE1C42E `tst.w (0x38,A2); seq D5`, break_mode_flag held in
@@ -20942,8 +20984,7 @@ impl Selector {
                     // 0xE12A26..0xE12A28 `not.b D0; move.b D0,D2`, the
                     // function's result held in D2; bead
                     // domain-pascal-2lse).  Best effort (not
-                    // byte-identical) for `and then`/`or else`, and for a
-                    // compare that computes into a data register first:
+                    // byte-identical) for a compare that computes into a data register first:
                     // the `s<cc>` into that register, as for a store to
                     // memory (PARITY_$CHK 0xE0AF18..0xE0AF22 `moveq
                     // #15,D0; and.b (-18,A6),D0; cmpi.w #15,D0; seq D0`,
@@ -21436,6 +21477,7 @@ impl Selector {
                     None => {
                         let a = self.alloc_a()?;
                         self.ptr_locals[k].1 = Some(a);
+                        self.prefer_model(*o, Reg::A(a));
                         a
                     }
                 };
@@ -22131,6 +22173,7 @@ impl Selector {
             pinned: _,
             reg_locals: _,
             webs: _,
+            model: _,
             held_statics: _,
             read_back_after: _,
             last_read_back: _,
@@ -23681,6 +23724,7 @@ impl Selector {
                 if self.ptr_locals[k].1.is_none() {
                     let a = self.alloc_a()?;
                     self.ptr_locals[k].1 = Some(a);
+                    self.prefer_model(l, Reg::A(a));
                 }
             }
             let Some((size, r)) = self.held_web(l) else {
@@ -30677,7 +30721,7 @@ impl Selector {
             return self.not_value(x);
         }
         if let IrCond::AndThen(..) | IrCond::OrElse(..) = c {
-            return self.short_circuit_value(c);
+            return self.short_circuit_value(c, None);
         }
         if let IrCond::Test(_) = c {
             return self.bool_into_reg(c);
@@ -30803,30 +30847,130 @@ impl Selector {
     }
 
     /// `a and then b` / `a or else b` as a boolean value (ref "And Then",
-    /// pp. 4-18..4-19; "Or Else", p. 4-134), bead domain-pascal-2lse:
-    /// jumping code to a false label ([`Self::branch`]), true on the fall
-    /// through, `st Dn; bra.s <join>; <false>: clr.b Dn; <join>:`.  The
-    /// image's one known site, PKT_$LIKELY_TO_ANSWER 0xE129F4..0xE12A18
-    /// (`need_ping := (hops = 0) and then (...)`, ../source
-    /// pkt/likely_to_answer.pas), has this shape with `move.b D2,D0` for
-    /// the true, D2 holding a `true` stored before.  Best effort (not
-    /// byte-identical): `st` for the true, the register the allocator's.
-    fn short_circuit_value(&mut self, c: &IrCond) -> Res<RegNo> {
-        let f = self.new_label();
-        let j = self.new_label();
-        self.branch(c, false, f)?;
-        let d = self.alloc_d()?;
-        self.out.push(Insn::Scc {
-            cond: Cond::T,
-            dst: Ea::Reg(Reg::D(d)),
-        });
-        self.jump(Cond::T, j);
-        self.place(f);
-        self.out.push(Insn::Clr {
-            size: Size::B,
-            dst: Ea::Reg(Reg::D(d)),
-        });
-        self.place(j);
+    /// pp. 4-18..4-19; "Or Else", p. 4-134): every operand but the last
+    /// branches out; the last one's value is the result's; then the false
+    /// exit's `clr.b` and the true exit's `st`, each only when there is
+    /// one.  RING_$POLL_STICKY_BPHERR 0xE762BA `sne D0; bra.s; clr.b D0`;
+    /// PKT_$LIKELY_TO_ANSWER 0xE12A12 `move.b D2,D0; bra.s; clr.b D0`;
+    /// scl_cmp, cc.m68k 0x4BB6A, with both exits (reported by domain-c;
+    /// bead domain-pascal-vgz0k).
+    ///
+    /// In `web`, the register of the variable assigned, when the last
+    /// value is formed there by bytes alone (scl_cmp's D3), else in the
+    /// value's own register.
+    fn short_circuit_value(&mut self, c: &IrCond, web: Option<RegNo>) -> Res<RegNo> {
+        // `x in [few members]` (Rev 8.89): its last compare branches as
+        // well, `st Dn; bra.s <join>; <no>: clr.b Dn` (cc.a88k 0x2810F0).
+        if member_chain(c) {
+            let (no, join) = (self.new_label(), self.new_label());
+            self.branch(c, false, no)?;
+            let d = match web {
+                Some(w) => w,
+                None => self.alloc_d()?,
+            };
+            let dst = Ea::Reg(Reg::D(d));
+            self.out.push(Insn::Scc {
+                cond: Cond::T,
+                dst: dst.clone(),
+            });
+            self.jump(Cond::T, join);
+            self.place(no);
+            self.out.push(Insn::Clr { size: Size::B, dst });
+            self.place(join);
+            return Ok(d);
+        }
+        // One variable compared by every term: loaded once, as in a branch
+        // (assert_byte_reach_is_possible, cc.m68k 0xBA852 `move.l (4,SP),D0;
+        // cmpi.l #-128,D0; blt; cmpi.l #127,D0; sle D1`).
+        if self.chain_var.is_none() {
+            let pair = chain_variable(c)
+                .or_else(|| leading_pair(c))
+                .filter(|(a, _)| !matches!(a, Addr::Frame(o) if self.pinned(*o).is_some()));
+            if let Some((addr, ty)) = pair {
+                let src = self.ea_of(&addr)?;
+                let d = self.alloc_d()?;
+                self.out.push(Insn::Move {
+                    size: size_of(ty.width),
+                    src,
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+                self.chain_var = Some((addr, d));
+                self.chain_load = Some(self.out.len() - 1);
+                let r = self.short_circuit_value(c, web);
+                self.chain_var = None;
+                self.chain_load = None;
+                return r;
+            }
+            if let Some(e) = chain_byte(c).filter(|e| self.chain_wide.is_none() && !self.in_register(e)) {
+                let v = self.eval(&e)?;
+                let w = match &e {
+                    Expr::Convert { ty, .. } => ty.width,
+                    _ => Width::Word,
+                };
+                let d = self.in_tmp(v, w)?;
+                self.chain_wide = Some((e, d));
+                let r = self.short_circuit_value(c, web);
+                self.chain_wide = None;
+                return r;
+            }
+        }
+        let (no, yes, join) = (self.new_label(), self.new_label(), self.new_label());
+        let (mut to_no, mut to_yes) = (false, false);
+        let mut last = c;
+        let called = self.called;
+        loop {
+            last = match last {
+                IrCond::AndThen(a, b) => {
+                    self.branch(a, false, no)?;
+                    to_no = true;
+                    b
+                }
+                IrCond::OrElse(a, b) => {
+                    self.branch(a, true, yes)?;
+                    to_yes = true;
+                    b
+                }
+                _ => break,
+            };
+            // A result the branch tested is consumed.
+            self.called = called;
+        }
+        let start = self.out.len();
+        let mut d = self.test_value(last)?;
+        if let Some(w) = web {
+            let (from, to) = (Reg::D(d), Reg::D(w));
+            let bytes = self.out[start..].iter().all(|i| {
+                let a = crate::regs::access(i);
+                let byte = matches!(
+                    i,
+                    Insn::Move { size: Size::B, .. } | Insn::Unary { size: Size::B, .. } | Insn::Scc { .. }
+                );
+                !a.uses.contains(&to) && (byte || !a.defs.contains(&from))
+            });
+            if bytes && crate::regs::is_virtual(from) {
+                for i in &mut self.out[start..] {
+                    crate::regs::rename(i, &|r| if r == from { to } else { r });
+                }
+                d = w;
+            }
+        }
+        let dst = Ea::Reg(Reg::D(d));
+        self.jump(Cond::T, join);
+        if to_no {
+            self.place(no);
+            self.out.push(Insn::Clr {
+                size: Size::B,
+                dst: dst.clone(),
+            });
+            if to_yes {
+                self.jump(Cond::T, join);
+            }
+        }
+        if to_yes {
+            self.place(yes);
+            self.out.push(Insn::Scc { cond: Cond::T, dst });
+        }
+        self.place(join);
         Ok(d)
     }
 

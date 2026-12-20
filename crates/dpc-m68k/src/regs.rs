@@ -854,15 +854,20 @@ thread_local! {
 
 thread_local! {
     /// Registers with the one each should get, assigned before the others
-    /// and to that one when it is free: the parameters loaded at entry
-    /// under Rev 8.89 ([`crate::ralloc`]).  Set by the selector for the
-    /// body it allocates ([`set_preferred`]).
+    /// and to that one when it is free: the parameters loaded at entry and
+    /// the locals held in one register under Rev 8.89
+    /// ([`crate::ralloc`]).  Set by the selector for the body it allocates
+    /// ([`clear_preferred`], [`prefer`]).
     static PREFERRED: std::cell::RefCell<Vec<(Reg, Reg)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Set [`PREFERRED`] (an empty list clears it).
-pub(crate) fn set_preferred(regs: Vec<(Reg, Reg)>) {
-    PREFERRED.with(|e| *e.borrow_mut() = regs);
+pub(crate) fn clear_preferred() {
+    PREFERRED.with(|e| e.borrow_mut().clear());
+}
+
+/// `virt` should get the physical register `reg` ([`PREFERRED`]).
+pub(crate) fn prefer(virt: Reg, reg: Reg) {
+    PREFERRED.with(|e| e.borrow_mut().push((virt, reg)));
 }
 
 /// Set [`ENTRY_LIVE`] (an empty list clears it).
@@ -936,6 +941,37 @@ pub(crate) fn allocate_blame(
     late: &[(Reg, Reg)],
     coalesce: &[(Reg, Reg)],
     recycle: &[(Reg, Reg)],
+) -> Result<RegSet, (String, Option<Reg>)> {
+    // A value that should get a given register is coloured before the
+    // others ([`PREFERRED`]), which may leave one of them without: then
+    // none gets its own (at_call_conv of DOMAIN C's call_conv.pas, where
+    // that spilled 66 more values than colouring in the usual order).
+    let preferred = PREFERRED.with(|p| p.borrow().clone());
+    if !preferred.is_empty() {
+        let mut tried = insns.to_vec();
+        if let Ok(saves) =
+            colour(&mut tried, exit, holds, apart, first.clone(), late, coalesce, recycle, &preferred)
+        {
+            insns.clone_from_slice(&tried);
+            return Ok(saves);
+        }
+    }
+    colour(insns, exit, holds, apart, first, late, coalesce, recycle, &[])
+}
+
+/// [`allocate_blame`] with the values of `preferred` coloured first, each
+/// in its register where that is free.
+#[allow(clippy::too_many_arguments)]
+fn colour(
+    insns: &mut [Insn],
+    exit: &[Reg],
+    holds: &[(usize, Reg)],
+    apart: &[(Reg, Reg)],
+    first: Option<(Reg, Vec<Reg>)>,
+    late: &[(Reg, Reg)],
+    coalesce: &[(Reg, Reg)],
+    recycle: &[(Reg, Reg)],
+    preferred: &[(Reg, Reg)],
 ) -> Result<RegSet, (String, Option<Reg>)> {
     let web = first.as_ref().map(|(w, _)| *w);
     let mut live_out = liveness(insns, exit, holds);
@@ -1062,7 +1098,6 @@ pub(crate) fn allocate_blame(
             order.insert(il, p);
         }
     }
-    let preferred = PREFERRED.with(|p| p.borrow().clone());
     order.sort_by_key(|r| !preferred.iter().any(|(v, _)| v == r));
     // `recycle`'s pairs that are not interference edges too: kept apart
     // as long as a register is otherwise free (below).

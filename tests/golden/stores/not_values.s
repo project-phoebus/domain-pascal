@@ -41,23 +41,19 @@ movea.l (8,%fp),%a0
 move.w (0xc,%fp),%d0
 bne.s 1f
 cmpi.w #4,(%a0)
-bne.s 1f
-st %d1
-bra.s 2f
+seq %d1
+bra.s 3f
 1:
 clr.b %d1
-2:
+3:
 move.b %d1,(%a5)
 cmpi.w #2,%d0
 bgt.s 5f
-tst.b (2,%a0)
-bpl.s 3f
+move.b (2,%a0),%d0
+bra.s 6f
 5:
 st %d0
-bra.s 4f
-3:
-clr.b %d0
-4:
+6:
 move.b %d0,(2,%a5)
 movea.l (-4,%fp),%a5
 unlk %fp

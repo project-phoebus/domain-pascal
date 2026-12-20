@@ -81,6 +81,105 @@ pub fn branch_past_tests(out: &mut Vec<Insn>) {
     }
 }
 
+/// A `bra` right after a data register is cleared goes past a test of the
+/// register at its target, and past the branch after the test, or on to
+/// where that goes: the outcome is known.
+///
+/// Verified (a scan, script not kept): none of the `bra`s after a `clr` in
+/// SAU2, SAU7, DOMAIN C 6.9's cc.a88k and cc.m68k lands on the register's
+/// test (SAU2 0xE11D7A, 0xE1B470; cc.m68k 0xDA5EA `clr.b D3; bra.w` past
+/// `tst.b D3; bpl`, reported by domain-c).  After a `moveq` or a `move` of
+/// a constant the `bra` goes past the test only ([`branch_past_tests`];
+/// PARITY_$CHK_IO 0xE0B19C `moveq #1,D0; bra.s` to the `beq.s`).  After
+/// `st Dn` the kernels' do pass both (0xE01CDA, 0xE12B40, 0xE47814), Rev
+/// 8.89's land on the test (63 and 48 sites, 0x408FC); bead
+/// domain-pascal-vvwod.  After the cross-jumping, which merges arms that
+/// are alike before this (PARITY_$CHK_IO's two `clr.w D0`).
+pub fn branch_past_known(out: &mut Vec<Insn>, rev_8_89: bool) {
+    let mut moved = false;
+    let mut i = 1;
+    while i < out.len() {
+        if let Insn::Branch {
+            cond: Cond::T, label, ..
+        } = out[i]
+        {
+            if let Some(t) = known_target(out, i, label, rev_8_89) {
+                let l = match &out[t] {
+                    Insn::Label(l) => *l,
+                    _ => {
+                        let l = crate::crossjump::fresh_label(out);
+                        out.insert(t, Insn::Label(l));
+                        i += usize::from(t <= i);
+                        l
+                    }
+                };
+                if let Insn::Branch { label, .. } = &mut out[i] {
+                    *label = l;
+                }
+                moved = true;
+            }
+        }
+        i += 1;
+    }
+    if moved {
+        crate::crossjump::fix_directions(out);
+    }
+}
+
+/// Where the `bra` at `i` to `label` ends up, when the instruction before
+/// it clears (or sets to true) the data register tested there
+/// ([`branch_past_known`]).
+fn known_target(out: &[Insn], i: usize, label: u32, rev_8_89: bool) -> Option<usize> {
+    let (r, held, v) = match &out[i - 1] {
+        Insn::Clr { size, dst: Ea::Reg(Reg::D(r)) } => (*r, *size, 0),
+        Insn::Scc { cond: Cond::T, dst: Ea::Reg(Reg::D(r)) } if !rev_8_89 => (*r, Size::B, -1),
+        _ => return None,
+    };
+    let bytes = |s: Size| match s {
+        Size::B => 1,
+        Size::W => 2,
+        Size::L => 4,
+    };
+    let at = |l: u32| out.iter().position(|k| matches!(k, Insn::Label(x) if *x == l));
+    let mut p = at(label)?;
+    let mut value = None;
+    for _ in 0..20 {
+        match out.get(p)? {
+            Insn::Label(_) => p += 1,
+            Insn::Tst { size, dst: Ea::Reg(Reg::D(d)) } if *d == r && bytes(*size) <= bytes(held) => {
+                value = Some(match size {
+                    Size::B => i64::from(v as i8),
+                    Size::W => i64::from(v as i16),
+                    Size::L => i64::from(v as i32),
+                });
+                p += 1;
+            }
+            Insn::Branch { cond, label, .. } if *cond != Cond::T && value.is_some() => {
+                // `tst` clears V and C.
+                let v = value?;
+                let taken = match cond {
+                    Cond::T | Cond::Cc => true,
+                    Cond::Cs => false,
+                    Cond::Eq | Cond::Ls => v == 0,
+                    Cond::Ne | Cond::Hi => v != 0,
+                    Cond::Mi | Cond::Lt => v < 0,
+                    Cond::Pl | Cond::Ge => v >= 0,
+                    Cond::Gt => v > 0,
+                    Cond::Le => v <= 0,
+                };
+                p = if taken { at(*label)? } else { p + 1 };
+            }
+            _ => break,
+        }
+    }
+    value?;
+    // Back to the labels right before it, if any.
+    while p > 0 && matches!(out[p - 1], Insn::Label(_)) {
+        p -= 1;
+    }
+    Some(p)
+}
+
 /// The test at `label`, when the instruction before the `bra` at `i`
 /// defines the data register it tests, and whether the arm then needs a
 /// test of its own ([`branch_past_tests`]).
@@ -128,11 +227,13 @@ pub fn drop_known_tests(out: &mut Vec<Insn>, memory: bool) {
         let known = match &out[k] {
             Insn::Tst { size, dst } if memory || matches!(dst, Ea::Reg(_)) => {
                 k > 0
-                    && matches!(out[k - 1], Insn::Label(_) | Insn::Branch { .. })
+                    && (matches!(out[k - 1], Insn::Label(_) | Insn::Branch { .. })
+                        || over_addresses(out, k, dst, *size))
                     && matches!(out[k + 1..].iter().find(|i| !matches!(i, Insn::Label(_))), Some(Insn::Branch { cond, label, .. })
                         if *cond != Cond::T
                             && (matches!(dst, Ea::Reg(_)) || !out[..k].iter().any(|i| matches!(i, Insn::Label(l) if l == label))))
-                    && flags_before(out, k, dst, *size, &mut Vec::new())
+                    && (over_addresses(out, k, dst, *size)
+                        || flags_before(out, k, dst, *size, &mut Vec::new()))
             }
             _ => false,
         };
@@ -142,6 +243,21 @@ pub fn drop_known_tests(out: &mut Vec<Insn>, memory: bool) {
             k += 1;
         }
     }
+}
+
+/// Whether the data register `ea` is moved to, then only address registers
+/// loaded, before the test at `k`: they leave the flags (the routine's
+/// entry: `move.l (8,SP),D0; movea.l (4,SP),A0; beq.s`, zero, cc.a88k
+/// 0x221A60, a parameter assigned later).  In compiled code 21 sites in
+/// SAU2's image, 87 in cc.a88k and 43 in cc.m68k branch, none, 2 and 1
+/// test again (`tmp/lead/flagmv.py`; reported by domain-c, bead
+/// domain-pascal-qp51p).
+fn over_addresses(out: &[Insn], k: usize, ea: &Ea, size: Size) -> bool {
+    let loads = |i: &&Insn| matches!(i, Insn::Movea { .. } | Insn::Move { dst: Ea::Reg(Reg::A(_)), .. });
+    let n = out[..k].iter().rev().take_while(loads).count();
+    n > 0
+        && matches!(ea, Ea::Reg(Reg::D(_)))
+        && matches!(out[..k - n].last(), Some(Insn::Move { size: s, dst, .. }) if dst == ea && *s == size)
 }
 
 /// Whether the flags are those of a test of `ea` (`size`) on every way to

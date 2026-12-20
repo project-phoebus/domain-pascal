@@ -48,19 +48,21 @@ FACT:
 link.w %fp,#-0xc
 move.l %d2,-(%sp)
 move.w (8,%fp),%d2
-moveq #1,%d0
+moveq #1,%d1
 bra.s 2f
 .balignw 4,0x2048
 1:
 subq.l #2,%sp
 move.w %d2,-(%sp)
-move.l %d0,-(%sp)
+move.l %d1,-(%sp)
 jsr (M$MIS$LLW).l
 addq.w #8,%sp
+move.l %d0,%d1
 subq.w #1,%d2
 2:
 cmpi.w #1,%d2
 bgt.s 1b
+move.l %d1,%d0
 move.l (-0x10,%fp),%d2
 unlk %fp
 rts
