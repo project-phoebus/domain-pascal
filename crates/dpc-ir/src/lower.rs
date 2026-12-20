@@ -13459,21 +13459,28 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
                 // Through a routine pointer: data results come back in D0
                 // like a routine's (TTY_$I_ERR 0xE1BE22 `move.l D0,(-4,A6)`
                 // after `jsr (A1)`; IO_$MAP_CSR 0xE1A8CC `move.l D0,D4`).
-                // No compiled call through a pointer reads a pointer
-                // result, so A0 (ref 5.5.10) is not assumed.
-                // A pointer result: in A0, the routine's own convention (ref
-                // 5.5.10), A0 and D0 under the pointer type's `d0_return`;
-                // best effort (not byte-identical; bead domain-pascal-338r,
-                // domain-c's gap 36; no site).
+                // A pointer result: in D0 under the pointer type's
+                // `d0_return` (the DOMAIN C compiler's
+                // PDS_$CREATE_SYMBOLS_SECTIONS, cc.a88k 0x72A34 `jsr (A0);
+                // addq.w #4,SP; move.l D0,(1054,A2)`; bead
+                // domain-pascal-tm13t), in A0 otherwise, the routine's own
+                // convention (ref 5.5.10); that and `c_param` best effort
+                // (not byte-identical; bead domain-pascal-338r, domain-c's
+                // gap 36; no site).
                 SCallee::Pointer(x) => {
                     if p.types.is_pointer(e.ty) {
-                        best_effort(
-                            e.span,
-                            "a pointer result of a call through a routine pointer (read from A0; \
-                             no site) is",
-                        )?;
-                        let d0 = matches!(p.types.kind(x.ty), TypeKind::RoutinePointer(sig)
-                            if sig.options.d0_return || sig.options.c_param);
+                        let opts = match p.types.kind(x.ty) {
+                            TypeKind::RoutinePointer(sig) => sig.options.clone(),
+                            _ => Default::default(),
+                        };
+                        if !opts.d0_return {
+                            best_effort(
+                                e.span,
+                                "a pointer result of a call through a routine pointer (read from \
+                                 A0; no site) is",
+                            )?;
+                        }
+                        let d0 = opts.d0_return || opts.c_param;
                         if d0 {
                             ResultClass::AddressAndData
                         } else {

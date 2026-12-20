@@ -428,8 +428,10 @@ marked `TODO(ref-question)` in `crates/dpc-sema/src/check.rs`
     field declarations (5.5.1's two forms; `../source`'s
     `tty/tty.ins.pas`, an agent-written reconstruction rather than an
     Apollo file, uses `options(val_param)`); `val_param` sets the
-    convention; `internal` is message 181; every other option is refused
-    as "not supported yet".*
+    convention; `d0_return` has the call read a pointer result from D0
+    (2026-12-20, bead domain-pascal-tm13t: the DOMAIN C compiler's
+    0x72A34, and the insert below); `internal` is message 181; every other
+    option is refused as "not supported yet".*
     *Evidence note (Apollo's SR10.2 customer insert `~/src/domainos-archeology/sr10.2-install/install/ri.apollo.os.v.10.2/sys/ins/prsvr.ins.pas`;
     not an owner ruling):* Apollo's own declarations use the long form,
     after the closing parenthesis (or result type) and a `;`, with
