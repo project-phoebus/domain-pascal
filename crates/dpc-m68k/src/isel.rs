@@ -26842,6 +26842,23 @@ impl Selector {
     /// [`Self::element_update_form`]'s.  Returns whether the statement was
     /// this form.
     fn update_in_place(&mut self, addr: &Addr, value: &Expr) -> Res<bool> {
+        // A pointer stepped through `integer32`, `p := ptr_t(integer32(p) +
+        // k)`: the longword updated in place as an integer's (Reported by
+        // ../source: SR10.2 /sys/boot_shell sys_conf, `addq.l #1,(A0)` at
+        // 7 sites; bead domain-pascal-9ttu9).
+        if let Expr::Convert { value: inner, ty: pt, .. } = value {
+            if let Expr::Binary { op: BinOp::Add | BinOp::Sub, lhs, rhs, ty: it } = &**inner {
+                if pt.pointer
+                    && pt.width == Width::Long
+                    && it.width == Width::Long
+                    && !it.pointer
+                    && matches!(**rhs, Expr::Const { .. })
+                    && matches!(&**lhs, Expr::Load { addr: a, ty: t } if a == addr && *t == *it)
+                {
+                    return self.update_in_place(addr, inner);
+                }
+            }
+        }
         // `x := ~x` of a word or longword and `b := not b` of a boolean in
         // memory: `not` in place (Verified: 0xE3D0E8 `not.l (40,A0)`,
         // 0xE3D6CE, DISK_, no load, `not` and store of one object in the
