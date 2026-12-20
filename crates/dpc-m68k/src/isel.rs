@@ -9020,6 +9020,18 @@ fn stepped_arrays(
 }
 
 /// Whether `f` follows the patterns of compiler Rev 8.89.
+/// Whether `e` is a word widened to a longword, or such a value plus or
+/// minus a constant (0xE68AE2 `ext.l D0; subq.l #2,D0; divs.w`).
+fn widened_word(e: &Expr) -> bool {
+    match e {
+        Expr::Convert { value, .. } => value.ty().width == Width::Word,
+        Expr::Binary { op: BinOp::Add | BinOp::Sub, lhs, rhs, .. } => {
+            matches!(**rhs, Expr::Const { .. }) && widened_word(lhs)
+        }
+        _ => false,
+    }
+}
+
 pub(crate) fn rev_8_89(f: &Function) -> bool {
     f.compiler_revision.as_deref() == Some("8.89")
 }
@@ -29163,7 +29175,14 @@ impl Selector {
                         self.shift_by(ShiftOp::Lsr, d, c.trailing_zeros(), Width::Long);
                         return Ok(Val::Tmp(d));
                     }
-                    if let (true, Some(b)) = (narrow, &bw) {
+                    // Under Rev 8.89 only a word widened for the division
+                    // (every `divs.w` by a constant of cc.m68k and cc.a88k,
+                    // 10 and 8, follows an `ext.l`); a longword calls
+                    // `M$DIS$LLW` (mu_$free_tle cc.m68k 0x059A9C for `(p - q)
+                    // div 524`; Reported by domain-c, its gap 74; bead
+                    // domain-pascal-cex6e).
+                    let in_place = !self.rev_8_89 || c.is_none() || widened_word(lhs);
+                    if let (true, Some(b), true) = (narrow, &bw, in_place) {
                         if c.is_some_and(|c| c < 0) {
                             best_effort(self.span, "a division by a negative constant is")?;
                         }
