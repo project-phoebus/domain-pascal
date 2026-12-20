@@ -498,8 +498,10 @@ last parameter, and the caller's pop includes it.
 domain-pascal-vq0h): the arguments given are pushed as usual and popped by
 their total.  /com/acl 0x8218..0x8236 `error_$print_format`, six of its
 sixteen parameters, all by address, `lea (24,SP),SP`.  **Verified** for
-arguments by address, where there is no pad.  With a value in a word slot
-dpc pads what is pushed and warns: no site shows it.
+arguments by address, where there is no pad.  With values in word slots the
+pad is that of the arguments given (**Verified** in cc.a88k, reported by
+domain-c; bead domain-pascal-fl4c9): 0x24BC40 `subq.l #2,SP` and 10 bytes,
+0x246EAE 10 bytes of a possible 18, 0x2498AA 18 bytes, `lea (20,SP),SP`.
 
 - word + long + long = 10 bytes, then pad.  MAC_OS_$OPEN 0xE0B3DC
   `subq.l #2,SP; move.l (0x10,A6),-(SP); move.l D7,-(SP); move.w (0x30,A3),-(SP); ...; jsr (A1)`.
@@ -18712,6 +18714,23 @@ F2": this holds for a pointer loaded into an address register, 84 loads
 against 6 reads of it, on SAU2; a value loaded into a data register is
 read from it, as an operand 48 / 0, into another data register 35 / 5,
 `crate::cache`).**
+- **Rev 8.89 keeps the pointer too (Verified by a scan; reported by
+  domain-c; bead domain-pascal-aviui).**  In the 224,000 lines of cc.a88k
+  21 loads of a pointer in the unit's data or the frame come where a
+  register still holds it, in the same block or past conditional branches;
+  dpc, loading it again, had some 1,300.  jmp_br_setup, cc.m68k 0x0BA8C4:
+  one load for two tests and the store after them.  A write that may change
+  it, a call and a join of ways that differ end it, as for data registers.
+  **Implemented** (`crate::cache`).
+- **Rev 8.89, two branches on one compare (Verified by a scan; reported by
+  domain-c; bead domain-pascal-w1o09).**  `if a <= b then if a = b`: one
+  compare of two registers and two branches, a value in memory loaded first
+  (sort_ap_table, cc.a88k 0x26AD22 `move.b (28,A1),D1; ..; move.b
+  (28,A0),D0; cmp.b D1,D0; bcs.s; bne.s`; 32 sites, 23 in cc.m68k, and no
+  compare of registers comes twice).  After a loop's own test it compares
+  again (bin_$advance_to_location 0x222F94), and so do `nil` tests
+  (0x7F4FA).  **Implemented** (`cache::load_compared`,
+  `repeated_compares`).
 - PROC1_$AS_ID is re-read for each use: FIM_$ACKNOWLEDGE 0xE0A972,
   0xE0A980, 0xE0A99A; FIM_$INSTALL 0xE0A9D0, 0xE0A9EA (the C comments
   this).

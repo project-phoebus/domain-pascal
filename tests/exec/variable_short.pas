@@ -3,7 +3,6 @@
   called with fewer arguments reads the ones it was given, by address and by
   value, with the stack left balanced by the caller in both.
 
-  warns: a call with fewer arguments than parameters and a value in a slot
   call: VARS_$BY_ADDRESS -> l
   call: VARS_$BY_VALUE -> l
   expect:

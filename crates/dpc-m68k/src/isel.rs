@@ -3843,25 +3843,20 @@ fn select_body_once(
     // [`crate::cache`]), on the allocated body with its spills, before
     // scheduling: reads rewritten, the loads that left dead removed.
     crate::cache::load_tested(&mut out, exit, &volatile_insns);
-    let dead = crate::cache::store_cache(&mut out, exit, &volatile_insns, &[], f.pic);
-    let units: Vec<crate::sched::Unit> = if dead.is_empty() {
-        units
-    } else {
-        let shift = |i: usize| i - dead.iter().filter(|&&d| d < i).count();
-        for k in volatile_insns.iter_mut() {
-            *k = shift(*k);
+    let dead = crate::cache::store_cache(&mut out, exit, &volatile_insns, &[], f.pic, rev_8_89(f));
+    let mut units = drop_insns(&mut out, units, &mut volatile_insns, &dead);
+    if rev_8_89(f) {
+        // After the cache: the loads it drops come between the compares.
+        for k in crate::cache::load_compared(&mut out, exit, &volatile_insns) {
+            // The compare's branch is one later, after a load.
+            let later = |p: usize| if p == k + 1 || p == k + 2 { p + 1 } else { p };
+            for (a, b) in units.iter_mut() {
+                (*a, *b) = (later(*a), later(*b));
+            }
         }
-        let mut k = 0;
-        out.retain(|_| {
-            k += 1;
-            !dead.contains(&(k - 1))
-        });
-        units
-            .iter()
-            .map(|&(a, b)| (shift(a), shift(b)))
-            .filter(|(a, b)| b - a > 1)
-            .collect()
-    };
+        let dead = crate::cache::repeated_compares(&out);
+        units = drop_insns(&mut out, units, &mut volatile_insns, &dead);
+    }
     let units = low_byte_sign_tests(&mut out, units, &mut volatile_insns, exit);
     // A register only a removed load took is not saved.
     let mut used = RegSet::of(&[Reg::A(5)]);
@@ -7077,6 +7072,33 @@ enum BlockForm {
     /// Another form of bead domain-pascal-21xu: another unit's object, a
     /// pointer in a data register, a loop's stepped element pointer.
     New,
+}
+
+/// Drop the instructions `dead` from `out`, with the scheduling units and
+/// the places of the references to volatile objects moved up.
+fn drop_insns(
+    out: &mut Vec<Insn>,
+    units: Vec<crate::sched::Unit>,
+    volatile_insns: &mut [usize],
+    dead: &[usize],
+) -> Vec<crate::sched::Unit> {
+    if dead.is_empty() {
+        return units;
+    }
+    let shift = |i: usize| i - dead.iter().filter(|&&d| d < i).count();
+    for k in volatile_insns.iter_mut() {
+        *k = shift(*k);
+    }
+    let mut k = 0;
+    out.retain(|_| {
+        k += 1;
+        !dead.contains(&(k - 1))
+    });
+    units
+        .iter()
+        .map(|&(a, b)| (shift(a), shift(b)))
+        .filter(|(a, b)| b - a > 1)
+        .collect()
 }
 
 /// `move.w <ea>,Dn; tst.b Dn` of a word through an address register, `Dn`
