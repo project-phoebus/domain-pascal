@@ -65,7 +65,7 @@
   call: BU_$FORU w:0 -> l
   call: BU_$LBYTE l:1000123 -> w
   call: BU_$LBYTE l:-1000123 -> w
-  warns: best effort (not byte-identical): a longword `div`/`mod` used as a byte
+  warns: best effort (not byte-identical): a longword `div` used as a byte
   warns: best effort (not byte-identical): a `for` loop with a run-time lower bound
   warns: best effort (not byte-identical): a `for` loop counting down (`downto`) with a run-time bound
   warns: best effort (not byte-identical): assigning a record or array that is not a variable
@@ -673,7 +673,7 @@ begin
   bu_$foru := s;
 end;
 
-{ A longword `div`/`mod` used as a byte: the longword result's low
+{ A longword `div` used as a byte: the longword result's low
   byte, as an assignment narrows (`mod` takes the dividend's sign, ref
   p. 4-115). }
 function bu_$lbyte(l: integer32): integer;

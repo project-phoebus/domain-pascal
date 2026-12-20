@@ -7,9 +7,8 @@ moveq #3,%d0
 moveq #1,%d1
 .balignw 4,0x2048
 2:
-clr.w %d2
 move.b (-1,%a0,%d1.w),%d2
-addq.w #1,%d2
+addq.b #1,%d2
 move.b %d2,(-9,%fp,%d1.w)
 addq.w #1,%d1
 dbf %d0,2b

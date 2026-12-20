@@ -5182,26 +5182,26 @@ fn new_with_tag_constants() {
     assert!(e.contains("the tags of `new` must select variants"), "{e}");
 }
 
-/// The 1987 compilers' byte arithmetic for `chr(ord(c) +- k)`: in the byte
-/// (lbr FIX_ONAME `move.b; subi.b #32`, `moveq #32; add.b`), and in place
-/// on the element through a register (bind_sr9.7 namechk `moveq #32,D4;
-/// sub.b D4,(-1,A0,D1.w)`); later compilers in the word.
+/// `chr(ord(c) +- k)` is computed in the byte, by the 1987 compilers (lbr
+/// FIX_ONAME `move.b; subi.b #32`, `moveq #32; add.b`) as by the kernel's
+/// (0xE4E126), and in place on the element through a register (bind_sr9.7
+/// namechk `moveq #32,D4; sub.b D4,(-1,A0,D1.w)`; NAME_$INIT 0xE3184E).
 #[test]
-fn chr_byte_arithmetic_of_1987() {
+fn chr_byte_arithmetic() {
     let src = "module ch;\ntype n_t = array[1..8] of char;\n\
                procedure p(var a: n_t; in b: n_t; i: integer);\nbegin\n  \
                a[i] := chr(ord(b[i]) - 32);\n  a[i] := chr(ord(b[i]) + 32);\n  \
                a[i] := chr(ord(a[i]) - 32);\nend;\n";
-    let (code, asm, err) = compile_default("ch.pas", src, &["--compiler-date=1987-10-21"]);
-    assert_eq!(code, Some(0), "{err}");
-    let asm = asm.unwrap();
-    let lines: Vec<&str> = asm.lines().map(|l| l.trim()).filter(|l| !l.starts_with('|')).collect();
-    let body = lines.join("\n");
-    assert!(body.contains("move.b\t(-1,%a1,%d0.w),%d1\nsubi.b\t#0x20,%d1\nmove.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
-    assert!(body.contains("moveq\t#0x20,%d1\nadd.b\t(-1,%a1,%d0.w),%d1\nmove.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
-    assert!(body.contains("moveq\t#0x20,%d1\nsub.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
-    let (_, later, _) = compile_default("ch.pas", src, &[]);
-    assert!(later.unwrap().contains("subi.w\t#0x20,%d1"));
+    for options in [&["--compiler-date=1987-10-21"][..], &[]] {
+        let (code, asm, err) = compile_default("ch.pas", src, options);
+        assert_eq!(code, Some(0), "{err}");
+        let asm = asm.unwrap();
+        let lines: Vec<&str> = asm.lines().map(|l| l.trim()).filter(|l| !l.starts_with('|')).collect();
+        let body = lines.join("\n");
+        assert!(body.contains("move.b\t(-1,%a1,%d0.w),%d1\nsubi.b\t#0x20,%d1\nmove.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
+        assert!(body.contains("moveq\t#0x20,%d1\nadd.b\t(-1,%a1,%d0.w),%d1\nmove.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
+        assert!(body.contains("moveq\t#0x20,%d1\nsub.b\t%d1,(-1,%a0,%d0.w)"), "{asm}");
+    }
 }
 
 /// --pic: a routine's entry stub and pass-A cells at its defining heading,
@@ -5271,7 +5271,7 @@ fn amap_forms_of_8_7_127() {
     let (_, k, e) = compile_default("am.pas", src, &[]);
     let k = k.unwrap_or_else(|| panic!("{e}"));
     assert!(k.contains("jsr\t(M$MIU$LLW).l"), "{k}");
-    assert!(k.contains("cmpi.l\t#1,") && k.contains("subi.w\t#0x20,"), "{k}");
+    assert!(k.contains("cmpi.l\t#1,") && k.contains("moveq\t#0x20,%d0\n\tsub.b\t%d0,("), "{k}");
 }
 
 /// --pic: the run time's routines through pass-B cells in call order and

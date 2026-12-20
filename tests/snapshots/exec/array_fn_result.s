@@ -18,9 +18,8 @@ lea (.Lc0,%pc),%a1
 btst %d2,(0,%a1,%d3.w)
 5:
 ble.s 4f
-clr.w %d2
 move.b (-1,%a0,%d1.w),%d2
-subi.w #0x20,%d2
+subi.b #0x20,%d2
 bra.s 11f
 4:
 clr.w %d2
@@ -33,9 +32,8 @@ lea (.Lc1,%pc),%a1
 btst %d2,(0,%a1,%d3.w)
 8:
 ble.s 7f
-clr.w %d2
-move.b (-1,%a0,%d1.w),%d2
-addi.w #0x20,%d2
+moveq #0x20,%d2
+add.b (-1,%a0,%d1.w),%d2
 11:
 move.b %d2,(-0x11,%fp,%d1.w)
 bra.s 9f

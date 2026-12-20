@@ -27101,7 +27101,14 @@ impl Selector {
             )?;
             return Ok(ElementUpdate::InPlace);
         }
-        // Every element update of the image is by 1 (49 `addq`/`subq #1`
+        // A char raised or lowered by more than `addq`'s 8: in place,
+        // `moveq #32,D5; add.b D5,(-1,A5,D0.w)` (NAME_$INIT 0xE3184E,
+        // 0xE4CD0A, 0xE4E69E; /lib/pmlib upcase 0x1329A; codegen-patterns 8,
+        // "`chr` of a sum").
+        if matches!(alu, AluOp::Add | AluOp::Sub) && w == Width::Byte && (9..128).contains(&imm(c, w)) {
+            return Ok(ElementUpdate::InPlace);
+        }
+        // Every other element update of the image is by 1 (49 `addq`/`subq #1`
         // to an element, 13 loads, `addq`/`subq #1` and stores; no other
         // constant, no `addi`/`subi` to an element).
         if !matches!(alu, AluOp::Add | AluOp::Sub) || imm(c, w) != 1 {
@@ -30010,13 +30017,15 @@ impl Selector {
                     let v = self.eval(value)?;
                     return Ok(Val::Tmp(self.in_tmp(v, from.width)?));
                 }
-                if ty.width != Width::Word {
+                // A byte of a remainder is the word remainder's
+                // (VFMT_ 0xE6A8C4 `jsr M$OIU$WLW; addq.w #8,SP;
+                // addi.b #48,D0` for `chr(v mod base + ord('0'))`).
+                if ty.width != Width::Word && *op == BinOp::Div {
                     // Best effort (not byte-identical; bead
-                    // domain-pascal-uaq7): the longword quotient or
-                    // remainder (M$ARITH or a shift, [`Self::div`]), its
-                    // low byte read, as an assignment narrows (correct
+                    // domain-pascal-uaq7): the longword quotient
+                    // (M$ARITH or a shift, [`Self::div`]), its low byte read, as an assignment narrows (correct
                     // modulo 256; no site looked at).
-                    best_effort(self.span, "a longword `div`/`mod` used as a byte is")?;
+                    best_effort(self.span, "a longword `div` used as a byte is")?;
                     let v = self.div(*op, lhs, rhs, *t, false)?;
                     return Ok(Val::Tmp(self.in_tmp(v, from.width)?));
                 }

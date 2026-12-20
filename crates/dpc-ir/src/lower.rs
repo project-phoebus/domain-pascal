@@ -7749,12 +7749,12 @@ fn few_members(p: &Program, elem: &SExpr, set: &SExpr) -> Option<Vec<i64>> {
 }
 
 /// Whether evaluating `e` twice is the same as once: a variable, a
-/// constant, or fields, elements and dereferences of them, with no call
-/// (an element tested against each operand of a set expression,
+/// constant, a `with` record, or fields, elements and dereferences of them,
+/// with no call (an element tested against each operand of a set expression,
 /// [`cond_of`]).
 fn plain_element(e: &SExpr) -> bool {
     match &e.kind {
-        ExprKind::Const | ExprKind::Var { .. } => true,
+        ExprKind::Const | ExprKind::Var { .. } | ExprKind::WithRecord(_) => true,
         ExprKind::Field { base, .. } | ExprKind::Deref(base) | ExprKind::Transfer(base) => {
             plain_element(base)
         }
@@ -10262,6 +10262,53 @@ fn word_step(v: &Expr, ty: Scalar, at: &Addr) -> Option<Expr> {
         rhs: Box::new(rhs),
         ty,
     })
+}
+
+/// The argument of `chr` when it is a sum or a difference: formed in the
+/// byte `ty`, each operand by its low byte (DIR_$ 0xE4E126 `addi.b #32,D0`,
+/// TTY_$I_ECHO_CHAR 0xE1B422 `moveq #64,D0; add.b D2,D0`, 0xE54012
+/// `addi.b #48,D0` on a shifted word, VFMT_ 0xE6A8C4 `jsr
+/// M$OIU$WLW; addq.w #8,SP; addi.b #48,D0`).  Rev 8.89 forms a sum with a `div` or `mod` in
+/// words (cc.m68k 0x053298 `addi.w #48,D0`, 0x0734E6 after the call); the
+/// 8.7(10) programs in longwords ([`binary`]; rwmt rw_prompt 0x8B86).
+fn chr_sum(p: &Program, v: &Expr, ty: Scalar) -> Option<Expr> {
+    fn divides(e: &Expr) -> bool {
+        match e {
+            Expr::Binary { op: IrBinOp::Div | IrBinOp::Mod, .. } => true,
+            Expr::Binary { op: IrBinOp::Add | IrBinOp::Sub, lhs, rhs, .. } => divides(lhs) || divides(rhs),
+            Expr::Convert { value, .. } => divides(value),
+            _ => false,
+        }
+    }
+    fn low(e: &Expr, ty: Scalar) -> Expr {
+        match e {
+            Expr::Binary {
+                op: op @ (IrBinOp::Add | IrBinOp::Sub),
+                lhs,
+                rhs,
+                ..
+            } => Expr::Binary {
+                op: *op,
+                lhs: Box::new(low(lhs, ty)),
+                rhs: Box::new(low(rhs, ty)),
+                ty,
+            },
+            Expr::Convert { value, ty: t, .. } if value.ty().bytes() <= t.bytes() => low(value, ty),
+            _ if e.ty().bytes() == 1 => convert(e.clone(), ty),
+            _ => narrow(e, ty).unwrap_or_else(|| convert(e.clone(), ty)),
+        }
+    }
+    if !matches!(v, Expr::Binary { op: IrBinOp::Add | IrBinOp::Sub, .. }) {
+        return None;
+    }
+    match p.compiler_revision.as_deref() {
+        Some("8.89") if divides(v) => {
+            let word = narrow(v, Scalar::signed(Width::Word))?;
+            Some(convert(word, ty))
+        }
+        Some("8.7.10") if p.is_program => None,
+        _ => Some(low(v, ty)),
+    }
 }
 
 /// `e`, wider than `ty`, computed at `ty`'s width when that gives the
@@ -14379,34 +14426,9 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
         // `chr(n)` (p. 4-39): "number & 16#FF", the low byte.
         Builtin::Chr => {
             let v = value_of(p, &args[0])?;
-            // The 1987 compilers compute `chr(ord(c) + k)` / `chr(ord(c) -
-            // k)` in the byte (Reported by ../source: SR9's /com/lbr
-            // FIX_ONAME, pas 7.3808, `move.b (-1,A0,D0.w),D3; subi.b #32,D3`
-            // and `moveq #32,D1; add.b (-1,A0,D0.w),D1`; bind_sr9.7 binder.pas
-            // namechk, pas 7.3234, `moveq #32,D4; sub.b D4,(-1,A0,D1.w)`).
-            // Rev 8.7(127) too: SR10.2 /com/db upcase 0x9F64 `subi.b
-            // #32,D3` for `c := chr(ord(c) - 32)` (Reported by ../source).
-            if p.compiler_date.is_some_and(|d| d < 19880101)
-                || p.compiler_revision.as_deref() == Some("8.7.127")
-            {
-                if let Expr::Binary { op: op @ (IrBinOp::Add | IrBinOp::Sub), lhs, rhs, .. } = &v {
-                    let byte = |x: &Expr| match x {
-                        Expr::Convert { value, .. } if value.ty().width == Width::Byte => {
-                            Some((**value).clone())
-                        }
-                        _ => None,
-                    };
-                    if let (Some(c), Expr::Const { value: k, .. }) = (byte(lhs), &**rhs) {
-                        return Ok(Expr::Binary {
-                            op: *op,
-                            lhs: Box::new(convert(c, ty)),
-                            rhs: Box::new(Expr::Const { value: *k, ty }),
-                            ty,
-                        });
-                    }
-                }
-            }
-            Ok(convert(v, ty))
+            // A sum is formed in the byte, whatever its operands' width
+            // (codegen-patterns 5.1, "`chr` of a sum").
+            Ok(chr_sum(p, &v, ty).unwrap_or_else(|| convert(v, ty)))
         }
         // Appendix E, p. E-5: the new status word, a word.
         Builtin::SetSr => {

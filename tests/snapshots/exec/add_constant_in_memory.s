@@ -114,10 +114,8 @@ move.w #1,(-0x14,%fp)
 moveq #0x64,%d0
 add.w %d0,(8,%a5)
 sub.w %d0,(0xa,%a5)
-clr.w %d0
-move.b (0xc,%a5),%d0
-addi.w #0x20,%d0
-move.b %d0,(0xc,%a5)
+moveq #0x20,%d0
+add.b %d0,(0xc,%a5)
 move.w (-0x14,%fp),%d2
 move.w #1,-(%sp)
 addq.w #3,%d2
