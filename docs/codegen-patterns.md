@@ -41,6 +41,8 @@ Signs of hand-written assembly:
   at 0xE81814 or `TIME_$READ_CAL` at 0xE2AF5E inside `D E2ADFC TIME_ASM`.
 - **No frame.** There is no `link`/`unlk`; arguments are read straight off
   SP (`move.w (0x8,SP),SR` in ML_$SPIN_UNLOCK 0xE20BBE).
+  In Rev 8.89's output it is no sign: its leaf routines have none either
+  (section 2, "Rev 8.89: no frame in a leaf").
 - **Register arguments.** Arguments come in registers (`lea x,A0; bsr`).
   There are routines with no `rts` that fall through into the next one (the
   cal delay helpers at 0xE2AF54/0xE2AF58 in TIME_ASM).  There are
@@ -2552,6 +2554,30 @@ module supplies the two run-time routines).
   restore, `unlk` or `rts` at all, though the prologue saves registers
   (DXM_$HELPER_COMMON 0xE171E4..0xE1721C; section 7.2, "Loops with no
   test"; bead domain-pascal-pkle).
+- **Rev 8.89: no frame in a leaf (Reported by domain-c, spot-checked;
+  implemented, `crates/dpc-m68k/src/leaf.rs`, bead domain-pascal-m8q6a).**
+  A routine that calls nothing, saves no register (A5 counts), has no local
+  in memory and reads no variable of its parent has no `link`/`unlk`; its
+  parameters are read at `(4,SP)` up.  In cc.a88k all 162 such routines (of
+  up to 0x400 bytes) and none of the 448 other leaf routines; cc.m68k the
+  same where read: end_of_text_chain 0x59C84, push_current_state 0x409C0
+  `move.w (72,A5),D0; add.w D0,D0; move.w (74,A5),(0,A5,D0.w); rts`.
+  SR10.2's compiler gives them a frame (PROC1_$TST_LOCK 0xE148CA `link.w
+  A6,#-4`).  Golden `frame/leaf_rev889`, exec test `leaf_rev889`.
+- **Rev 8.89: up to three registers saved one at a time (Verified;
+  implemented, `frame.rs` `REV_8_89_EACH`, bead domain-pascal-nq9lo).**
+  After the `link`s of cc.m68k and cc.a88k every save of one to three
+  registers is pushes (2871), every save of four or more a `movem.l`
+  (2878): std_$round_up_to_multiple_of 0x7333C `pea (A5); move.l D3,-(SP);
+  move.l D2,-(SP)`, A5 first and D2 last; restored the other way round,
+  math_mod 0x52F3A `move.l (-16,A6),D2; move.l (-12,A6),D3; movea.l
+  (-8,A6),A5`.  SR10.2's compiler uses `movem.l` from two.
+- **Rev 8.89: parameters loaded last one first (Verified; implemented,
+  `entry_loads`, bead domain-pascal-urdjo).**  Of cc.m68k's routines that
+  load two parameters or more into registers after the saves 754 do it in
+  descending order, 5 ascending, 13 mixed: std_$append_string 0x73456
+  `movea.l (12,A6),A0; movea.l (8,A6),A1`.  The registers are handed out in
+  that order too.
 - **Empty procedures: a bare `rts`, no `link` (Reported; strong image
   evidence; implemented).**  The image (0xE00800..0xE88834) has no
   `link; unlk; rts` sequence at all, nor `link; pea (A5); lea ...,A5;
@@ -4330,6 +4356,14 @@ variables.  Each module's static data is a data segment, addressed off
       is set as the first instruction after the register save and saved
       like any callee-saved register (section 12.1): `pea (A5)` alone,
       in the `movem` otherwise.
+    - *Rev 8.89*: every exported routine with a body loads A5, used or not
+      (Verified against domain-c's translation of DOMAIN C 6.9: 1741 of
+      1741 in units with data, 165 of 165 in units without; the 42 that do
+      not are empty procedures; htm_$bucket cc.m68k 0x68ABE; bead
+      domain-pascal-m8q6a).  A unit without data has a block all the same,
+      4 zero bytes with A5 after them, as in the kernel: target_at_dummies'
+      A5 is the next unit's (0x492F7C, cc.a88k), and all 9 of its routines
+      are byte-identical.
     - `--a5-always-from=ROUTINE,...`: from ROUTINE on, within its code
       section (one routine per section, as `--loop-align-off-from`,
       section 7), every exported routine with a frame loads A5.  A
@@ -10960,6 +10994,24 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   which dpc kept until then in MC68010 code and library modules, 54
   SAU2 routines nearer and 11 further (TERM_$INQUIRE 0.51 to 0.85),
   149 nearer and 32 further in SR10.2 /lib and /com.
+  **A tail can have an inner join in it** (Verified; bead
+  domain-pascal-dl92m): AUDIT_$CONTROL 0xE71644..0xE71666 `cmpi.w #1,...;
+  ble.s 0xE71666; move.w ...,D1; subq.w #1,D1; bra.s 0xE71662`, an inner
+  `if` ending an arm, into the last store of the other arm before that
+  join; reported by domain-c, cc.m68k 0x7AFE0 `bra.s 0x7AFF6`, seven
+  labels in the shared code.  In dpc the first merge takes the code after
+  the last inner join; the label it leaves there is dropped and the arms
+  are compared on.  SR10.2 /lib and /com: 35 routines nearer, 9
+  further; SAU7 2 and 0; SAU2 2 and 1
+  (PROC2_$WAIT_TRY_ZOMBIE 0xE3FD74/0xE3FDC0, whose two copies of a store
+  differ in their address register).  Golden `control/cross_jump_inner`.
+  Rev 8.89: a copy already cut to a tail shared with a third one goes on
+  into it only up to its last call (Verified; bead domain-pascal-m8q6a):
+  il_utils_$adjust_uc cc.m68k 0x7DDF4..0x7DE12 and 0x7DE86..0x7DEA4 are
+  the same three calls, and both stay up to the `bra` to the last `bsr`
+  (0x7DFE0), which eleven branches reach.  100 routines nearer, 16 further over
+  domain-c's units.  Uncertain: two copies that share more than one call
+  before any third joins them.  Golden `control/tail_calls_rev889`.
   **A conditional branch to one place is part of the tail too** (Verified;
   gap 77): TIME_$Q_ENTER_ELEM and TIME_$Q_REENTER_ELEM `tst.b; bra.s` to
   the other arm's `bmi.s`; RIP_$COMPARE_SOURCE; XPD_$CAPTURE_FAULT 0xE5B2A6

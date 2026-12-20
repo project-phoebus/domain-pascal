@@ -1200,6 +1200,9 @@ pub fn wrap(f: &Function, body: Body) -> Result<Vec<Insn>, Diagnostic> {
         body.saves
     };
     let mut frame = frame_for(raw, saves, f.span)?;
+    if f.compiler_revision.as_deref() == Some("8.89") {
+        frame.each = crate::frame::REV_8_89_EACH;
+    }
     frame.big = f.big_bytes;
     let mut out = frame.prologue_with(&f.big_locals);
     let reached = end_reached(&body.insns);
@@ -6876,6 +6879,13 @@ fn walk_expr<'a>(e: &'a Expr, v: &mut dyn FnMut(Node<'a>)) {
         Expr::Call { call, .. } => walk_call(call, v),
         Expr::Test(c) => walk_cond(c, v),
     }
+}
+
+/// Whether `f` names a variable or parameter of an enclosing routine.
+pub(crate) fn reads_parent(f: &Function) -> bool {
+    let mut seen = false;
+    walk(&f.body, &mut |n| seen |= matches!(n, Node::Addr(Addr::Enclosing(_))));
+    seen
 }
 
 fn walk_addr<'a>(a: &'a Addr, v: &mut dyn FnMut(Node<'a>)) {
@@ -18055,6 +18065,14 @@ impl Selector {
             .chain(f.address_params.iter().map(|&o| (o, None)))
             .collect();
         params.sort_by_key(|&(o, _)| o);
+        // Rev 8.89 loads the last parameter first (Reported by domain-c, and
+        // counted: of cc.m68k's routines that load two parameters or more at
+        // entry 754 descend, 5 ascend and 13 are mixed; std_$append_string
+        // 0x73456 `movea.l (12,A6),A0; movea.l (8,A6),A1`; bead
+        // domain-pascal-urdjo).
+        if self.rev_8_89 {
+            params.reverse();
+        }
         // A parameter a nested routine reaches is read from the frame at
         // each use (PMAP_$FLUSH 0xE1376C: its `(8,A6)` slot, read by
         // 0xE1359C as `(8,A2)`, reloaded at 0xE1378A, 0xE1379C, 0xE139AE,

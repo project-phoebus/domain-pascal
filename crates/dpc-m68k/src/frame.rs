@@ -29,6 +29,7 @@
 //!   `movea.l (-k,A6),An` (0xE14916, 0xE14BD2);
 //! - two or more: `movem.l <regs>,-(SP)` and `movem.l (-k,A6),<regs>`;
 //!   no `movem` with a one-register mask follows a `link` in the image.
+//!   Rev 8.89: from four ([`REV_8_89_EACH`]).
 //!
 //! A5 is saved like the other callee-saved registers: inside the `movem`
 //! when there is one (MAC_OS_$OPEN 0xE0B24A, 685 sites), with `pea (A5)`
@@ -55,7 +56,19 @@ pub struct Frame {
     /// `suba.l #big,SP` between the `link` and the register save (0: none;
     /// `dpc_ir::Function::big_bytes`).
     pub big: u32,
+    /// Up to this many registers are saved and restored one at a time, more
+    /// by `movem.l`: 1, and [`REV_8_89_EACH`] under Pascal Rev 8.89.
+    pub each: u32,
 }
+
+/// Rev 8.89 saves up to three registers one at a time, A5 first and D2
+/// last, and restores each in the opposite order (Reported by domain-c, and
+/// counted: after the `link`s of cc.m68k and cc.a88k 2871 saves of one to
+/// three registers, all pushes, and 2878 of four or more, all `movem`; bead
+/// domain-pascal-nq9lo): std_$round_up_to_multiple_of 0x7333C `pea (A5);
+/// move.l D3,-(SP); move.l D2,-(SP)`, math_mod 0x52F3A `move.l (-16,A6),D2;
+/// move.l (-12,A6),D3; movea.l (-8,A6),A5`.
+pub const REV_8_89_EACH: u32 = 3;
 
 impl Frame {
     /// The frame for `raw` bytes of locals (`dpc_ir::Function::frame_size`)
@@ -72,6 +85,7 @@ impl Frame {
             link,
             saves,
             big: 0,
+            each: 1,
         })
     }
 
@@ -114,15 +128,18 @@ impl Frame {
                 dst: Ea::Reg(Reg::A(SP)),
             });
         }
-        match self.single() {
-            None if self.saves.is_empty() => {}
-            None => out.push(Insn::MovemSave { regs: self.saves }),
-            Some(Reg::D(d)) => out.push(Insn::Move {
-                size: Size::L,
-                src: Ea::Reg(Reg::D(d)),
-                dst: Ea::PreDec(SP),
-            }),
-            Some(Reg::A(a)) => out.push(Insn::Pea(Ea::Ind(a))),
+        if self.saves.len() > self.each {
+            out.push(Insn::MovemSave { regs: self.saves });
+        } else {
+            let regs: Vec<Reg> = self.saves.iter().collect();
+            out.extend(regs.into_iter().rev().map(|r| match r {
+                Reg::D(_) => Insn::Move {
+                    size: Size::L,
+                    src: Ea::Reg(r),
+                    dst: Ea::PreDec(SP),
+                },
+                Reg::A(a) => Insn::Pea(Ea::Ind(a)),
+            }));
         }
         let saved = 4 * self.saves.len();
         for &(slot, at) in big_locals {
@@ -175,21 +192,13 @@ impl Frame {
                     dst: Ea::Reg(Reg::A(1)),
                 },
             ];
-            match self.single() {
-                None => out.push(Insn::MovemRestoreInd {
+            if self.saves.len() > self.each {
+                out.push(Insn::MovemRestoreInd {
                     regs: self.saves,
                     base: 1,
-                }),
-                Some(Reg::D(d)) => out.push(Insn::Move {
-                    size: Size::L,
-                    src: Ea::Ind(1),
-                    dst: Ea::Reg(Reg::D(d)),
-                }),
-                Some(Reg::A(a)) => out.push(Insn::Movea {
-                    size: Size::L,
-                    src: Ea::Ind(1),
-                    dst: a,
-                }),
+                });
+            } else {
+                out.extend(self.restores(0, 1));
             }
             out.push(Insn::Unlk);
             out.push(Insn::Rts);
@@ -197,34 +206,42 @@ impl Frame {
         }
         let disp = self.save_area_offset();
         let mut out = Vec::new();
-        match self.single() {
-            None if self.saves.is_empty() => {}
-            None => out.push(Insn::MovemRestore {
+        if self.saves.len() > self.each {
+            out.push(Insn::MovemRestore {
                 regs: self.saves,
                 disp,
-            }),
-            Some(Reg::D(d)) => out.push(Insn::Move {
-                size: Size::L,
-                src: Ea::Disp(disp, FP),
-                dst: Ea::Reg(Reg::D(d)),
-            }),
-            Some(Reg::A(a)) => out.push(Insn::Movea {
-                size: Size::L,
-                src: Ea::Disp(disp, FP),
-                dst: a,
-            }),
+            });
+        } else {
+            out.extend(self.restores(disp, FP));
         }
         out.push(Insn::Unlk);
         out.push(Insn::Rts);
         out
     }
 
-    fn single(&self) -> Option<Reg> {
-        if self.saves.len() == 1 {
-            self.saves.iter().next()
-        } else {
-            None
-        }
+    /// The saved registers restored one at a time from `(disp,base)` up.
+    fn restores(&self, disp: i32, base: RegNo) -> Vec<Insn> {
+        (0..)
+            .zip(self.saves.iter())
+            .map(|(k, r)| {
+                let src = match disp + 4 * k {
+                    0 => Ea::Ind(base),
+                    d => Ea::Disp(d, base),
+                };
+                match r {
+                    Reg::D(_) => Insn::Move {
+                        size: Size::L,
+                        src,
+                        dst: Ea::Reg(r),
+                    },
+                    Reg::A(a) => Insn::Movea {
+                        size: Size::L,
+                        src,
+                        dst: a,
+                    },
+                }
+            })
+            .collect()
     }
 }
 

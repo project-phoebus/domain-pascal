@@ -4,8 +4,8 @@ MERGE:
 link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
-move.w (8,%fp),%d0
 movea.l (0xa,%fp),%a0
+move.w (8,%fp),%d0
 move.w %d0,%d1
 lsl.w #4,%d1
 lea (0,%a5,%d1.w),%a1

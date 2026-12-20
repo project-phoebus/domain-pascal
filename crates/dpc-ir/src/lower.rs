@@ -2816,7 +2816,10 @@ fn set_call_sections(
 /// `--a5-always-from`): an empty [`DataArea`], which the m68k emitter makes
 /// 4 zero bytes with A5 after them (codegen-patterns 4, 18 segments of the
 /// SAU2: PROC2 in OS_INIT_DATA 0xE35030, PROC2_$INIT 0xE303E0 `lea
-/// 0xE35034,A5`; bead domain-pascal-yoaq).
+/// 0xE35034,A5`; bead domain-pascal-yoaq).  Pascal Rev 8.89: wherever an
+/// exported routine has a body (DOMAIN C 6.9: all 165 exported routines of
+/// the units found to declare no data load A5, and its units' A5 values lie
+/// 4 apart at the least, 15 times in cc.m68k and 44 in cc.a88k).
 fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOptions) {
     let named = |names: &[String], f: &Function| {
         names.iter().any(|n| f.symbol.eq_ignore_ascii_case(n))
@@ -2827,7 +2830,8 @@ fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOpti
                 .iter()
                 .any(|g| g.code_section == f.code_section && named(&db.always_from, g))
         };
-        if f.is_empty_procedure() || !(named(&db.always, f) || (f.global && from())) {
+        let rev889 = f.global && f.compiler_revision.as_deref() == Some("8.89");
+        if f.is_empty_procedure() || !(named(&db.always, f) || rev889 || (f.global && from())) {
             continue;
         }
         if !data.iter().any(|a| a.section == f.data_section) {
@@ -2861,6 +2865,12 @@ fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOpti
 ///   over stretches of a segment and is not recorded in the source, so
 ///   it is an option ([`DataBaseOptions`]): used mode by default.
 /// - A bare-`rts` routine never loads A5 (SMD_$PUTC 0xE1D89C).
+/// - Pascal Rev 8.89: every exported routine of a unit with data, used or
+///   not (Reported by domain-c: of cc.m68k's routines called from another
+///   unit 644 load it and 8 do not; htm_$bucket 0x68ABE; 1741 of 1741 of
+///   its translated units' exported routines with a body, and 165 of 165
+///   in units without data, [`add_empty_blocks`]; bead
+///   domain-pascal-m8q6a).
 /// - `main`, the routine of a main program's action part: below.
 ///
 /// Errors: a name that is not a routine of the unit; always mode in a
@@ -3097,7 +3107,7 @@ fn set_loads_data_base(
             // with a `link` entry and a .data section do (/com/acl 0x8EE0).
             has[i]
         } else {
-            uses[i] || (always_mode[i] && has[i])
+            uses[i] || ((always_mode[i] || f.compiler_revision.as_deref() == Some("8.89")) && has[i])
         };
         // A routine that inherits the base and uses the data has callers
         // that use it too (`uses` is closed over the calls of inheriting

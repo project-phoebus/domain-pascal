@@ -512,6 +512,9 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     crate::joinflags::branch_past_tests(&mut i);
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::copy_repeated_pushes(&mut i);
+                    if f.compiler_revision.as_deref() == Some("8.89") {
+                        crate::leaf::drop_frame(&mut i, f);
+                    }
                     for insn in i.iter_mut() {
                         if let Insn::Jsr(crate::insn::Ea::AbsL(sym, 0)) = insn {
                             // The IR's symbol (upper-cased), not the

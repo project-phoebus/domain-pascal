@@ -891,6 +891,73 @@ impl Insn {
             | Insn::AluToMem { dst, .. } => vec![dst],
         }
     }
+
+    /// [`Insn::eas`], to change.
+    pub fn eas_mut(&mut self) -> Vec<&mut Ea> {
+        match self {
+            Insn::Link { .. }
+            | Insn::Unlk
+            | Insn::Rts
+            | Insn::MovemSave { .. }
+            | Insn::MovemRestore { .. }
+            | Insn::MovemRestoreInd { .. }
+            | Insn::Moveq { .. }
+            | Insn::Dbf { .. }
+            | Insn::DbfFwd { .. }
+            | Insn::Cmpm { .. }
+            | Insn::Label(_)
+            | Insn::Bsr { .. }
+            | Insn::Branch { .. }
+            | Insn::CmpaZero(_)
+            | Insn::CmpaImm(..)
+            | Insn::SubaSelf(_)
+            | Insn::Ext { .. }
+            | Insn::Shift { .. }
+            | Insn::Swap(_)
+            | Insn::TableIndex { .. }
+            | Insn::TableJump { .. }
+            | Insn::TableEntry { .. }
+            | Insn::SrImm { .. }
+            | Insn::MoveFromSr { .. }
+            | Insn::Align4
+            | Insn::PoolLabel(_)
+            | Insn::SymLabel(_)
+            | Insn::Words(_)
+            | Insn::NosaveWrites
+            | Insn::AddrCell { .. }
+            | Insn::Encoded { .. } => vec![],
+            Insn::Pea(ea) | Insn::Jsr(ea) | Insn::Jmp(ea) | Insn::MoveToSr { src: ea } => {
+                vec![ea]
+            }
+            Insn::Move { src, dst, .. } | Insn::MovemOne { src, dst } => vec![src, dst],
+            Insn::Movea { src, .. }
+            | Insn::Lea { src, .. }
+            | Insn::Cmp { src, .. }
+            | Insn::Cmpa { src, .. }
+            | Insn::Alu { src, .. }
+            | Insn::Mul { src, .. }
+            | Insn::Div { src, .. }
+            | Insn::MulL { src, .. }
+            | Insn::DivL { src, .. }
+            | Insn::Bfextu { src, .. } => vec![src],
+            Insn::Bfins { dst, .. } | Insn::Bftst { dst, .. } | Insn::BftstReg { dst, .. } => {
+                vec![dst]
+            }
+            Insn::Addq { dst, .. }
+            | Insn::Subq { dst, .. }
+            | Insn::Clr { dst, .. }
+            | Insn::Btst { dst, .. }
+            | Insn::Scc { dst, .. }
+            | Insn::Tst { dst, .. }
+            | Insn::Cmpi { dst, .. }
+            | Insn::AluImm { dst, .. }
+            | Insn::Unary { dst, .. }
+            | Insn::BtstImm { dst, .. }
+            | Insn::BitImm { dst, .. }
+            | Insn::Bit { dst, .. }
+            | Insn::AluToMem { dst, .. } => vec![dst],
+        }
+    }
 }
 
 /// The assembler label of constant-pool cell `n`: a `.L` local label,

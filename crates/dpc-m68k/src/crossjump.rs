@@ -44,7 +44,7 @@
 //! is a run of straight-line instructions (no label, branch, loop
 //! instruction, jump, table or data cell) equal in every operand.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::insn::{Cond, Ea, Insn, Reg, Size};
 
@@ -139,7 +139,7 @@ pub fn fold_pads(out: &mut Vec<Insn>) {
 /// ones passing A5; bead domain-pascal-2m4r).  Not of an `internal` one:
 /// /lib/dialoglib appgpr$am$locator_stop_event 0xA162 is a bare `bsr.w`
 /// to the later appgpr$$update_task_pos (0xA816).
-pub fn pass_a5_in_a0(out: &mut Vec<Insn>, later: &std::collections::HashSet<String>) {
+pub fn pass_a5_in_a0(out: &mut Vec<Insn>, later: &HashSet<String>) {
     use crate::insn::{Ea, Reg, Size};
     // A `bsr` right after the entry's `movea.l A0,A5`, A0 still holding A5:
     // no `movea` (Reported by ../source, evidence/com/pic-survey: db
@@ -450,6 +450,36 @@ fn absolute_access(i: &Insn) -> bool {
         .any(|e| matches!(e, Ea::AbsL(..) | Ea::AbsW(_)))
 }
 
+/// Drop the labels that a merge left with no branch to them in the middle
+/// of an arm's code (`emptied`): the arms are compared on past them, so the
+/// tail they share can have a join inside (bead domain-pascal-dl92m).
+/// AUDIT_$CONTROL 0xE71652 `bra.s 0xE71662` into the other arm's `move.w
+/// D1,(-2,A5,D0.w)`, the store before the inner `if`'s join 0xE71666;
+/// reported by domain-c, cc.m68k 0x7AFE0 `bra.s 0x7AFF6`, seven labels in
+/// the shared code.  A label after a branch stays: the `bra` after it may
+/// still go ([`invert_over_bra`]).
+fn drop_dead_labels(out: &mut Vec<Insn>, emptied: &[u32]) {
+    let used: HashSet<u32> = out
+        .iter()
+        .filter_map(|i| match i {
+            Insn::Branch { label: l, .. }
+            | Insn::Dbf { label: l, .. }
+            | Insn::DbfFwd { label: l, .. }
+            | Insn::TableEntry { target: l, .. } => Some(*l),
+            _ => None,
+        })
+        .collect();
+    let mut i = 1;
+    while i < out.len() {
+        let dead = matches!(out[i], Insn::Label(l) if emptied.contains(&l) && !used.contains(&l));
+        if dead && straight(&out[i - 1]) {
+            out.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
 /// One merge, if any join has one: `true` when `out` changed.
 ///
 /// A join's predecessors are the forward `bra`s to its label and the
@@ -463,6 +493,7 @@ fn merge_one(
     emptied: &mut Vec<u32>,
     fresh: &mut Vec<u32>,
 ) -> bool {
+    drop_dead_labels(out, emptied);
     let at: HashMap<u32, usize> = out
         .iter()
         .enumerate()
@@ -534,6 +565,16 @@ fn merge_one(
             let call = |i: &Insn| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. });
             let push = |i: &Insn| {
                 matches!(i, Insn::Pea(_)) || i.eas().iter().any(|e| matches!(e, Ea::PreDec(7)))
+            };
+            // A copy already cut to a shared tail goes on into it only up to
+            // its last call: il_utils_$adjust_uc cc.m68k 0x7DDF4..0x7DE12
+            // and 0x7DE86..0x7DEA4, the same three calls, kept twice up to
+            // the `bra` to the third's `bsr` (0x7DFE0; bead
+            // domain-pascal-m8q6a).
+            let k = if calls && fresh.contains(&l) {
+                (0..k).find(|&i| call(&out[a - 1 - i])).unwrap_or(k)
+            } else {
+                k
             };
             let tail = &out[a - k..a];
             if calls && !tail.iter().any(call) {

@@ -8990,7 +8990,7 @@ fn rev_8_89_stores_field_values_through_a_register() {
     assert!(
         new.contains(
             "\tlsr.b\t#7,%d0\n\tlsl.b\t#4,%d0\n\tor.b\t%d0,%d1\n\t\
-             andi.b\t#0xef,(%a0)\n\tor.b\t%d1,(%a0)\n"
+             andi.b\t#0xef,(%a1)\n\tor.b\t%d1,(%a1)\n"
         ),
         "{new}"
     );
@@ -9070,7 +9070,8 @@ fn rev_8_89_reaches_output_through_its_cell() {
     .unwrap();
     assert!(asm.contains("\tmove.l\t(-4,%a5),-(%sp)\n"), "{asm}");
     assert!(asm.contains("\tmovea.l\t(-4,%a5),%a2\n"), "{asm}");
-    assert_eq!(asm.matches("\tpea\t(%a2)\n").count(), 2, "{asm}");
+    // Its save (codegen-patterns 2, up to three registers) and two pushes.
+    assert_eq!(asm.matches("\tpea\t(%a2)\n").count(), 3, "{asm}");
     assert!(asm.contains("\tmove.w\t#1,(OTHER).l\n"), "{asm}");
 }
 
