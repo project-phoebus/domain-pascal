@@ -918,14 +918,17 @@ pub enum StmtKind {
     /// first: `s := s + [k]`, `s := s - [k]`, `s := [k]` (ref "Set
     /// Operations", pp. 4-173..4-175; layout ref 3.9.3, Figure 3-6: member
     /// k is bit k mod 8 of the byte at `(bytes*8 - 1 - k) div 8`, as for
-    /// [`Expr::SetMemberAt`]).  No range check: a member beyond the set's
-    /// bits is not one of the set's values (ref 3.9.3).
+    /// [`Expr::SetMemberAt`]).  A member beyond the set's bits is not one of
+    /// the set's values (ref 3.9.3); `guard`: the element's type has such
+    /// values (Rev 8.89 then leaves the set alone, the kernel's compilers
+    /// do not check).
     StoreSetMember {
         set: Addr,
         bytes: u32,
         elem: Expr,
         value: bool,
         only: bool,
+        guard: bool,
     },
     /// Members `lo..hi` (words, run-time) of the set of `bytes` bytes (more
     /// than 4) in memory at `set` set (`value` true) or cleared (false),
@@ -1650,9 +1653,9 @@ pub enum Expr {
     /// result is a boolean.
     ///
     /// `small`: every value of the element's type lies in 0..32767.
-    /// `covers`: `set` is a constant whose bits reach every value of the
-    /// element's type, and the compiler tests such a set with no range
-    /// check (Rev 8.89).
+    /// `covers`: the set's bits reach every value of the element's type, and
+    /// the compiler tests such a set with no range check (Rev 8.89); always
+    /// true of a set variable the compiler does not check (before Rev 8.89).
     SetMemberAt {
         elem: Box<Expr>,
         set: Addr,

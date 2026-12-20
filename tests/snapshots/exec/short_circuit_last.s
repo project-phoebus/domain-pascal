@@ -40,24 +40,24 @@ move.w %d4,-(%sp)
 bsr.s BIT
 addq.w #4,%sp
 tst.b %d5
-bpl.s 7f
+bpl.s 5f
 tst.b %d6
-bpl.s 7f
+bpl.s 5f
 tst.w %d4
-bmi.s 5f
-7:
+bmi.s 4f
+5:
 move.b %d0,%d1
 bra.s 6f
-5:
+4:
 st %d1
 6:
 move.l %d2,%d0
 add.l %d0,%d0
 move.l %d0,%d2
 tst.b %d1
-bpl.s 8f
+bpl.s 7f
 addq.l #1,%d2
-8:
+7:
 addq.w #1,%d4
 dbf %d3,2b
 move.l %d2,%d0
@@ -78,10 +78,10 @@ move.w %d4,-(%sp)
 bsr.w BIT
 addq.w #4,%sp
 tst.b %d0
-bmi.s 7f
+bmi.s 5f
 cmpi.w #0x63,%d4
 bne.s 4f
-7:
+5:
 moveq #3,%d0
 and.w %d4,%d0
 sne %d0
@@ -94,9 +94,9 @@ move.l %d2,%d0
 add.l %d0,%d0
 move.l %d0,%d2
 tst.b %d1
-bpl.s 8f
+bpl.s 7f
 addq.l #1,%d2
-8:
+7:
 addq.w #1,%d4
 dbf %d3,2b
 move.l %d2,%d0
@@ -120,27 +120,27 @@ cmpi.w #4,%d4
 sgt %d4
 move.b %d4,%d5
 tst.b %d3
-bpl.s 5f
+bpl.s 4f
 tst.b %d5
-bmi.s 8f
+bmi.s 5f
 cmpi.w #8,%d2
 slt %d3
-bra.s 9f
-8:
-st %d3
-9:
-not.b %d3
 bra.s 6f
 5:
 st %d3
 6:
+not.b %d3
+bra.s 7f
+4:
+st %d3
+7:
 move.l %d0,%d4
 add.l %d4,%d4
 move.l %d4,%d0
 tst.b %d3
-bpl.s 10f
+bpl.s 8f
 addq.l #1,%d0
-10:
+8:
 addq.w #1,%d2
 dbf %d1,2b
 movem.l (-0x24,%fp),%d2-%d5
@@ -186,11 +186,11 @@ move.b %d0,-(%sp)
 bsr.w ASKED
 addq.w #4,%sp
 bra.s 6f
-4:
-clr.b %d0
-bra.s 6f
 5:
 st %d0
+bra.s 6f
+4:
+clr.b %d0
 6:
 move.l %d2,%d1
 add.l %d1,%d1

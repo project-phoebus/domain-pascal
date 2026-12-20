@@ -12266,8 +12266,9 @@ impl Selector {
                     elem,
                     value,
                     only,
+                    guard,
                 } => {
-                    self.store_set_member(set, *bytes, elem, *value, *only)?;
+                    self.store_set_member(set, *bytes, elem, *value, *only, *guard && self.rev_8_89)?;
                     self.wrote(set, *bytes);
                 }
                 StmtKind::StoreSetRange {
@@ -16800,7 +16801,9 @@ impl Selector {
                     }
                     // MC68020: one `bftst` of the member's bit, the branch
                     // on Z ([`Self::set_member_bf_jump`]).
-                    Expr::SetMemberAt { elem, set, bytes, .. } if self.cpu.is_68020() => {
+                    Expr::SetMemberAt { elem, set, bytes, covers, .. }
+                        if self.cpu.is_68020() && (*covers || matches!(set, Addr::Const(_))) =>
+                    {
                         self.set_member_bf_jump(elem, set, *bytes, when, l)?;
                         return Ok(());
                     }
@@ -16820,9 +16823,20 @@ impl Selector {
                     // ([`Self::set_member_at`]; 0xE1B750 `btst D1,(0,A0,D2.w);
                     // beq.b`).
                     Expr::SetMemberAt { elem, set, bytes, small, covers } => {
-                        self.set_member_at(elem, set, *bytes, *small, *covers)?;
+                        // The range check of a set variable goes where the
+                        // test goes for no member, not to its branch as a
+                        // constant set's does (cc.m68k 0x0D88CA `bcs.s
+                        // 0xD8936`, as the `bls.s` of 0x0D88DE; 27 sites, and
+                        // after the `bhi` at 24; constant sets 866).
+                        let checked = !covers && !matches!(set, Addr::Const(_));
+                        let after = (checked && when).then(|| self.new_label());
+                        let miss = checked.then(|| after.unwrap_or(l));
+                        self.set_member_at(elem, set, *bytes, *small, *covers, miss)?;
                         let cc = self.set_member_cc(set, *bytes, *covers);
                         self.jump(if when { cc } else { cc.negate() }, l);
+                        if let Some(after) = after {
+                            self.place(after);
+                        }
                         return Ok(());
                     }
                     // An element of a packed array of booleans: `btst` on
@@ -26002,7 +26016,7 @@ impl Selector {
             // site of `in` on a large set as a value; PROC1_$TST_LOCK
             // 0xE148DE materialises a register set's test in the set's
             // register, codegen-patterns 5.1).
-            Expr::SetMemberAt { elem, set, bytes, .. }
+            Expr::SetMemberAt { elem, set, bytes, covers: true, .. }
                 if self.cpu.is_68020() && !matches!(set, Addr::Const(_)) =>
             {
                 best_effort(
@@ -26028,7 +26042,7 @@ impl Selector {
                     "`in` on a set of more than a longword as a value (`s<cc>` after the byte \
                      `btst`: no site, codegen-patterns 5.1) is",
                 )?;
-                let r = self.set_member_at(elem, set, *bytes, *small, *covers)?;
+                let r = self.set_member_at(elem, set, *bytes, *small, *covers, None)?;
                 self.out.push(Insn::Scc {
                     cond: self.set_member_cc(set, *bytes, *covers),
                     dst: Ea::Reg(Reg::D(r)),
@@ -30914,24 +30928,27 @@ impl Selector {
                 return r;
             }
         }
-        let (no, yes, join) = (self.new_label(), self.new_label(), self.new_label());
-        let (mut to_no, mut to_yes) = (false, false);
+        // The operators down to the last operand: the value each gives when
+        // its left operand decides, and the exit that sets it.
+        let mut exits: Vec<(bool, u32)> = vec![];
         let mut last = c;
         let called = self.called;
         loop {
-            last = match last {
-                IrCond::AndThen(a, b) => {
-                    self.branch(a, false, no)?;
-                    to_no = true;
-                    b
-                }
-                IrCond::OrElse(a, b) => {
-                    self.branch(a, true, yes)?;
-                    to_yes = true;
-                    b
-                }
+            let (a, b, v) = match last {
+                IrCond::AndThen(a, b) => (a, b, false),
+                IrCond::OrElse(a, b) => (a, b, true),
                 _ => break,
             };
+            let to = match exits.last() {
+                Some(&(w, l)) if w == v => l,
+                _ => {
+                    let l = self.new_label();
+                    exits.push((v, l));
+                    l
+                }
+            };
+            self.branch(a, v, to)?;
+            last = b;
             // A result the branch tested is consumed.
             self.called = called;
         }
@@ -30954,21 +30971,20 @@ impl Selector {
                 d = w;
             }
         }
+        // The exits, the innermost operator's first: `a or else (b and then
+        // c)` ends `<c>; bra; clr.b Dn; bra; st Dn` (cc.m68k 0x4BB8A), `a
+        // and then (b or else c)` `<c>; bra; st Dn; bra; clr.b Dn` (0xBC21C,
+        // 0xDB070, 0xE41CC).
         let dst = Ea::Reg(Reg::D(d));
-        self.jump(Cond::T, join);
-        if to_no {
-            self.place(no);
-            self.out.push(Insn::Clr {
-                size: Size::B,
-                dst: dst.clone(),
+        let join = self.new_label();
+        for &(v, l) in exits.iter().rev() {
+            self.jump(Cond::T, join);
+            self.place(l);
+            self.out.push(if v {
+                Insn::Scc { cond: Cond::T, dst: dst.clone() }
+            } else {
+                Insn::Clr { size: Size::B, dst: dst.clone() }
             });
-            if to_yes {
-                self.jump(Cond::T, join);
-            }
-        }
-        if to_yes {
-            self.place(yes);
-            self.out.push(Insn::Scc { cond: Cond::T, dst });
         }
         self.place(join);
         Ok(d)
@@ -34126,6 +34142,7 @@ impl Selector {
         bytes: u32,
         small: bool,
         covers: bool,
+        miss: Option<u32>,
     ) -> Res<RegNo> {
         let top = bytes as i64 * 8 - 1;
         // A constant set that reaches every value of the element's type is
@@ -34231,6 +34248,28 @@ impl Selector {
                 dst: Ea::Idx(0, a, c, false),
             });
             self.place(skip);
+            return Ok(c);
+        }
+        if !covers && !matches!(set, Addr::Const(_)) {
+            // Rev 8.89's check of a set variable: `bcs` past the test, which
+            // is unsigned: `tst.w` clears the C that the shift leaves, the
+            // `btst` sets Z, and `bhi`/`bls` reads both the borrow and the
+            // bit (cc.m68k 0x0D88A8..0x0D88C2 `move.w #255,D5; sub.w D0,D5;
+            // bcs.s; ..; lsr.w #3,D5; lea ..; tst.w D0; btst D0,(0,A0,D5.w);
+            // bhi.s`, three in a row; 20 and 32 sites, bounds 95 and 255;
+            // reported by domain-c, bead domain-pascal-2nmto).
+            let skip = miss.unwrap_or_else(|| self.new_label());
+            let ea = self.guarded_byte(set, k, c, skip)?;
+            let start = self.out.len();
+            self.out.push(Insn::Tst {
+                size: Size::W,
+                dst: Ea::Reg(Reg::D(k)),
+            });
+            self.out.push(Insn::Btst { bit: k, dst: ea });
+            self.units.push((start, self.out.len()));
+            if miss.is_none() {
+                self.place(skip);
+            }
             return Ok(c);
         }
         let src = self.large_set_ea(set)?;
@@ -34517,6 +34556,29 @@ impl Selector {
         })
     }
 
+    /// The byte of member `k` of the set at `set`, `c` holding its bits - 1:
+    /// the subtraction, `bcs` to `skip` for a member beyond the set, the
+    /// shift and the set's address.
+    fn guarded_byte(&mut self, set: &Addr, k: RegNo, c: RegNo, skip: u32) -> Res<Ea> {
+        self.out.push(Insn::Alu {
+            op: AluOp::Sub,
+            size: Size::W,
+            src: Ea::Reg(Reg::D(k)),
+            dst: c,
+        });
+        self.jump(Cond::Cs, skip);
+        self.out.push(Insn::Shift {
+            op: ShiftOp::Lsr,
+            size: Size::W,
+            count: ShiftCount::Imm(3),
+            dst: c,
+        });
+        let src = self.large_set_ea(set)?;
+        let a = self.alloc_a()?;
+        self.out.push(Insn::Lea { src, dst: a });
+        Ok(Ea::Idx(0, a, c, false))
+    }
+
     /// The operand of a set of more than a longword in memory at `set`, one
     /// that `lea` and displacements take (not a stepped `(An)+`).
     fn large_set_ea(&mut self, set: &Addr) -> Res<Ea> {
@@ -34549,7 +34611,7 @@ impl Selector {
         if let Addr::Const(_) = set {
             Cond::Gt
         } else {
-            Cond::Ne
+            Cond::Hi
         }
     }
 
@@ -34783,7 +34845,12 @@ impl Selector {
     /// MSG_$CLOSEI 0xE5946A..0xE5948C).  Best effort (not byte-identical):
     /// `dpc` has no frame temporary for it and works on the set itself,
     /// the same instructions on the set's address (`bclr` for `-`); the
-    /// result is the same.  No range check (as the image's).
+    /// result is the same.  No range check (as the image's), but Rev 8.89's
+    /// `guard`: `bcs` past the rest for a member beyond the set (cc.m68k
+    /// 0x0DE556 `move.w #255,D0; sub.w D3,D0; bcs.s; lsr.w #3,D0; lea
+    /// (-128,A6),A0; bset D3,(0,A0,D0.w)`; 59 and 17 sites, none of an
+    /// element whose type the set covers; reported by domain-c, bead
+    /// domain-pascal-2nmto).
     fn store_set_member(
         &mut self,
         set: &Addr,
@@ -34791,6 +34858,7 @@ impl Selector {
         elem: &Expr,
         value: bool,
         only: bool,
+        guard: bool,
     ) -> Res<()> {
         let top = bytes as i64 * 8 - 1;
         if let (Expr::Const { value: k, .. }, false) = (elem, only) {
@@ -34834,6 +34902,17 @@ impl Selector {
         } else {
             self.large_set_elem(elem, top)?
         };
+        if guard {
+            let skip = self.new_label();
+            let ea = self.guarded_byte(set, k, c, skip)?;
+            self.out.push(Insn::Bit {
+                op: if value { BitOp::Set } else { BitOp::Clr },
+                bit: k,
+                dst: ea,
+            });
+            self.place(skip);
+            return Ok(());
+        }
         let src = self.large_set_ea(set)?;
         let a = self.alloc_a()?;
         self.out.push(Insn::Lea { src, dst: a });

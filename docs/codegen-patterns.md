@@ -3822,9 +3822,11 @@ module supplies the two run-time routines).
   - `a and then b`, `a or else b` (**Verified**; bead domain-pascal-vgz0k,
     reported by domain-c): every operand but the last branches out (as in a
     condition, 7.1); the last one's *value* is formed as above into the
-    result's register; then come the false exit's `clr.b Dn` and the true
-    exit's `st Dn`, each only when reached and each after a `bra.s` to the
-    join.  RING_$POLL_STICKY_BPHERR 0xE762AC..0xE762BE `beq.s F; move.w
+    result's register; then comes each operator's exit, `clr.b Dn` for an
+    `and then`, `st Dn` for an `or else`, the innermost operator's first,
+    each after a `bra.s` to the join: `a or else (b and then c)` ends
+    `clr.b; bra; st`, `a and then (b or else c)` `st; bra; clr.b` (cc.m68k
+    0xBC21C, 0xDB070, 0xE41CC).  RING_$POLL_STICKY_BPHERR 0xE762AC..0xE762BE `beq.s F; move.w
     (6,A0),D0; btst #12,D0; sne D0; bra.s J; F: clr.b D0; J:`;
     scl_cmp, cc.m68k 0x4BB6A, with both exits: `move.b (6,A2),D3; not.b D3; bra J; clr.b D3; bra J; st
     D3; J:`; a call last, cc.m68k 0x93A48 `bsr; bra J; S: st D0; J:`.
@@ -5276,7 +5278,21 @@ model run against the bit model of Figure 3-6).
   bits then tests a byte outside the set (before it for an element above
   the bits, after it for a negative one).  The image does not show the
   element's Pascal type, so the form is a best-effort warning, refused
-  under `--strict`, unless the element's subrange fits the set.  **Uncertain:** the `lea` comes after the `lsr`
+  under `--strict`, unless the element's subrange fits the set.
+  **Rev 8.89, a set variable (Verified; reported by domain-c; bead
+  domain-pascal-2nmto):** an element whose type reaches beyond the set is
+  checked: `move.w #255,D5; sub.w D0,D5; bcs.s N; lsr.w #3,D5; lea ..;
+  tst.w D0; btst D0,(0,A0,D5.w); bls.s N` (cc.m68k 0x0D88A8, three in a
+  row; 0x0C8280).  The `tst.w` clears the C the shift leaves, so `bhi`/`bls`
+  reads the borrow and the bit at once, right for any word; N is where the
+  `bls` goes, or after the `bhi` (51 of 51), where a constant set's `bcs`
+  goes to its `ble`/`bgt` (866 of 866, no `tst`).  20 sites in cc.a88k, 32
+  in cc.m68k, of 96 and 256 bits; one in each has `ble` and no `tst`
+  (0x2ADDB0, 0xE0BC0: not explained).  An element the set covers is not
+  checked (0x0E2970).  `bset` of one element likewise: `bcs` past it
+  (0x0DE556; 59 and 17 sites), unchecked 0x0E2C7A.  Golden
+  `sets/set_variable_rev889`, exec test `large_set_checked`.
+  **Uncertain:** the `lea` comes after the `lsr`
   for a set in a record reached through a register (MSG_$CLOSEI
   0xE59432, MSG_$FORK 0xE73F38).  `in` on a large set as a value: no
   site; `dpc` puts `sne` after the `btst`, into the byte offset's
@@ -8512,6 +8528,13 @@ the bits a shift leaves before the `or`, against 107 shifts with no `andi`
     masked), so a value outside the destination's type spills into the
     neighbouring bits.  Pascal makes that a range error; C code that
     relies on bit-field truncation must mask explicitly;
+  - (Not best effort under Rev 8.89, **Verified**; reported by domain-c,
+    bead domain-pascal-usjca, golden `stores/signed_field_rev889`: a field
+    of negative values within one byte is the byte, shifted to the top
+    unless the field is there and arithmetically back, then widened:
+    `move.b (-12,A2),D0; asr.b #3,D0; ext.w D0` cc.m68k 0x045B3E, 0x04AFA2
+    and five more; `lsl.b #4; asr.b #4; ext.w; ext.l` cc.a88k 0x230A8C;
+    `asr.b #5; ext.w; ext.l` 0x231140.)
   - a field of negative values (ref Figure 3-17, `-100..40`): its bits
     zero-extended as above, then `lsl` to the top of the value and `asr`
     back (`dpc-ir` builds `arshft(lshft(f, n), n)`, n = value bits -
