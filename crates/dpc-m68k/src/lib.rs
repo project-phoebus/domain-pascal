@@ -23,6 +23,7 @@ pub mod joinflags;
 pub mod leaf;
 pub mod peephole;
 pub mod locals;
+pub mod ralloc;
 pub mod regs;
 pub mod runtime;
 pub mod sched;

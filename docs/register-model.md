@@ -593,6 +593,82 @@ variables to test it on, with the caveat that those are reconstructions.
   added global allocation (B) on top; that is background, not evidence,
   and the image cannot tell.
 
+## C. Rev 8.89: Apollo's own allocator
+
+Bead domain-pascal-e5akw; `crates/dpc-m68k/src/ralloc.rs`.  Reported by
+domain-c, which rebuilt DOMAIN C 6.9's back end from cc.m68k (its
+`reg_life`, `reg_cost_68k`, `reg_save`, `reg_color_68k`); Apollo Pascal of
+the same release compiled that back end and shares it.  Checked here only by
+what it predicts of the two images.
+
+### The model
+
+1. **Ranges.**  A variable has one live range for each group of definitions
+   that meet at a use, over two points per statement; jumps are statements.
+   Ranges are numbered by their first statement, parameters by falling
+   offset.
+2. **Cost.**  Over the basic blocks of a range: (6 * uses + 4 * definitions
+   - 4 * loads) * (loop depth + 1) squared; the priority is that times the
+   routine's statements over the range's.  A range of cost 0, or only passed
+   to calls by address, gets no register.
+3. **Class.**  A pointer, and what is dereferenced anywhere, is of the
+   address class; the rest of the data class.
+4. **Scratch registers.**  Each statement needs some for its operators, and
+   an operand's are counted twice (`resolve_temp_reg_consumption_overlap`
+   0x0EC024): `x^.f := y^.g` takes three of the five address registers.
+5. **Colours.**  In order of priority, the later of equals first, the lowest
+   register free at each statement of the range.  Where no address register
+   is left once the scratch ones are counted, the range is tried again as
+   data: the pointers in D registers while A3 and A4 are unused.
+
+One rule of DOMAIN C does not hold for Pascal as it stands: a parameter used
+once outside loops gets no register there.  In cc.a88k it depends on the use
+(parameters the model holds in a callee-saved register, one use each):
+
+- a **value only pushed** as an argument stays in its slot, `move.l
+  (12,A6),-(SP)`: 279 sites, 13 held;
+- a parameter passed **by address** and passed on is held: 161, 6 not
+  (ass_$os_error, from 0x67A12);
+- any other use holds it (0x4CEE2 `move.b (16,A6),D2`).
+
+The model applies the first to any number of uses that are all pushes.
+
+### What it predicts (2026-12-19, `cc.a88k`)
+
+Parameters that the image loads into a callee-saved register at entry, 4,247
+in domain-c's units:
+
+| | class right | register right |
+|---|---|---|
+| the model (its prototype) | 3,779 (89%) | 2,583 (61%) |
+| `dpc` before | 3,227 (76%) | 1,913 (45%) |
+| `dpc` with step 1 | 3,725 (88%) | 2,253 (53%) |
+
+The first rule above costs the model 15 of these and takes the parameters it
+holds without reason from 819 to 432.
+
+Most of the "image D, model A" are ranges of common subexpressions, which
+the original also allocates and the model does not have.
+
+### Steps
+
+1. Which parameters are held, and in which class: implemented.
+2. Common subexpressions and constants in the model (`opt_cse`,
+   `add_con_range`): open.
+3. The registers themselves, and locals: open.
+
+**The kernel's compilers** (SAU2, 3,054 parameters): the same classes in
+78% unfitted (A/A 1,436, D/D 938, A/D 224, D/A 108), below the fitted rules
+of codegen-patterns 12.2.  So they seem to have an earlier form of it; their
+rules are unchanged.
+
+### Not settled
+
+A by-address parameter whose only reference stores it after a branch: held
+at 31 sites, loaded at the store into a scratch register at 30 (NEXT_BUNDLE
+`last := i`, after its loop).  Neither the branch's kind nor a loop before
+it separates them; before any branch it is held (19 of 20).
+
 ## Plan
 
 1. **This note** (done).
