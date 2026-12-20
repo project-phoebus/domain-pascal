@@ -23,7 +23,6 @@ movem.l %d2/%a2,-(%sp)
 move.w (8,%fp),%d2
 movea.l %a1,%a2
 movea.l (%a2),%a0
-tst.w %d2
 ble.s 1f
 move.w %d2,%d0
 move.w %d2,%d1

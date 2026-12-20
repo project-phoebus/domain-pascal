@@ -19,7 +19,7 @@
 //! not modelled, so that a range here may get a register the original had
 //! given to one of those.
 
-use dpc_ir::{Addr, Arg, BinOp, Call, Callee, Cond, Expr, Function, Stmt, StmtKind, UnOp, Width};
+use dpc_ir::{Addr, Arg, BinOp, Call, Callee, Cond, Expr, Function, LinkArg, Stmt, StmtKind, UnOp, Width};
 use std::collections::HashMap;
 
 /// A set of registers: D0..D7 are 0..7, A0..A7 8..15, FP0..FP7 16..23; the
@@ -173,7 +173,11 @@ impl B {
                 }
                 0
             }
-            Addr::Enclosing(_) => A1,
+            Addr::Enclosing(_) => {
+                let v = self.var(LINK);
+                self.cur.uses.extend(v);
+                0
+            }
             Addr::Symbol { .. } | Addr::OtherStatic { .. } => A1,
             Addr::Const(_) | Addr::Static(_) => 0,
             Addr::Indirect { base, .. } => A1 | self.base(base),
@@ -269,7 +273,12 @@ impl B {
                 let b = self.expr(rhs);
                 let long = ty.width == Width::Long;
                 let k = matches!(**rhs, Expr::Const { .. });
+                // By a power of two: a shift or a mask by now (cc.a88k
+                // 0x210B5A `addq.l #1,D1; lsr.l #1,D1`).
+                let pow = matches!(**rhs, Expr::Const { value, .. }
+                    if value > 0 && value & (value - 1) == 0);
                 let o = match op {
+                    BinOp::Mul | BinOp::Div | BinOp::Mod if pow => D1,
                     BinOp::Add | BinOp::Sub | BinOp::And | BinOp::Or => {
                         if ty.pointer {
                             A1
@@ -312,6 +321,10 @@ impl B {
     }
     fn call(&mut self, c: &Call) -> Regs {
         let mut regs = CALL;
+        if matches!(c.link, Some(LinkArg::OwnLink | LinkArg::Outer(_))) {
+            let v = self.var(LINK);
+            self.cur.uses.extend(v);
+        }
         for a in &c.args {
             regs |= match a {
                 Arg::Value { value, .. } | Arg::Temp { value, .. } => {
@@ -539,37 +552,52 @@ impl B {
                 self.depth -= 1;
                 self.place(e);
             }
+            // A count of its own, worked out once, and the index only when
+            // the body reads it (cc.a88k 0x53274..0x532BA `move.w D2,D1;
+            // subq.w #1,D1; bmi; moveq #1,D2; ..; addq.w #1,D2; dbf D1`).
             StmtKind::For(l) => {
                 let iv = self.var(l.index.offset);
-                let k = self.expr(&l.from);
-                self.store(
-                    &Addr::Frame(l.index.offset),
-                    &[k],
-                    if matches!(l.from, Expr::Const { .. }) { 0 } else { D1 },
-                );
+                let count = COUNTS + self.vars.len() as i32;
+                self.declare(count, false, false);
+                let cv = self.var(count);
                 let (h, n, e) = (self.label(), self.label(), self.label());
                 let konst = |x: &Expr| matches!(x, Expr::Const { .. });
-                if !(konst(&l.from) && konst(&l.to)) {
-                    let k = self.expr(&l.to);
-                    self.cur.uses.extend(iv);
-                    let k = self.tree(D1, &[0, k]);
-                    self.emit(k, true, vec![e]);
+                let (from, known) = (konst(&l.from), konst(&l.from) && konst(&l.to));
+                let k = self.expr(&l.to);
+                let j = self.expr(&l.from);
+                let k = match (known, from) {
+                    (true, _) => 0,
+                    (_, true) => self.tree(D1, &[k]),
+                    _ => self.tree(D1, &[j, k]),
+                };
+                self.cur.defs.extend(cv);
+                self.emit(k, true, vec![]);
+                if !known {
+                    self.cur.uses.extend(cv);
+                    self.emit(0, true, vec![e]);
                 }
+                let k = self.expr(&l.from);
+                let first = self.s.len();
+                let c = if from { 0 } else { D1 };
+                self.store(&Addr::Frame(l.index.offset), &[k], c);
                 self.depth += 1;
                 self.place(h);
                 self.loops.push((n, e));
                 self.body(&l.body);
                 self.loops.pop();
                 self.place(n);
-                self.cur.uses.extend(iv);
-                self.cur.defs.extend(iv);
-                let mut c = D1;
-                overlap(&mut c, D1);
-                self.emit(c, true, vec![]);
-                self.cur.uses.extend(iv);
-                let k = self.expr(&l.to);
-                let k = self.tree(D1, &[0, k]);
-                self.emit(k, true, vec![h]);
+                let read = |s: &S| s.uses.iter().any(|v| Some(*v) == iv);
+                if self.s[first + 1..].iter().any(read) {
+                    self.cur.uses.extend(iv);
+                    self.cur.defs.extend(iv);
+                    self.emit(0, true, vec![]);
+                } else {
+                    self.s[first].defs.clear();
+                    self.s[first].uses.clear();
+                }
+                self.cur.uses.extend(cv);
+                self.cur.defs.extend(cv);
+                self.emit(0, true, vec![h]);
                 self.depth -= 1;
                 self.place(e);
             }
@@ -636,6 +664,10 @@ impl B {
 
 /// The function result's place among the variables.
 const RESULT: i32 = i32::MIN;
+/// The counts of the `for` loops, from here.
+const COUNTS: i32 = i32::MIN + 1;
+/// The enclosing routine's frame.
+pub const LINK: i32 = i32::MIN + 99_999;
 
 /// A live range under colouring.
 struct W {
@@ -729,6 +761,11 @@ pub fn allocate(f: &Function) -> Vec<Range> {
             b.declare(l.index.offset, false, false);
         }
     });
+    if f.nesting.is_some() {
+        b.declare(LINK, true, true);
+        let v = b.at[&LINK];
+        b.vars[v].by_ref = true;
+    }
     if let Some(r) = &f.result {
         b.declare(RESULT, r.ty.pointer, false);
         b.result = Some(b.at[&RESULT]);
@@ -750,7 +787,7 @@ pub fn allocate(f: &Function) -> Vec<Range> {
     g.costs(&mut ws);
     g.colour(&mut ws);
     ws.iter()
-        .filter(|w| g.b.vars[w.v].offset != RESULT)
+        .filter(|w| g.b.vars[w.v].offset >= LINK)
         .map(|w| Range {
             offset: g.b.vars[w.v].offset,
             reg: w.reg,
@@ -811,9 +848,10 @@ impl Graph {
     }
 
     /// Each variable's ranges: one for the definitions that meet at a use
-    /// (reg_life `add_range`, `combine_ranges`), numbered by the first
-    /// statement, the parameters from the last (cc.a88k 0x67A12, offsets
-    /// 52, 48, .., 8 loaded in that order).
+    /// (reg_life `add_range`, `combine_ranges`), numbered by the
+    /// definitions' statements, the parameters from the last (cc.a88k
+    /// 0x67A12, offsets 52, 48, .., 8 loaded in that order) and before the
+    /// enclosing frame.
     fn ranges(&self, f: &Function) -> Vec<W> {
         let n = self.b.s.len();
         let uplevel = |o: i32| {
@@ -827,7 +865,7 @@ impl Graph {
                 continue;
             }
             let live = self.live(v);
-            let mut sets: Vec<Vec<u64>> = vec![];
+            let mut sets: Vec<(usize, Vec<u64>)> = vec![];
             for d in (0..n).filter(|i| self.b.s[*i].defs.contains(&v)) {
                 if !get(&live, 2 * d + 1) {
                     continue;
@@ -845,10 +883,9 @@ impl Graph {
                         todo.extend(&self.succ[s]);
                     }
                 }
-                sets.push(l);
+                sets.push((d, l));
             }
-            for live in sets {
-                let first = (0..2 * n).find(|p| get(&live, *p)).unwrap_or(0) / 2;
+            for (d, live) in sets {
                 let w = W {
                     v,
                     live,
@@ -864,7 +901,7 @@ impl Graph {
                     reg: None,
                     conf: vec![],
                 };
-                ws.push((first, -i64::from(var.offset), w));
+                ws.push((d, -i64::from(var.offset), w));
             }
         }
         ws.sort_by_key(|w| (w.0, w.1));
@@ -941,13 +978,13 @@ impl Graph {
                 i = e;
             }
             w.priority = n as i64 * cost / (len + 1);
-            // A value parameter that is only passed on stays in its slot:
-            // in cc.a88k 279 of those with one use do (`move.l
-            // (12,A6),-(SP)`) and 13 are held.  One passed by address is
+            // A value that is only passed on stays in its slot, a local's
+            // too (codegen-patterns 12.5): in cc.a88k 279 parameters with
+            // one use do (`move.l (12,A6),-(SP)`) and 13 are held.  One passed by address is
             // held, its address passed on (161 to 6; ass_$os_error cc.a88k
             // 0x67A12 on), and so is one with any other use.
             let var = &self.b.vars[w.v];
-            let pushed = var.param && !var.by_ref && pushes == uses_all;
+            let pushed = !var.by_ref && pushes == uses_all;
             if only_calls || cost == 0 || pushed {
                 w.class = Class::None;
             }

@@ -605,8 +605,14 @@ what it predicts of the two images.
 
 1. **Ranges.**  A variable has one live range for each group of definitions
    that meet at a use, over two points per statement; jumps are statements.
-   Ranges are numbered by their first statement, parameters by falling
-   offset.
+   Ranges are numbered by their definitions' statements, parameters first
+   and by falling offset, then the enclosing routine's frame.
+   - A `for` loop has a count of its own, worked out once before it; its
+     index is stepped only where the body reads it (cc.a88k
+     0x53274..0x532BA `move.w D2,D1; subq.w #1,D1; bmi; moveq #1,D2; ..;
+     addq.w #1,D2; dbf D1`).
+   - The enclosing routine's frame is a range of the address class, used at
+     each uplevel reference and each call that passes it on.
 2. **Cost.**  Over the basic blocks of a range: (6 * uses + 4 * definitions
    - 4 * loads) * (loop depth + 1) squared; the priority is that times the
    routine's statements over the range's.  A range of cost 0, or only passed
@@ -616,6 +622,8 @@ what it predicts of the two images.
 4. **Scratch registers.**  Each statement needs some for its operators, and
    an operand's are counted twice (`resolve_temp_reg_consumption_overlap`
    0x0EC024): `x^.f := y^.g` takes three of the five address registers.
+   `*`, `div` and `mod` by a power of two need one, as a shift (0x210B5A
+   `addq.l #1,D1; lsr.l #1,D1`).
 5. **Colours.**  In order of priority, the later of equals first, the lowest
    register free at each statement of the range.  Where no address register
    is left once the scratch ones are counted, the range is tried again as
@@ -631,7 +639,8 @@ once outside loops gets no register there.  In cc.a88k it depends on the use
   (ass_$os_error, from 0x67A12);
 - any other use holds it (0x4CEE2 `move.b (16,A6),D2`).
 
-The model applies the first to any number of uses that are all pushes.
+The model applies the first to any number of uses that are all pushes, and
+to locals as well (codegen-patterns 12.5).
 
 ### What it predicts (2026-12-19, `cc.a88k`)
 
@@ -643,6 +652,7 @@ in domain-c's units:
 | `dpc` before | 3,227 (76%) | 1,913 (45%) |
 | `dpc` with step 1 | 3,725 (88%) | 2,253 (53%) |
 | `dpc` with its registers too | 3,733 (88%) | 2,815 (66%) |
+| `dpc` with the locals' registers | 3,749 (88%) | 2,915 (69%) |
 
 The first rule above costs the model 15 of these and takes the parameters it
 holds without reason from 819 to 432.
@@ -656,9 +666,15 @@ the original also allocates and the model does not have.
 2. Common subexpressions and constants in the model (`opt_cse`,
    `add_con_range`): open.
 3. The registers of the parameters: implemented, as a preference of the
-   colouring (`regs::set_preferred`): a parameter held at entry is coloured
-   before the rest and gets the model's register when it is free.
-4. Locals, held and numbered by the model: open.
+   colouring (`regs::prefer`): a parameter held at entry is coloured before
+   the rest and gets the model's register when it is free.
+4. Locals: those `dpc` holds get the model's register in the same way, when
+   the model has one range for the variable; so does the enclosing
+   routine's frame.  Which locals are held is still `dpc`'s rule: open.
+
+Coloured first, the preferred values can leave another without a register.
+Then none is preferred (`regs::allocate_blame`): AT_CALL_CONV of DOMAIN C's
+call_conv.pas otherwise spilled 66 address values more.
 
 ### The order of the ranges
 

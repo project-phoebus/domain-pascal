@@ -317,13 +317,10 @@ lea (0xc,%sp),%sp
 pea (-0x34,%fp)
 jsr (PAS_$STR_COMPARE).l
 lea (0xc,%sp),%sp
-tst.b %d0
-bpl.s 1f
-st %d0
-bra.s 2f
+bra.s 3f
 1:
 clr.b %d0
-2:
+3:
 move.b %d0,(-4,%fp)
 pea (-4,%fp)
 pea (.Lc24,%pc)
@@ -360,16 +357,16 @@ bsr.w TEST
 addq.w #8,%sp
 clr.w (-2,%fp)
 clr.w (0x2e,%a5)
-bra.s 4f
+bra.s 5f
 .balignw 4,0x2048
-3:
+4:
 pea (.Lc28,%pc)
 pea (0x2e,%a5)
 move.l #0x3000a,-(%sp)
 jsr (PAS_$APPEND).l
 lea (0xc,%sp),%sp
 addq.w #1,(-2,%fp)
-4:
+5:
 subq.l #2,%sp
 move.w #1,-(%sp)
 pea (.Lc29,%pc)
@@ -377,7 +374,7 @@ pea (0x2e,%a5)
 jsr (PAS_$STR_COMPARE).l
 lea (0xc,%sp),%sp
 tst.b %d0
-bmi.s 3b
+bmi.s 4b
 move.w #6,-(%sp)
 pea (.Lc30,%pc)
 move.l #PAS_$OUTPUT,-(%sp)

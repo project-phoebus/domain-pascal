@@ -1,0 +1,1 @@
+tests/exec/short_circuit_last.pas -I tests/exec

@@ -3514,8 +3514,8 @@ fn lse2_other_conditions_as_values() {
     // `k1sv_forms_and_refusals` and `with_and_or_odd_refusals`.  A
     // comparison that computes into a data register, assigned to a
     // register-held local: `s<cc>` into the computed register, then moved;
-    // an `and then` inside a plain `and`: jumping code to `st; bra; clr.b`,
-    // then `and.b`.
+    // an `and then` inside a plain `and`: the last operand's `s<cc>; bra;
+    // clr.b` (bead domain-pascal-vgz0k), then `and.b`.
     let src = "module m;
 var g: integer; b: boolean;
 procedure p;
@@ -3567,7 +3567,7 @@ end;
         "{shape}"
     );
     assert!(
-        shape.contains("bne.s\tL\n\tst\t%d?\n\tbra.s\tL\nL\n\tclr.b\t%d?\nL\n\tand.b\t%d?,%d?\n"),
+        shape.contains("bne.s\tL\n\tcmpi.w\t#2,%d?\n\tseq\t%d?\n\tbra.s\tL\nL\n\tclr.b\t%d?\nL\n\tand.b\t%d?,%d?\n"),
         "{shape}"
     );
 }

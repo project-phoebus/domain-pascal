@@ -48,7 +48,6 @@ link.w %fp,#-4
 movem.l %d2/%a2,-(%sp)
 move.w (8,%fp),%d2
 movea.l (%fp),%a2
-tst.w %d2
 ble.s 1f
 subq.l #2,%sp
 move.w %d2,-(%sp)

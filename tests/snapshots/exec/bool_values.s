@@ -158,12 +158,11 @@ move.w %d3,(4,%a5)
 tst.w %d2
 bne.s 1f
 cmpi.w #4,%d3
-bne.s 1f
-st %d0
-bra.s 2f
+seq %d0
+bra.s 3f
 1:
 clr.b %d0
-2:
+3:
 move.b %d0,(%a5)
 pea (%a5)
 jsr (EXEC_$LOG_BOOL).l
@@ -171,147 +170,130 @@ addq.w #4,%sp
 tst.w %d2
 bne.s 5f
 cmpi.w #4,(4,%a5)
-bne.s 3f
+seq %d0
+bra.s 6f
 5:
 st %d0
-bra.s 4f
-3:
-clr.b %d0
-4:
+6:
 move.b %d0,(2,%a5)
 pea (2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 tst.w %d2
-bne.s 6f
+bne.s 7f
 cmpi.w #4,%d3
 seq %d0
 move.b %d0,-(%sp)
 move.w #1,-(%sp)
 bsr.w PROBE
 addq.w #4,%sp
-tst.b %d0
-bpl.s 6f
-st %d0
-bra.s 7f
-6:
-clr.b %d0
-7:
-move.b %d0,(%a5)
-pea (%a5)
-jsr (EXEC_$LOG_BOOL).l
-addq.w #4,%sp
-tst.w %d2
-bne.s 10f
-cmpi.w #3,%d3
-seq %d0
-move.b %d0,-(%sp)
-move.w #1,-(%sp)
-bsr.w PROBE
-addq.w #4,%sp
-tst.b %d0
-bpl.s 8f
-10:
-st %d0
 bra.s 9f
-8:
+7:
 clr.b %d0
 9:
 move.b %d0,(%a5)
 pea (%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
-tst.b (%a5)
-bpl.s 11f
-tst.b (2,%a5)
-bpl.s 11f
-st %d0
+tst.w %d2
+bne.s 11f
+cmpi.w #3,%d3
+seq %d0
+move.b %d0,-(%sp)
+move.w #1,-(%sp)
+bsr.w PROBE
+addq.w #4,%sp
 bra.s 12f
 11:
-clr.b %d0
+st %d0
 12:
+move.b %d0,(%a5)
+pea (%a5)
+jsr (EXEC_$LOG_BOOL).l
+addq.w #4,%sp
+tst.b (%a5)
+bpl.s 13f
+move.b (2,%a5),%d0
+bra.s 15f
+13:
+clr.b %d0
+15:
 move.b %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 tst.b (%a5)
-bpl.s 15f
-tst.b (2,%a5)
-bmi.s 13f
-15:
+bpl.s 17f
+move.b (2,%a5),%d0
+not.b %d0
+bra.s 18f
+17:
 st %d0
-bra.s 14f
-13:
-clr.b %d0
-14:
+18:
 move.b %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 tst.w %d2
-bne.s 19f
+bne.s 22f
 cmpi.w #3,%d3
-bgt.s 18f
-19:
+bgt.s 20f
+22:
 cmpi.w #2,%d2
-bne.s 16f
+bne.s 19f
 cmpi.w #4,%d3
-bne.s 16f
-18:
-st %d0
-bra.s 17f
-16:
+seq %d0
+bra.s 21f
+19:
 clr.b %d0
-17:
+bra.s 21f
+20:
+st %d0
+21:
 move.b %d0,(%a5)
 pea (%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 cmpi.w #4,%d3
-beq.s 22f
+beq.s 24f
 tst.w %d2
-bne.s 20f
-22:
+seq %d0
+bra.s 25f
+24:
 st %d0
-bra.s 21f
-20:
-clr.b %d0
-21:
+25:
 move.b %d0,-(%sp)
 tst.w %d2
-bne.s 23f
+bne.s 26f
 cmpi.w #4,(4,%a5)
-bne.s 23f
-st %d0
-bra.s 24f
-23:
+seq %d0
+bra.s 28f
+26:
 clr.b %d0
-24:
+28:
 move.b %d0,-(%sp)
 bsr.w TAKE
 addq.w #4,%sp
 tst.w %d2
-bne.s 25f
+bne.s 29f
 cmpi.w #4,%d3
-bne.s 25f
-st %d0
-bra.s 26f
-25:
+seq %d0
+bra.s 31f
+29:
 clr.b %d0
-26:
+31:
 move.b %d0,(-4,%fp)
 pea (-4,%fp)
 bsr.w TAKE_REF
 addq.w #4,%sp
 tst.w %d2
-bne.s 27f
+bne.s 32f
 cmpi.w #4,%d3
-bne.s 27f
-st %d0
-bra.s 28f
-27:
+seq %d0
+bra.s 34f
+32:
 clr.b %d0
-28:
+34:
 not.b %d0
 move.b %d0,(%a5)
 pea (%a5)
@@ -337,12 +319,11 @@ beq.s 4f
 cmpi.w #2,%d3
 bne.s 2f
 4:
-st %d0
+st %d5
 bra.s 3f
 2:
-clr.b %d0
+clr.b %d5
 3:
-move.b %d0,%d5
 tst.b %d6
 bpl.s 5f
 addq.w #1,%d4
@@ -374,17 +355,18 @@ move.w (0xa,%fp),%d3
 move.w #0x15,-(%sp)
 jsr (EXEC_$MARK).l
 tst.w %d2
-bne.s 3f
+bne.s 2f
 cmpi.w #4,%d3
 bne.s 1f
 cmpi.w #1,%d2
-bne.s 1f
-3:
-st %d0
-bra.s 2f
+seq %d0
+bra.s 3f
 1:
 clr.b %d0
+bra.s 3f
 2:
+st %d0
+3:
 movem.l (-0xc,%fp),%d2-%d3
 unlk %fp
 rts
@@ -421,12 +403,11 @@ addq.w #4,%sp
 cmpi.w #1,%d2
 bne.s 1f
 tst.w %d3
-bne.s 1f
-st %d0
-bra.s 2f
+seq %d0
+bra.s 3f
 1:
 clr.b %d0
-2:
+3:
 cmpi.w #7,%d3
 seq %d1
 or.b %d1,%d0
@@ -438,13 +419,11 @@ move.b (%a5),%d0
 tst.w %d3
 beq.s 5f
 cmpi.w #5,%d2
-bne.s 3f
+seq %d1
+bra.s 6f
 5:
 st %d1
-bra.s 4f
-3:
-clr.b %d1
-4:
+6:
 and.b %d1,%d0
 move.b %d0,(2,%a5)
 pea (2,%a5)
@@ -469,14 +448,13 @@ pea (2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 tst.b (%a5)
-bpl.s 6f
+bpl.s 7f
 tst.w %d3
-bne.s 6f
-st %d0
-bra.s 7f
-6:
-clr.b %d0
+seq %d0
+bra.s 9f
 7:
+clr.b %d0
+9:
 not.b %d0
 move.b %d0,(2,%a5)
 pea (2,%a5)
@@ -591,26 +569,24 @@ tst.w (0x12,%a5)
 bpl.s 1f
 move.w (0x14,%a5),%d0
 btst #8,%d0
-beq.s 1f
-st %d0
-bra.s 2f
+sne %d0
+bra.s 3f
 1:
 clr.b %d0
-2:
+3:
 move.b %d0,(2,%a5)
 pea (2,%a5)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 tst.w (0x12,%a5)
-bpl.s 3f
+bpl.s 4f
 move.w (0x14,%a5),%d0
 btst #8,%d0
-beq.s 3f
-st %d0
-bra.s 4f
-3:
-clr.b %d0
+sne %d0
+bra.s 6f
 4:
+clr.b %d0
+6:
 not.b %d0
 move.b %d0,(2,%a5)
 pea (2,%a5)
