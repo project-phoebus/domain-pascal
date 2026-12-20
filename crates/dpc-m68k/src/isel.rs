@@ -29968,8 +29968,34 @@ impl Selector {
                         (self.out[start..a_end].last(), &av),
                         (Some(Insn::Alu { dst, .. }), Val::Tmp(r)) if dst == r
                     );
+                    // Or before the first operator after its last call,
+                    // shifts after it (Reported by ../source: SR10.2
+                    // /sys/boot_shell clock_seconds 0x803148..0x803156,
+                    // `lshft(c - q * 250000, 12) div 15625`: `jsr
+                    // M$MIS$LLL; addq.w #8,SP; move.l (A1),D2; subq.l
+                    // #2,SP; sub.l D0,D2; lsl.l #8,D2; lsl.l #4,D2; move.w
+                    // #15625,-(SP)`; bead domain-pascal-cn3ny).
+                    let first_op = (!ends_in_op)
+                        .then(|| {
+                            let last_call = self.out[start..a_end]
+                                .iter()
+                                .rposition(|i| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. }))?;
+                            let k = start + last_call + 1;
+                            self.out[k..a_end]
+                                .iter()
+                                .position(|i| matches!(i, Insn::Alu { .. }))
+                                .map(|j| k + j)
+                        })
+                        .flatten();
                     if calls && ends_in_op && (!b_code || b_addr_only) {
                         self.out.insert(a_end - 1, Insn::Subq {
+                            size: Size::L,
+                            value: 2,
+                            dst: Ea::Reg(Reg::A(SP)),
+                        });
+                        pad_done = true;
+                    } else if let (true, true, Some(at)) = (calls, !b_code || b_addr_only, first_op) {
+                        self.out.insert(at, Insn::Subq {
                             size: Size::L,
                             value: 2,
                             dst: Ea::Reg(Reg::A(SP)),

@@ -14730,7 +14730,14 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     gdm_dn570_vector 0x30546..0x30570, `(f - pos mod f) mod f`: the inner
     call first, then the variable, `move.w (780,A2),D1; ext.l D0; ext.l
     D1; subq.l #2,SP; sub.l D0,D1`: the pad before the operator; bead
-    domain-pascal-ztbv).  Such a sum or difference is formed with the call
+    domain-pascal-ztbv), also with shifts after the operator (Reported by
+    ../source, SR10.2 /sys/boot_shell clock_seconds 0x803148..0x803156,
+    `lshft(c - q * 250000, 12) div 15625`: `jsr M$MIS$LLL; addq.w #8,SP;
+    move.l (A1),D2; subq.l #2,SP; sub.l D0,D2; lsl.l #8,D2; lsl.l #4,D2;
+    move.w #15625,-(SP)`: the pad before the first operator after the
+    last call; bead domain-pascal-cn3ny, exec test `pad_first_op`; `dpc`'s
+    scheduler still moves the divisor's push ahead of the shifts, best
+    effort).  Such a sum or difference is formed with the call
     first and the variable loaded after it on the MC68010 (PMAP_$PURIFIER_L
     0xE1406A..0xE14084, `jsr M$DIU$LLW; addq.w #8,SP; clr.l D4; move.w
     (1932,A5),D4; add.l D4,D0`: a commutative one added into D0), but not
