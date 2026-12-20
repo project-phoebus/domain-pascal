@@ -13585,6 +13585,15 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
     {
         ty.sign = Sign::Unsigned;
     }
+    // A product of unsigned sums, products or quotients too
+    // ([`unsigned_factor`]).
+    if op == IrBinOp::Mul
+        && (lhs.value.is_none() || rhs.value.is_none())
+        && unsigned_factor(p, lhs)
+        && unsigned_factor(p, rhs)
+    {
+        ty.sign = Sign::Unsigned;
+    }
     if matches!(op, IrBinOp::Div | IrBinOp::Mod) {
         // Ref 4.3.3, pp. 4-6..4-7: div and mod are unsigned when both
         // operands are unsigned run-time values, or one is and the other
@@ -14672,6 +14681,34 @@ fn unsigned_operand(p: &Program, x: &SExpr) -> bool {
             lhs,
             rhs,
         } if p.types.is_integer(x.ty) => unsigned_operand(p, lhs) && unsigned_operand(p, rhs),
+        _ => false,
+    }
+}
+
+/// Whether `x`, an operand of `*`, counts as unsigned (bead
+/// domain-pascal-oifu3): a non-negative constant, a run-time value of an
+/// unsigned type ([`sign_of`]) or the `+`, `*`, `&`, `!`, `div` or `mod` of
+/// such operands: MST_$INIT 0xE30BC8 and 0xE30CCA `lsr.l #6,D3; move.w
+/// #58,-(SP); move.l D3,-(SP); jsr M$MIU$LLW`, the product then compared
+/// with `bls`; DISK_$IO_ERROR 0xE3C1F4; DIR_$ALLOC_OVERFLOW_PAGE 0xE4E9C6
+/// `addq.l #1,D0; lsl.l #8,D0; lsl.l #2,D0; cmp.l (16,A3),D0; bcs`; SAU7
+/// COLOR5_$DISPLAY_LOGO 0x3C484280 `mulu.l`.  A small word subrange is
+/// left signed here, where a factor of `div` is not ([`unsigned_operand`]):
+/// not settled (SAU7 MST_$PRE_INIT 0x3C4395CA `mulu.w #476,D2` of a loop
+/// index whose declared type is not known).
+fn unsigned_factor(p: &Program, x: &SExpr) -> bool {
+    if let Some(v) = &x.value {
+        return v.ordinal().is_some_and(|n| n >= 0);
+    }
+    if sign_of(&p.types, x.ty) == Sign::Unsigned {
+        return true;
+    }
+    match &x.kind {
+        ExprKind::Binary {
+            op: BinOp::Add | BinOp::Mul | BinOp::BitAnd | BinOp::BitOr | BinOp::Div | BinOp::Mod,
+            lhs,
+            rhs,
+        } if p.types.is_integer(x.ty) => unsigned_factor(p, lhs) && unsigned_factor(p, rhs),
         _ => false,
     }
 }

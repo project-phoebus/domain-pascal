@@ -14417,6 +14417,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     adds 255 and calls `M$OIS$WLW`.  The sum itself stays one level deep
     (section 5, "Signedness of results").  Golden
     `expr/unsigned_sum_div`.
+  - **A `*` of unsigned sums, products or quotients is unsigned**
+    (Verified; implemented, bead domain-pascal-oifu3), as a `div` is:
+    MST_$INIT 0xE30BC8 and 0xE30CCA (a quotient by 64 times 58, `M$MIU$LLW`,
+    the second compared with `bls` after it); DISK_$IO_ERROR 0xE3C1F4
+    `M$MIU$LLW`; DIR_$ALLOC_OVERFLOW_PAGE 0xE4E9B6..0xE4E9C6 `addq.l #1,D0;
+    lsl.l #8,D0; lsl.l #2,D0; cmp.l (16,A3),D0; bcs`; SAU7
+    COLOR5_$DISPLAY_LOGO 0x3C484280 and SAU9 SCSI_$INIT 0x3C43B8C8
+    `mulu.l`; cc.m68k 0x88D04 and 0x8A2FA, `(n div q) * q` by `M$DIU$LLL`
+    then `M$MIU$LLL`, and 0xDC8E4, `(a + 1) * (b + 1)` of two `0..65535`
+    words (reported by domain-c).  No site against it found.  A small
+    word subrange (`0..57`) is left signed here: not settled.  Golden
+    `expr/unsigned_product`.
   - **A word sum, difference or product as the dividend is divided in 32
     bits** (ref 4.3.1, p. 4-5): CAL_$WEEKDAY 0xE686AE..0xE686C0 `move.w
     (A1),D0; ext.l D0; addi.l #9,D0` then `M$OIS$WLW` for `(month + 9) mod
