@@ -432,7 +432,8 @@ pub struct Function {
     /// unit's large statics, which the target may address otherwise than
     /// the rest of the block (m68k: absolutely, even below 0x8000;
     /// codegen-patterns 2, "Size-class layout").  `None`: no large
-    /// statics (always without `--size-class-layout`).
+    /// statics (always without `--size-class-layout`, except under Rev
+    /// 8.89).
     pub large_statics_from: Option<i32>,
     /// The unit's statics in [`Self::data_section`] that are arrays: each
     /// one's offset and size, for the merging of constant stores

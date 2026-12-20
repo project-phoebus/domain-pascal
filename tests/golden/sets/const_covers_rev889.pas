@@ -21,13 +21,13 @@ type
 procedure ccr_$covers(k: kind_t; var n: integer);
   options(val_param);
 begin
-  if k in [k3, k40, k81] then
+  if k in [k3, k40, k60, k70, k81] then
     n := n + 1;
 end;
 
 procedure ccr_$shorter(k: kind_t; var n: integer);
   options(val_param);
 begin
-  if k in [k3, k40, k79] then
+  if k in [k3, k40, k60, k70, k79] then
     n := n + 1;
 end;

@@ -963,6 +963,31 @@ impl<'t> Checker<'t> {
         }
     }
 
+    /// Rev 8.89: a static that ends past 32K of its section's data is
+    /// addressed absolutely, its first bytes too, with all that follows it
+    /// ([`Program::large_statics`]; reported by domain-c: cc.a88k 0x0738FA
+    /// `addq.l #1,0x2CE7EA`, 108048 bytes at +12036 of spos's data, where
+    /// 24216 bytes at +0x18 of opt_inline's stay on A5; bead
+    /// domain-pascal-ia936).  Its 16384 bytes at +11092 of c_lex_pp's,
+    /// absolute though they end below, are not explained.
+    fn mark_statics_past_32k(&mut self) {
+        if self.compiler_revision.as_deref() != Some("8.89") {
+            return;
+        }
+        for v in &self.vars {
+            let Storage::Static { section, offset, .. } = &v.storage else {
+                continue;
+            };
+            if *offset + self.types.get(v.ty).size <= 0x8000 {
+                continue;
+            }
+            match self.large_statics.iter_mut().find(|(s, _)| s == section) {
+                Some((_, from)) => *from = (*from).min(*offset),
+                None => self.large_statics.push((section.clone(), *offset)),
+            }
+        }
+    }
+
     /// Allocate deferred static `v` ([`Checker::place_static_classes`]):
     /// its section and offset.  `classes`: at its size class's alignment
     /// ([`Checker::static_align`]), else its own.
@@ -1156,6 +1181,7 @@ impl<'t> Checker<'t> {
             self.pragma(p);
         }
         self.place_static_classes();
+        self.mark_statics_past_32k();
         // ref 9 Diagnostic Messages, p. 9-45: "ERROR Unmatched
         // %PUSH_ALIGNMENT directive.  This error indicates that you have
         // more %push_alignment directives than %pop_alignment directives."
@@ -6249,6 +6275,11 @@ impl<'t> Checker<'t> {
                 if !self.types.is_error(elem) && !self.ordinal_compatible(l.ty, elem) {
                     self.error(span, "element type does not match the set");
                     return self.error_expr(span);
+                }
+                // A constructor written here, not a named constant: the
+                // selection may depend on it ([`ExprKind::SetCons`]).
+                if r.value.is_some() && matches!(rhs.kind, ast::ExprKind::Set(_)) {
+                    r.kind = ExprKind::SetCons(Vec::new());
                 }
                 let v = match (l.value.as_ref().and_then(|v| v.ordinal()), &r.value) {
                     (Some(k), Some(ConstValue::Set(m))) => Some(ConstValue::Bool(m.contains(&k))),

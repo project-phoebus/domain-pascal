@@ -2300,7 +2300,7 @@ fn select_body_once(
     s.compiler_date = f.compiler_date;
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
-    s.rev_8_89 = f.compiler_revision.as_deref() == Some("8.89");
+    s.rev_8_89 = rev_8_89(f);
     s.open_statics = f.open_statics.clone();
     s.wide_word_sums = f.wide_word_sums;
     s.redundant_zero_test = f.redundant_zero_test;
@@ -8494,7 +8494,7 @@ fn is_index(index: &Expr, off: i32) -> bool {
         Expr::Convert { value, ty, .. } if ty.width == Width::Long => value,
         e => e,
     };
-    matches!(index, Expr::Load { addr: Addr::Frame(o), ty } if *o == off && ty.width == Width::Word)
+    matches!(index, Expr::Load { addr: Addr::Frame(o), ty } if *o == off && ty.width != Width::Byte)
 }
 
 /// The arrays of elements wider than a byte that `body` indexes by the
@@ -8540,6 +8540,7 @@ fn stepped_arrays(
     body: &[Stmt],
     off: i32,
     uplevel: &[(i32, u32)],
+    rev_8_89: bool,
 ) -> Result<Result<LoopArrays, &'static str>, &'static str> {
     let mut out: Vec<SteppedArray> = Vec::new();
     // The widths each is indexed at: `a[i] := a[i + 1]` of an `integer`
@@ -8632,8 +8633,13 @@ fn stepped_arrays(
         }
         let scaled = match &a.base {
             _ if rows.contains(&(a.base.clone(), a.scale)) => true,
-            // Through a pointer: one the body leaves unchanged.
-            Addr::Indirect { base: p, .. } => !loop_invariant_pointer(p, body, uplevel),
+            // Through a pointer: one the body leaves unchanged.  Rev 8.89
+            // steps the scaled index whatever the pointer (Reported by
+            // domain-c: add_be_eval, cc.a88k 0x05C26C `moveq #9,D0; moveq
+            // #4,D1; clr.l (30,A0,D1.l); addq.l #4,D1; dbf`; 401 of its
+            // `dbf` loops step one, 78 a pointer, at fixed addresses;
+            // bead domain-pascal-bsw02).
+            Addr::Indirect { base: p, .. } => rev_8_89 || !loop_invariant_pointer(p, body, uplevel),
             // A constant address: the unit's data area, the frame,
             // another unit's object, the unit's block in another data
             // section ([`Selector::step_plan`]).
@@ -8659,6 +8665,25 @@ fn stepped_arrays(
         }
     }
     Ok(Ok(arrays))
+}
+
+/// Whether `f` follows the patterns of compiler Rev 8.89.
+fn rev_8_89(f: &Function) -> bool {
+    f.compiler_revision.as_deref() == Some("8.89")
+}
+
+/// The arrays of `l` ([`stepped_arrays`]).
+///
+/// The Rev 8.89 images do not reduce every loop: of the word-indexed
+/// loops of cc.a88k some scale the index anew each pass (genkill
+/// 0x2AF4C4, killvisited 0x2A92D4) where like ones step it (resetserial
+/// 0x2B28E4).  Neither the index's sign nor the bounds decide it
+/// (codegen-patterns 7.4, "Rev 8.89"); reduced here always.
+fn loop_arrays(
+    l: &ForLoop,
+    f: &Function,
+) -> Result<Result<LoopArrays, &'static str>, &'static str> {
+    stepped_arrays(&l.body, l.index.offset, &f.uplevel_refs, rev_8_89(f))
 }
 
 /// The arrays a `for` loop's body reaches at its index
@@ -10695,7 +10720,7 @@ impl Uses<'_> {
                     let arrays = if for_wide_loop(l) {
                         Err(())
                     } else {
-                        stepped_arrays(&l.body, l.index.offset, &self.f.uplevel_refs)
+                        loop_arrays(l, self.f)
                             .ok()
                             .and_then(Result::ok)
                             .ok_or(())
@@ -13337,7 +13362,7 @@ impl Selector {
         let loop_start = (self.last_loop + 1, self.out.len());
         let off = l.index.offset;
         let arrays =
-            stepped_arrays(&l.body, off, &f.uplevel_refs).map_err(|m| unsupported(span, m))?;
+            loop_arrays(l, f).map_err(|m| unsupported(span, m))?;
         // Best effort (not byte-identical): a loop whose stepping is not
         // modelled reaches its elements by index, the index in a register
         // ([`stepped_arrays`]'s `Ok(Err(_))`; bead domain-pascal-kaxz).
@@ -13353,7 +13378,7 @@ impl Selector {
                 LoopArrays::default()
             }
         };
-        if !matches!(l.from, Expr::Const { .. }) && !scaled.is_empty() {
+        if !matches!(l.from, Expr::Const { .. }) && !scaled.is_empty() && !self.rev_8_89 {
             // The scaled index from a run-time lower bound is not looked
             // at: the elements indexed.
             best_effort(
@@ -13929,7 +13954,10 @@ impl Selector {
         // #300,D0; ...; moveq #2,D0`, ACL_$GET_PROJ_LIST 0xE48078 `movea.l
         // #sym,A2; ...; moveq #8,D3`).
         let held = self.form_loop_values()?;
-        let scaled = self.scaled_indices(&scaled, init, &mut setup)?;
+        let scaled = match &rt_from {
+            Some(fea) => self.scaled_from(&scaled, fea.clone(), Width::Word, l.index.ty.is_signed())?,
+            None => self.scaled_indices(&scaled, init, &mut setup)?,
+        };
         let (arrays, mut body) = self.step_plan(f, l, arrays, init)?;
         for &(key, at, _) in &scaled {
             with_scaled_index(&mut body, &arrays, off, key, at);
@@ -14023,28 +14051,7 @@ impl Selector {
                 self.for_regs.retain(|&(o, _)| o != off);
             }
         }
-        for &((scale, width), at, d) in scaled.iter().rev() {
-            let (size, dst) = (size_of(width), Ea::Reg(Reg::D(d)));
-            self.out.push(match (scale, l.down) {
-                (1..=8, false) => Insn::Addq {
-                    size,
-                    value: scale as u8,
-                    dst,
-                },
-                (1..=8, true) => Insn::Subq {
-                    size,
-                    value: scale as u8,
-                    dst,
-                },
-                _ => Insn::AluImm {
-                    op: if l.down { AluOp::Sub } else { AluOp::Add },
-                    size,
-                    imm: scale as i64,
-                    dst,
-                },
-            });
-            self.pinned.retain(|&(o, _)| o != at);
-        }
+        self.step_scaled(&scaled, l.down);
         // The pointers after the index, in the reverse order of their
         // forming (codegen-patterns 7.4: 29 of 30 loops; 0xE177EE `addq.l
         // #2,A1`, the destination, before `addq.l #2,A0`; 0xE2F3F8 forms
@@ -14486,6 +14493,72 @@ impl Selector {
         Ok(out)
     }
 
+    /// [`Self::scaled_indices`] from the run-time lower bound at `from`, of
+    /// width `w`: a copy scaled before the loop (Rev 8.89: cc.a88k 0x077820
+    /// `move.w D0,D4; ext.l D4; lsl.l #2,D4`, 0x25284C `move.l D1,D2; lsl.l
+    /// #2,D2`; an unsigned word 0x2A9D12 `clr.l D1; move.w D0,D1; lsl.l
+    /// #2,D1`; bead domain-pascal-bsw02).
+    fn scaled_from(
+        &mut self,
+        scales: &[(u32, Width)],
+        from: Ea,
+        w: Width,
+        signed: bool,
+    ) -> Res<Vec<((u32, Width), i32, RegNo)>> {
+        let mut out = Vec::new();
+        for &(scale, width) in scales {
+            let d = self.alloc_d()?;
+            let widen = (w, width) == (Width::Word, Width::Long);
+            if widen && !signed {
+                self.out.push(Insn::Clr {
+                    size: Size::L,
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+            }
+            self.out.push(Insn::Move {
+                size: size_of(w),
+                src: from.clone(),
+                dst: Ea::Reg(Reg::D(d)),
+            });
+            if widen && signed {
+                self.out.push(Insn::Ext { size: Size::L, dst: d });
+            }
+            self.mul_const(d, scale as i64, width, false)?;
+            let at = dpc_ir::SCALED_INDEX_BASE + 4 * self.scaled_indices as i32;
+            self.scaled_indices += 1;
+            self.pinned.push((at, Reg::D(d)));
+            out.push(((scale, width), at, d));
+        }
+        Ok(out)
+    }
+
+    /// Step the registers of [`Self::scaled_indices`] at the end of a pass,
+    /// the last first, and give them up.
+    fn step_scaled(&mut self, scaled: &[((u32, Width), i32, RegNo)], down: bool) {
+        for &((scale, width), at, d) in scaled.iter().rev() {
+            let (size, dst) = (size_of(width), Ea::Reg(Reg::D(d)));
+            self.out.push(match (scale, down) {
+                (1..=8, false) => Insn::Addq {
+                    size,
+                    value: scale as u8,
+                    dst,
+                },
+                (1..=8, true) => Insn::Subq {
+                    size,
+                    value: scale as u8,
+                    dst,
+                },
+                _ => Insn::AluImm {
+                    op: if down { AluOp::Sub } else { AluOp::Add },
+                    size,
+                    imm: scale as i64,
+                    dst,
+                },
+            });
+            self.pinned.retain(|&(o, _)| o != at);
+        }
+    }
+
     /// [`Self::for_`]'s index register, set to `init` (`clr.w`, `moveq`)
     /// and held for the variable at `off`; `setup` gets the instruction's
     /// index in `out`.
@@ -14600,6 +14673,26 @@ impl Selector {
     /// 4-90); a constant one emits nothing but the index's initial value
     /// when the statements after the loop read it.
     fn for_wide(&mut self, f: &Function, l: &ForLoop, after: bool) -> Res<()> {
+        // Rev 8.89 steps the scaled index of a longword index too (Reported
+        // by domain-c: find_fge_operand, cc.a88k 0x240812 `move.l D0,D1;
+        // moveq #1,D2; moveq #12,D3`; bead domain-pascal-bsw02).
+        let mut scaled = Vec::new();
+        let reduced;
+        let l = match (&l.from, l.index.ty.width, &l.home) {
+            (_, Width::Long, None) if self.rev_8_89 => {
+                let mut l = l.clone();
+                if let Ok(Ok(a)) = loop_arrays(&l, f) {
+                    scaled = a.scaled;
+                    for (k, &key) in scaled.iter().enumerate() {
+                        let at = dpc_ir::SCALED_INDEX_BASE + 4 * (self.scaled_indices + k as u32) as i32;
+                        with_scaled_index(&mut l.body, &a.stepped, l.index.offset, key, at);
+                    }
+                }
+                reduced = l;
+                &reduced
+            }
+            _ => l,
+        };
         let loop_start = (self.last_loop + 1, self.out.len());
         let span = self.span;
         let off = l.index.offset;
@@ -14696,7 +14789,7 @@ impl Selector {
             )?;
         }
         // A run-time `from` is kept in a register for the index or its home.
-        let keep = uses_index || home.is_some();
+        let keep = uses_index || home.is_some() || !scaled.is_empty();
         let (dw, dz, dsigned) = (dom.width, size_of(dom.width), dom.is_signed());
         let exit = self.new_label();
         // `to - from` (or `from - to`) in `c`, less the constant `k` when
@@ -15001,6 +15094,14 @@ impl Selector {
             self.index_regs.push((off, d));
             index = Some(d);
         }
+        let scaled = match konst(&l.from) {
+            Some(a) if !scaled.is_empty() => self.scaled_indices(&scaled, a, &mut Vec::new())?,
+            None if !scaled.is_empty() => {
+                let d = from_reg.expect("a run-time `from` kept");
+                self.scaled_from(&scaled, Ea::Reg(Reg::D(d)), Width::Long, true)?
+            }
+            _ => Vec::new(),
+        };
         if let Some(h) = &home {
             match from_reg {
                 // The run-time `from`, set once the bounds are evaluated.
@@ -15104,6 +15205,7 @@ impl Selector {
                 self.for_regs.retain(|&(o, _)| o != off);
             }
         }
+        self.step_scaled(&scaled, l.down);
         if long && self.cpu.is_68020() {
             // A longword count on the MC68020: counted down as a longword,
             // no `dbf` (SAU6 PBU2_$WIRE 0x78061C3E `subq.l #1,D3; bcc.s`

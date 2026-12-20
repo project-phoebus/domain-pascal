@@ -5159,7 +5159,18 @@ model run against the bit model of Figure 3-6).
   (2,A0),D1; lea set(PC),A1; sub.w D1,D0; lsr.w #3,D0; btst
   D1,(0,A1,D0.w)`, `sne` as a value (golden `sets/const_covers_rev889`;
   bead domain-pascal-jrmql; whether the kernel's compiler does so is not
-  known).  Another word element is
+  known).  **Rev 8.89, few members:** `in` of a constant constructor
+  of up to four members, its element not within 0..31, is a chain of
+  compares instead (Reported by domain-c, its gap 96, over cc.m68k and
+  cc.a88k): the members ascending, the last two exchanged, do_coerce
+  cc.a88k 0x04C1F8 `cmpi.w #80,D0; beq; cmpi.w #82,D0; beq; cmpi.w #81,D0;
+  bne` for `[80..82]`, and as a value 0x2810EC `... bne; st D2; bra; clr.b
+  D2` (golden `sets/few_members_rev889`; bead domain-pascal-7ocwt).  A
+  named set constant keeps its `btst` (inferred: `[0,24,32,33]` is so
+  tested 19 times, prvcc cc.m68k 0x108BC8 `moveq #47,D0 ... bgt`, which
+  `dpc` gives for a `const`); five `btst` sites on three or four
+  members are unexplained (cc.m68k 0x0F4A7A, 0x07602E, 0x0D688C,
+  0x10C89C, 0x0D3DAE).  Another word element is
   best effort (not byte-identical; bead domain-pascal-338r): the word
   guard's `ble` reads N, the borrow only while the subtraction cannot
   overflow, and an `integer` below 0 or a `0..65535` above 32767 would
@@ -12654,6 +12665,40 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     (cc.m68k) 0xD70E8 `moveq #4,D2`, `(0,A3,D2.w)`, `addq.w #4,D2`.  A
     register per element size and width (exec test `index_forms`, golden
     `loops/scaled_index_widths`).
+  - **Rev 8.89: an array through a pointer steps the scaled index
+    (Reported by domain-c, checked at the sites; implemented, beads
+    domain-pascal-bsw02, domain-pascal-kyr9w).**  Never a pointer, whether
+    or not the body changes the array's: add_be_eval, cc.a88k 0x05C26C
+    `moveq #9,D0; moveq #4,D1; clr.l (30,A0,D1.l); addq.l #4,D1; dbf`.  Of
+    the loops closed by `dbf` in cc.a88k 401 step an index and 78 a
+    pointer, those at fixed addresses.
+    - From a run-time bound the index is a copy of it: 0x077820 `move.w
+      D0,D4; ext.l D4; lsl.l #2,D4`, an unsigned word 0x2A9D12 `clr.l D1;
+      move.w D0,D1; lsl.l #2,D1`.
+    - A longword index is reduced too: find_fge_operand 0x240812 `moveq
+      #1,D2; moveq #12,D3`.
+    - `with p^.arg[k]` in such a loop gives `lea (0,A0,D3.l),A2`, the
+      fields at the array's offset plus their own
+      (mmt_$allocate_ltss_to_refs 0x254CCA), as outside a loop.
+    - A loop that clears the elements is no `clr (An)+` fill, nor is one
+      over bytes, which go by the index (0x0925A2 `clr.b (-25,A6,D1.w);
+      addq.w #1,D1`).
+    - **Not settled: the loops that are not reduced.**  Of the loops with
+      a word count 114 step the index and 77 scale it anew each pass
+      (genkill 0x2AF4C4 `move.w D2,D4; ext.l D4; lsl.l #2,D4`, killvisited
+      0x2A92D4 `clr.l D2; move.w D1,D2; lsl.l #2,D2`, where resetserial
+      0x2B28E4 steps).  Not the index's sign (subranges 36 loops stepped,
+      11 not; `integer` 48 and 43; `integer32` 10 and 0), nor its bounds,
+      nor a `return` in the loop.  The likely cause is in the optimizer
+      itself, as domain-c reconstructed it from the C compiler, taken to be
+      the same: `strengthreduce` (cc.m68k 0x0EBAF0) collects the *numbers*
+      of variables that cannot be induction variables (parameters, uplevel
+      ones) in a set it never clears, so a loop depends on the routines
+      before it in the unit.  With the parameters numbered first, the
+      locals after them in reverse order and the by-address parameters
+      excluded, that predicts about 88 of 115 routines, not enough to
+      implement; the Pascal front end's numbering is in neither image.
+      `dpc` reduces every loop.
   - *A row of another array* (`a[j][i]`, `j` left alone by the loop):
     ACL_$ADD_PROJ 0xE47EE2..0xE47F3E forms the row's address once (`movea.l
     #block+60000,A1; lsl.w #6,D0; lea (0,A1,D0.w),A1`) and steps a scaled
@@ -16282,6 +16327,17 @@ A5 offsets aside):
   frame analogue is in section 2 ("Objects of 8 bytes or more").
   Uncertain; the object sizes inside the blocks are ../source's, not
   checked here.
+- **Rev 8.89: a static past 32K of the data is absolute (Reported by
+  domain-c, its gap 102, checked at the sites; implemented; bead
+  domain-pascal-ia936).**  A variable that ends past 32K of the unit's
+  data is addressed absolutely, all of it, its first bytes too:
+  spos_$start_include_file, cc.a88k 0x0738F6 `addq.l #1,(12016,A5)` and
+  0x0738FA `addq.l #1,0x2CE7EA`, an element from `movea.l #0x2CE7E8,A0`,
+  `lea (0,A0,D0.l),A0` (0x07391C).  So spos's 108048 bytes at +12036,
+  mrh's at +18472, objio's 32768 at +1504; those that end below stay on
+  A5, opt_inline's 24216 bytes at +0x18 among them.  Not explained:
+  c_lex_pp's 16384 bytes at +11092, absolute though they end at 27476.
+  Golden `data/past_32k_rev889`, exec `past_32k_rev889`.
 - **Size classes in the SR10.2 /com programs (Reported by ../source;
   checked against /com/siotf and /com/siorf; implemented as
   `--size-class-layout`).**  The /com compiler laid a unit's statics out

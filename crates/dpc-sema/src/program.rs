@@ -59,7 +59,9 @@ pub struct Program {
     /// that offset on, and the code addresses them absolutely, wherever
     /// they lie (Reported by ../source: SR10.2 /com/pst's proc_lists at
     /// +0x3618, `movea.l #0x13AB8`; codegen-patterns 2, "Size-class
-    /// layout").  Empty without the option.
+    /// layout").  Rev 8.89 without the option: the offset of the first
+    /// static that ends past 32K (`Checker::mark_statics_past_32k`).
+    /// Empty otherwise.
     pub large_statics: Vec<(String, u32)>,
     /// The routine of the main program's action part (`program` only), the
     /// last of [`Self::top_routines`].
@@ -578,7 +580,8 @@ pub enum ExprKind {
         rhs: Box<Expr>,
     },
     /// `[a, b..c]`: a set constructor with run-time elements (a constant
-    /// one is [`ExprKind::Const`]).
+    /// one is [`ExprKind::Const`], except as the right operand of `in`:
+    /// this, empty, its members in [`Expr::value`]).
     SetCons(Vec<(Expr, Option<Expr>)>),
     /// A function call.
     Call(Call),
