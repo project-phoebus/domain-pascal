@@ -16,6 +16,14 @@ cmpi.w #6,%d0
 bne.s 2f
 move.w #2,(%a5)
 2:
+move.w (2,%a0),%d0
+andi.w #0xd8,%d0
+bne.s 3f
+move.w #3,(%a5)
+3:
+move.w #0x1ff,%d0
+and.w (2,%a0),%d0
+move.w %d0,(2,%a5)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

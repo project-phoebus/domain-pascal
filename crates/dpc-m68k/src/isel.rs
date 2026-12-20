@@ -11584,6 +11584,9 @@ pub struct Selector {
     /// The index in `out` of a parked local's `movea.l D0,An` that moves
     /// down to the branch of the `if` being selected ([`Self::park_home`]).
     hoist: Option<usize>,
+    /// Set by [`Self::compare`] for a word's `&` compared for `=`/`<>` with
+    /// a constant, taken by that `&` (bead domain-pascal-65o8l).
+    masked_compare: bool,
     /// Those moves: the index of the `movea.l`, of the branch, and the
     /// statement's span.
     hoists: Vec<(usize, usize, Span)>,
@@ -12109,6 +12112,7 @@ impl Selector {
             parked: Vec::new(),
             a0_locals: Vec::new(),
             hoist: None,
+            masked_compare: false,
             hoists: Vec::new(),
             park_parts: Vec::new(),
             link: None,
@@ -17970,6 +17974,9 @@ impl Selector {
         let ty = lhs.ty();
         let size = size_of(ty.width);
         let signed = ty.sign == Sign::Signed;
+        self.masked_compare = matches!(op, Rel::Eq | Rel::Ne)
+            && matches!(rhs, Expr::Const { .. })
+            && matches!(lhs, Expr::Binary { op: BinOp::And, ty: t, .. } if t.width == Width::Word);
         if matches!(op, Rel::Eq | Rel::Ne) && !matches!(rhs, Expr::Const { .. }) {
             // A pointer function's result `=`/`<>` another pointer value
             // on its right: best effort (not byte-identical; bead domain-pascal-338r,
@@ -22504,6 +22511,7 @@ impl Selector {
             elem_value_bases,
             parked,
             hoist,
+            masked_compare: _,
             hoists,
             nil_results,
             nil_locals,
@@ -27943,6 +27951,19 @@ impl Selector {
                     // sites on a loaded value; -32768 alone takes
                     // `andi.l`, 0xE445EA).  Its flags are the low word's:
                     // a test is a `tst.l` ([`Self::flags_test`]).
+                    // An unsigned word compared after it (`(x & c) <> 0`,
+                    // narrowed by `dpc-ir`'s `word_masked`) with a mask
+                    // `moveq` cannot load: the word loaded, then `andi.w`
+                    // (EXCS 0xE3E33A `move.w (112,A5),D1; andi.w #216,D1;
+                    // beq`, 0xE3E3F0 `#133`; Reported by ../source; bead
+                    // domain-pascal-65o8l).  Assigned, the mask goes first
+                    // (AST_$LOCATE_ASTE 0xE07062 `move.w #511,D0; and.w
+                    // (10,A2),D0`).
+                    let compared = std::mem::take(&mut self.masked_compare)
+                        && w == Width::Word
+                        && ty.sign == Sign::Unsigned
+                        && c > 127;
+                    let high = high || compared;
                     let long = c as u32 as i32 as i64;
                     let long16 = w == Width::Long
                         && (-0x8000..0x10000).contains(&long)
