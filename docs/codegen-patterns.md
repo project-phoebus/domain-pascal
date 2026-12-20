@@ -14849,6 +14849,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     set V and leave the dividend): the original accepts that, `dpc` does
     the same.  The same quotient used as a longword calls M$ARITH
     (0xE14076 `M$DIU$LLW` of the same 0xE23C98 by 50, then `add.l`).
+  - **A word constant divided by a longword** (Verified; implemented, bead
+    domain-pascal-92eiy; Reported by ../source): an unsigned longword
+    divisor is compared with the dividend first, the dividend cleared
+    where the divisor is the larger, then divided by the divisor's low
+    word: AST_$GET_SEG_MAP 0xE06F1E..0xE06F28 `moveq #1,D1; cmp.l
+    (20,A6),D1; bcc.s; clr.l D1; divu.w (22,A6),D1` (`1 div seg_count`,
+    used as a word); SAU9 module-local 0x3C41B98E `move.l #1024,D0; cmp.l
+    D1,D0; bcc.s; clr.l D0; divu.w D1,D0` then `clr.l D3; move.w D0,D3`
+    (used as a longword).  A divisor above 65535 whose low word is 0 traps
+    (the dividend is cleared, then divided by 0).  Not seen: a `mod`, a
+    run-time word dividend, a signed divisor.  Golden
+    `expr/word_div_long`, exec test `word_div_long`.
   - **Other longword `div`:** `M$DI<s>$LLW` when the divisor is a word or a
     constant that fits one, `M$DI<s>$LLL` otherwise (also when the
     quotient is used as a word: 0xE39C26, 0xE3AE7C `M$DIS$LLL`, then

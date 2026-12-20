@@ -29179,6 +29179,65 @@ impl Selector {
                         });
                         return Ok(Val::Tmp(d));
                     }
+                    // A word constant divided by an unsigned longword: the
+                    // dividend compared with the divisor first, then the
+                    // word division by the divisor's low word, the dividend
+                    // cleared where the divisor is the larger (quotient 0)
+                    // (AST_$GET_SEG_MAP 0xE06F1E..0xE06F28 `moveq #1,D1;
+                    // cmp.l (20,A6),D1; bcc.s; clr.l D1; divu.w (22,A6),D1`
+                    // for `1 div seg_count`; SAU9 module-local 0x3C41B98E
+                    // `move.l #1024,D0; cmp.l D1,D0; bcc.s; clr.l D0; divu.w
+                    // D1,D0`, the quotient used as a longword `clr.l D3;
+                    // move.w D0,D3`; Reported by ../source; bead
+                    // domain-pascal-92eiy).  Not seen: a `mod`, a run-time
+                    // word dividend.
+                    let k = match lhs {
+                        Expr::Const { value, .. } => Some(*value),
+                        _ => None,
+                    };
+                    if let (Some(k), false, None, None) = (k, signed, &bw, c) {
+                        if (0..=0xffff).contains(&k) && !expr_calls(rhs) {
+                            let src = self.divisor(rhs)?;
+                            let low = match &src {
+                                Ea::Reg(r) => Some(Ea::Reg(*r)),
+                                ea => displace(ea, 2),
+                            };
+                            if let Some(low) = low {
+                                let d = self.load_const(k, Width::Long)?;
+                                self.out.push(Insn::Cmp {
+                                    size: Size::L,
+                                    src,
+                                    dst: d,
+                                });
+                                let l = self.new_label();
+                                self.jump(Cond::Cc, l);
+                                self.out.push(Insn::Clr {
+                                    size: Size::L,
+                                    dst: Ea::Reg(Reg::D(d)),
+                                });
+                                self.place(l);
+                                self.out.push(Insn::Div {
+                                    signed: false,
+                                    src: low,
+                                    dst: d,
+                                });
+                                if narrow {
+                                    return Ok(Val::Tmp(d));
+                                }
+                                let w = self.alloc_d()?;
+                                self.out.push(Insn::Clr {
+                                    size: Size::L,
+                                    dst: Ea::Reg(Reg::D(w)),
+                                });
+                                self.out.push(Insn::Move {
+                                    size: Size::W,
+                                    src: Ea::Reg(Reg::D(d)),
+                                    dst: Ea::Reg(Reg::D(w)),
+                                });
+                                return Ok(Val::Tmp(w));
+                            }
+                        }
+                    }
                     if self.cpu.long_mul_div() {
                         return self.div_long(signed, lhs, rhs, false);
                     }
