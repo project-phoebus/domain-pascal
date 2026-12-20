@@ -2,41 +2,43 @@
 .globl IXF_$INIT
 IXF_$INIT:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+movem.l %a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #1,%d0
 moveq #0x65,%d1
+lea (2,%a5),%a0
+lea (2,%a5),%a1
 bra.s 2f
 .balignw 4,0x2048
 1:
-move.w %d0,%d2
-ext.l %d2
-add.l %d2,%d2
-move.w %d0,(-2,%a5,%d2.l)
-move.w %d1,(0x12,%a5,%d2.l)
+move.w %d0,(-2,%a0)
+move.w %d1,(0x12,%a1)
 addq.w #1,%d0
+addq.l #2,%a1
+addq.l #2,%a0
 addq.w #1,%d1
 2:
 cmpi.w #0xa,%d0
 ble.s 1b
 moveq #1,%d0
 moveq #0x61,%d1
+lea (4,%a5),%a0
+lea (4,%a5),%a1
 bra.s 5f
 .balignw 4,0x2048
 4:
-move.w %d0,%d2
-ext.l %d2
-lsl.l #2,%d2
-clr.l (0x24,%a5,%d2.l)
-clr.l (0x5c,%a5,%d2.l)
-lea (0,%a5,%d0.w),%a0
-move.b %d1,(0x83,%a0)
+clr.l (0x24,%a0)
+clr.l (0x5c,%a1)
+lea (0,%a5,%d0.w),%a2
+move.b %d1,(0x83,%a2)
 addq.w #1,%d0
+addq.l #4,%a1
+addq.l #4,%a0
 addq.w #1,%d1
 5:
 cmpi.w #6,%d0
 ble.s 4b
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0xc,%fp),%a2/%a5
 unlk %fp
 rts
 .globl IXF_$PLUS1
@@ -367,17 +369,15 @@ rts
 .globl IXF_$FILLFRAME
 IXF_$FILLFRAME:
 link.w %fp,#-0x1c
-move.l %d2,-(%sp)
 moveq #1,%d0
+lea (-0x14,%fp),%a0
 bra.s 2f
 .balignw 4,0x2048
 1:
-move.w %d0,%d1
-moveq #-1,%d2
-ext.l %d1
-lsl.l #2,%d1
-move.l %d2,(-0x1c,%fp,%d1.l)
+moveq #-1,%d1
+move.l %d1,(-4,%a0)
 addq.w #1,%d0
+addq.l #4,%a0
 2:
 cmpi.w #5,%d0
 ble.s 1b
@@ -390,7 +390,6 @@ dbf %d0,4b
 pea (.Lc0,%pc)
 pea (-0x18,%fp)
 jsr (EXEC_$LOG_MEM).l
-move.l (-0x20,%fp),%d2
 unlk %fp
 rts
 .globl IXF_$FILLPTR

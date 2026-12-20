@@ -382,15 +382,14 @@ pea (8,%fp)
 jsr (PARK_INT_$GETD).l
 addq.w #8,%sp
 moveq #1,%d0
+lea (4,%a5),%a1
 bra.s 2f
 .balignw 4,0x2048
 1:
-move.w %d0,%d1
-ext.l %d1
-lsl.l #2,%d1
-move.l (0x40,%a5,%d1.l),%d1
+move.l (0x40,%a1),%d1
 add.l %d1,(%a0)
 addq.w #1,%d0
+addq.l #4,%a1
 2:
 cmpi.w #4,%d0
 ble.s 1b

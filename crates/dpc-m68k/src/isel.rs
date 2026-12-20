@@ -42,6 +42,7 @@ mod large;
 mod merge;
 mod statics;
 mod webs;
+mod while_step;
 mod with_bias;
 
 /// The register a nested routine's static link is passed in
@@ -1088,6 +1089,47 @@ pub fn select_in_unit(
 }
 
 fn select_in_context(
+    f: &Function,
+    sched: Schedule,
+    overlays: &Overlays,
+    merge: bool,
+    cpu: Cpu,
+) -> Result<Vec<Insn>, Diagnostic> {
+    // The arrays `while` and `repeat` loops step a pointer through
+    // ([`while_step`]); the loops as written where that cannot be selected,
+    // or where it takes the address register of a pointer variable.  The
+    // image then keeps the stepped pointer itself in the frame
+    // (DISK_$ADD_QUE 0xE3C7E6 `addq.l #4,(-56,A6); movea.l (-56,A6),A0`):
+    // not modelled.
+    let Some(g) = while_step::stepped(f) else {
+        return select_stepped(f, sched, overlays, merge, cpu);
+    };
+    let before = dpc_syntax::diag::take_best_effort();
+    let plain = select_stepped(f, sched, overlays, merge, cpu);
+    let (live, warned) = (crate::regs::entry_live(), dpc_syntax::diag::take_best_effort());
+    let from_frame = |out: &[Insn]| -> Vec<i32> {
+        out.iter()
+            .filter_map(|i| match i {
+                Insn::Movea { src: Ea::Disp(d, 6), .. } if *d < 0 => Some(*d),
+                _ => None,
+            })
+            .collect()
+    };
+    if let (Ok(plain), Ok(out)) = (&plain, select_stepped(&g, sched, overlays, merge, cpu)) {
+        let had = from_frame(plain);
+        if from_frame(&out).iter().all(|d| had.contains(d)) {
+            dpc_syntax::diag::restore_best_effort(before);
+            return Ok(out);
+        }
+    }
+    dpc_syntax::diag::take_best_effort();
+    dpc_syntax::diag::restore_best_effort(warned);
+    dpc_syntax::diag::restore_best_effort(before);
+    crate::regs::set_entry_live(live);
+    plain
+}
+
+fn select_stepped(
     f: &Function,
     sched: Schedule,
     overlays: &Overlays,
@@ -9088,6 +9130,8 @@ fn loop_invariant_pointer(p: &Expr, body: &[Stmt], uplevel: &[(i32, u32)]) -> bo
     // address taken) may overlap the pointer: a record holding it assigned
     // or addressed as a whole counts.
     let hits = |a: &Addr, len: Option<i32>| match (a, addr) {
+        // A local's address does not reach the parameters above A6.
+        (Addr::Frame(x), Addr::Frame(o)) if *x < 0 && *o > 0 => false,
         (Addr::Frame(x), Addr::Frame(o)) | (Addr::Static(x), Addr::Static(o)) => {
             *x < o + size && len.is_none_or(|n| *o < x + n)
         }
@@ -21823,7 +21867,15 @@ impl Selector {
                 // char_ptr_t(integer32(cp) - 1)` is `subq.l #1,A1`; the
                 // kernel has 9 `subq.l #k,An`, 0xE06450 `subq.l #4,A2`).
                 if let Some(c) = self_plus_const(value, *o) {
-                    if c > 0 && self.pinned(*o) == Some(Reg::A(a)) && self.step_merged(a, c) {
+                    let walk = *o <= dpc_ir::WITH_TEMP_BASE;
+                    if c > 0 && self.pinned(*o) == Some(Reg::A(a)) && self.step_merged(a, c, walk) {
+                        return Ok(());
+                    }
+                    if walk && c.abs() > 8 && i16::try_from(c).is_ok() && self.pinned(*o) == Some(Reg::A(a)) {
+                        // MMAP_$ALLOC_CONTIG on SAU7 0x3C40F308 `lea
+                        // (16,A4),A4`.
+                        self.ptr_defs.push((*o, self.out.len(), self.span));
+                        self.out.push(Insn::Lea { src: Ea::Disp(c as i32, a), dst: a });
                         return Ok(());
                     }
                     if (1..=8).contains(&c.abs()) && self.pinned(*o) == Some(Reg::A(a)) {
@@ -27178,8 +27230,19 @@ impl Selector {
     /// 0x643DC `move.l (A0)+,(A1)+` for `d^ := s^` and the two steps, each a
     /// statement; gap 118, bead domain-pascal-4f1m).  False, nothing done,
     /// when there is none.
-    fn step_merged(&mut self, a: RegNo, n: i64) -> bool {
+    ///
+    /// `walk`: a pointer stepped through an array by a `while` loop
+    /// ([`while_step`]): past any straight code that does not name it
+    /// (TTY_$I_PUT_CHARS 0xE1B07A `move.b (A2)+,D5; clr.w D0; addq.w #1,D2`;
+    /// IO_$BUILD_DCTE_LIST 0xE328B0, four instructions before the step).
+    fn step_merged(&mut self, a: RegNo, n: i64, walk: bool) -> bool {
         let Some(k) = self.out.iter().rposition(|i| {
+            if walk {
+                let acc = crate::regs::access(i);
+                return acc.defs.iter().chain(&acc.uses).any(|r| *r == Reg::A(a))
+                    || matches!(i, Insn::Label(_) | Insn::Branch { .. } | Insn::Dbf { .. } | Insn::DbfFwd { .. }
+                        | Insn::Jsr(_) | Insn::Bsr { .. } | Insn::TableJump { .. } | Insn::Jmp(_));
+            }
             !matches!(i, Insn::Addq { size: Size::L, dst: Ea::Reg(Reg::A(b)), .. } if *b != a)
         }) else {
             return false;

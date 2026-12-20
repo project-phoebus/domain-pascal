@@ -65,9 +65,11 @@ rts
 .globl FORNC_$SETUP
 FORNC_$SETUP:
 link.w %fp,#-4
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w %d0
+lea (%a5),%a0
+lea (%a5),%a1
 bra.s 2f
 .balignw 4,0x2048
 1:
@@ -77,21 +79,15 @@ add.l %d1,%d1
 move.l %d1,%d2
 lsl.l #2,%d2
 add.l %d2,%d1
-move.w %d0,%d2
-ext.l %d2
-lsl.l #2,%d2
-move.l %d2,%d3
-add.l %d3,%d3
-add.l %d3,%d2
-move.l %d1,(0,%a5,%d2.l)
+move.l %d1,(%a0)
 move.w %d0,%d1
 ext.l %d1
 add.l %d1,%d1
-move.l %d1,%d3
-lsl.l #2,%d3
-add.l %d3,%d1
+move.l %d1,%d2
+lsl.l #2,%d2
+add.l %d2,%d1
 addq.l #5,%d1
-move.l %d1,(4,%a5,%d2.l)
+move.l %d1,(4,%a0)
 move.w %d0,%d1
 ext.l %d1
 addq.l #1,%d1
@@ -99,13 +95,7 @@ add.l %d1,%d1
 move.l %d1,%d2
 lsl.l #2,%d2
 add.l %d2,%d1
-move.w %d0,%d2
-lsl.w #2,%d2
-move.w %d2,%d3
-add.w %d3,%d3
-add.w %d3,%d2
-lea (0,%a5,%d2.w),%a0
-move.l %d1,(0xf0,%a0)
+move.l %d1,(0xf0,%a1)
 move.w %d0,%d1
 ext.l %d1
 addq.l #1,%d1
@@ -114,12 +104,14 @@ move.l %d1,%d2
 lsl.l #2,%d2
 add.l %d2,%d1
 addq.l #5,%d1
-move.l %d1,(0xf4,%a0)
+move.l %d1,(0xf4,%a1)
 addq.w #1,%d0
+lea (0xc,%a1),%a1
+lea (0xc,%a0),%a0
 2:
 cmpi.w #0x14,%d0
 blt.s 1b
-movem.l (-0x10,%fp),%d2-%d3/%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl FORNC_$FIND

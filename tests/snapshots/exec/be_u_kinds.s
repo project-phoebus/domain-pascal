@@ -395,14 +395,13 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.l (0xa,%fp),%d0
 moveq #-2,%d1
+lea (-8,%a5),%a0
 bra.s 2f
 .balignw 4,0x2048
 1:
-move.w %d1,%d3
-ext.l %d3
-lsl.l #2,%d3
-clr.l (0x30,%a5,%d3.l)
+clr.l (0x30,%a0)
 addq.w #1,%d1
+addq.l #4,%a0
 2:
 cmpi.w #5,%d1
 ble.s 1b
@@ -659,17 +658,15 @@ pea (-0x15,%fp)
 jsr (EXEC_$LOG_C).l
 addq.w #4,%sp
 moveq #1,%d0
+lea (-0x164,%fp),%a0
 bra.s 3f
 .balignw 4,0x2048
 2:
-move.w %d0,%d1
-ext.l %d1
-lsl.l #2,%d1
-lea (0,%fp,%d1.l),%a0
 moveq #0xb,%d1
 muls.w %d0,%d1
-move.l %d1,(-0x16c,%a0)
+move.l %d1,(-4,%a0)
 addq.w #1,%d0
+addq.l #4,%a0
 3:
 cmpi.w #4,%d0
 ble.s 2b

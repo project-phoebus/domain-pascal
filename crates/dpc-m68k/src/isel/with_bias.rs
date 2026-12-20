@@ -40,11 +40,25 @@ use super::{walk, Node, OVERLAY_BIAS};
 /// the module doc says.  -> the function to select (`f` itself when none
 /// needs it).
 pub(super) fn far_with_temps(f: &Function) -> Cow<'_, Function> {
+    // A `with` temporary of the element a stepped pointer is at
+    // ([`super::while_step`]) shares that pointer's bias: MMAP_$ALLOC_CONTIG
+    // on SAU7, 0x3C40F2F2 `lea (0,A1,D4.l),A4; ...; movea.l A4,A3; tst.b
+    // (-22139,A3)`.
+    let mut copies: Vec<(i32, i32)> = Vec::new();
+    dpc_ir::visit_stmts(&f.body, &mut |st| {
+        if let StmtKind::Store { addr: Addr::Frame(t), value: Expr::AddrOf(Addr::Indirect { base, offset: 0 }) } = &st.kind {
+            if let Some(of) = with_temp(f, base).filter(|of| of != t && f.with_temps.contains(t)) {
+                copies.push((*t, of));
+            }
+        }
+    });
+    let root = |t: i32| copies.iter().find(|c| c.0 == t).map_or(t, |c| c.1);
+    let copied = |t: i32, offset: i32| offset == 0 && copies.iter().any(|c| c.1 == t);
     // The displacement range referenced through each `with` temporary.
     let mut ranges: Vec<(i32, i32, i32)> = Vec::new();
     walk(&f.body, &mut |n| {
         if let Node::Addr(Addr::Indirect { base, offset }) = n {
-            if let Some(t) = with_temp(f, base) {
+            if let Some(t) = with_temp(f, base).filter(|&t| !copied(t, *offset)).map(root) {
                 match ranges.iter_mut().find(|(x, _, _)| *x == t) {
                     Some(r) => {
                         r.1 = r.1.min(*offset);
@@ -83,7 +97,8 @@ pub(super) fn far_with_temps(f: &Function) -> Cow<'_, Function> {
         // Every reference through it: the bias taken off.
         stmt_addrs_mut(st, &mut |a| {
             if let Addr::Indirect { base, offset } = a {
-                if let Some(bias) = with_temp(f, base).and_then(bias_of) {
+                let t = with_temp(f, base).filter(|&t| !copied(t, *offset));
+                if let Some(bias) = t.map(root).and_then(bias_of) {
                     *offset -= bias;
                 }
             }
@@ -115,7 +130,8 @@ fn temp_store_symbol(body: &[Stmt], t: i32) -> bool {
             value,
         } = &st.kind
         {
-            if *x == t {
+            // Its step ([`super::while_step`]) keeps it in the array.
+            if *x == t && super::self_plus_const(value, t).is_none() {
                 stores += 1;
                 symbol = matches!(value, Expr::AddrOf(Addr::Index { base, offset: 0, .. })
                     if matches!(&**base, Addr::Symbol { .. }));

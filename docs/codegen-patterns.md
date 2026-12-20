@@ -12377,19 +12377,42 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
 - **`repeat`**: fall-through heads, aligned (section 7.2).  The `bra`
   rows (a test at the top, a `bra` back; 7.2): source construct not
   identified; `dpc` never emits it.
-- **A pointer walk in a `while` loop (Verified at the site; the rule
-  Uncertain).**  The stepped pointers below are not only in `for`
-  loops, and not only for elements wider than a byte: the module-local
-  0xE1B00A (../source tty_$i_put_chars) has a `while` loop
-  0xE1B07A..0xE1B32C, entered by `bra.w` at 0xE1B076, that reads the
-  characters of its by-address buffer with `move.b (A2)+,D5`
-  (0xE1B07A), A2 the parameter's slot loaded at 0xE1B072 (`movea.l
-  (12,A6),A2`): the in-place forming.  The count of characters handled
-  is kept apart in D2 (`clr.w D2` 0xE1B070; `addq.w #1,D2` 0xE1B07E),
-  since the test and the result read it (`move.w D2,D0` 0xE1B388).
-  How often `while` loops get a stepped pointer is not surveyed.  `dpc`
-  steps pointers in `for` loops only (lead: ../source
-  pascal-translation-notes finding 3; bead domain-pascal-j8pw).
+- **Pointers stepped in `while` and `repeat` loops (Verified at the sites;
+  the rules Reported by survey; implemented in part, bead
+  domain-pascal-j8pw; golden `loops/while_pointer_step`).**  An index that
+  the loop's body steps once each pass by a constant has its arrays reached
+  through a stepped pointer, as a `for` loop's index has.  SAU2 sites, all
+  loops without a `dbf` read in the image:
+  - NETBUF_$RTN_PKT 0xE0F0F4 `movea.l (16,A6),A0; lea (4,A0),A2; ...;
+    move.l (-4,A2),-(SP); ...; addq.l #4,A2`, the index itself gone
+    where only its own step reads it.  PKT_$DAT_COPY the same.
+  - PKT_$COPY_TO_PA 0xE12568 `addq.w #1,(-40,A6); addq.l #4,A2`: the
+    index, read after the loop, kept beside the pointer; the pointer's
+    step stands right after the index's.
+  - **Bytes** are indexed (`move.b (-1,A0,D0.w),D2` DIR_$FIND_ENTRY
+    0xE4CAA8; VFMT_$MAIN 0xE6AB8C), except where the access can step the
+    pointer itself: TTY_$I_PUT_CHARS (../source tty_$i_put_chars) 0xE1B07A
+    `move.b (A2)+,D5` for `buf[n + 1]` before `n := n + 1`, A2 the
+    parameter's slot loaded at 0xE1B072.  The post-increment is taken over
+    the straight code between the access and the step (`clr.w D0; addq.w
+    #1,D2`).
+  - **A part that leaves the loop** (it ends in `exit`, `return` or a
+    `goto`) is not in it: SMD_$FREE_HDM 0xE6DB3A forms `lsl.w #2,D6; lea
+    (0,A2,D6.w),A0` anew, in the register the loop stepped.  An element
+    reached in another index width stays indexed too (0xE6DB0C `move.w
+    (-6,A2,D2.w),D5`).
+  - SAU7 MMAP_$ALLOC_CONTIG 0x3C40F308 `lea (16,A4),A4` for 16-byte
+    elements, the pointer biased like the array's base (section 14) and a
+    `with` over the element a copy of it (`movea.l A4,A3; tst.b
+    (-22139,A3)`).
+  - **Not reproduced:** a stepped pointer in a frame slot where the address
+    registers go to other pointers (DISK_$ADD_QUE 0xE3C7E6 `addq.l
+    #4,(-56,A6); movea.l (-56,A6),A0`: `dpc` leaves such a loop indexed);
+    a second reference reached by a stepped byte offset beside the pointer
+    (MST_$GET_PRIVATE_SIZE `addq.l #2,A2; addq.w #2,D4`, the test `tst.w
+    (0,A0,D4.w)`; IO_$BUILD_DCTE_LIST 0xE328C6 `tst.l (0,A1,D1.l)`).
+  - The Rev 8.89 compiler does not do it: DOMAIN C 6.9's BV_$AND_TO
+    (cc.a88k 0x225040) indexes three arrays with `lsl.w #2,D0`.
 - **Loop invariants held in registers in some loops only (Verified at
   the sites; which loops get it Uncertain; ref 6.4.24 p. 6-29,
   "Removal of invariant expressions from loops").**  The module-local
