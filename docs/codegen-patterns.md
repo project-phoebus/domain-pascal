@@ -14043,6 +14043,14 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     30), a longword's with `eori.l` (/lib/gprlib 0x21C58, 0x21FDE `eori.l
     #0x200000,(12,A4)`).  No other `bchg` of a word or `eori` to memory in
     the SAU2 image, /lib or /com.
+- **A pointer stepped through `integer32`, `p := ptr_t(integer32(p) +
+  k)`, in memory (Reported by ../source: SR10.2 /sys/boot_shell
+  sys_conf, `addq.l #1,(A0)` at 7 sites; implemented, bead
+  domain-pascal-9ttu9):** updated in place as the integer's would be,
+  `addq.l #1,(A0)`; `dpc` loaded, added and stored.  In the kernel
+  AST_$RESERVE, AST_$ADD_AOTES, AST_$TOUCH come nearer (frame pointers
+  the image holds in registers; `addq.l #4,(-20,A6)` in `dpc`).  Golden
+  `stores/pointer_step_in_place`.
 - **`x := x + a * b`: the product added into memory (Reported by
   ../source, /lib/gprlib decomp1 rows 512, 521 `add.l D1,(A0)`, gprlib
   gap 74, bead domain-pascal-kdwg; Verified in the kernel):** the product
