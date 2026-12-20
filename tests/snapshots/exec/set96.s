@@ -16,11 +16,11 @@ btst %d2,(0,%a0,%d0.w)
 beq.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
-bra.s 8f
+bra.s 7f
 1:
 subq.l #2,%sp
 clr.w -(%sp)
-8:
+7:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 moveq #0x20,%d0
@@ -35,20 +35,20 @@ sub.w %d0,%d1
 lsr.w #3,%d1
 btst %d0,(0,%a0,%d1.w)
 sne %d1
-bra.s 5f
+bra.s 4f
 3:
 clr.b %d1
-5:
+4:
 move.b %d1,(0xc,%a5)
 tst.b (0xc,%a5)
-bpl.s 6f
+bpl.s 5f
 subq.l #2,%sp
 move.w #1,-(%sp)
-bra.s 9f
-6:
+bra.s 8f
+5:
 subq.l #2,%sp
 clr.w -(%sp)
-9:
+8:
 jsr (EXEC_$LOGV_W).l
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp

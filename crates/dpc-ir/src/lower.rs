@@ -9030,6 +9030,7 @@ fn run_elem_stmt(
             set: dst.clone(),
             bytes,
             elem: set_element(p, e)?,
+            guard: leaves_set(p, e, i64::from(bytes) * 8 - 1),
             value,
             only,
         },
@@ -9259,6 +9260,7 @@ fn large_set_into(
                     },
                     value: add,
                     only: false,
+                    guard: false,
                 }));
             }
             for x in run {
@@ -13010,6 +13012,8 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         // bits reads a byte outside the set, as the original does.  The
         // image does not show the element's Pascal type, so the form stays
         // tracked under `--strict`.
+        // Rev 8.89 checks it (`covers` below).
+        _ if integer && rev_8_89(p) => {}
         _ if integer => best_effort(
             e.span,
             format!(
@@ -13049,7 +13053,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
                 set: addr_of(p, rhs)?,
                 bytes,
                 small: false,
-                covers: false,
+                covers: true,
             };
             return Ok(Expr::Test(Box::new(Cond::AndThen(
                 Box::new(range),
@@ -13101,7 +13105,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         set: addr_of(p, rhs)?,
         bytes,
         small: small(p),
-        covers: false,
+        covers: !(rev_8_89(p) && leaves_set(p, lhs, bits - 1)),
     })
 }
 
@@ -13275,6 +13279,36 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
         };
         let bits = Expr::Bits { addr, field, ty };
         if p.types.ordinal_range(e.ty).is_some_and(|(lo, _)| lo < 0) {
+            let Expr::Bits { addr, field: f, .. } = &bits else { unreachable!() };
+            let field = *f;
+            if rev_8_89(p) && field.unit == Width::Byte && field.width < 8 {
+                // Within a byte (Rev 8.89; Reported by domain-c): the byte,
+                // the field shifted to its top unless it is there and
+                // arithmetically back, then widened: `move.b (-12,A2),D0;
+                // asr.b #3,D0; ext.w D0` (cc.m68k 0x045B3E, 0x04AFA2, 7
+                // sites, cc.a88k the same), `lsl.b #4; asr.b #4; ext.w;
+                // ext.l` (cc.a88k 0x230A8C), `asr.b #5; ext.w; ext.l`
+                // (0x231140); bead domain-pascal-usjca.
+                let byte = Scalar::signed(Width::Byte);
+                let by = |op, lhs, n: u32| Expr::Binary {
+                    op,
+                    lhs: Box::new(lhs),
+                    rhs: Box::new(Expr::Const {
+                        value: i64::from(n),
+                        ty: Scalar::signed(Width::Word),
+                    }),
+                    ty: byte,
+                };
+                let mut v = Expr::Load { addr: addr.clone(), ty: byte };
+                let up = 8 - field.shift - field.width;
+                if up > 0 {
+                    v = by(IrBinOp::Shl, v, up);
+                }
+                return Ok(convert(by(IrBinOp::Ashr, v, 8 - field.width), ty));
+            }
+            if rev_8_89(p) {
+                best_effort(e.span, SIGNED_FIELD)?;
+            }
             // Best effort (not byte-identical; bead domain-pascal-eoc6): a
             // field of a subrange with negative values (ref Figure 3-17,
             // p. 3-37: two's complement, `-100..40`) has no site.  Its
@@ -15350,6 +15384,9 @@ fn bit_element(p: &Program, e: &SExpr) -> Res<Option<(Addr, u32, Expr, i64)>> {
     Ok(Some((addr_of(p, base)?, p.types.size(base.ty), ix, *lo)))
 }
 
+const SIGNED_FIELD: &str = "a packed field of a subrange with negative values (its sign \
+                            extension is not catalogued) is";
+
 /// The value type of bit field `e` ([`bit_field`]): a boolean of one bit,
 /// or an ordinal of non-negative values (an enumeration, a subrange with a
 /// low bound of 0 or more), zero-extended.  Best effort (not
@@ -15376,12 +15413,10 @@ fn bit_field_type(p: &Program, e: &SExpr) -> Res<Scalar> {
     }
     match t.ordinal_range(e.ty) {
         Some((lo, _)) if lo >= 0 => scalar_of(p, e),
+        // Within a byte, Rev 8.89's form is known ([`value_of`]).
+        Some(_) if rev_8_89(p) => scalar_of(p, e),
         Some(_) => {
-            best_effort(
-                e.span,
-                "a packed field of a subrange with negative values (its sign extension is not \
-                 catalogued) is",
-            )?;
+            best_effort(e.span, SIGNED_FIELD)?;
             scalar_of(p, e)
         }
         None => Err(unsupported(

@@ -2808,6 +2808,7 @@ impl<'a> FnGen<'a> {
                 elem,
                 value,
                 only,
+                guard,
             } => {
                 let b = self.addr(set)?;
                 let rb = self.materialize(b)?;
@@ -2815,7 +2816,16 @@ impl<'a> FnGen<'a> {
                     self.zero(rb, *bytes);
                 }
                 let k = self.expr(elem)?;
+                let end = self.new_label();
+                if *guard {
+                    self.mov_imm("w16", (bytes * 8 - 1) as i64, false);
+                    self.e(format!("cmp\t{}, w16", k.w()));
+                    self.e(format!("b.hi\t{end}"));
+                }
                 self.set_bit(rb, k, *bytes, *value);
+                if *guard {
+                    self.label(&end);
+                }
                 self.pop(k);
                 self.pop(rb);
             }

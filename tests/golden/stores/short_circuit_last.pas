@@ -37,3 +37,10 @@ function in_byte(q: p): boolean; options(val_param);
 begin
   in_byte := (q^.n >= -128) and then (q^.n <= 127);
 end;
+
+{ The innermost operator's exit comes first: `st' before `clr.b' here (cc.m68k
+  0xBC21C, 0xDB070). }
+function inner(q: p): boolean; options(val_param);
+begin
+  inner := f(q) and then (f(q^.t) or else (q^.n = 4));
+end;
