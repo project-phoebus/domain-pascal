@@ -14838,10 +14838,16 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     AST_$TOUCH_AREA `addi.l #256,D4; lsr.l #8,D4`; RINGLOG_$LOGIT
     `addi.l #30,D2; lsr.l #1,D2`; FLP_$REVALIDATE `lsl.l #2,D1; lsr.l
     #1,D1`; TTY_$I_CALC_COLUMN 0xE1B4DE `addq.l #7,D2; lsr.l #3,D2`.
-    Against, signed: NET_IO_$COPY_PACKET 0xE0E540..0xE0E546 `clr.l D2;
-    move.w D1,D2; addi.l #1023,D2; bpl` (a `for` bound) and
-    MST_$GROW_AREA 0xE436AE (`+ 16#7FFF` of what ../source types
-    `0..2147483647`, `bpl; addi; asr.l`).  A `mod` keeps its operands'
+    **But a sum divided by a power of two is divided signed** (Uncertain;
+    implemented, bead domain-pascal-svvnl): NET_IO_$COPY_PACKET
+    0xE0E538..0xE0E54C `clr.l D2; move.w D1,D2; addi.l #1023,D2; bpl;
+    addi.l #1023,D2; asr.l #8,D2; asr.l #2,D2`, MST_$PRE_INIT
+    0xE30A76..0xE30A8E (MST_$SEG_TN `+ 63`), both of zero-extended words;
+    so MST_$GROW_AREA 0xE436AA, MST_$MAP_CANNED, VTOCE_$TRUNCATE.  The
+    `lsr.l` sites above (DXM_, AST_$TOUCH_AREA, RINGLOG_, TTY_) are then
+    `rshft`, which gives the same code; nothing but the sign of the others
+    tells them apart.  Rev 8.89 keeps the unsigned form: its images have 9
+    `lsr.l` and one `asr.l`, cc.a88k 0x2AF18C.  A `mod` keeps its operands'
     own types: SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE zero-extends a word,
     adds 255 and calls `M$OIS$WLW`.  The sum itself stays one level deep
     (section 5, "Signedness of results").  Golden

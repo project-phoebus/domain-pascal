@@ -49,16 +49,20 @@ clr.l %d1
 move.w %d0,%d1
 move.l %d1,%d0
 addq.l #1,%d0
+bpl.s 1f
+addq.l #1,%d0
+1:
+asr.l #1,%d0
 move.w (%a5),%d2
-lsr.l #1,%d0
 lsr.w #1,%d2
-ext.l %d0
 ext.l %d2
 add.l %d2,%d0
 move.l %d1,%d2
 addq.l #7,%d2
-lsr.l #3,%d2
-ext.l %d2
+bpl.s 2f
+addq.l #7,%d2
+2:
+asr.l #3,%d2
 add.l %d2,%d0
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
