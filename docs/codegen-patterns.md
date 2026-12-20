@@ -17067,6 +17067,24 @@ ptrdregs`, `ptrcopies`, over the routines `tools/regalloc.py` analyses).
 A pointer held in a data register is dereferenced through a copy,
 `movea.l Dn,An`.
 
+- *Rev 8.89: an address register whatever the uses (Verified in part;
+  implemented, bead domain-pascal-xhhv9).*  life_$union_lifetimes,
+  cc.a88k 0x242002 `movea.l (12,A6),A3; movea.l (8,A6),A2; cmpa.l A3,A2;
+  beq; pea (A2); bsr`, its pointers combined by `move.l A0,D0; move.l
+  A1,D1; or.l D1,D0` (0x242032).  The back end's register allocator says
+  the same (domain-c's reading of cc.m68k 0x0C5D4A, its
+  `reg_cost_68k.pas`): a variable of a pointer type, or dereferenced
+  anywhere in the routine, is of the address class.  Deciding by the use
+  instead (dereferenced, compared with `nil`, weighted by loops) scores
+  worse over domain-c's units: mean 0.7366 against 0.7312 to 0.7343.
+  **Not reproduced** (bead domain-pascal-e5akw): that allocator gives a
+  data register to a pointer when no address register is left at some
+  statement once its scratch registers are counted, so with A3 and A4
+  unused (cc.a88k 0x23BD80 `move.l (12,A6),D2`, 0x26C3E8 `move.l
+  (8,A6),D4`); of the pointer parameters never dereferenced in a
+  callee-saved register 143 are in A and 95 in D there (Reported by
+  domain-c).  Golden `regalloc/pointers_rev889`, exec test
+  `pointers_rev889`.
 - *Also used as data: held in a D register (Verified at the sites).*
   The parameters whose pointer value the body also uses as an integer
   (compared with a number, stepped or masked) and dereferences are in D

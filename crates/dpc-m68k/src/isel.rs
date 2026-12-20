@@ -6508,6 +6508,11 @@ fn register_locals(f: &Function) -> Vec<(i32, bool)> {
     uses.locals
         .iter()
         .filter(|l| !dropped.contains(&l.offset))
+        // Rev 8.89: a pointer is held in an address register
+        // ([`Selector::entry_loads`]).
+        .filter(|l| {
+            !rev_8_89(f) || !f.scalar_locals.iter().any(|s| s.offset == l.offset && s.ty.pointer)
+        })
         .filter(|l| {
             // A program's own variable ([`statics`]): the same rule, its
             // address passed to a call counting as an argument pushed (so
@@ -17886,10 +17891,11 @@ impl Selector {
                         // PROC1_$CURRENT_PCB,A2`, `pcb = proc1_$current_pcb`
                         // with the local in A2; SAU2 0xE01A7E `movea.l p,An;
                         // cmpa.l q,An`, 20 sites; bead domain-pascal-jqp0).
-                        // Against a value held in a register: not
+                        // Against a value held in a register: Rev 8.89's
+                        // `cmpa.l A3,A2` (cc.a88k 0x242012); else not
                         // catalogued, best effort.
                         let src = self.operand(raddr)?;
-                        if matches!(src, Ea::Reg(_)) {
+                        if matches!(src, Ea::Reg(_)) && !self.rev_8_89 {
                             best_effort(
                                 self.span,
                                 "comparing a pointer held in an address register with a value \
@@ -18645,7 +18651,21 @@ impl Selector {
             // A store of the whole pointer is not such a use
             // ([`ParamUse::Stored`]: EC_$INIT 0xE15202 holds its pointer
             // in A0 and stores it from there).
-            let class = if mine.contains(&ParamUse::Data) || !mine.contains(&ParamUse::Base) {
+            // Rev 8.89: a pointer, and anything dereferenced, is of the
+            // address class whatever its other uses (the back end's
+            // register allocator, reg_cost_68k's compute_costs as domain-c
+            // read it from cc.m68k 0x0C5D4A; life_$union_lifetimes,
+            // cc.a88k 0x242002 `movea.l (12,A6),A3; movea.l (8,A6),A2;
+            // cmpa.l A3,A2`).  Not reproduced: one it gives a data register
+            // for want of an address register once the statement's scratch
+            // registers are counted (cc.a88k 0x23BD80 `move.l (12,A6),D2`;
+            // bead domain-pascal-e5akw).
+            let class = if self.rev_8_89
+                && (ty.is_some_and(|t| t.pointer)
+                    || ty.is_none() && mine.contains(&ParamUse::Base))
+            {
+                RegClass::Addr
+            } else if mine.contains(&ParamUse::Data) || !mine.contains(&ParamUse::Base) {
                 RegClass::Data
             } else {
                 RegClass::Addr
@@ -23904,6 +23924,7 @@ impl Selector {
                     });
                     return Ok(a);
                 }
+                Some(Reg::A(a)) if self.rev_8_89 => return Ok(a),
                 Some(Reg::A(_)) => {
                     return Err(unsupported(
                         self.span,
@@ -27743,6 +27764,12 @@ impl Selector {
         // `eor` takes only a data register as its source (MC68000 EOR).
         let src = match (alu, src) {
             (AluOp::Eor, Val::Mem(ea)) => Ea::Reg(Reg::D(self.in_tmp(Val::Mem(ea), w)?)),
+            // Rev 8.89: a pointer's bits from its address register
+            // (life_$union_lifetimes, cc.a88k 0x242032 `move.l A0,D0;
+            // move.l A1,D1; or.l D1,D0`).
+            (AluOp::Or | AluOp::And | AluOp::Eor, Val::Reg(Reg::A(r))) if self.rev_8_89 => {
+                Ea::Reg(Reg::D(self.in_tmp(Val::Reg(Reg::A(r)), w)?))
+            }
             (_, v) => Self::ea_val(&v),
         };
         if matches!(src, Ea::Reg(Reg::A(_))) && alu != AluOp::Add && alu != AluOp::Sub {
