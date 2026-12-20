@@ -20921,6 +20921,23 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
 - `link.w`, `bsr.s`/`bsr.w`, `bra.s`/`bra.w`: the length must match the
   original, so emit explicit sizes and never rely on gas relaxation
   (`jbra`).
+- **Rev 8.89: a run of constant stores as a literal block (Reported by
+  domain-c, its gap 80; implemented, bead domain-pascal-2gdjs; golden
+  `stores/literal_run_rev889`, exec test `literal_run_rev889`):**
+  consecutive statements storing word and longword constants through one
+  pointer or into the frame, each just above the one before, more than 8
+  bytes in all and not all zero, are one copy from a literal in the code
+  section's pool, `lea (lit,PC),A0; lea (d,An),A1; move.l (A0)+,(A1)+
+  ...; move.l (A0),(A1)`, a last word `move.w (A0),(A1)` (cc.m68k
+  type_exp 0x045C64, 12 bytes; init_graph 0x0C7412, 20 bytes, the run
+  ended by a computed value below and a field not stored above;
+  boolean_result 0x04BDF4 through a `with` base; alloc_comp_vars
+  0x0C3EE8, 10 bytes; parse_attributes 0x060E96, the frame).  Stored
+  apart: the unit's own data (initialize_legal_specs 0x060DB8 word by
+  word) and a run with a byte (COFF_SYM_DMP, cc.a88k 0x0A96E6, 10 bytes
+  ending in two `char`s).  Not done: a run of zeros of 14 bytes or more,
+  reported as `clr.l (A1)+`.  Rev 8.89 only: domain-c measured 40 routines
+  nearer, 2 further by pool layout alone.
 - **Emitter conventions (`dpc-m68k`):** gas syntax as in the hand fixtures
   (`tests/conformance/handasm/`): `%` register names, `%fp` for A6,
   `(d,%an)` operands, absolute operands as `(SYM).l` so gas cannot pick
