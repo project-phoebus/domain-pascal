@@ -175,15 +175,14 @@ rts
 .globl PARAM_ASSIGN_$CALLERS
 PARAM_ASSIGN_$CALLERS:
 link.w %fp,#-8
-move.l %d2,-(%sp)
 subq.l #2,%sp
 move.w #7,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-moveq #5,%d2
-move.l %d2,(-4,%fp)
+moveq #5,%d0
+move.l %d0,(-4,%fp)
 clr.l -(%sp)
-move.l %d2,-(%sp)
+move.l %d0,-(%sp)
 bsr.w PARAM_ASSIGN_$ROUND
 addq.w #8,%sp
 move.l (-4,%fp),-(%sp)
@@ -204,7 +203,6 @@ addq.w #4,%sp
 subq.l #2,%sp
 move.w (-6,%fp),-(%sp)
 jsr (EXEC_$LOGV_W).l
-move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .balignw 4,0x2048

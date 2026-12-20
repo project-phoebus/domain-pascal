@@ -392,11 +392,11 @@ move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 lea (0x68,%a5),%a0
-move.l %a0,%d2
-subi.l #0x27100,%d2
-move.l %d2,(-8,%fp)
+move.l %a0,%d0
+subi.l #0x27100,%d0
+move.l %d0,(-8,%fp)
 move.l #-0x63bf63bd,-(%sp)
-move.l %d2,-(%sp)
+move.l %d0,-(%sp)
 bsr.w FARSUM
 addq.w #8,%sp
 move.l %d0,-(%sp)

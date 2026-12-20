@@ -33,7 +33,7 @@ clr.l %d0
 clr.l %d2
 move.w %d1,%d2
 cmpi.l #8,%d2
-bge.s 1f
+bcc.s 1f
 moveq #1,%d0
 1:
 move.l (-8,%fp),%d2

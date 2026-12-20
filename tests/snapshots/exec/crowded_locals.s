@@ -288,7 +288,7 @@ bra.s 24f
 pea (.Lc0,%pc)
 bra.s 30f
 23:
-move.w (%a2),%d6
+move.w %d0,%d6
 ext.l %d6
 subq.l #1,%d6
 bmi.s 25f

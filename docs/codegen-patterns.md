@@ -14993,6 +14993,16 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   for `offset + actual_len^ > 16#400` with two `0..65535` words.  `dpc`
   makes `+`, `*`, `&`, `!` of such operands unsigned (the analogue of ref
   4.3.3 for `div`/`mod`); `-` stays signed.
+  **A deeper sum or product compares unsigned too** (Verified; bead
+  domain-pascal-o0h7y): `a + b + 4 > c`, ROUTE_$INCOMING 0xE87934 `bls`;
+  `l * 2 + a > m`, DIR_$DO_OP_DIR_READU 0xE4DA88 `bhi`; the same in
+  AST_$ALLOCATE_PAGES, PKT_$BRK_INTERNET_HDR, DIR_$OLD_READ_ENTRIES,
+  RING_$OPEN_INTERNAL and SMD_$ADD_TRK_RECTS_INTERNAL, none against.  A
+  difference of two `0..2147483647` values stays signed: 4 routines
+  (DIR_$DO_OP_RESOLVE, HINT_$LOOKUP_CACHE, NAME_$LOCK_DIR,
+  NETWORK_$REQUEST_SERVER) against IO_$BUILD_DCTE_LIST 0xE3289A `bhi`,
+  whose types may be others.  Golden `expr/unsigned_sum_compare`, exec
+  test `unsigned_sum_compare`.
 - **Narrowing and widening (bead domain-pascal-8td; the forms Verified
   at the sites given, the choice between them Uncertain where noted;
   implemented).**  An integer value stored into an object, passed by
@@ -18116,6 +18126,17 @@ of the remaining misses).**  The corpus misses fall into these groups:
     operands make no call (`held_through_marith`); not one read in the
     operands' computation (no site either way).  Over ../source's SAU2
     Pascal this changes no object.
+  - **A value also stored in a frame variable is not held (Verified;
+    bead domain-pascal-gxuzc).**  RING_$START 0xE7688A `move.w
+    (0x32,A4),D0; ori.w #191,D0; move.w D0,(-2,A6); move.w D0,-(SP)`;
+    AREA_$REMOTE_SYNC 0xE087EC.  Survey: a data register stored in a
+    frame slot and pushed later in the same block, before any call, as
+    its last use: D0/D1 at 31 sites, D2 and up at 4 on SAU2
+    (AST_$READ_AREA_PAGES_NETWORK, AREA_$INVALIDATE, VTOC_$ALLOCATE,
+    DISK_IO, not looked at one by one); 33 and 7 on SAU5, 38 and 8 on
+    SAU7, 36 and 7 on SAU9.  `dpc`: `held_through_calls`, for a value
+    that crosses no earlier call.  Golden
+    `regalloc/stored_then_pushed`.
   - **Hypothesis tested (review of bead domain-pascal-g5q.5, 2026-10-12):
     a value defined before a call statement whose last use is in that
     call's arguments is live through the call.**  `tools/regalloc.py

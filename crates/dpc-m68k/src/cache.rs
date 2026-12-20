@@ -28,7 +28,11 @@
 //!   (when L is not named by V), a memory write that may overlap L or V
 //!   (below), a label some branch to which comes from before the entry or
 //!   from after the label (R7's rule; F4), the instruction after an
-//!   unconditional transfer, a call (a stored local is pushed from its
+//!   unconditional transfer unless it is a label some branch reaches, where
+//!   what every branch there agrees on lives on (an `else` part reads what
+//!   its test loaded: DIR_$FIX_DIR 0xE53EEC `move.l D0,(A3)` after the
+//!   `then` part's call; data registers only, and a `tst` there reads
+//!   memory: XNS_IDP_$OPEN 0xE187FA; bead domain-pascal-f7nf8), a call (a stored local is pushed from its
 //!   slot after one 38 times, from a callee-saved register 10: 12.5), and
 //!   `Words`/`Encoded` instructions;
 //! - while it lives, a read of L at its size is a read of R, where the
@@ -189,6 +193,7 @@ fn may_overlap(w: &Loc, wb: i32, e: &Loc, eb: i32, frame_escaped: bool) -> bool 
     }
 }
 
+#[derive(Clone)]
 struct Entry {
     loc: Loc,
     size: Size,
@@ -196,9 +201,12 @@ struct Entry {
     at: usize,
     /// Made by a store, not by a load.
     stored: bool,
+    /// Kept from a branch into the part after an unconditional transfer.
+    from_branch: bool,
 }
 
 /// The cache's state over the instructions walked so far.
+#[derive(Clone, Default)]
 struct State {
     entries: Vec<Entry>,
     /// The variable each address register was last loaded from with
@@ -216,6 +224,17 @@ impl State {
             },
             _ => Loc::Plain(ea.clone()),
         })
+    }
+
+    /// Keep what `o`, the state on another path to the same label, holds
+    /// too, made by the same instruction.
+    fn meet(&mut self, o: &State) {
+        self.entries.retain(|e| {
+            o.entries
+                .iter()
+                .any(|f| f.at == e.at && f.reg == e.reg && f.size == e.size && f.loc == e.loc)
+        });
+        self.base.retain(|a, v| o.base.get(a) == Some(v));
     }
 
     fn clear(&mut self) {
@@ -455,6 +474,7 @@ pub fn store_cache(
         entries: Vec::new(),
         base: HashMap::new(),
     };
+    let mut snaps: HashMap<u32, State> = HashMap::new();
     let mut prev_transfer = false;
     let mut self_loads: Vec<usize> = Vec::new();
     // A position-independent unit's cells held in address registers: a
@@ -476,6 +496,27 @@ pub fn store_cache(
             continue;
         }
         let fallthrough = !prev_transfer;
+        // The state each forward branch takes to its label.
+        match &out[k] {
+            Insn::Branch { label, .. } => match snaps.get_mut(label) {
+                Some(sn) => sn.meet(&st),
+                None => {
+                    snaps.insert(*label, st.clone());
+                }
+            },
+            Insn::Dbf { label, .. } | Insn::DbfFwd { label, .. } => {
+                snaps.insert(*label, State::default());
+            }
+            Insn::TableJump { targets, .. } => {
+                for t in targets {
+                    snaps.insert(*t, State::default());
+                }
+            }
+            Insn::TableEntry { target, .. } => {
+                snaps.insert(*target, State::default());
+            }
+            _ => {}
+        }
         if prev_transfer {
             st.clear();
             if !matches!(out[k], Insn::Label(_)) {
@@ -548,6 +589,18 @@ pub fn store_cache(
         }
         if let Insn::Label(l) = out[k] {
             if let Some(src) = sources.get(&l) {
+                let snap = snaps.remove(&l);
+                if !fallthrough && src.iter().all(|&s| s < k) {
+                    st = snap.unwrap_or_default();
+                    st.entries.retain(|e| matches!(e.reg, Reg::D(_)));
+                    for e in &mut st.entries {
+                        e.from_branch = true;
+                    }
+                    if src.len() > 1 {
+                        st.base.clear();
+                    }
+                    continue;
+                }
                 st.entries.retain(|e| !src.iter().any(|&s| s < e.at || s > k));
                 // Which register holds which pointer is not tracked across
                 // joins.
@@ -576,6 +629,7 @@ pub fn store_cache(
                     .iter()
                     .rev()
                     .find(|e| e.loc == l && e.size == s)
+                    .filter(|e| !(e.from_branch && matches!(out[k], Insn::Tst { .. })))
                     .map(|e| e.reg)
                     .filter(|r| !data || matches!(r, Reg::D(_)))
                     .filter(|r| !(s == Size::B && matches!(r, Reg::A(_))))
@@ -780,6 +834,7 @@ pub fn store_cache(
                         reg: *r,
                         at: k,
                         stored: true,
+                        from_branch: false,
                     });
                 }
             }
@@ -798,6 +853,7 @@ pub fn store_cache(
                             reg: Reg::A(*dst),
                             at: k,
                             stored: false,
+                            from_branch: false,
                         });
                     }
                 }
@@ -818,6 +874,7 @@ pub fn store_cache(
                             reg: *r,
                             at: k,
                             stored: false,
+                            from_branch: false,
                         });
                     }
                 }

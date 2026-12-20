@@ -69,13 +69,11 @@ rts
 .globl BX_MISC_$OUTER
 BX_MISC_$OUTER:
 link.w %fp,#-4
-move.l %d2,-(%sp)
-move.w (8,%fp),%d2
-move.w %d2,(-2,%fp)
+move.w (8,%fp),%d0
+move.w %d0,(-2,%fp)
 subq.l #2,%sp
-move.w %d2,-(%sp)
+move.w %d0,-(%sp)
 bsr.s INNER
-move.l (-8,%fp),%d2
 unlk %fp
 rts
 .balignw 4,0x2048

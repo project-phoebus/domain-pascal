@@ -35,7 +35,7 @@ rts
 .globl NW_$HINT
 NW_$HINT:
 link.w %fp,#-4
-movem.l %d2-%d3,-(%sp)
+move.l %d2,-(%sp)
 move.l (8,%fp),%d2
 moveq #0x1f,%d0
 and.w %d2,%d0
@@ -45,17 +45,17 @@ lsr.l #5,%d0
 move.w %d0,-(%sp)
 jsr (Q2).l
 addq.w #4,%sp
-moveq #0x3f,%d3
-and.w %d2,%d3
-move.w %d3,(-2,%fp)
+moveq #0x3f,%d0
+and.w %d2,%d0
+move.w %d0,(-2,%fp)
 subq.l #2,%sp
-move.w %d3,-(%sp)
+move.w %d0,-(%sp)
 jsr (Q).l
 addq.w #4,%sp
 subq.l #2,%sp
 move.w %d2,-(%sp)
 jsr (Q).l
-movem.l (-0xc,%fp),%d2-%d3
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl NW_$INIT

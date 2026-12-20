@@ -187,6 +187,17 @@ What the rows say:
   reuses there are mechanism B's held variables, which dpc reproduces;
   nothing shows a cache entry surviving such a join.  AST_$PURIFY
   0xE05B1E is the direct case.
+  **A label only branches reach** (Verified; bead domain-pascal-f7nf8) is
+  no such join: it keeps what every branch there agrees on, whatever the
+  code laid out before it did.  DIR_$FIX_DIR 0xE53EEC `move.l D0,(A3)`:
+  D0 from the test, though the `then` part between made a call.
+  Implemented in `store_cache` for data registers (AUDIT_$OPEN_LOG reads
+  memory, not the A0 its test used).  A `tst` there reads memory
+  (XNS_IDP_$OPEN 0xE187FA, XNS_IDP_$RECEIVE).  A value both arms of an
+  `if` store is not kept past its end (NETWORK_$REPORT_FAILURE).  SAU2:
+  51 routines nearer, 11 further, 6 newly identical; the further ones
+  (PROC2_$SUSPEND, PMAP_$FLUSH, TPAD_$DATA in part) load again and are
+  not explained.  Golden `regalloc/else_keeps_test`.
 - **F5. Calls** (P5 not settled).  Entries in callee-saved registers
   mostly survive a call: SAU2 frame stores 31 / 9, pointer loads 24 / 2,
   frame loads 17 / 3.  Those counts mix in B's held locals, so "calls

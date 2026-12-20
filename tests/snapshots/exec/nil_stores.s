@@ -108,7 +108,7 @@ move.w #6,-(%sp)
 bra.s 4f
 2:
 subq.l #2,%sp
-movea.l (0x18,%a5),%a0
+movea.l %d0,%a0
 move.w (%a0),-(%sp)
 4:
 jsr (EXEC_$MARK).l

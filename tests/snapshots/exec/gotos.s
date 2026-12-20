@@ -117,7 +117,6 @@ bra.s 2f
 1:
 clr.b (0xa,%a5)
 2:
-move.w (%a5),%d0
 cmpi.w #4,%d0
 bcc.s 3f
 add.w %d0,%d0

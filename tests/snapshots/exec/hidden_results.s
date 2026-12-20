@@ -80,10 +80,9 @@ rts
 .globl HIDDEN_RESULTS_$BUILD
 HIDDEN_RESULTS_$BUILD:
 link.w %fp,#-0x14
-move.l %d2,-(%sp)
-move.w (8,%fp),%d2
-move.w %d2,(-0xa,%fp)
-move.w %d2,-(%sp)
+move.w (8,%fp),%d0
+move.w %d0,(-0xa,%fp)
+move.w %d0,-(%sp)
 pea (-0x14,%fp)
 bsr.w MAKE
 addq.w #6,%sp
@@ -92,7 +91,6 @@ move.l (%a0)+,(-8,%fp)
 move.l (%a0)+,(-4,%fp)
 pea (-8,%fp)
 bsr.s LOG_PAIR
-move.l (-0x18,%fp),%d2
 unlk %fp
 rts
 .globl HIDDEN_RESULTS_$PICK
