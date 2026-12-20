@@ -9150,3 +9150,57 @@ fn rev_8_89_shares_tails_of_two() {
     assert_eq!(routine(&new, "Q").matches("\tmove.w\t#5,").count(), 1, "{new}");
     assert_eq!(routine(&new, "W").matches("\tmove.w\t#7,").count(), 2, "{new}");
 }
+
+/// A program's routine whose address is passed to another unit loads the
+/// data base, the others inherit it (Reported by domain-c: cc.m68k
+/// do_lex_for_listings 0x5A380 `pea (A5); lea 0x1498c4,A5`; bead
+/// domain-pascal-3gz6u).
+#[test]
+fn program_routine_passed_by_address_loads_a5() {
+    let src = "program pa;\n\
+        var n: integer;\n\
+        procedure run(p: univ_ptr); options(val_param); extern;\n\
+        procedure again; begin n := 2; end;\n\
+        procedure never; begin n := 3; end;\n\
+        begin n := 1; never; run(addr(again)); end.\n";
+    let asm = compile_default("passed_address.pas", src, &[]).1.unwrap();
+    assert!(routine(&asm, "AGAIN").contains("\tpea\t(%a5)\n\tlea\t(.Ldata).l,%a5\n"), "{asm}");
+    assert!(!routine(&asm, "NEVER").contains("%a5\n"), "{asm}");
+}
+
+/// Rev 8.89: a named constant out of the 16-bit reach of `(d,PC)` is emitted
+/// again in the pool before the first routine that does not reach it, for
+/// that one and the next (Reported by domain-c: final.pas's set at cc.m68k
+/// 0x108BE8, read up to 0x110010, and again at 0x110CA6; bead
+/// domain-pascal-g2odb).
+#[test]
+fn rev_8_89_emits_a_far_constant_again() {
+    let user = |n: &str| {
+        format!(
+            "procedure {n}(k: k_t); options(val_param);\n\
+             begin if k in ks then q(1); end;\n"
+        )
+    };
+    let mut src = String::from(
+        "module farc;\ntype k_t = 0..255;\nconst ks = [10, 20, 90, 200, 210];\n\
+         procedure q(i: integer); options(val_param); extern;\n",
+    );
+    src += &user("a");
+    for i in 0..60 {
+        src += &format!("procedure f{i}(n: integer); options(val_param);\nbegin\n");
+        for j in 0..50 {
+            src += &format!("q(n + {});\n", 300 + j);
+        }
+        src += "end;\n";
+    }
+    src += &user("y");
+    src += &user("z");
+    let asm = compile_default("far_constant.pas", &src, &["--compiler-revision=8.89"]).1.unwrap();
+    assert_eq!(asm.matches("\t.short\t0x0004,0x0100,").count(), 2, "copies");
+    let cell = |r: &str| {
+        let t = routine(&asm, r);
+        t[t.find("lea\t(.Lc").expect("by its address")..].lines().next().unwrap().to_string()
+    };
+    assert_eq!(cell("Y"), cell("Z"));
+    assert_ne!(cell("A"), cell("Y"));
+}

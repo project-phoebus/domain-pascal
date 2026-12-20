@@ -2164,7 +2164,13 @@ fn pointer_result_in_slot(
     // the slot (Reported by ../source: swtlib aclm_$init 0x1569A `clr.l
     // (-4,A6)`; bead domain-pascal-8bqw).
     let nil_first = pos.all == 1 && pos.last != pos.all;
-    if mode == SlotMode::Off
+    // Rev 8.89 holds it in a register, but for an integer variable under a
+    // transfer (`dpc-ir`'s `transfers_integer_result`) (Reported by domain-c: 13 leaves and
+    // 92 other routines of cc.m68k and cc.a88k; lnktbl_first_name cc.m68k
+    // 0x4552C `suba.l A0,A0; bra; movea.l (48,A5),A1; movea.l (16,A1),A0`;
+    // bead domain-pascal-c4z5h).
+    if rev_8_89(f)
+        || mode == SlotMode::Off
         || res.class != ResultClass::Address
         || pos.all == 0
         || (pos.last != pos.all && !nil_first)
@@ -6935,13 +6941,6 @@ fn walk_expr<'a>(e: &'a Expr, v: &mut dyn FnMut(Node<'a>)) {
     }
 }
 
-/// Whether `f` names a variable or parameter of an enclosing routine.
-pub(crate) fn reads_parent(f: &Function) -> bool {
-    let mut seen = false;
-    walk(&f.body, &mut |n| seen |= matches!(n, Node::Addr(Addr::Enclosing(_))));
-    seen
-}
-
 fn walk_addr<'a>(a: &'a Addr, v: &mut dyn FnMut(Node<'a>)) {
     v(Node::Addr(a));
     match a {
@@ -8668,7 +8667,7 @@ fn stepped_arrays(
 }
 
 /// Whether `f` follows the patterns of compiler Rev 8.89.
-fn rev_8_89(f: &Function) -> bool {
+pub(crate) fn rev_8_89(f: &Function) -> bool {
     f.compiler_revision.as_deref() == Some("8.89")
 }
 
@@ -20986,7 +20985,7 @@ impl Selector {
                         op: SetOp::Diff | SetOp::Union, lhs, rhs, ty: Scalar { width: Width::Long, .. },
                     } if matches!(&**lhs, Expr::Convert { value, .. }
                             if matches!(&**value, Expr::Load { addr, ty } if *addr == me && ty.width == Width::Word))
-                        && matches!(&**rhs, Expr::SetOf { .. })
+                        && matches!(&**rhs, Expr::SetOf { built: None, .. })
                         && !expr_reads_addr(rhs, &me)) =>
             {
                 let Expr::SetOp { op, rhs, .. } = &**v else { unreachable!() };
@@ -25196,11 +25195,13 @@ impl Selector {
             )?;
             let v = self.eval(e)?;
             let d = self.in_tmp(v, Width::Long)?;
+            if !rev_8_89(f) {
             self.out.push(Insn::Move {
                 size: Size::L,
                 src: Ea::Reg(Reg::D(d)),
                 dst: Ea::Disp(slot, FP),
             });
+            }
             self.out.push(Insn::Movea {
                 size: Size::L,
                 src: Ea::Reg(Reg::D(d)),
@@ -25261,6 +25262,15 @@ impl Selector {
             });
             return Ok(());
         };
+        if rev_8_89(f) {
+            // Straight into A0 ([`pointer_result_in_slot`]).
+            self.out.push(Insn::Movea {
+                size: Size::L,
+                src,
+                dst: 0,
+            });
+            return Ok(());
+        }
         self.out.push(Insn::Move {
             size: Size::L,
             src,
@@ -25397,7 +25407,7 @@ impl Selector {
                 self.slot_wanted = Some(SlotMode::Force);
                 return Err(unsupported(self.span, "a result slot asked for is"));
             }
-            if pos.all == 1 {
+            if pos.all == 1 && !self.rev_8_89 {
                 // The only assignment, not last, with no slot to keep it
                 // in (`f := nil` before other statements, no other value):
                 // no site; each of the 14 `suba.l` functions has another
@@ -25416,8 +25426,9 @@ impl Selector {
                 self.slot_wanted = Some(SlotMode::Force);
                 return Err(unsupported(self.span, "a result slot asked for is"));
             }
-            if pos.last == pos.all {
-                // Every assignment last, on several paths: the result
+            if pos.last == pos.all && !self.rev_8_89 {
+                // (Rev 8.89: `suba.l`, lnktbl_first_name cc.m68k
+                // 0x45532.)  Every assignment last, on several paths: the result
                 // slot cleared and reloaded where the paths join
                 // (NET_$FIND_HANDLER 0xE5A178 `clr.l (-0x10,A6)`, 0xE5A184
                 // `movea.l (-0x10,A6),A0`; its memory assignment too goes
@@ -25962,7 +25973,10 @@ impl Selector {
                 });
                 Ok(Val::Tmp(d))
             }
-            Expr::SetOf { elem, ty } => Ok(Val::Tmp(self.set_of(elem, ty.width)?)),
+            Expr::SetOf { elem, ty, built: None } => Ok(Val::Tmp(self.set_of(elem, ty.width)?)),
+            Expr::SetOf { elem, ty, built: Some(at) } => {
+                Ok(Val::Mem(self.set_built(elem, ty.width, at)?))
+            }
             Expr::SetOp { op, lhs, rhs, ty } => {
                 Ok(Val::Tmp(self.set_op_value(*op, lhs, rhs, *ty)?))
             }
@@ -35339,6 +35353,60 @@ impl Selector {
         Ok(d)
     }
 
+    /// The register-sized set `[elem]` built in the frame temporary `at`,
+    /// empty when the member is beyond its bits (Rev 8.89; codegen-patterns
+    /// 5.1): the element in a register, then (lir_$reinitialize cc.a88k
+    /// 0x248780..0x248794)
+    ///
+    /// ```text
+    /// clr.l   (-56,A6)
+    /// moveq   #31,D5
+    /// sub.w   D2,D5
+    /// bcs.s   E
+    /// lsr.w   #3,D5
+    /// lea     (-56,A6),A4
+    /// bset    D2,(0,A4,D5.w)
+    /// E:
+    /// ```
+    fn set_built(&mut self, elem: &Expr, w: Width, at: &Addr) -> Res<Ea> {
+        let k = match self.eval(elem)? {
+            Val::Reg(Reg::D(r)) | Val::Tmp(r) => r,
+            v => self.in_tmp(v, elem.ty().width)?,
+        };
+        let ea = self.ea_of(at)?;
+        self.out.push(Insn::Clr {
+            size: size_of(w),
+            dst: ea.clone(),
+        });
+        let c = self.load_const(if w == Width::Long { 31 } else { 15 }, Width::Word)?;
+        self.out.push(Insn::Alu {
+            op: AluOp::Sub,
+            size: Size::W,
+            src: Ea::Reg(Reg::D(k)),
+            dst: c,
+        });
+        let end = self.new_label();
+        self.jump(Cond::Cs, end);
+        self.out.push(Insn::Shift {
+            op: ShiftOp::Lsr,
+            size: Size::W,
+            count: ShiftCount::Imm(3),
+            dst: c,
+        });
+        let a = self.alloc_a()?;
+        self.out.push(Insn::Lea {
+            src: ea.clone(),
+            dst: a,
+        });
+        self.out.push(Insn::Bit {
+            op: BitOp::Set,
+            bit: k,
+            dst: Ea::Idx(0, a, c, false),
+        });
+        self.place(end);
+        Ok(ea)
+    }
+
     /// A register-sized set operation as a value in a new data register
     /// (codegen-patterns 5.1).
     ///
@@ -35758,7 +35826,7 @@ impl Selector {
             return Ok(true);
         }
         let d = match &**rhs {
-            Expr::SetOf { elem, .. } => self.set_of(elem, w)?,
+            Expr::SetOf { elem, built: None, .. } => self.set_of(elem, w)?,
             e => match (op, self.eval(e)?) {
                 (SetOp::Union, Val::Reg(Reg::D(r))) => r,
                 (_, v) => self.in_tmp(v, w)?,

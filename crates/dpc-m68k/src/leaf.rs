@@ -2,15 +2,16 @@
 //! domain-pascal-m8q6a).
 //!
 //! No `link`/`unlk` in a routine that calls nothing, saves no register (A5
-//! counts), keeps no local in memory and reads no variable of its parent;
-//! its parameters are read at `(4,SP)` up, where a frame has them at
-//! `(8,A6)`.  Reported by domain-c from DOMAIN C 6.9: the 162 such routines
-//! of cc.a88k (of up to 0x400 bytes) have no `link` and its 448 other leaf
-//! routines have one; cc.m68k the same where read, e.g. end_of_text_chain
-//! 0x59C84, push_current_state 0x409C0.  SR10.2's compiler gives every such
-//! routine a frame (codegen-patterns 2).
-
-use dpc_ir::Function;
+//! counts) and keeps no local in memory; its parameters are read at
+//! `(4,SP)` up, where a frame has them at `(8,A6)`.  Reported by domain-c
+//! from DOMAIN C 6.9: the 162 such routines of cc.a88k (of up to 0x400
+//! bytes) have no `link` and its 448 other leaf routines have one; cc.m68k
+//! the same where read, e.g. end_of_text_chain 0x59C84, push_current_state
+//! 0x409C0.  One that reads its parent's variables through A1 has none
+//! either (cpbyte cc.m68k 0xD3BAC `movea.l A1,A0; move.b (4,SP),D0`; bead
+//! domain-pascal-eefmb); through `(A6)`, the parent its only caller, it
+//! keeps the frame.  SR10.2's compiler gives every such routine a frame
+//! (codegen-patterns 2).
 
 use crate::insn::{Ea, Insn, Reg, RegNo};
 
@@ -19,8 +20,8 @@ const SP: RegNo = 7;
 
 /// Take the frame off `out`, a whole routine's final code, when nothing in
 /// it needs one.
-pub fn drop_frame(out: &mut Vec<Insn>, f: &Function) {
-    if crate::isel::reads_parent(f) || !out.iter().all(frameless) {
+pub fn drop_frame(out: &mut Vec<Insn>) {
+    if !out.iter().all(frameless) {
         return;
     }
     out.retain(|i| !matches!(i, Insn::Link { .. } | Insn::Unlk));

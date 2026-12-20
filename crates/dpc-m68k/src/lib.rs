@@ -21,6 +21,7 @@ pub mod insn;
 pub mod isel;
 pub mod joinflags;
 pub mod leaf;
+pub mod peephole;
 pub mod locals;
 pub mod regs;
 pub mod runtime;

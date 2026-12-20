@@ -1633,10 +1633,17 @@ impl<'a> FnGen<'a> {
                 self.canon(l, *ty);
                 Ok(l)
             }
-            Expr::SetOf { elem, ty } => {
+            Expr::SetOf { elem, ty, built } => {
                 let k = self.expr(elem)?;
+                // Empty for a member beyond the set (`built`).
+                if built.is_some() {
+                    self.e(format!("cmp\t{}, #{}", k.w(), ty.width.bytes() * 8));
+                }
                 self.e("mov\tw9, #1");
                 self.e(format!("lsl\t{0}, w9, {0}", k.w()));
+                if built.is_some() {
+                    self.e(format!("csel\t{0}, {0}, wzr, lo", k.w()));
+                }
                 self.canon(k, *ty);
                 Ok(k)
             }
