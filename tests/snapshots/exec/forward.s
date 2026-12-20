@@ -30,11 +30,10 @@ move.w (-2,%fp),-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 move.w (-2,%fp),%d2
-move.l #0x10000,-(%sp)
 ext.l %d2
-move.l %d2,-(%sp)
-jsr (M$MIS$LLL).l
-addq.w #8,%sp
+move.l %d2,%d0
+swap %d0
+clr.w %d0
 move.l %d0,%d2
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l

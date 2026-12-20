@@ -83,9 +83,9 @@ bra.s 1f
 9:
 move.l (%a5),%d5
 move.w %d3,%d0
-lsl.l #8,%d5
+swap %d5
 ext.l %d0
-lsl.l #8,%d5
+clr.w %d5
 add.l %d0,%d5
 bra.s 1f
 10:

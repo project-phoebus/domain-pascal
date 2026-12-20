@@ -22,7 +22,7 @@
 //! image has not shown are rejected, not guessed.
 
 use dpc_ir::{
-    by_mul_insn, by_shifts,
+    by_mul_insn, by_shifts, long_by_shifts, set_long_by_shifts,
     Access, Addr, Arg, BinOp, BitField, Call, Callee, CaseArm, Cond as IrCond, Expr, ForLoop,
     Function, LinkArg, Rel, ResultClass, ResultSpec, Scalar, SetOp, Sign, StaticLink, Stmt,
     StmtKind, UnOp, Width,
@@ -1028,6 +1028,7 @@ pub fn select(f: &Function) -> Result<Vec<Insn>, Diagnostic> {
 /// [`select`] with the body scheduled under `sched` (`sched.rs`); no
 /// overlay sections, as [`select`].
 pub fn select_with(f: &Function, sched: Schedule) -> Result<Vec<Insn>, Diagnostic> {
+    set_long_by_shifts(f.compiler_revision.as_deref() == Some("8.89"));
     select_in_unit(f, sched, &[], false, Cpu::M68010)
 }
 
@@ -1054,6 +1055,7 @@ pub fn select_in_unit(
     merge: bool,
     cpu: Cpu,
 ) -> Result<Vec<Insn>, Diagnostic> {
+    set_long_by_shifts(f.compiler_revision.as_deref() == Some("8.89"));
     // For the driver's internal-error backstop (`diag::set_context`).
     let outer = dpc_syntax::diag::set_context(Some(f.span));
     VOLATILE_INSNS.with(|v| v.borrow_mut().clear());
@@ -1337,6 +1339,7 @@ pub fn select_body(f: &Function) -> Result<Body, Diagnostic> {
 /// allocation (`sched.rs`, codegen-patterns 12.4 R9-R12); no overlay
 /// sections, as [`select`].
 pub fn select_body_scheduled(f: &Function, sched: Schedule) -> Result<Body, Diagnostic> {
+    set_long_by_shifts(f.compiler_revision.as_deref() == Some("8.89"));
     let f = merge::adjacent_stores(f, false)?;
     select_body_in_unit(&f, sched, &[], Cpu::M68010)
 }
@@ -7093,6 +7096,35 @@ fn low_byte_sign_tests(
         .collect()
 }
 
+/// Whether `out` ends by forming in Dd a longword field of at most `mask`:
+/// `move.l #m,Dd; and.l x,Dd; lsr.l #k,Dd`, `m >> k` within `mask`.
+fn masked_field(out: &[Insn], d: RegNo, mask: i64) -> bool {
+    let reg = Ea::Reg(Reg::D(d));
+    let mut shift = 0;
+    let mut rest = out;
+    while let [head @ .., last] = rest {
+        match last {
+            Insn::Shift {
+                op: ShiftOp::Lsr,
+                size: Size::L,
+                count: ShiftCount::Imm(k),
+                dst,
+            } if *dst == d => shift += u32::from(*k),
+            _ => break,
+        }
+        rest = head;
+    }
+    let [head @ .., Insn::Alu { op: AluOp::And, size: Size::L, dst, .. }] = rest else {
+        return false;
+    };
+    let m = match head.last() {
+        Some(Insn::Move { size: Size::L, src: Ea::Imm(m), dst }) if *dst == reg => *m,
+        Some(Insn::Moveq { value, dst }) if *dst == d => i64::from(*value),
+        _ => return false,
+    };
+    *dst == d && shift > 0 && (m as u32 as i64) >> shift <= mask
+}
+
 /// The operand `n` bytes after `ea` (a memory operand by displacement or
 /// absolute address), if it has one in the same form.
 fn ea_plus(ea: &Ea, n: i32) -> Option<Ea> {
@@ -10081,7 +10113,7 @@ fn arith_calls(op: BinOp, lhs: &Expr, rhs: &Expr, ty: Scalar, narrowed: bool) ->
         BinOp::Mul if long => match (konst(lhs), konst(rhs)) {
             (_, Some(c)) | (Some(c), None) => {
                 let x = if konst(rhs).is_some() { lhs } else { rhs };
-                !(by_shifts(c) || (word(x) && word(&Expr::Const { value: c, ty })))
+                !(long_by_shifts(c) || (word(x) && word(&Expr::Const { value: c, ty })))
             }
             (None, None) => {
                 let signed = |e| Selector::word_part(e, Sign::Signed).is_some();
@@ -16999,7 +17031,14 @@ impl Selector {
                 });
                 return Ok(());
             }
-            if d == r && !(*s == Size::B && size == Size::W) {
+            // The longword widened from a word by `clr.l Dn; move.w`: its
+            // own `tst.l` (Rev 8.89: cc.a88k 0x220A9C, 0x24426E).
+            let widened = *s == Size::W
+                && size == Size::L
+                && self.rev_8_89
+                && matches!(&self.out[..self.out.len() - 1],
+                    [.., Insn::Clr { size: Size::L, dst: Ea::Reg(c) }] if c == r);
+            if d == r && !widened && !(*s == Size::B && size == Size::W) {
                 best_effort(
                     self.span,
                     "testing a register the previous instruction loaded other than by an \
@@ -26773,6 +26812,35 @@ impl Selector {
                 }
             }
             let xv = self.eval(x)?;
+            // Rev 8.89: the low word of a longword into another register
+            // is a zero-extending move: cc.a88k 0x220A9C `clr.l D1; move.w
+            // D5,D1; tst.l D1`, 0x24426E `clr.l D4; move.w (50,A1),D4;
+            // tst.l D4` of the longword at 48.  Neither of its images has
+            // a copy masked by `andi.l #65535`, only a value's own
+            // register (12 and 14).  The kernel's compiler copies and
+            // masks (VTOC_$HASH_UID 0xE383E8, 0xE3842A: 2 of 2; Reported
+            // by domain-c; bead domain-pascal-zdh2a).
+            if (alu, w, c) == (AluOp::And, Width::Long, 0xffff) && self.rev_8_89 {
+                let low = match &xv {
+                    Val::Reg(Reg::D(r)) => Some(Ea::Reg(Reg::D(*r))),
+                    Val::Mem(ea) => ea_plus(ea, 2),
+                    _ => None,
+                };
+                if let Some(src) = low {
+                    let d = self.alloc_d()?;
+                    let dst = Ea::Reg(Reg::D(d));
+                    self.out.push(Insn::Clr {
+                        size: Size::L,
+                        dst: dst.clone(),
+                    });
+                    self.out.push(Insn::Move {
+                        size: Size::W,
+                        src,
+                        dst,
+                    });
+                    return Ok(d);
+                }
+            }
             match alu {
                 // `x + c`, `x - c`: `addq`/`subq` for 1..8 (0xE00C10 `addq.l
                 // #1,D0` after a load; 0xE010D0 `subq.l #1,D1`; 0xE68874
@@ -27570,7 +27638,7 @@ impl Selector {
                 self.mul_const(d, c, w, signed && x.ty().is_signed())?;
                 return Ok(d);
             }
-            if (1..=0xffff).contains(&c) && !by_mul_insn(c) {
+            if (1..=0xffff).contains(&c) && !by_mul_insn(c) && !long_by_shifts(c) {
                 // Best effort (not byte-identical): as a constant done
                 // with a multiply, `mul<s>.w` of two words or M$ARITH
                 // ([`arith_calls`] counts the call the same way).
@@ -27603,6 +27671,15 @@ impl Selector {
                     src: Ea::Imm(c),
                     dst: d,
                 });
+                return Ok(d);
+            }
+            if long_by_shifts(c) && w == Width::Long {
+                let d = self.eval_d(x)?;
+                if (c as u64).is_power_of_two() {
+                    self.mul_const(d, c, w, signed)?;
+                } else {
+                    self.mul_digits(d, c as u32, w)?;
+                }
                 return Ok(d);
             }
             if self.cpu.long_mul_div() {
@@ -28578,9 +28655,34 @@ impl Selector {
         }
     }
 
-    /// `op` by `n` bits on Dd, at most 8 at a time (0xE02AA6).
+    /// `op` by `n` bits on Dd, at most 8 at a time (0xE02AA6).  Sixteen of
+    /// a longword's go by its halves: `clr.w Dn; swap Dn` right
+    /// (0xE13DAA, 16 sites of the SAU2), `swap; clr.w` left (0xE3E77A, 7),
+    /// `swap; ext.l` signed (0xE07904 `swap D4; ext.l D4; asr.l #2,D4`, 4),
+    /// the rest of the count after; none has `#8` twice (Reported by
+    /// domain-c for DOMAIN C 6.9's images, the same; bead
+    /// domain-pascal-4hjby).
     fn shift_by(&mut self, op: ShiftOp, d: RegNo, n: u32, w: Width) {
         let mut n = n;
+        if w == Width::Long && n >= 16 {
+            let clr = Insn::Clr {
+                size: Size::W,
+                dst: Ea::Reg(Reg::D(d)),
+            };
+            let halves = match op {
+                ShiftOp::Lsr => [clr, Insn::Swap(d)],
+                ShiftOp::Lsl => [Insn::Swap(d), clr],
+                ShiftOp::Asr => [
+                    Insn::Swap(d),
+                    Insn::Ext {
+                        size: Size::L,
+                        dst: d,
+                    },
+                ],
+            };
+            self.out.extend(halves);
+            n -= 16;
+        }
         while n > 0 {
             let k = n.min(8);
             self.out.push(Insn::Shift {
@@ -29015,7 +29117,7 @@ impl Selector {
                         "a shift count outside 0..bits-1 (ref: results unpredictable) is",
                     ));
                 }
-                let mut n = *value as u8;
+                let n = *value as u32;
                 if sop == ShiftOp::Lsl && size == Size::B && n == 1 {
                     // A byte shifted left by one: `add.b Dn,Dn` (swtlib's
                     // deslib cipher_function 0x1ED38, 0x1ED58, 0x1ED80
@@ -29026,30 +29128,7 @@ impl Selector {
                     self.shift_left(d, 1, Width::Byte);
                     return Ok(d);
                 }
-                if sop == ShiftOp::Lsr && size == Size::L && n >= 16 && self.rev_8_7_127 {
-                    // A logical right shift of a longword by 16 or more
-                    // under db's compiler, 8.7(127): the high word brought
-                    // down, `clr.w; swap`, then the rest (Reported by
-                    // ../source: db run 3, the mmu units, `rshft(x, 22)` as
-                    // `clr.w; swap; lsr.l #6`).  The kernel shifts by 8s
-                    // (pmap `lsr.l #8; lsr.l #8`).
-                    self.out.push(Insn::Clr {
-                        size: Size::W,
-                        dst: Ea::Reg(Reg::D(d)),
-                    });
-                    self.out.push(Insn::Swap(d));
-                    n -= 16;
-                }
-                while n > 0 {
-                    let k = n.min(8);
-                    self.out.push(Insn::Shift {
-                        op: sop,
-                        size,
-                        count: ShiftCount::Imm(k),
-                        dst: d,
-                    });
-                    n -= k;
-                }
+                self.shift_by(sop, d, n, ty.width);
             }
             c => {
                 let r = match self.eval(c)? {
@@ -29192,6 +29271,66 @@ impl Selector {
             src: Ea::Reg(Reg::D(u)),
             dst: d,
         });
+        Ok(())
+    }
+
+    /// The value in data register `d` times `c`, in place, as Rev 8.89
+    /// forms every product of a longword and a constant: the power of two
+    /// first, then the odd part from its lowest bit, a copy shifted on by
+    /// the distance to the next bit and added; three or more ones in a row
+    /// are one subtraction and one addition (Reported by domain-c: ×26
+    /// cc.a88k 0x0B4B4A, `add.l D,D` and then 13, `lsl #2; add; add.l
+    /// x,x; add`; ×163808 cc.m68k 0x099E60, `lsl.l #5; copy; neg.l; lsl.l
+    /// #8; lsl.l #2; add; lsl.l #2; add`, 32 × (-1 + 1024 + 4096); bead
+    /// domain-pascal-sahm1).
+    fn mul_digits(&mut self, d: RegNo, c: u32, w: Width) -> Res<()> {
+        let size = size_of(w);
+        let s = c.trailing_zeros();
+        self.shift_left(d, s, w);
+        let mut m = u64::from(c >> s);
+        // The digits, lowest first: (bit, whether subtracted).
+        let mut digits: Vec<(u32, bool)> = Vec::new();
+        while m != 0 {
+            let at = m.trailing_zeros();
+            let ones = (m >> at).trailing_ones();
+            if ones >= 3 {
+                digits.push((at, true));
+                m += 1 << at;
+            } else {
+                digits.push((at, false));
+                m &= m - 1;
+            }
+        }
+        if digits.len() == 1 {
+            return Ok(());
+        }
+        let u = self.alloc_d()?;
+        self.out.push(Insn::Move {
+            size,
+            src: Ea::Reg(Reg::D(d)),
+            dst: Ea::Reg(Reg::D(u)),
+        });
+        if digits[0].1 {
+            self.out.push(Insn::Unary {
+                op: UnaryOp::Neg,
+                size,
+                dst: Ea::Reg(Reg::D(d)),
+            });
+        }
+        let mut prev = 0;
+        for &(k, less) in &digits[1..] {
+            if k >= 32 {
+                break;
+            }
+            self.shift_left(u, k - prev, w);
+            self.out.push(Insn::Alu {
+                op: if less { AluOp::Sub } else { AluOp::Add },
+                size,
+                src: Ea::Reg(Reg::D(u)),
+                dst: d,
+            });
+            prev = k;
+        }
         Ok(())
     }
 
@@ -29359,17 +29498,7 @@ impl Selector {
             });
             return;
         }
-        let mut n = n;
-        while n > 0 {
-            let k = n.min(8);
-            self.out.push(Insn::Shift {
-                op: ShiftOp::Lsl,
-                size,
-                count: ShiftCount::Imm(k as u8),
-                dst: d,
-            });
-            n -= k;
-        }
+        self.shift_by(ShiftOp::Lsl, d, n, w);
     }
 
     /// `value` converted to `ty` (ref 4.3.1, p. 4-5):
@@ -29688,6 +29817,47 @@ impl Selector {
                     } else {
                         0xff
                     };
+                    // A field masked in its longword and shifted down has
+                    // the whole register clear above it: no second mask
+                    // (cc.m68k add_cse_ranges 0x0C7814 `move.l
+                    // #16776960,D0; and.l (42,A1),D0; lsr.l #8,D0; lsl.l
+                    // #2,D0`; Reported by domain-c; bead
+                    // domain-pascal-kbsjq).
+                    if ty.width == Width::Long && masked_field(&self.out, d, mask) {
+                        return Ok(Val::Tmp(d));
+                    }
+                    // A word just computed goes into another register,
+                    // `clr.l Dm; move.w Dn,Dm`: 27 sites of the SAU2 image
+                    // (0xE08EBC, 0xE43FA8) against one in place (0xE11818
+                    // before a `divu.w`), 38 and 109 in cc.m68k and
+                    // cc.a88k against 1 and 2 (bead domain-pascal-kwgn4).
+                    let computed = from.width == Width::Word
+                        && ty.width == Width::Long
+                        && match self.out.last() {
+                            Some(Insn::Alu { size: Size::W, dst, .. } | Insn::Shift { size: Size::W, dst, .. }) => {
+                                *dst == d
+                            }
+                            Some(
+                                Insn::AluImm { size: Size::W, dst, .. }
+                                | Insn::Addq { size: Size::W, dst, .. }
+                                | Insn::Subq { size: Size::W, dst, .. }
+                                | Insn::Unary { size: Size::W, dst, .. },
+                            ) => *dst == Ea::Reg(Reg::D(d)),
+                            _ => false,
+                        };
+                    if computed {
+                        let to = self.alloc_d()?;
+                        self.out.push(Insn::Clr {
+                            size: Size::L,
+                            dst: Ea::Reg(Reg::D(to)),
+                        });
+                        self.out.push(Insn::Move {
+                            size: Size::W,
+                            src: Ea::Reg(Reg::D(d)),
+                            dst: Ea::Reg(Reg::D(to)),
+                        });
+                        return Ok(Val::Tmp(to));
+                    }
                     self.out.push(Insn::AluImm {
                         op: AluOp::And,
                         size: size_of(ty.width),

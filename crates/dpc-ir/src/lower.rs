@@ -8132,6 +8132,25 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         (l, r)
     };
     let (l, r) = widen_operands(e, l, r)?;
+    // Signed bytes are compared as words: Rev 8.89 has `move.b; ext.w`
+    // before a `cmp.w`, a `cmpi.w` or a branch on 0 wherever it loads one
+    // to compare (cc.a88k 0x9CF38, 0x90766; Reported by domain-c: 88
+    // loads, no `cmp.b` before a signed branch; bead domain-pascal-94zpm).
+    // The kernel's only `cmp.b` before one are in CRASH_SYSTEM's assembly
+    // (0xE1E7FE, 0xE1E88E..0xE1E8AC); it tests a byte's sign in place,
+    // `x < 0`, `x >= 0` (AST_$PMAP_ASSOC 0xE04380 `tst.b (185,A0); bmi`),
+    // where Rev 8.89 widens too (cc.m68k 0x74FF6 `ext.w D0; bmi`).
+    let signed_byte = |x: &Expr, s: &SExpr| {
+        x.ty().width == Width::Byte && x.ty().sign == Sign::Signed && !p.types.is_boolean(s.ty)
+    };
+    let sign_test = matches!(rel, Rel::Lt | Rel::Ge) && matches!(&r, Expr::Const { value: 0, .. })
+        && p.compiler_revision.as_deref() != Some("8.89");
+    let (l, r) = if signed_byte(&l, lhs) && signed_byte(&r, rhs) && !sign_test {
+        let word = Scalar::signed(Width::Word);
+        (convert(l, word), convert(r, word))
+    } else {
+        (l, r)
+    };
     // A 1- or 2-byte non-negative subrange of `integer` (`0..127`,
     // `0..8191`, a byte's `0..255`) ordered against a constant in its range or another such subrange:
     // unsigned words (ref 4.3.3, pp. 4-6..4-7: `<`, `<=`, `>`, `>=` are
@@ -13308,6 +13327,17 @@ fn reinterpret(v: Expr, ty: Scalar) -> Expr {
     }
 }
 
+/// Whether `a * b` is an unsigned byte widened to a word times a constant,
+/// the product at most 65535.
+fn byte_product(a: &Expr, b: &Expr) -> bool {
+    let byte = |x: &Expr| {
+        matches!(x, Expr::Convert { value, ty, .. } if ty.width == Width::Word
+            && value.ty().width == Width::Byte && value.ty().sign == Sign::Unsigned)
+    };
+    let small = |x: &Expr| matches!(x, Expr::Const { value, .. } if (0..=257).contains(value));
+    (byte(a) && small(b)) || (small(a) && byte(b))
+}
+
 /// `v` as a value of type `ty`: a constant retyped, a value of another
 /// width or sign wrapped in [`Expr::Convert`].
 ///
@@ -13329,6 +13359,29 @@ fn convert(v: Expr, ty: Scalar) -> Expr {
     match v {
         _ if v.ty() == ty => v,
         Expr::Const { value, .. } => Expr::Const { value, ty },
+        // A byte of 0..255 times a constant, the product within an
+        // unsigned word: formed in words and zero-extended (Reported by
+        // domain-c, cc.a88k 0x26CA02, 53 of 53 places: `clr.w D0; move.b
+        // (A3),D0; lsl.w #2,D0; move.w D0,D1; add.w D1,D1; add.w D1,D0;
+        // clr.l D1; move.w D0,D1` for `num * 12`; bead
+        // domain-pascal-kwgn4).
+        Expr::Binary {
+            op: IrBinOp::Mul,
+            lhs,
+            rhs,
+            ty: t,
+        } if ty.width == Width::Long && t.width == Width::Word && byte_product(&lhs, &rhs) => {
+            Expr::Convert {
+                value: Box::new(Expr::Binary {
+                    op: IrBinOp::Mul,
+                    lhs,
+                    rhs,
+                    ty: Scalar::unsigned(Width::Word),
+                }),
+                ty,
+                in_place: false,
+            }
+        }
         Expr::Binary {
             op: op @ (IrBinOp::Add | IrBinOp::Sub | IrBinOp::Mul),
             lhs,
