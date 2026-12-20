@@ -18116,6 +18116,17 @@ of the remaining misses).**  The corpus misses fall into these groups:
     operands make no call (`held_through_marith`); not one read in the
     operands' computation (no site either way).  Over ../source's SAU2
     Pascal this changes no object.
+  - **A value also stored in a frame variable is not held (Verified;
+    bead domain-pascal-gxuzc).**  RING_$START 0xE7688A `move.w
+    (0x32,A4),D0; ori.w #191,D0; move.w D0,(-2,A6); move.w D0,-(SP)`;
+    AREA_$REMOTE_SYNC 0xE087EC.  Survey: a data register stored in a
+    frame slot and pushed later in the same block, before any call, as
+    its last use: D0/D1 at 31 sites, D2 and up at 4 on SAU2
+    (AST_$READ_AREA_PAGES_NETWORK, AREA_$INVALIDATE, VTOC_$ALLOCATE,
+    DISK_IO, not looked at one by one); 33 and 7 on SAU5, 38 and 8 on
+    SAU7, 36 and 7 on SAU9.  `dpc`: `held_through_calls`, for a value
+    that crosses no earlier call.  Golden
+    `regalloc/stored_then_pushed`.
   - **Hypothesis tested (review of bead domain-pascal-g5q.5, 2026-10-12):
     a value defined before a call statement whose last use is in that
     call's arguments is live through the call.**  `tools/regalloc.py

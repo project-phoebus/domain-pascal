@@ -130,23 +130,23 @@ unlk %fp
 rts
 WALK:
 link.w %fp,#-8
-movem.l %d2/%a2,-(%sp)
-move.w (8,%fp),%d2
+pea (%a2)
+move.w (8,%fp),%d0
 movea.l %a1,%a2
 move.l %a1,(-4,%fp)
-move.w %d2,(-6,%fp)
-cmpi.w #1,%d2
+move.w %d0,(-6,%fp)
+cmpi.w #1,%d0
 ble.s 1f
 subq.l #2,%sp
-move.w %d2,%d0
-subq.w #1,%d0
-move.w %d0,-(%sp)
+move.w %d0,%d1
+subq.w #1,%d1
+move.w %d1,-(%sp)
 movea.l %a2,%a1
 bsr.s WALK
 addq.w #4,%sp
 1:
 bsr.s NOTE
-movem.l (-0x10,%fp),%d2/%a2
+movea.l (-0xc,%fp),%a2
 unlk %fp
 rts
 .globl DEEP

@@ -4962,6 +4962,19 @@ fn held_through_calls(
                 let crossed = calls
                     .iter()
                     .any(|&(_, c, _)| c < start && live_out[c].contains(&crate::regs::RegKey(r)));
+                // A value just stored in a frame variable's slot, which is
+                // its home: not held, D0 or D1 (RING_$START 0xE76892
+                // `move.w D0,(-2,A6); move.w D0,-(SP)`, AREA_$REMOTE_SYNC
+                // 0xE087EC; stored and then pushed as the last use, 31 in D0
+                // or D1 and 4 in D2 and up on SAU2; bead domain-pascal-gxuzc).
+                let homed = matches!(r, Reg::D(_))
+                    && out[..start].iter().any(|i| {
+                        matches!(i, Insn::Move { src: Ea::Reg(s), dst: Ea::Disp(d, FP), .. }
+                            if *s == r && *d < 0)
+                    });
+                if homed && !crossed {
+                    continue;
+                }
                 if !straight && !ptrs.contains(&r) && !crossed {
                     if with_elems.contains(&r) {
                         // A `with` record that is an array element: held
