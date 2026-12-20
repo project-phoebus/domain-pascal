@@ -14899,9 +14899,21 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     tells them apart.  Rev 8.89 keeps the unsigned form: `lsr.l` at
     all 9 such sites of cc.a88k (0x210B5A); the `asr.l` at 0x2AF18C
     divides a sum with an `integer` in it (reported by domain-c).  A
-    `mod` keeps its operands'
-    own types: SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE zero-extends a word,
-    adds 255 and calls `M$OIS$WLW`.  The sum itself stays one level deep
+    `mod` by a power of two keeps its operands' own types: SMD_$LOC_EVENT
+    0xE6E9EC..0xE6E9FE zero-extends a word, adds 255 and calls
+    `M$OIS$WLW` for `mod 256`.  By anything else a sum is taken unsigned
+    as for `div` (Reported by ../source; implemented, bead
+    domain-pascal-7he2z): DIR_$OLD_RECLAIM_BLOCK 0xE54E84..0xE54E94
+    `andi.l #0xFFFF,D4; addq.l #1,D4`, `M$OIU$WLW` by a word variable.
+    A shift of an unsigned value counts as one: PACCT_$CLOCK_TO_COMP
+    0xE5AA54..0xE5AA64, `lshft(high mod 4167, 16) + low` by
+    `M$DIU$LLW`; AST_$GET_SEG_MAP 0xE06E2A, `rshft(... mod ..., 10) div
+    seg_count` by `M$DIU$LLL`.  A difference is not: the BAT_ routines
+    (BAT_$ALLOCATE 0xE3B1C6 and five more) and VTOC_$FREE_INDIRECT
+    divide a difference of unsigned values with `M$DIS$LLL`, and taking it
+    unsigned moves more routines away from the image than toward it;
+    NETWORK_$READ_AHEAD 0xE0FD52, `((end - start) * 1024 + size - 1) div
+    n` by `M$DIU$LLW`, is not explained.  The sum itself stays one level deep
     (section 5, "Signedness of results").  Golden
     `expr/unsigned_sum_div`.
   - **A `*` of unsigned sums, products or quotients is unsigned**
