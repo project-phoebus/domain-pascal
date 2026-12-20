@@ -640,9 +640,9 @@ in domain-c's units:
 
 | | class right | register right |
 |---|---|---|
-| the model (its prototype) | 3,779 (89%) | 2,583 (61%) |
 | `dpc` before | 3,227 (76%) | 1,913 (45%) |
 | `dpc` with step 1 | 3,725 (88%) | 2,253 (53%) |
+| `dpc` with its registers too | 3,733 (88%) | 2,815 (66%) |
 
 The first rule above costs the model 15 of these and takes the parameters it
 holds without reason from 819 to 432.
@@ -655,7 +655,29 @@ the original also allocates and the model does not have.
 1. Which parameters are held, and in which class: implemented.
 2. Common subexpressions and constants in the model (`opt_cse`,
    `add_con_range`): open.
-3. The registers themselves, and locals: open.
+3. The registers of the parameters: implemented, as a preference of the
+   colouring (`regs::set_preferred`): a parameter held at entry is coloured
+   before the rest and gets the model's register when it is free.
+4. Locals, held and numbered by the model: open.
+
+### The order of the ranges
+
+Which of two parameters of a class gets the first register depends on the
+ranges' numbers, so on reg_alloc.pas's bookkeeping, ported as it is:
+
+- the ranges are numbered by their definitions, the parameters from the last;
+- two ranges conflict only within a class (`run_interference`);
+- an emptied slot is refilled with the last range (`compress_graph`);
+- a function's result changes places with the first range.
+
+So with two parameters of a class the last gets the first register in a
+procedure (119 routines, 17 not), the first one in a function (111, 52 not;
+before the rest of the model is applied).  cc.a88k 0x6B022 (procedure:
+`movea.l (16,A6),A2; movea.l (8,A6),A3`), 0x23BBAE (function: `movea.l
+(12,A6),A3; movea.l (8,A6),A2`).  Golden `control/entry_order_rev889`.
+
+One thing differs from DOMAIN C's source as translated: of ranges of equal
+priority the later one is coloured first (the other order loses 135).
 
 **The kernel's compilers** (SAU2, 3,054 parameters): the same classes in
 78% unfitted (A/A 1,436, D/D 938, A/D 224, D/A 108), below the fitted rules
@@ -668,6 +690,10 @@ A by-address parameter whose only reference stores it after a branch: held
 at 31 sites, loaded at the store into a scratch register at 30 (NEXT_BUNDLE
 `last := i`, after its loop).  Neither the branch's kind nor a loop before
 it separates them; before any branch it is held (19 of 20).
+
+A parameter that is only an operand of a runtime call (`M$MIS$LLW`): loaded
+into D1 at both sites found (cc.a88k 0x2AEFDA, 0xA8A1E); `dpc` holds it in a
+callee-saved register.
 
 ## Plan
 
