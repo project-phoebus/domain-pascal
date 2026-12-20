@@ -86,7 +86,8 @@ bra.s 5f
 move.w %d0,%d1
 ext.l %d1
 lsl.l #2,%d1
-movea.l (0x28,%a5,%d1.l),%a1
+lea (0,%a5,%d1.l),%a1
+movea.l (0x28,%a1),%a1
 tst.l (4,%a1)
 bne.s 3f
 moveq #2,%d0
@@ -99,7 +100,8 @@ clr.l (%a0)
 move.w %d0,%d1
 ext.l %d1
 lsl.l #2,%d1
-movea.l (0x28,%a5,%d1.l),%a0
+lea (0,%a5,%d1.l),%a0
+movea.l (0x28,%a0),%a0
 move.l (4,%a0),(-4,%fp)
 4:
 2:
@@ -195,7 +197,8 @@ tst.l (0x28,%a5,%d2.l)
 sne %d0
 and.b %d0,%d1
 bpl.s 1f
-movea.l (0x28,%a5,%d2.l),%a0
+lea (0,%a5,%d2.l),%a0
+movea.l (0x28,%a0),%a0
 move.l (4,%a0),(-4,%fp)
 bra.s 2f
 1:

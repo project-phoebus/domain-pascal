@@ -1576,11 +1576,15 @@ pub enum Expr {
     /// result is a boolean.
     ///
     /// `small`: every value of the element's type lies in 0..32767.
+    /// `covers`: `set` is a constant whose bits reach every value of the
+    /// element's type, and the compiler tests such a set with no range
+    /// check (Rev 8.89).
     SetMemberAt {
         elem: Box<Expr>,
         set: Addr,
         bytes: u32,
         small: bool,
+        covers: bool,
     },
     /// A set operator on register-sized sets (one word or one longword,
     /// ref 3.9.3) of type `ty` (unsigned, the set's width): union `+`,

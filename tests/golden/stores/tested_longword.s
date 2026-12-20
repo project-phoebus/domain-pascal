@@ -73,19 +73,4 @@ move.l %d0,(%a0)
 2:
 unlk %fp
 rts
-.globl TL_$EITHER
-TL_$EITHER:
-link.w %fp,#0
-movea.l (8,%fp),%a0
-move.w (%a0),%d0
-cmpi.w #1,%d0
-beq.s 2f
-cmpi.w #3,%d0
-bne.s 1f
-2:
-movea.l (0xc,%fp),%a1
-move.w #3,(%a1)
-1:
-unlk %fp
-rts
 .balignw 4,0x2048
