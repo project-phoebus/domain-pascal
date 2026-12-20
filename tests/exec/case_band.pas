@@ -1,9 +1,8 @@
 { Execution test (bead domain-pascal-338r, domain-c's gap 2): a `case'
-  whose labels are between the sparsest jump table and the densest
-  compare chain of the kernels (codegen-patterns 7.3), 12 labels over 35
-  here as in the DOMAIN C compiler's errorlst (reported: cc.m68k
-  0x0498B0, a table).  Best effort: a table; labels outside the range
-  and missing ones go to `otherwise'.
+  of 12 labels over 35, dispatched by a jump table (codegen-patterns 7.3:
+  up to 4 * (n - 1); the DOMAIN C compiler's errorlst, reported: cc.m68k
+  0x0498B0); labels outside the range and missing ones go to
+  `otherwise'.
 
   call: CASE_BAND_$RUN w:48 w:57 w:58 w:76
   call: CASE_BAND_$RUN w:82 w:83 w:47 w:-1

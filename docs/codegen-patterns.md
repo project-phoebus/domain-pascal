@@ -41,6 +41,8 @@ Signs of hand-written assembly:
   at 0xE81814 or `TIME_$READ_CAL` at 0xE2AF5E inside `D E2ADFC TIME_ASM`.
 - **No frame.** There is no `link`/`unlk`; arguments are read straight off
   SP (`move.w (0x8,SP),SR` in ML_$SPIN_UNLOCK 0xE20BBE).
+  In Rev 8.89's output it is no sign: its leaf routines have none either
+  (section 2, "Rev 8.89: no frame in a leaf").
 - **Register arguments.** Arguments come in registers (`lea x,A0; bsr`).
   There are routines with no `rts` that fall through into the next one (the
   cal delay helpers at 0xE2AF54/0xE2AF58 in TIME_ASM).  There are
@@ -2552,6 +2554,30 @@ module supplies the two run-time routines).
   restore, `unlk` or `rts` at all, though the prologue saves registers
   (DXM_$HELPER_COMMON 0xE171E4..0xE1721C; section 7.2, "Loops with no
   test"; bead domain-pascal-pkle).
+- **Rev 8.89: no frame in a leaf (Reported by domain-c, spot-checked;
+  implemented, `crates/dpc-m68k/src/leaf.rs`, bead domain-pascal-m8q6a).**
+  A routine that calls nothing, saves no register (A5 counts), has no local
+  in memory and reads no variable of its parent has no `link`/`unlk`; its
+  parameters are read at `(4,SP)` up.  In cc.a88k all 162 such routines (of
+  up to 0x400 bytes) and none of the 448 other leaf routines; cc.m68k the
+  same where read: end_of_text_chain 0x59C84, push_current_state 0x409C0
+  `move.w (72,A5),D0; add.w D0,D0; move.w (74,A5),(0,A5,D0.w); rts`.
+  SR10.2's compiler gives them a frame (PROC1_$TST_LOCK 0xE148CA `link.w
+  A6,#-4`).  Golden `frame/leaf_rev889`, exec test `leaf_rev889`.
+- **Rev 8.89: up to three registers saved one at a time (Verified;
+  implemented, `frame.rs` `REV_8_89_EACH`, bead domain-pascal-nq9lo).**
+  After the `link`s of cc.m68k and cc.a88k every save of one to three
+  registers is pushes (2871), every save of four or more a `movem.l`
+  (2878): std_$round_up_to_multiple_of 0x7333C `pea (A5); move.l D3,-(SP);
+  move.l D2,-(SP)`, A5 first and D2 last; restored the other way round,
+  math_mod 0x52F3A `move.l (-16,A6),D2; move.l (-12,A6),D3; movea.l
+  (-8,A6),A5`.  SR10.2's compiler uses `movem.l` from two.
+- **Rev 8.89: parameters loaded last one first (Verified; implemented,
+  `entry_loads`, bead domain-pascal-urdjo).**  Of cc.m68k's routines that
+  load two parameters or more into registers after the saves 754 do it in
+  descending order, 5 ascending, 13 mixed: std_$append_string 0x73456
+  `movea.l (12,A6),A0; movea.l (8,A6),A1`.  The registers are handed out in
+  that order too.
 - **Empty procedures: a bare `rts`, no `link` (Reported; strong image
   evidence; implemented).**  The image (0xE00800..0xE88834) has no
   `link; unlk; rts` sequence at all, nor `link; pea (A5); lea ...,A5;
@@ -4330,6 +4356,14 @@ variables.  Each module's static data is a data segment, addressed off
       is set as the first instruction after the register save and saved
       like any callee-saved register (section 12.1): `pea (A5)` alone,
       in the `movem` otherwise.
+    - *Rev 8.89*: every exported routine with a body loads A5, used or not
+      (Verified against domain-c's translation of DOMAIN C 6.9: 1741 of
+      1741 in units with data, 165 of 165 in units without; the 42 that do
+      not are empty procedures; htm_$bucket cc.m68k 0x68ABE; bead
+      domain-pascal-m8q6a).  A unit without data has a block all the same,
+      4 zero bytes with A5 after them, as in the kernel: target_at_dummies'
+      A5 is the next unit's (0x492F7C, cc.a88k), and all 9 of its routines
+      are byte-identical.
     - `--a5-always-from=ROUTINE,...`: from ROUTINE on, within its code
       section (one routine per section, as `--loop-align-off-from`,
       section 7), every exported routine with a frame loads A5.  A
@@ -10960,6 +10994,24 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   which dpc kept until then in MC68010 code and library modules, 54
   SAU2 routines nearer and 11 further (TERM_$INQUIRE 0.51 to 0.85),
   149 nearer and 32 further in SR10.2 /lib and /com.
+  **A tail can have an inner join in it** (Verified; bead
+  domain-pascal-dl92m): AUDIT_$CONTROL 0xE71644..0xE71666 `cmpi.w #1,...;
+  ble.s 0xE71666; move.w ...,D1; subq.w #1,D1; bra.s 0xE71662`, an inner
+  `if` ending an arm, into the last store of the other arm before that
+  join; reported by domain-c, cc.m68k 0x7AFE0 `bra.s 0x7AFF6`, seven
+  labels in the shared code.  In dpc the first merge takes the code after
+  the last inner join; the label it leaves there is dropped and the arms
+  are compared on.  SR10.2 /lib and /com: 35 routines nearer, 9
+  further; SAU7 2 and 0; SAU2 2 and 1
+  (PROC2_$WAIT_TRY_ZOMBIE 0xE3FD74/0xE3FDC0, whose two copies of a store
+  differ in their address register).  Golden `control/cross_jump_inner`.
+  Rev 8.89: a copy already cut to a tail shared with a third one goes on
+  into it only up to its last call (Verified; bead domain-pascal-m8q6a):
+  il_utils_$adjust_uc cc.m68k 0x7DDF4..0x7DE12 and 0x7DE86..0x7DEA4 are
+  the same three calls, and both stay up to the `bra` to the last `bsr`
+  (0x7DFE0), which eleven branches reach.  100 routines nearer, 16 further over
+  domain-c's units.  Uncertain: two copies that share more than one call
+  before any third joins them.  Golden `control/tail_calls_rev889`.
   **A conditional branch to one place is part of the tail too** (Verified;
   gap 77): TIME_$Q_ENTER_ELEM and TIME_$Q_REENTER_ELEM `tst.b; bra.s` to
   the other arm's `bmi.s`; RIP_$COMPARE_SOURCE; XPD_$CAPTURE_FAULT 0xE5B2A6
@@ -11748,29 +11800,29 @@ T:      .short  ARM0-T, ARM1-T, ...     ; 0xE5C6D6: 000a 0026 0032 00a4 006c
   0xE65614 `cmpi.w #81,D0; beq.s 0xE6568A`, the target of the chain's
   final `bra`).
 
-**Which form (Verified by survey, one exception).**
+**Which form (Verified by survey, one exception; implemented).**  With n
+labels, the empty arms' included, over a range r: **a table when n >= 4 and
+r <= 4 * (n - 1)**, else a chain (bead domain-pascal-y3kmt).
 
-- **n <= 3: always a chain.**  All 49 chains of 2 or 3 labels, 32 of them
-  dense (r = n: SYSBUS_$INIT 0..2, DISK_INIT 0xE19B24 3..5, RIP_$SERVER
-  0xE68B62 1..3); no table has fewer than 4 labels (the 4 tables that
-  count fewer have labels hidden in the default: SMD_$INIT 0xE34D5E
-  dispatches a constant 0 over 4 entries; 0xE5197C, 0xE4DDB2, 0xE4DE7A
-  subtract a lower bound whose label goes to the default).
-- **n >= 4:** tables have r/n <= 2.71 (module-local 0xE63376 19/7,
-  module-local 0xE6A766 59/22, 0xE1077A 15/6; most are near 1); chains
-  have r/n >= 3.4 (SAU7 WIN7_$ERROR_QUE 0x3C41C30C 17/5, labels 2, 3,
-  17, 18, 16 in that order, `cmpi.w #2,(-52,A6)` ... on a frame copy of
-  the selector; ../source finding 950; SAU9 SCSI_$C90_INT 0x3C4A59CE 25/6, `cmpi.w #2 ..
-  #24` on a frame copy of the selector; in the SAU2 image >= 4.33:
-  TTY_$I_SIGNAL 26/6, REM_FILE_$SERVER 0xE6429A 139/29,
-  0xE63A02 139/26, module-local 0xE1CC70 48/8, ASKNODE_$INTERNET_INFO
-  0xE655D8 72/12, 0xE657DA 25/4, ...) **except one:** the 41-label chain
-  of ASKNODE_$INTERNET_INFO 0xE6463E over 2..91 (r/n 2.20) where a table
-  is predicted (ASKNODE_$SERVER 0xE65A5C, 44 labels over 92, and
-  DIR_$DO_OP, 26 over 51, are tables).  Not explained: the size of the
-  table (180 bytes) does not separate it from ASKNODE_$SERVER's (184);
-  the selector is in D2 there (`move.w (A2),D2`, 0xE6463C), not D0.
-  **Uncertain:** the threshold between 2.71 and 3.4; no site lies there.
+- The limit is Reported by domain-c, from every table and chain of DOMAIN C
+  6.9's two programs: tables at it with n = 4 (r = 12), 9 (32, `deltest`
+  cc.m68k 0x10C7DE) and 32 (124, cc.a88k 0x0B3F82), chains one past it with
+  n = 4 (13, nine of them), 10 (37) and 18 (69, two).  Six of its routines
+  have denser chains, perhaps not `case` in the source.
+- All of the kernel's 50 tables and 61 chains fit but one: n <= 3 always a
+  chain, 49 of them, 32 dense (SYSBUS_$INIT 0..2, DISK_INIT 0xE19B24 3..5,
+  RIP_$SERVER 0xE68B62 1..3); tables to 19/7 (module-local 0xE63376) and
+  59/22 (module-local 0xE6A766), four of them with labels hidden in the
+  default (SMD_$INIT 0xE34D5E dispatches a constant 0 over 4 entries;
+  0xE5197C, 0xE4DDB2, 0xE4DE7A subtract a lower bound whose label goes to
+  the default); chains from 17/5, one past the limit (SAU7 WIN7_$ERROR_QUE
+  0x3C41C30C, labels 2, 3, 17, 18, 16 in that order; ../source finding 950),
+  25/6 (SAU9 SCSI_$C90_INT 0x3C4A59CE) and 26/6 (TTY_$I_SIGNAL).
+- **Not explained:** the 41-label chain of ASKNODE_$INTERNET_INFO 0xE6463E
+  over 2..91, where a table is predicted (ASKNODE_$SERVER 0xE65A5C, 44
+  labels over 92, is one).  The table's size (180 bytes) does not separate
+  it from ASKNODE_$SERVER's (184); the selector is in D2 there (`move.w
+  (A2),D2`, 0xE6463C), not D0.
 
 **Arms and the join (Verified).**
 
@@ -14417,6 +14469,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     adds 255 and calls `M$OIS$WLW`.  The sum itself stays one level deep
     (section 5, "Signedness of results").  Golden
     `expr/unsigned_sum_div`.
+  - **A `*` of unsigned sums, products or quotients is unsigned**
+    (Verified; implemented, bead domain-pascal-oifu3), as a `div` is:
+    MST_$INIT 0xE30BC8 and 0xE30CCA (a quotient by 64 times 58, `M$MIU$LLW`,
+    the second compared with `bls` after it); DISK_$IO_ERROR 0xE3C1F4
+    `M$MIU$LLW`; DIR_$ALLOC_OVERFLOW_PAGE 0xE4E9B6..0xE4E9C6 `addq.l #1,D0;
+    lsl.l #8,D0; lsl.l #2,D0; cmp.l (16,A3),D0; bcs`; SAU7
+    COLOR5_$DISPLAY_LOGO 0x3C484280 and SAU9 SCSI_$INIT 0x3C43B8C8
+    `mulu.l`; cc.m68k 0x88D04 and 0x8A2FA, `(n div q) * q` by `M$DIU$LLL`
+    then `M$MIU$LLL`, and 0xDC8E4, `(a + 1) * (b + 1)` of two `0..65535`
+    words (reported by domain-c).  No site against it found.  A small
+    word subrange (`0..57`) is left signed here: not settled.  Golden
+    `expr/unsigned_product`.
   - **A word sum, difference or product as the dividend is divided in 32
     bits** (ref 4.3.1, p. 4-5): CAL_$WEEKDAY 0xE686AE..0xE686C0 `move.w
     (A1),D0; ext.l D0; addi.l #9,D0` then `M$OIS$WLW` for `(month + 9) mod

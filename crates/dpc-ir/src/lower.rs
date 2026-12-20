@@ -2816,7 +2816,10 @@ fn set_call_sections(
 /// `--a5-always-from`): an empty [`DataArea`], which the m68k emitter makes
 /// 4 zero bytes with A5 after them (codegen-patterns 4, 18 segments of the
 /// SAU2: PROC2 in OS_INIT_DATA 0xE35030, PROC2_$INIT 0xE303E0 `lea
-/// 0xE35034,A5`; bead domain-pascal-yoaq).
+/// 0xE35034,A5`; bead domain-pascal-yoaq).  Pascal Rev 8.89: wherever an
+/// exported routine has a body (DOMAIN C 6.9: all 165 exported routines of
+/// the units found to declare no data load A5, and its units' A5 values lie
+/// 4 apart at the least, 15 times in cc.m68k and 44 in cc.a88k).
 fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOptions) {
     let named = |names: &[String], f: &Function| {
         names.iter().any(|n| f.symbol.eq_ignore_ascii_case(n))
@@ -2827,7 +2830,8 @@ fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOpti
                 .iter()
                 .any(|g| g.code_section == f.code_section && named(&db.always_from, g))
         };
-        if f.is_empty_procedure() || !(named(&db.always, f) || (f.global && from())) {
+        let rev889 = f.global && f.compiler_revision.as_deref() == Some("8.89");
+        if f.is_empty_procedure() || !(named(&db.always, f) || rev889 || (f.global && from())) {
             continue;
         }
         if !data.iter().any(|a| a.section == f.data_section) {
@@ -2861,6 +2865,12 @@ fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOpti
 ///   over stretches of a segment and is not recorded in the source, so
 ///   it is an option ([`DataBaseOptions`]): used mode by default.
 /// - A bare-`rts` routine never loads A5 (SMD_$PUTC 0xE1D89C).
+/// - Pascal Rev 8.89: every exported routine of a unit with data, used or
+///   not (Reported by domain-c: of cc.m68k's routines called from another
+///   unit 644 load it and 8 do not; htm_$bucket 0x68ABE; 1741 of 1741 of
+///   its translated units' exported routines with a body, and 165 of 165
+///   in units without data, [`add_empty_blocks`]; bead
+///   domain-pascal-m8q6a).
 /// - `main`, the routine of a main program's action part: below.
 ///
 /// Errors: a name that is not a routine of the unit; always mode in a
@@ -3097,7 +3107,7 @@ fn set_loads_data_base(
             // with a `link` entry and a .data section do (/com/acl 0x8EE0).
             has[i]
         } else {
-            uses[i] || (always_mode[i] && has[i])
+            uses[i] || ((always_mode[i] || f.compiler_revision.as_deref() == Some("8.89")) && has[i])
         };
         // A routine that inherits the base and uses the data has callers
         // that use it too (`uses` is closed over the calls of inheriting
@@ -13585,6 +13595,15 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
     {
         ty.sign = Sign::Unsigned;
     }
+    // A product of unsigned sums, products or quotients too
+    // ([`unsigned_factor`]).
+    if op == IrBinOp::Mul
+        && (lhs.value.is_none() || rhs.value.is_none())
+        && unsigned_factor(p, lhs)
+        && unsigned_factor(p, rhs)
+    {
+        ty.sign = Sign::Unsigned;
+    }
     if matches!(op, IrBinOp::Div | IrBinOp::Mod) {
         // Ref 4.3.3, pp. 4-6..4-7: div and mod are unsigned when both
         // operands are unsigned run-time values, or one is and the other
@@ -14672,6 +14691,34 @@ fn unsigned_operand(p: &Program, x: &SExpr) -> bool {
             lhs,
             rhs,
         } if p.types.is_integer(x.ty) => unsigned_operand(p, lhs) && unsigned_operand(p, rhs),
+        _ => false,
+    }
+}
+
+/// Whether `x`, an operand of `*`, counts as unsigned (bead
+/// domain-pascal-oifu3): a non-negative constant, a run-time value of an
+/// unsigned type ([`sign_of`]) or the `+`, `*`, `&`, `!`, `div` or `mod` of
+/// such operands: MST_$INIT 0xE30BC8 and 0xE30CCA `lsr.l #6,D3; move.w
+/// #58,-(SP); move.l D3,-(SP); jsr M$MIU$LLW`, the product then compared
+/// with `bls`; DISK_$IO_ERROR 0xE3C1F4; DIR_$ALLOC_OVERFLOW_PAGE 0xE4E9C6
+/// `addq.l #1,D0; lsl.l #8,D0; lsl.l #2,D0; cmp.l (16,A3),D0; bcs`; SAU7
+/// COLOR5_$DISPLAY_LOGO 0x3C484280 `mulu.l`.  A small word subrange is
+/// left signed here, where a factor of `div` is not ([`unsigned_operand`]):
+/// not settled (SAU7 MST_$PRE_INIT 0x3C4395CA `mulu.w #476,D2` of a loop
+/// index whose declared type is not known).
+fn unsigned_factor(p: &Program, x: &SExpr) -> bool {
+    if let Some(v) = &x.value {
+        return v.ordinal().is_some_and(|n| n >= 0);
+    }
+    if sign_of(&p.types, x.ty) == Sign::Unsigned {
+        return true;
+    }
+    match &x.kind {
+        ExprKind::Binary {
+            op: BinOp::Add | BinOp::Mul | BinOp::BitAnd | BinOp::BitOr | BinOp::Div | BinOp::Mod,
+            lhs,
+            rhs,
+        } if p.types.is_integer(x.ty) => unsigned_factor(p, lhs) && unsigned_factor(p, rhs),
         _ => false,
     }
 }

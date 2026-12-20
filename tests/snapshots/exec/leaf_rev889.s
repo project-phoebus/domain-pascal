@@ -1,0 +1,152 @@
+.text
+SUM:
+move.w (4,%sp),%d0
+ext.l %d0
+add.l (6,%sp),%d0
+move.w (0xa,%sp),%d1
+ext.l %d1
+add.l %d1,%d0
+rts
+PICK:
+link.w %fp,#-0x14
+movea.l (8,%fp),%a0
+move.l (%a0)+,(-0x10,%fp)
+move.l (%a0),(-0xc,%fp)
+move.w (0xc,%fp),%d0
+ext.l %d0
+add.l %d0,%d0
+move.w (-0x12,%fp,%d0.l),%d0
+unlk %fp
+rts
+IS_KIND:
+movea.l (4,%sp),%a0
+move.w (4,%a0),%d0
+cmp.w (8,%sp),%d0
+seq %d0
+cmp.b (0xa,%sp),%d0
+sne %d0
+rts
+LAST_OF:
+bra.s 2f
+.balignw 4,0x2048
+1:
+movea.l (4,%sp),%a0
+move.l (%a0),(4,%sp)
+2:
+movea.l (4,%sp),%a0
+tst.l (%a0)
+bne.s 1b
+movea.l (4,%sp),%a0
+rts
+ADD:
+move.w (4,%sp),%d0
+add.w (6,%sp),%d0
+movea.l (8,%sp),%a0
+move.w %d0,(%a0)
+rts
+FACT:
+link.w %fp,#-0xc
+move.w (8,%fp),%d1
+moveq #1,%d0
+bra.s 2f
+.balignw 4,0x2048
+1:
+subq.l #2,%sp
+move.w %d1,-(%sp)
+move.l %d0,-(%sp)
+jsr (M$MIS$LLW).l
+addq.w #8,%sp
+subq.w #1,%d1
+2:
+cmpi.w #1,%d1
+bgt.s 1b
+unlk %fp
+rts
+.globl LEAF_$RUN
+LEAF_$RUN:
+link.w %fp,#-0x20
+pea (%a5)
+pea (%a2)
+lea (.Ldata).l,%a5
+lea (-0x10,%fp),%a0
+move.l %a0,(-8,%fp)
+move.w #5,(-4,%fp)
+clr.l (-0x10,%fp)
+move.w #7,(-0xc,%fp)
+pea (-8,%fp)
+bsr.s LAST_OF
+addq.w #4,%sp
+movea.l %a0,%a2
+subq.l #2,%sp
+move.w (4,%a2),-(%sp)
+jsr (EXEC_$LOGV_W).l
+addq.w #4,%sp
+move.w #1,-(%sp)
+pea (1).w
+move.w #-5,-(%sp)
+bsr.w SUM
+addq.w #8,%sp
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.w #5,-(%sp)
+move.l #0x11170,-(%sp)
+move.w #-5,-(%sp)
+bsr.w SUM
+addq.w #8,%sp
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.w #0xb,(-0x18,%fp)
+move.w #0x16,(-0x16,%fp)
+move.w #0x21,(-0x14,%fp)
+move.w #0x2c,(-0x12,%fp)
+subq.l #2,%sp
+subq.l #2,%sp
+move.w #3,-(%sp)
+pea (-0x18,%fp)
+bsr.w PICK
+addq.w #8,%sp
+move.w %d0,-(%sp)
+jsr (EXEC_$LOGV_W).l
+addq.l #2,%sp
+move.l #0x70000,-(%sp)
+pea (%a2)
+bsr.w IS_KIND
+addq.w #8,%sp
+ext.w %d0
+andi.w #1,%d0
+move.w %d0,-(%sp)
+jsr (EXEC_$LOGV_W).l
+addq.l #2,%sp
+st -(%sp)
+move.w #7,-(%sp)
+pea (%a2)
+bsr.w IS_KIND
+addq.w #8,%sp
+ext.w %d0
+andi.w #1,%d0
+move.w %d0,-(%sp)
+jsr (EXEC_$LOGV_W).l
+addq.w #4,%sp
+pea (-0x1a,%fp)
+move.l #0x70008,-(%sp)
+bsr.w ADD
+addq.l #6,%sp
+move.w (-0x1a,%fp),-(%sp)
+jsr (EXEC_$LOGV_W).l
+addq.l #2,%sp
+move.w #5,-(%sp)
+bsr.w FACT
+addq.w #4,%sp
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+movea.l (-0x28,%fp),%a2
+movea.l (-0x24,%fp),%a5
+unlk %fp
+rts
+.balignw 4,0x2048
+.section ".bss.moddata.LEAF_REV889","aw",@nobits
+.balign 4
+.space 4
+.Ldata:
