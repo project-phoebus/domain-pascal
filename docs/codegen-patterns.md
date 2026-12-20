@@ -6642,7 +6642,16 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     #0xEA551C,A0; muls.w #228,D0; lea (0,A0,D0.l),A3`; 0xE54D76..0xE54D7C
     `move.w D1,D2; mulu.w #150,D2`; TPAD_$DATA 0xE691CA..0xE691D4 `moveq #44,D0; ...;
     muls.w (380,A5),D0; lea (0,A5,D0.l),A2` (the constant first, 20 of 20
-    such `.l` products `muls.w`, above).
+    such `.l` products `muls.w`, above).  Under Rev 8.7.127 an unsigned
+    word is zero-extended instead and the longword scaled by shifts and
+    adds from the constant's lowest bit, as Rev 8.89 multiplies a
+    longword (Reported by ../source: SR10.2 /sys/boot_shell
+    load_global_managers 0x815F4C..0x815F5A `clr.l D5; move.w (A5),D5;
+    add.l D5,D5; move.l D5,D0; add.l D0,D0; add.l D0,D5; lsl.l #6,D0;
+    add.l D0,D5`, ×262; load_vstreams 0x816C34, ×38); its signed words
+    stay `muls.w` (`muls.w #200` twice, `.l`), /com/db's `mulu.w #336`,
+    `#552` index `.w`.  Implemented, bead domain-pascal-40h9e; golden
+    `data/wide_index_rev8_7_127`.
     - *An `integer` read through a pointer, into an array whose offsets
       fit in an unsigned word* (no bound negative, the upper one times the
       size at most 65535) is zero-extended, though its type is signed.  In
