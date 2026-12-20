@@ -25,7 +25,6 @@
   call: BX_ELEMS_$UPDF w:2
   call: BX_ELEMS_$UPDP w:4
   link: elem_bases_data.mod.pas
-  warns: best effort (not byte-identical): an element of another unit's array in a loop
   warns: best effort (not byte-identical): an element of more than 1 byte of an array through a pointer loaded from memory
   warns: best effort (not byte-identical): updating an array element other than by adding or subtracting 1
   warns: best effort (not byte-identical): a statement with two elements of other units' arrays

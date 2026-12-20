@@ -836,31 +836,20 @@ lsl.l #3,%d1
 move.l %d1,%d2
 lsl.l #4,%d2
 add.l %d2,%d1
+moveq #1,%d2
 lea (0,%a5,%d1.l),%a0
-moveq #1,%d1
-move.l %d1,(0x84,%a0)
+move.l %d2,(0x84,%a0)
+lea (0,%a5,%d1.l),%a0
 .balignw 4,0x2048
 1:
-move.w %d0,%d1
-ext.l %d1
-lsl.l #3,%d1
-move.l %d1,%d2
-lsl.l #4,%d2
-add.l %d2,%d1
-lea (0,%a5,%d1.l),%a0
 addq.l #2,(0x84,%a0)
 cmpi.w #7,%d0
 beq.s 5f
 addq.w #1,%d0
+lea (0x88,%a0),%a0
 cmpi.w #5,%d0
 beq.s 3f
-move.w %d0,%d1
-ext.l %d1
-lsl.l #3,%d1
-move.l %d1,%d2
-lsl.l #4,%d2
-add.l %d2,%d1
-addq.w #1,(2,%a5,%d1.l)
+addq.w #1,(2,%a0)
 3:
 move.w %d0,%d1
 ext.l %d1
@@ -868,8 +857,8 @@ lsl.l #3,%d1
 move.l %d1,%d2
 lsl.l #4,%d2
 add.l %d2,%d1
-lea (0,%a5,%d1.l),%a0
-cmpi.l #5,(0x84,%a0)
+lea (0,%a5,%d1.l),%a1
+cmpi.l #5,(0x84,%a1)
 ble.s 1b
 bra.s 5f
 .balignw 4,0x2048

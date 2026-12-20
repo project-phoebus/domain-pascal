@@ -901,6 +901,11 @@ pub(crate) fn prefer(virt: Reg, reg: Reg) {
     PREFERRED.with(|e| e.borrow_mut().push((virt, reg)));
 }
 
+/// [`ENTRY_LIVE`] as it stands, for a selection tried twice.
+pub(crate) fn entry_live() -> Vec<Reg> {
+    ENTRY_LIVE.with(|e| e.borrow().clone())
+}
+
 /// Set [`ENTRY_LIVE`] (an empty list clears it).
 pub(crate) fn set_entry_live(regs: Vec<Reg>) {
     ENTRY_LIVE.with(|e| *e.borrow_mut() = regs);

@@ -2,24 +2,25 @@
 .globl ARR_CMP_$LONGS
 ARR_CMP_$LONGS:
 link.w %fp,#-4
-movem.l %d2-%d4/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.l (0xa,%fp),%d1
 clr.w %d2
+lea (%a5),%a0
+lea (%a5),%a1
 bra.s 2f
 .balignw 4,0x2048
 1:
 move.w %d2,%d3
-move.w %d2,%d4
 ext.l %d3
-ext.l %d4
-lsl.l #2,%d3
-move.l %d4,(4,%a5,%d3.l)
-move.w %d2,%d4
-ext.l %d4
-move.l %d4,(0x28,%a5,%d3.l)
+move.l %d3,(4,%a0)
+move.w %d2,%d3
+ext.l %d3
+move.l %d3,(0x28,%a1)
 addq.w #1,%d2
+addq.l #4,%a1
+addq.l #4,%a0
 2:
 cmpi.w #8,%d2
 blt.s 1b
@@ -55,7 +56,7 @@ subq.l #2,%sp
 clr.w -(%sp)
 10:
 jsr (EXEC_$MARK).l
-movem.l (-0x14,%fp),%d2-%d4/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl ARR_CMP_$NAME

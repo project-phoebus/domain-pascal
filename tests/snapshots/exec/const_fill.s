@@ -228,16 +228,15 @@ jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
 clr.l (-8,%fp)
 moveq #1,%d0
+lea (2,%a5),%a0
 bra.s 5f
 .balignw 4,0x2048
 4:
-move.w %d0,%d1
-ext.l %d1
-add.l %d1,%d1
-move.w (0x4c,%a5,%d1.l),%d1
+move.w (0x4c,%a0),%d1
 ext.l %d1
 add.l %d1,(-8,%fp)
 addq.w #1,%d0
+addq.l #2,%a0
 5:
 cmpi.w #0x12c,%d0
 ble.s 4b

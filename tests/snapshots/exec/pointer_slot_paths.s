@@ -23,15 +23,16 @@ clr.l (0x20,%a5)
 lea (4,%a5),%a0
 move.l %a0,(0x24,%a5)
 clr.w %d0
+lea (%a5),%a0
+lea (%a5),%a1
 bra.s 2f
 .balignw 4,0x2048
 1:
-move.w %d0,%d1
-ext.l %d1
-lsl.l #2,%d1
-clr.l (0x28,%a5,%d1.l)
-clr.l (0x48,%a5,%d1.l)
+clr.l (0x28,%a0)
+clr.l (0x48,%a1)
 addq.w #1,%d0
+addq.l #4,%a1
+addq.l #4,%a0
 2:
 cmpi.w #7,%d0
 ble.s 1b

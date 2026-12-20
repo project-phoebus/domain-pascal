@@ -2,22 +2,18 @@
 .globl BX_ELEMS_$SUM
 BX_ELEMS_$SUM:
 link.w %fp,#-8
-move.l %d2,-(%sp)
 clr.w %d0
 moveq #1,%d1
+lea (EB_$WORDS+2).l,%a0
 bra.s 2f
 .balignw 4,0x2048
 1:
-move.w %d1,%d2
-movea.l #EB_$WORDS,%a0
-ext.l %d2
+add.w (-2,%a0),%d0
 addq.w #1,%d1
-add.l %d2,%d2
-add.w (-2,%a0,%d2.l),%d0
+addq.l #2,%a0
 2:
 cmpi.w #8,%d1
 ble.s 1b
-move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl BX_ELEMS_$SET
