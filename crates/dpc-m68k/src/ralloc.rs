@@ -344,6 +344,18 @@ impl B {
                 self.tree(MISC, &[a])
             }
             Expr::AddrOf(a) => {
+                // `addr` of a by-address parameter or a part of it: its slot
+                // keeps it (`opt_livevar`'s `varcheck` gives the operand
+                // flag 3, and `compute_costs` gives such a range no
+                // register): cc.a88k MEM_$OPEN_POOL 0x6B134 `name` in
+                // (12,A6), c_syntax's DECLARATION, (16,A6) 24 times.
+                if let Addr::Indirect { base, .. } = a {
+                    if let Expr::Load { addr: Addr::Frame(o), .. } = &**base {
+                        if let Some(v) = self.var(*o).filter(|&v| self.vars[v].by_ref) {
+                            self.vars[v].exposed = true;
+                        }
+                    }
+                }
                 if let Addr::Frame(o) = a {
                     if let Some(v) = self.var(*o) {
                         self.vars[v].exposed = true;

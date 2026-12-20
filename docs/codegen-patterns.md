@@ -10899,8 +10899,9 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     reported by domain-c, its gap 116; bead domain-pascal-s8uke): cc.a88k
     0x2252E6, 0x225342, 0x2258A6 `move.l D0,D4; ble.s <end>; 1: ..; subq.l
     #1,D4; tst.l D4; bgt.s 1b`, 12 sites there and 2 in cc.m68k (0xDADE0),
-    none with a `bra`.  After another instruction the `bra` to the test
-    stays (0x2252F8, an `add`).  Golden `control/while_entry_rev889`, exec
+    none with a `bra`; after `ext.l` (0xB63B6) and `moveq` (0xA2C26) too.
+    After an `add` or `sub` the `bra` to the test stays (0x2252F8;
+    cc.m68k 0xBCAD6).  Golden `control/while_entry_rev889`, exec
     test `while_entry_rev889`.
 
   **Implemented** (`isel.rs`, `Selector::tst`, `if_`, `branch_flags`):
@@ -11315,7 +11316,14 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   - the label put before shared code ends later comparisons at it and is
     never removed;
   - the pop before the `unlk` goes only after the loop, and counts as an
-    instruction until then.
+    instruction until then;
+  - equal loops are one: two `dbf`s to different heads agree when the
+    loops' bodies do back to the heads (`crossjump` calls itself for a
+    pair of branches), and the first goes into the second's head: cc.m68k
+    pool_strings 0x6DB7E and 0x6DB9A into 0x6DBB6, cc_walk_it 0x664EE into
+    0x664FE (Verified; reported by domain-c, its gap 117; bead
+    domain-pascal-kwb5i; golden `control/equal_loops_rev889`, exec test
+    `equal_loops_rev889`).
   print_opmod_use 0x7F43A..0x7F6D6 shows all four: six arms end in `pea
   (A2); bra` to the last one's `bsr` (pop 8, an `addq` from the start),
   seven share from their first equal push (pop 12, a `lea` only after the

@@ -729,6 +729,15 @@ of 4,137 in the image's register against 2,955, the same saved registers in
 1,295 routines of 2,712 against 1,253 (2026-12-20, both on the same
 sources).
 
+A by-address parameter whose address `addr` takes, or the address of a part
+of it, stays in its slot (`opt_livevar.pas`: `varcheck` gives the operand of
+`addr` flag 3; `compute_costs` gives a range with flag 3 no register).
+Verified: cc.a88k MEM_$OPEN_POOL 0x6B134 reads `pname` from (12,A6) three
+times, and the routine's other registers come out right only so; c_syntax's
+DECLARATION reads (16,A6) 24 times, ABSTRACT_DECL (18,A6) 9 times (both
+Reported by domain-c).  Passing a part by address does not count.  Golden
+`control/addr_byref_rev889`, exec test `addr_byref_rev889`.
+
 **The kernel's compilers** (SAU2, 3,054 parameters): the same classes in
 78% unfitted (A/A 1,436, D/D 938, A/D 224, D/A 108), below the fitted rules
 of codegen-patterns 12.2.  So they seem to have an earlier form of it; their
