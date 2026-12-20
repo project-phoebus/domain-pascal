@@ -1081,6 +1081,7 @@ pub fn select_in_unit(
     // The unit's large statics through the block's label ([`large`]).
     let f = large::absolute_large_statics(f);
     crate::regs::clear_preferred();
+    crate::regs::set_join_copies(rev_8_89(&f));
     let insns = select_in_context(&f, sched, overlays, merge, cpu);
     dpc_syntax::diag::set_context(outer);
     insns
@@ -3575,13 +3576,17 @@ fn select_body_once(
                     // Best effort (not byte-identical): the local kept in
                     // the register allocation gave it, its copy from A0
                     // kept (bead domain-pascal-yqf6).
-                    best_effort(
-                        span,
-                        "a pointer local assigned from a call that no call follows, assigned \
-                         more than once, inside a statement, read other than dereferenced, or \
-                         with A0 written before its last use (A0 or A1 in the image; not \
-                         settled) is",
-                    )?;
+                    // Rev 8.89 leaves it to the allocator, which joins the
+                    // copy where A0 is free (`regs::JOIN_COPIES`).
+                    if !rev_8_89(f) {
+                        best_effort(
+                            span,
+                            "a pointer local assigned from a call that no call follows, assigned \
+                             more than once, inside a statement, read other than dereferenced, or \
+                             with A0 written before its last use (A0 or A1 in the image; not \
+                             settled) is",
+                        )?;
+                    }
                     continue;
                 }
                 if !to_a0.contains(&o) {
@@ -18048,6 +18053,17 @@ impl Selector {
                         // (0xE4A040 `move.w D1,(A3)`), dpc reloads it
                         // (bead domain-pascal-n3u8).
                         return self.compare_computed(op, lhs, rhs);
+                    }
+                    if let (Some(Reg::A(r)), Rel::Eq | Rel::Ne) = (rheld, op) {
+                        // The right one held in an address register: the
+                        // memory operand compared into it, as with a data
+                        // register above, `cmpa.l M,An` (cc.a88k: 1,012
+                        // memory operands compared so, one loaded into a
+                        // data register for `cmp.l An,Dn`, 0x255DC2;
+                        // SAU2 and SAU7 none loaded).
+                        let src = self.operand(addr)?;
+                        self.out.push(Insn::Cmpa { src, dst: r });
+                        return Ok(rel_cond(op, signed));
                     }
                     if rheld.is_some() {
                         best_effort(

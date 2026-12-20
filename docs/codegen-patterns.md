@@ -18731,6 +18731,18 @@ read from it, as an operand 48 / 0, into another data register 35 / 5,
   again (bin_$advance_to_location 0x222F94), and so do `nil` tests
   (0x7F4FA).  **Implemented** (`cache::load_compared`,
   `repeated_compares`).
+- **Rev 8.89, a pointer copied (Verified by a scan; bead
+  domain-pascal-e5akw).**  The two address registers of a copy are one where
+  the source dies at it, so a pointer function's result stays in A0 for the
+  local it is assigned to and the other addresses take A1 and A2: after
+  3,732 calls in cc.a88k A0 itself is used, after 62 it is copied into A1
+  (make_tree_node 0x21CC6C).  Not for data registers (`move.l Dn,Dm` is more
+  frequent in the image than in dpc).  **Implemented** (`regs::JOIN_COPIES`).
+- **A pointer in memory against one held in an address register (Verified by
+  a scan):** `cmpa.l M,An`, for `=` and `<>`.  1,012 in cc.a88k, where one is
+  loaded into a data register for `cmp.l An,Dn` (0x255DC2); 13 in SAU2 and 16
+  in SAU7, none loaded.  add_predecessor, cc.a88k 0x2A8D1A `cmpa.l
+  (70,A1,D2.l),A0`.  **Implemented** (`isel::compare`).
 - PROC1_$AS_ID is re-read for each use: FIM_$ACKNOWLEDGE 0xE0A972,
   0xE0A980, 0xE0A99A; FIM_$INSTALL 0xE0A9D0, 0xE0A9EA (the C comments
   this).

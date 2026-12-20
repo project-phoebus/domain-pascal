@@ -35,8 +35,6 @@ movea.l (%a0),%a0
 2:
 tst.l (%a0)
 bne.s 1b
-movea.l %a0,%a1
-movea.l %a1,%a0
 rts
 ADD:
 move.w (4,%sp),%d0
