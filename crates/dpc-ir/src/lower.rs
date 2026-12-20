@@ -8238,6 +8238,28 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     } else {
         (l, r)
     };
+    // Such a word variable against a longword: widened as the unsigned word
+    // it is ([`widen`]), the comparison unsigned when the longword is
+    // (Reported by domain-c, its gap 119: cc.a88k 0x224FAA, 0x225710, 12
+    // routines of bv, `clr.l; move.w ... bls`; an `integer` is `ext.l` in
+    // both images, 14 sites; bead domain-pascal-53kzi).
+    let zeroed = |x: Expr, s: &SExpr, other: &Expr| {
+        if other.ty().width != Width::Long || other.ty().pointer || !signed_word(&x) || !nonneg16(s) {
+            return x;
+        }
+        match x {
+            Expr::Load { .. } => reinterpret(x, unsigned_word),
+            // `ord` of an enumerated value.
+            Expr::Convert { value, in_place: false, .. }
+                if matches!(*value, Expr::Load { .. }) && value.ty().width == Width::Word =>
+            {
+                reinterpret(*value, unsigned_word)
+            }
+            x => x,
+        }
+    };
+    let l = zeroed(l, lhs, &r);
+    let r = zeroed(r, rhs, &l);
     let (l, r) = widen_operands(e, l, r)?;
     // Signed bytes are compared as words: Rev 8.89 has `move.b; ext.w`
     // before a `cmp.w`, a `cmpi.w` or a branch on 0 wherever it loads one
@@ -13791,6 +13813,21 @@ fn widen(p: &Program, x: &SExpr, v: Expr, ty: Scalar) -> Expr {
     }
     if plain(x, &v) {
         return convert(reinterpret(v, unsigned), ty);
+    }
+    // `ord` of an enumerated value, never negative either (Reported by
+    // domain-c, its gap 120: cc.a88k 0x69D1A, cc.m68k 0x81772 `clr.l;
+    // move.w`; bead domain-pascal-z0mh0).
+    if matches!(&x.kind, ExprKind::Builtin { builtin: Builtin::Ord, args }
+        if args.len() == 1 && matches!(p.types.kind(p.types.canon(args[0].ty)), TypeKind::Enum { .. }))
+    {
+        if let Expr::Convert { value, in_place: false, .. } = &v {
+            if matches!(**value, Expr::Load { .. }) && value.ty().width == Width::Word {
+                return convert(reinterpret((**value).clone(), unsigned), ty);
+            }
+        }
+        if matches!(v, Expr::Load { .. }) {
+            return convert(reinterpret(v, unsigned), ty);
+        }
     }
     match (v, &x.kind) {
         (
