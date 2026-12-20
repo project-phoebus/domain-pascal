@@ -27,8 +27,7 @@ jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 clr.l %d0
 bset %d2,%d0
-or.l %d6,%d0
-move.l %d0,%d6
+or.l %d0,%d6
 cmpi.l #0x1f,%d3
 sle %d0
 moveq #0x1f,%d1
@@ -82,8 +81,7 @@ jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 clr.l %d0
 bset %d5,%d0
-or.l %d6,%d0
-move.l %d0,%d6
+or.l %d0,%d6
 cmpi.l #0x1f,%d5
 sle %d0
 moveq #0x1f,%d1

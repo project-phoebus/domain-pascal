@@ -661,6 +661,25 @@ fn same_widening(a: &Expr, b: &Expr) -> bool {
     widened(a).is_some() && widened(a) == widened(b)
 }
 
+/// `dpc-ir`'s ordinal of a boolean, its byte shifted right by 7, under a
+/// widening to a word or not.
+fn boolean_ordinal(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Convert { value, ty, .. } if ty.width == Width::Word => boolean_ordinal(value),
+        Expr::Binary {
+            op: BinOp::Shr,
+            rhs,
+            ty,
+            ..
+        } if *ty == Scalar::unsigned(Width::Byte)
+            && matches!(**rhs, Expr::Const { value: 7, .. }) =>
+        {
+            Some(e)
+        }
+        _ => None,
+    }
+}
+
 /// `(x op y) op z` as `x op (y op z)`, the same jumps, when `y` and `z` are
 /// a [`leading_pair`].
 /// Not for a variable `held` in a register, which needs no load.
@@ -828,8 +847,27 @@ fn unsigned_zero_rel(op: Rel, signed: bool) -> Option<Rel> {
     }
 }
 
-/// Whether `e` is two or more `&`s and `!`s with constants applied to
-/// the variable at `me`.
+/// The operations of `me or x and y ...` ([`IrCond::Or`], [`IrCond::And`],
+/// left to right) that the boolean at `me` leads and no operand reads.
+fn own_logic<'a>(c: &'a IrCond, me: &Addr) -> Option<Vec<(AluOp, &'a IrCond)>> {
+    let (op, a, b) = match c {
+        IrCond::And(a, b) => (AluOp::And, a, b),
+        IrCond::Or(a, b) => (AluOp::Or, a, b),
+        _ => return None,
+    };
+    if cond_reads_addr(b, me) {
+        return None;
+    }
+    let mut ops = match &**a {
+        IrCond::Test(Expr::Load { addr, .. }) if addr == me => Vec::new(),
+        a => own_logic(a, me)?,
+    };
+    ops.push((op, &**b));
+    Some(ops)
+}
+
+/// Whether `e` is two or more `&`s and `!`s, or a set's `+`, `-` and `*`,
+/// with constants applied to the variable at `me`.
 fn masks_of(e: &Expr, me: &Addr) -> bool {
     let mut e = e;
     let mut n = 0;
@@ -838,7 +876,8 @@ fn masks_of(e: &Expr, me: &Addr) -> bool {
         lhs,
         rhs,
         ..
-    } = e
+    }
+    | Expr::SetOp { lhs, rhs, .. } = e
     {
         if !matches!(**rhs, Expr::Const { .. }) {
             return false;
@@ -7871,29 +7910,22 @@ fn param_read(f: &Function, o: i32, bytes: i32) -> bool {
     read
 }
 
-/// Whether the set value `e` is, or combines with `*`, a one-byte set
-/// widened to a word (lowering's `set_value`; codegen-patterns 5.1,
-/// "One-byte sets").
-fn widens_byte_set(e: &Expr) -> bool {
-    match e {
-        Expr::Convert { value, ty, .. } => {
-            value.ty().width == Width::Byte && ty.width == Width::Word
-        }
-        Expr::SetOp {
-            op: SetOp::Inter,
-            lhs,
-            rhs,
-            ..
-        } => widens_byte_set(lhs) || widens_byte_set(rhs),
-        _ => false,
-    }
-}
-
 /// Whether `e` reads the object at `a` (the same address, wrapper
 /// included).
 fn expr_reads_addr(e: &Expr, a: &Addr) -> bool {
     let mut hit = false;
     walk_expr(e, &mut |n| {
+        if let Node::Expr(Expr::Load { addr, .. } | Expr::Bits { addr, .. }) = n {
+            hit |= addr == a;
+        }
+    });
+    hit
+}
+
+/// [`expr_reads_addr`] of a condition.
+fn cond_reads_addr(c: &IrCond, a: &Addr) -> bool {
+    let mut hit = false;
+    walk_cond(c, &mut |n| {
         if let Node::Expr(Expr::Load { addr, .. } | Expr::Bits { addr, .. }) = n {
             hit |= addr == a;
         }
@@ -20418,6 +20450,22 @@ impl Selector {
                 });
                 return Ok(());
             }
+            // `b := b or x`, `b := b and x`: into b's register (is_same
+            // cc.m68k 0xB9E82, after a call, and test_operands 0xB9FA0 `or.b
+            // D0,D2`; no compiled code of the SAU2 copies a register, changes
+            // the copy and moves it back; bead domain-pascal-4flwg).
+            Expr::Test(c) if own_logic(c, &me).is_some() => {
+                for (op, x) in own_logic(c, &me).expect("checked") {
+                    let src = self.bool_operand(x)?;
+                    self.out.push(Insn::Alu {
+                        op,
+                        size: Size::B,
+                        src,
+                        dst: web,
+                    });
+                }
+                return Ok(());
+            }
             // A plain `and`/`or`: formed in a register of its own and moved
             // (0xE072B6..0xE072B8 `or.b D1,D0; move.b D0,D4`; 0xE11CA0..
             // 0xE11CA2 `or.b D1,D6; move.b D6,D5`; 0xE66024..0xE66028 `or.b
@@ -20487,10 +20535,7 @@ impl Selector {
             // widened, ×3) and 0xE469D6..0xE469E0 `move.w (0x1a,A0),D1;
             // ...; not.w D1; and.w D1,D2` (a word set); acl_$eval_acl_
             // entries 0xE462C0..0xE462C6 `clr.w D5; move.b (25,A3),D5; or.w
-            // D5,D1` and 0xE4631C..0xE46326 (`accum + (x * y)`).  `+` only
-            // with a byte set widened in its operand: a word operand in
-            // memory might be `or`ed straight in (as an integer's `!` is,
-            // above), no site.
+            // D5,D1` and 0xE4631C..0xE46326 (`accum + (x * y)`).
             Expr::SetOp {
                 op: op @ (SetOp::Diff | SetOp::Union),
                 lhs,
@@ -20499,10 +20544,21 @@ impl Selector {
             } if matches!(&**lhs, Expr::Load { addr, ty } if *addr == me && ty == sty)
                 && !matches!(**rhs, Expr::Const { .. })
                 && !expr_reads_addr(rhs, &me)
-                && sty.width != Width::Byte
-                && (*op == SetOp::Diff || widens_byte_set(rhs)) =>
+                && sty.width != Width::Byte =>
             {
                 let v = self.eval(rhs)?;
+                // `+`: a set of the same size straight in (cc.m68k
+                // buffers_ala_mode 0x79584 `or.w (320,A5),D0`,
+                // registers_consumed_by_object 0xED098 `or.l D5,D2`).
+                if let (SetOp::Union, Val::Mem(_) | Val::Reg(Reg::D(_))) = (op, &v) {
+                    self.out.push(Insn::Alu {
+                        op: AluOp::Or,
+                        size,
+                        src: Self::ea_val(&v),
+                        dst: web,
+                    });
+                    return Ok(());
+                }
                 let d = self.in_tmp(v, w)?;
                 if *op == SetOp::Diff {
                     self.out.push(Insn::Unary {
@@ -29368,6 +29424,30 @@ impl Selector {
                 },
                 v => Val::Tmp(self.in_tmp(v, from.width)?),
             });
+        }
+        // The ordinal of a boolean widened: a second register cleared, then
+        // the byte (SIO2681_$SET_LINE 0xE1D2F2..0xE1D2FA `clr.w D5; lsr.b
+        // #7,D1; move.b D1,D5`; cc.m68k 0xD52E2..0xD52E8; `clr.l` for a
+        // longword, cc.a88k 0xB46B6; bead domain-pascal-6zsaq).
+        if let Some(bit @ Expr::Binary { lhs, .. }) = boolean_ordinal(value) {
+            let t = self.eval_d(lhs)?;
+            let d = self.alloc_d()?;
+            self.out.push(Insn::Clr {
+                size: size_of(ty.width),
+                dst: Ea::Reg(Reg::D(d)),
+            });
+            self.out.push(Insn::Shift {
+                op: ShiftOp::Lsr,
+                size: Size::B,
+                count: ShiftCount::Imm(7),
+                dst: t,
+            });
+            self.out.push(Insn::Move {
+                size: size_of(bit.ty().width),
+                src: Ea::Reg(Reg::D(t)),
+                dst: Ea::Reg(Reg::D(d)),
+            });
+            return Ok(Val::Tmp(d));
         }
         // (`dpc-ir` reads a shift of an unsigned operand back as the
         // `integer` result, a same-width [`Expr::Convert`].)

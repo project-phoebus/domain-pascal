@@ -63,10 +63,8 @@ pea (-0xa,%fp)
 bsr.w SHOW
 addq.w #4,%sp
 clr.w %d0
-move.w %d0,%d1
-or.w %d2,%d1
-move.w %d1,%d0
 clr.l %d1
+or.w %d2,%d0
 andi.w #-0x201,%d0
 move.w %d0,%d1
 move.l %d1,(-0xa,%fp)

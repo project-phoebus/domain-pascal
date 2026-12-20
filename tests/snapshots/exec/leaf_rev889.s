@@ -114,9 +114,10 @@ move.l #0x70000,-(%sp)
 pea (%a2)
 bsr.w IS_KIND
 addq.w #8,%sp
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,-(%sp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.l #2,%sp
 st -(%sp)
@@ -124,9 +125,10 @@ move.w #7,-(%sp)
 pea (%a2)
 bsr.w IS_KIND
 addq.w #8,%sp
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,-(%sp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 pea (-0x1a,%fp)

@@ -308,9 +308,10 @@ bsr.w NEXT
 addq.w #4,%sp
 lsr.b #1,%d0
 scs %d0
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,(-0x1a,%fp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,(-0x1a,%fp)
 pea (-0x1a,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)

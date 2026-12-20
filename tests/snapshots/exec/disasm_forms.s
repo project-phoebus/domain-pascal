@@ -39,9 +39,10 @@ bra.s 2f
 1:
 clr.b %d0
 2:
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,-(%sp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 move.l #0x1000010,(%a5)
@@ -59,9 +60,10 @@ bra.s 5f
 4:
 clr.b %d0
 5:
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,-(%sp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 clr.b (6,%a5)

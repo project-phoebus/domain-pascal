@@ -2811,6 +2811,29 @@ fn set_call_sections(
     }
 }
 
+/// The ordinal of a boolean (0 or 0xFF, ref 3.5.3) as an unsigned byte, 0 or
+/// 1: its top bit, `lsr.b #7`, which the caller widens into a cleared
+/// register (SIO2681_$SET_LINE 0xE1D2F0..0xE1D2FC `smi D1; clr.w D5; lsr.b
+/// #7,D1; move.b D1,D5`; Rev 8.89, cc.m68k 0xD52E4, cc.a88k 0xB46B6 `lsr.b
+/// #7,D1; clr.l D2; move.b D1,D2` and 58 more; bead domain-pascal-6zsaq).
+fn boolean_ordinal(x: Expr) -> Expr {
+    let ub = Scalar::unsigned(Width::Byte);
+    let v = match x {
+        Expr::Load { addr, .. } => Expr::Load { addr, ty: ub },
+        x => Expr::Convert {
+            value: Box::new(x),
+            ty: ub,
+            in_place: false,
+        },
+    };
+    Expr::Binary {
+        op: IrBinOp::Shr,
+        lhs: Box::new(v),
+        rhs: Box::new(Expr::Const { value: 7, ty: ub }),
+        ty: ub,
+    }
+}
+
 /// The blocks of the data sections where the unit has no static data but a
 /// routine that loads A5 in always mode (`--a5-always`,
 /// `--a5-always-from`): an empty [`DataArea`], which the m68k emitter makes
@@ -14220,23 +14243,9 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
             ty,
         )),
         Builtin::Ord if !p.types.is_boolean(args[0].ty) => Ok(convert(value_of(p, &args[0])?, ty)),
-        // A boolean's ordinal: its byte (0xFF or 0) widened, `and` 1 (best
-        // effort, not byte-identical; bead domain-pascal-338r, domain-c's
-        // gap 22; no kernel site).  Reported, not checked here: the DOMAIN
-        // C compiler's attr_curr_align_env (cc.m68k 0x0A63F6) `moveq #1,D0;
-        // and.b <byte>,D0`.
-        Builtin::Ord => {
-            best_effort(
-                e.span,
-                "`ord` of a boolean (its byte `and` 1; no site) is",
-            )?;
-            Ok(Expr::Binary {
-                op: IrBinOp::And,
-                lhs: Box::new(convert(value_of(p, &args[0])?, ty)),
-                rhs: Box::new(Expr::Const { value: 1, ty }),
-                ty,
-            })
-        }
+        // A boolean's ordinal, 0 or 1: its top bit, the byte then
+        // zero-extended ([`boolean_ordinal`]).
+        Builtin::Ord => Ok(convert(boolean_ordinal(value_of(p, &args[0])?), ty)),
         // `chr(n)` (p. 4-39): "number & 16#FF", the low byte.
         Builtin::Chr => {
             let v = value_of(p, &args[0])?;
@@ -15842,21 +15851,7 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                             "an array index of boolean type (`lsr.b #7`, then the byte widened: \
                              SIO2681_$SET_LINE 0xE1D2F0, one site; codegen-patterns 5.2) is",
                         )?;
-                        let ub = Scalar::unsigned(Width::Byte);
-                        let v = match ix {
-                            Expr::Load { addr, .. } => Expr::Load { addr, ty: ub },
-                            x => Expr::Convert {
-                                value: Box::new(x),
-                                ty: ub,
-                                in_place: false,
-                            },
-                        };
-                        let bit = Expr::Binary {
-                            op: IrBinOp::Shr,
-                            lhs: Box::new(v),
-                            rhs: Box::new(Expr::Const { value: 7, ty: ub }),
-                            ty: ub,
-                        };
+                        let bit = boolean_ordinal(ix);
                         ix = convert(bit, Scalar::unsigned(Width::Word));
                     } else {
                         best_effort(

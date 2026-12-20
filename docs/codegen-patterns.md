@@ -5589,11 +5589,16 @@ forms are the set forms of the word sets above):
   register, for a widened byte set (above) and for a word set
   (ACL_$MIN_RIGHTS 0xE469D6..0xE469E0 `move.w (0x1a,A0),D1; lea
   (0x20,A0),A0; not.w D1; and.w D1,D2`); `s := s + y` likewise with
-  `or` for a widened byte set (0xE462C6, 0xE46326).  `dpc` (`isel.rs`,
-  `store_web`): `-` for any operand, `+` only for one that widens a byte
-  set (a word operand in memory might be `or`ed straight in, as an
-  integer's `!` is: no site).  Before this, `dpc` formed `s - y` apart
-  and moved it into `s`'s register (no test or golden had one).
+  `or` for a widened byte set (0xE462C6, 0xE46326).  A set of `s`'s own
+  size is `or`ed straight in, from memory or its register (Rev 8.89,
+  bead domain-pascal-4flwg: cc.m68k buffers_ala_mode 0x79584 `or.w
+  (320,A5),D0`, registers_consumed_by_object 0xED098 `or.l D5,D2`).
+  Several operations with constants are one after the other in place:
+  `f := f - [18, 27] + [29]` cc.a88k 0x24D192 `andi.l #,D2; ori.l #,D2`.
+  No compiled code of the SAU2 copies a register, changes the copy by
+  `and`/`or` and moves it back; cc.m68k has two such places, both
+  `move.b D0,Dn; and.b D1,Dn; move.b Dn,D0` (0x4CC9C, 0xAAFA4; not
+  explained).  Golden `sets/held_set_updates`.
   Constant members are masked off in place, at the set's own size:
   SIO_$K_SET_PARAM `changes := changes - [5]` 0xE68112 `andi.l #-33,D2`,
   0xE68164 `andi.l #-2049,D2`, twelve longword sites in the routine
@@ -11325,7 +11330,10 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   OS_$INIT, NETWORK_$REQUEST_SERVER, ACL_$SET_ACL_CHECK, SIO_$K_SET_PARAM,
   SAU7 RING8_$INT, SAU6 GPU_$DIAG_ACQUIRE and PBU_$SETUP; ../source's
   /lib/streams ios_$equal; bead domain-pascal-tcj6); stored with `move.b Dn,<dst>`;
-  into a register-held local formed apart and moved.  A comparison's
+  into a register-held local formed apart and moved, but `b := b or x`
+  and `b := b and x` made in b's register (cc.m68k is_same 0xB9E82, after
+  a call, and test_operands 0xB9FA0 `or.b D0,D2`; bead
+  domain-pascal-4flwg).  A comparison's
   `s<cc>` reuses only a register the comparison itself loaded or
   computed (0xE4BC64..0xE4BC6E `clr.w D1; move.b (9,A6),D1; cmpi.w
   #17,D1; seq D1`), never a register-held local's, a parameter's or a
@@ -19561,8 +19569,14 @@ followed; execution test `be_u_kinds`.
 - **An array index of boolean type** (5.2; bead domain-pascal-pxov): the
   ordinal from the top bit, `lsr.b #7`, then the byte widened to the
   word index (SIO2681_$SET_LINE 0xE1D2F0..0xE1D2FC `smi D1; clr.w D5;
-  lsr.b #7,D1; move.b D1,D5; add.w D5,D5`; dpc widens with `andi.w
-  #0xff`, best effort).  Execution test `be_bool_index`.
+  lsr.b #7,D1; move.b D1,D5; add.w D5,D5`).  Execution test
+  `be_bool_index`.  `ord` of a boolean is made the same way (Verified in
+  Rev 8.89, reported by domain-c: cc.a88k 0xB46B6 `lsr.b #7,D1; clr.l D2;
+  move.b D1,D2`, 59 sites there; cc.m68k 0xD52E2 `seq D0; clr.w D1; lsr.b
+  #7,D0; move.b D0,D1`; bead domain-pascal-6zsaq): the longword form
+  clears the longword.  The `clr` stands before the `lsr.b` at most
+  sites, after it at some (0xB46B6; not settled).  Golden
+  `expr/ord_boolean`.
 - **A call of an `options(nosave)` routine** (2, 12.4; bead
   domain-pascal-7c4j).  Ref 5.5.8, p. 5-19: such a routine does not
   preserve D2-D7, A2-A4 (or FP2-FP7) and preserves A5 and A6.  For the
