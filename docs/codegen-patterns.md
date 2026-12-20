@@ -11626,7 +11626,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   0xE31052 `and.b D3,D4; bmi.s`; DISK_$LV_ASSIGN, FILE_$CREATE_IT,
   OS_$INIT, NETWORK_$REQUEST_SERVER, ACL_$SET_ACL_CHECK, SIO_$K_SET_PARAM,
   SAU7 RING8_$INT, SAU6 GPU_$DIAG_ACQUIRE and PBU_$SETUP; ../source's
-  /lib/streams ios_$equal; bead domain-pascal-tcj6); stored with `move.b Dn,<dst>`;
+  /lib/streams ios_$equal; bead domain-pascal-tcj6); under Rev 8.7.127
+  never `not.b`, the opposite sense always (/sys/boot_shell next_word
+  0x8021C2..0x8021D2 `or.b D1,D0; bpl`; /com/db, /sys/boot_shell and
+  /lib/pmlib have no `not.b` before a `bmi`/`bpl` and 11, 19 and 11
+  branches on the `or.b`/`and.b`; Reported by ../source, bead
+  domain-pascal-ewpv5; golden `control/not_or_rev8_7_127`); stored with `move.b Dn,<dst>`;
   into a register-held local formed apart and moved, but `b := b or x`
   and `b := b and x` made in b's register (cc.m68k is_same 0xB9E82, after
   a call, and test_operands 0xB9FA0 `or.b D0,D2`; bead

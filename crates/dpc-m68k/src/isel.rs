@@ -16590,8 +16590,16 @@ impl Selector {
             // the `then` part of a `not (a and b)`; ../source's /lib/streams
             // ios_$equal `or.b (0x2E,A4),D3; bmi`, `if not (a or b) then`;
             // bead domain-pascal-tcj6).
+            // Nor under Rev 8.7.127: SR10.2 /com/db, /sys/boot_shell and
+            // /lib/pmlib have no `not.b` before a `bmi`/`bpl` and 11, 19 and
+            // 11 branches on the `or.b`/`and.b` itself (Reported by
+            // ../source: boot_shell next_word 0x8021C2..0x8021D2 `or.b
+            // D1,D0; bpl`; bead domain-pascal-ewpv5).
             IrCond::Not(x)
-                if matches!(**x, IrCond::And(..) | IrCond::Or(..)) && !self.in_program && when =>
+                if matches!(**x, IrCond::And(..) | IrCond::Or(..))
+                    && !self.in_program
+                    && !self.rev_8_7_127
+                    && when =>
             {
                 let d = self.logic_value(x)?;
                 self.out.push(Insn::Unary {
