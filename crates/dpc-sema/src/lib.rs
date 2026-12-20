@@ -46,6 +46,14 @@ pub struct Options {
     /// and 11 "Module data").  Default off: declaration order, as the
     /// kernel's units are laid out.
     pub size_class_layout: bool,
+    /// `--size-class-frames` (a per-unit build setting): the frames alone
+    /// by size class, as the kernel's compiler laid them out: 8 bytes or
+    /// more, 4 to 7, 2 and 3, then 1, whatever the type; in each class the
+    /// locals in reverse declaration order, then the value parameters'
+    /// copies, last parameter first (bead domain-pascal-g1jug;
+    /// codegen-patterns 2 "Frame layout").  Default off: declaration
+    /// order, which ../source's declarations were fitted to.
+    pub size_class_frames: bool,
     /// `--data-temps=BYTES` (a per-unit build setting, with
     /// `size_class_layout` only): bytes set aside in the unit's data
     /// section between the size classes and the large statics, a stand-in
@@ -74,6 +82,7 @@ pub fn analyze_with(
     let mut c = check::Checker::new(target);
     c.set_natural(opts.natural);
     c.set_size_class_layout(opts.size_class_layout);
+    c.set_size_class_frames(opts.size_class_frames);
     c.set_data_temps(opts.data_temps);
     c.set_compiler_date(opts.compiler_date);
     c.set_compiler_revision(opts.compiler_revision.clone());

@@ -2201,12 +2201,60 @@ module supplies the two run-time routines).
     p. 3-26 ("all objects longer than a byte are aligned on word
     boundaries"), but records pack bytes and frames do not (nor do
     module data blocks, section 11, "Byte-sized module variables").
-    **Order: not sorted by size** (`tools/framesurvey.py order`): 200
-    map-named routines have a lone byte or word object above a lone
-    longword, 105 have every longword above them.  Declaration order is
-    the natural reading but cannot be checked without the sources;
-    `dpc` allocates downward in declaration order, the compiler's own
-    objects among the locals ("Where the compiler's objects go" above).
+    **Order: by size class** (Reported by ../source, 2026-12-20;
+    checked here; bead domain-pascal-g1jug).  Objects of 8 bytes or
+    more lie highest, then 4 to 7, then 2 and 3, then 1, whatever the
+    type.  In each class the locals come first, then the copies of the
+    value parameters, last parameter first.  VOLX_$MOUNT: `pv_idx` at
+    -50, the word copies at -52 to -58, the boolean local at -60, the
+    boolean copies at -62 and -64.  Counted on SAU2 over ../source's
+    locals and copies that `dpc` puts where the image has them, as
+    routines with at least one such pair:
+
+    | pair | smaller below | smaller above |
+    |---|---|---|
+    | byte, word local | 45 | 0 |
+    | byte, longword local | 26 | 0 |
+    | word, longword local | 105 | 5 |
+    | word, 4-byte record | 137 | 1 |
+    | word, object of 8 bytes or more | 227 | 0 |
+    | longword, object of 8 bytes or more | 140 | 0 |
+    | 6-byte record, longword local (one class) | 15 | 17 |
+
+    (The 8-byte rows add arrays and records, so a routine with both
+    counts twice.)  SAU5, SAU7 and SAU9 give the same picture.  The five exceptions are
+    AST_$TOUCH, RING_$SVC_WRITE, RIP_$SERVER, SHOW_CURSOR and
+    RINGLOG_$CNTL.  Two are no exceptions: their longword is an
+    expression passed by reference, so a temporary and no local.
+    RINGLOG_$CNTL: `lea (0x11fa,A0),A1; move.l A1,(-8,A6); pea
+    (-8,A6)`.  RIP_$SERVER: `move.l #0xfffff,D1; and.l (6,A2),D1;
+    move.l D1,(-0x538,A6); pea (-0x538,A6)`.  In AST_$TOUCH (-0x24) and
+    SHOW_CURSOR (-0x28) it is a pointer fetched once and reloaded,
+    which a temporary would also explain; RING_$SVC_WRITE (-0x84) is a
+    real local.  These three are not settled.  An earlier survey here (200 routines with a lone
+    byte or word above a lone longword) counted the temporaries too.
+    Sorting ../source's declarations alone makes many frames worse
+    (Reported by ../source: 121 further, 17 nearer on SAU2), because
+    some of its pointer locals stand for `with` temporaries, which lie
+    after the locals.  RING_$STOP (word local at -2, `link #-8`) is
+    identical to the image with `with ring_$ctl[unit] do` in place of a
+    declared `u`.  SOCK_$OPEN tells the two orders apart: with `with
+    sock_$socket_ptr[sock_num]^: sv do` and a slot for it
+    (`--with-pointer-slots`), `token` is at the image's -6 by size
+    class and at -2 in declaration order.
+    The order *within* a class cannot be read from the image; reverse
+    declaration order is taken from the SR10.2 /com compiler
+    ("Size-class layout" below).  It is supported by
+    FILE_$PRIV_CREATE, whose frame is the declaration order of
+    ../source's earlier translation turned round, object for object
+    (Reported by ../source).
+    **Implemented** as the per-unit option `--size-class-frames`, off by
+    default, because ../source's declarations were fitted to `dpc`'s
+    earlier order.  Without it `dpc` allocates downward in declaration
+    order, the compiler's own objects among the locals ("Where the
+    compiler's objects go" above).  Statics do not change with it.  Test
+    `frames_alone` (`crates/dpc-sema/src/tests/size_class.rs`), golden
+    `frame/size_class_frames`.
     **Implemented** (`dpc-sema` `alloc_frame`, `FRAME_MIN_ALIGN`): each
     object at `round_up(frame + size, max(align, 2))`, longword
     alignment from the freestanding alignment of 4-byte scalars and
@@ -2319,8 +2367,9 @@ module supplies the two run-time routines).
     against the /com/siotf and /com/siorf binaries and Apollo's own
     sources of them, sys/source/emt/siotf.pas and siorf.pas;
     implemented as the per-unit option `--size-class-layout`, off by
-    default).**  The kernel's units lay their statics and locals out in
-    declaration order (above; section 11).  The compiler that built
+    default).**  The kernel's units lay their statics out in
+    declaration order (section 11) and their frames by size class, with
+    slightly different classes (`--size-class-frames`, above).  The compiler that built
     SR10.2's /com programs did not: it sorts a unit's statics, and a
     routine's locals, into four size classes, laid out one after the
     other - objects of 8 bytes or more (at multiples of 8), then 4 to 7
