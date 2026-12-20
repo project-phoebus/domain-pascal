@@ -1,0 +1,1 @@
+tests/exec/literal_run_rev889.pas -I tests/exec --compiler-revision=8.89

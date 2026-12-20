@@ -39,6 +39,7 @@ use crate::sched::Schedule;
 use crate::Cpu;
 
 mod large;
+mod literal;
 mod merge;
 mod statics;
 mod webs;
@@ -1242,7 +1243,10 @@ fn select_plain(
     merge: bool,
     cpu: Cpu,
 ) -> Result<Vec<Insn>, Diagnostic> {
-    let f = merge::adjacent_stores(f, merge)?;
+    // Rev 8.89: runs of constant stores copied from literal blocks
+    // (bead domain-pascal-2gdjs).
+    let f = if rev_8_89(f) { literal::literal_runs(f) } else { Cow::Borrowed(f) };
+    let f = merge::adjacent_stores(&f, merge)?;
     // MC68020: `with` temporaries of elements far from their symbol
     // (bead domain-pascal-2ys5; the module doc of `with_bias`).
     let f = if cpu.is_68020() {
