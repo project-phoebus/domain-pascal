@@ -582,7 +582,6 @@ clr.l (4,%a5)
 move.w %d3,%d0
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d0
 .balignw 4,0x2048
 2:
 addq.l #1,(4,%a5)
@@ -595,7 +594,6 @@ clr.l (4,%a5)
 move.w %d3,%d0
 subq.w #1,%d0
 bmi.s 4f
-move.w %d0,%d0
 .balignw 4,0x2048
 5:
 addq.l #1,(4,%a5)

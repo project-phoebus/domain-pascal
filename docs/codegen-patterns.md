@@ -5589,11 +5589,16 @@ forms are the set forms of the word sets above):
   register, for a widened byte set (above) and for a word set
   (ACL_$MIN_RIGHTS 0xE469D6..0xE469E0 `move.w (0x1a,A0),D1; lea
   (0x20,A0),A0; not.w D1; and.w D1,D2`); `s := s + y` likewise with
-  `or` for a widened byte set (0xE462C6, 0xE46326).  `dpc` (`isel.rs`,
-  `store_web`): `-` for any operand, `+` only for one that widens a byte
-  set (a word operand in memory might be `or`ed straight in, as an
-  integer's `!` is: no site).  Before this, `dpc` formed `s - y` apart
-  and moved it into `s`'s register (no test or golden had one).
+  `or` for a widened byte set (0xE462C6, 0xE46326).  A set of `s`'s own
+  size is `or`ed straight in, from memory or its register (Rev 8.89,
+  bead domain-pascal-4flwg: cc.m68k buffers_ala_mode 0x79584 `or.w
+  (320,A5),D0`, registers_consumed_by_object 0xED098 `or.l D5,D2`).
+  Several operations with constants are one after the other in place:
+  `f := f - [18, 27] + [29]` cc.a88k 0x24D192 `andi.l #,D2; ori.l #,D2`.
+  No compiled code of the SAU2 copies a register, changes the copy by
+  `and`/`or` and moves it back; cc.m68k has two such places, both
+  `move.b D0,Dn; and.b D1,Dn; move.b Dn,D0` (0x4CC9C, 0xAAFA4; not
+  explained).  Golden `sets/held_set_updates`.
   Constant members are masked off in place, at the set's own size:
   SIO_$K_SET_PARAM `changes := changes - [5]` 0xE68112 `andi.l #-33,D2`,
   0xE68164 `andi.l #-2049,D2`, twelve longword sites in the routine
@@ -6108,6 +6113,14 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       "Record" and "Array of non-characters" take an "exact number of
       words required; word aligned" (the table is for packed arrays'
       elements; it supports the rule, it does not state it).
+    - **Rev 8.89: by longwords where both sides are known to be even**
+      (Verified; implemented, `even_chars`, bead domain-pascal-tsb8n): the
+      frame, the unit's own data and a pointer's target (ref 3.15.6.7, p.
+      3-75, "assumes that the object is naturally aligned").  By bytes
+      where one side is an argument passed by address or another unit's
+      variable: the only byte loops of cc.m68k are addarg 0x5A610,
+      preprocess 0x5A978 and obj_$get_my_obj_info 0x887CA (four `move.b` a
+      pass).  Golden `data/char_copy_rev889`.
     - **Sizes and counts** (the loops' constant `moveq`, bytes): 8 ×1
       (PROC1_$BIND 0xE14DB6 `moveq #7,D3`, from a code cell: a constant
       of a byte type, its construct not known), 10 ×1 (0xE40C0C), 12 ×9
@@ -7007,7 +7020,12 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
         (0,A5,D0.w),A2`; 0xE0BCE4) and through `lea` at another
         (AREA_$FREE_SEGMENTS 0xE086AA `lea (0,A5,D4.w),A2; movea.l
         (104,A2),A2`).  0xE12F42 `movea.l (-16,A1,D7.l),A2`, at a
-        loop's start, is the one compiled site against it.
+        loop's start, is the one compiled site against it. Where the array is reached through
+        a pointer, the direct load at any displacement, a cell that holds
+        another unit's address included (/lib/gprlib
+        GPR_$INQ_HORIZONTAL_SPACING 0x13B02 `movea.l (-36,A5),A3`, 0x13B2A
+        `movea.l (-16,A3,D0.w),A2`; /lib 12 of 15; bead
+        domain-pascal-6pql1).
       - *The whole target by address*, `f(a[i]^)`: `lea (0,A1,D1.w),A1;
         move.l (A1),-(SP)` (NET_IO_$CLEANUP_NIL 0xE74EF4,
         ASKNODE_$INTERNET_INFO 0xE650B6, 0xE6530A); the pointer by value,
@@ -8630,6 +8648,14 @@ rule_1988`, `raised`, `stride`, `record_layout`, `layout_fields`,
   or with an earlier one, nothing changes: all eight kernels compile to
   the same assembly.  The rule lives in `dpc-sema` and is
   target-independent, so it applies on aarch64 too when a date is given.
+- **Rev 8.89** (`--compiler-revision=8.89`, no date) has the half about
+  an alignment attribute only: it places the record and does not pad its
+  own size.  Reported by domain-c: a 62-byte record `[aligned(2)]`, 64
+  apart in its array, is copied as 62 bytes (swap_top cc.m68k 0x4BD74, 27
+  sites).  Its other records are not raised: with the date's whole rule
+  163 of domain-c's routines move away from the image and 10 nearer
+  (flush_externs' field stays at 0x322).  `TypeTable::attr_places`, bead
+  domain-pascal-1m05y.
 - A raised record's field alignment is 4 (`record_layout`: the record's
   allocation, 3.10.5.6, of 4 or more).  The record's own alignment
   attribute decides instead: `[ALIGNED(2)]` raises it, and
@@ -11325,7 +11351,10 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   OS_$INIT, NETWORK_$REQUEST_SERVER, ACL_$SET_ACL_CHECK, SIO_$K_SET_PARAM,
   SAU7 RING8_$INT, SAU6 GPU_$DIAG_ACQUIRE and PBU_$SETUP; ../source's
   /lib/streams ios_$equal; bead domain-pascal-tcj6); stored with `move.b Dn,<dst>`;
-  into a register-held local formed apart and moved.  A comparison's
+  into a register-held local formed apart and moved, but `b := b or x`
+  and `b := b and x` made in b's register (cc.m68k is_same 0xB9E82, after
+  a call, and test_operands 0xB9FA0 `or.b D0,D2`; bead
+  domain-pascal-4flwg).  A comparison's
   `s<cc>` reuses only a register the comparison itself loaded or
   computed (0xE4BC64..0xE4BC6E `clr.w D1; move.b (9,A6),D1; cmpi.w
   #17,D1; seq D1`), never a register-held local's, a parameter's or a
@@ -12808,7 +12837,12 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
   | `L > T`: `T`'s register taken in the loop | 0 | 29 |
 
   So the copy is no decision of its own; what is open is which value of
-  the loop gets `T`'s dying register.
+  the loop gets `T`'s dying register.  In place there is no instruction:
+  dpc's allocator may leave `move.w Dn,Dn`, which goes
+  (`drop_count_moves`, bead domain-pascal-lvfmp; after `subq #1; bmi`
+  neither the SAU2 image nor cc.m68k or cc.a88k has one).  The count of
+  `for i := 0 to n`, `tst.w D2; bmi; move.w D2,D2`, is in the image twice
+  (0xE17EC2, 0xE19028) and stays.
   - *`L < T`* (18): `T` stands above a register free over the loop, kept
     out of it by a bound variable that dies at `move.w Dv,T` (R2, 6: the
     MAC_OS_ module-locals 0xE0B1BC at 0xE0B1C8..0xE0B1D2 `move.w
@@ -19561,8 +19595,14 @@ followed; execution test `be_u_kinds`.
 - **An array index of boolean type** (5.2; bead domain-pascal-pxov): the
   ordinal from the top bit, `lsr.b #7`, then the byte widened to the
   word index (SIO2681_$SET_LINE 0xE1D2F0..0xE1D2FC `smi D1; clr.w D5;
-  lsr.b #7,D1; move.b D1,D5; add.w D5,D5`; dpc widens with `andi.w
-  #0xff`, best effort).  Execution test `be_bool_index`.
+  lsr.b #7,D1; move.b D1,D5; add.w D5,D5`).  Execution test
+  `be_bool_index`.  `ord` of a boolean is made the same way (Verified in
+  Rev 8.89, reported by domain-c: cc.a88k 0xB46B6 `lsr.b #7,D1; clr.l D2;
+  move.b D1,D2`, 59 sites there; cc.m68k 0xD52E2 `seq D0; clr.w D1; lsr.b
+  #7,D0; move.b D0,D1`; bead domain-pascal-6zsaq): the longword form
+  clears the longword.  The `clr` stands before the `lsr.b` at most
+  sites, after it at some (0xB46B6; not settled).  Golden
+  `expr/ord_boolean`.
 - **A call of an `options(nosave)` routine** (2, 12.4; bead
   domain-pascal-7c4j).  Ref 5.5.8, p. 5-19: such a routine does not
   preserve D2-D7, A2-A4 (or FP2-FP7) and preserves A5 and A6.  For the

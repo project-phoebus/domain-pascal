@@ -114,7 +114,6 @@ clr.w %d2
 move.w %d0,(%a5)
 subq.w #1,%d0
 bmi.s 1f
-move.w %d0,%d0
 moveq #1,%d1
 .balignw 4,0x2048
 2:

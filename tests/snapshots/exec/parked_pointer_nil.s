@@ -160,9 +160,10 @@ seq %d0
 cmpi.w #3,(%a5)
 seq %d1
 and.b %d1,%d0
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,(-0x56,%fp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,(-0x56,%fp)
 pea (-0x56,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
@@ -207,9 +208,10 @@ lea (0xc,%sp),%sp
 move.w #1,-(%sp)
 cmpi.l #0xb,(-0x14,%fp)
 sne %d0
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,(-0x56,%fp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,(-0x56,%fp)
 pea (-0x56,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)

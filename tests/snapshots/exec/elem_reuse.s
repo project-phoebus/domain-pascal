@@ -161,7 +161,6 @@ clr.w %d0
 move.w %d2,%d1
 subq.w #1,%d1
 bmi.s 1f
-move.w %d1,%d1
 movea.l %a5,%a0
 moveq #1,%d2
 lea (0x88,%a0),%a0

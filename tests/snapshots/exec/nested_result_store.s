@@ -29,9 +29,10 @@ subq.l #2,%sp
 move.w #5,-(%sp)
 bsr.s GET_INPUT
 addq.w #4,%sp
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,-(%sp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 subq.l #2,%sp
@@ -39,9 +40,10 @@ subq.l #2,%sp
 move.w #-1,-(%sp)
 bsr.s GET_INPUT
 addq.w #4,%sp
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,-(%sp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 subq.l #2,%sp
@@ -49,9 +51,10 @@ subq.l #2,%sp
 move.w #0x14,-(%sp)
 bsr.s GET_INPUT
 addq.w #4,%sp
-ext.w %d0
-andi.w #1,%d0
-move.w %d0,-(%sp)
+clr.w %d1
+lsr.b #7,%d0
+move.b %d0,%d1
+move.w %d1,-(%sp)
 jsr (EXEC_$MARK).l
 unlk %fp
 rts

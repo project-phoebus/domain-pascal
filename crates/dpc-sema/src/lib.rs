@@ -76,6 +76,6 @@ pub fn analyze_with(
     c.set_size_class_layout(opts.size_class_layout);
     c.set_data_temps(opts.data_temps);
     c.set_compiler_date(opts.compiler_date);
-    c.compiler_revision = opts.compiler_revision.clone();
+    c.set_compiler_revision(opts.compiler_revision.clone());
     c.unit(unit)
 }

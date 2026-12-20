@@ -38,7 +38,6 @@ add.l %d3,(-0xc,%fp)
 move.w (0xa,%fp),%d0
 subq.w #1,%d0
 bmi.s 4f
-move.w %d0,%d0
 lea (4,%fp),%a0
 .balignw 4,0x2048
 5:
@@ -99,7 +98,6 @@ clr.l (-0x24,%fp)
 move.w (8,%fp),%d4
 subq.w #1,%d4
 bmi.s 1f
-move.w %d4,%d4
 moveq #1,%d5
 .balignw 4,0x2048
 2:

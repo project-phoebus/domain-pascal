@@ -2811,6 +2811,29 @@ fn set_call_sections(
     }
 }
 
+/// The ordinal of a boolean (0 or 0xFF, ref 3.5.3) as an unsigned byte, 0 or
+/// 1: its top bit, `lsr.b #7`, which the caller widens into a cleared
+/// register (SIO2681_$SET_LINE 0xE1D2F0..0xE1D2FC `smi D1; clr.w D5; lsr.b
+/// #7,D1; move.b D1,D5`; Rev 8.89, cc.m68k 0xD52E4, cc.a88k 0xB46B6 `lsr.b
+/// #7,D1; clr.l D2; move.b D1,D2` and 58 more; bead domain-pascal-6zsaq).
+fn boolean_ordinal(x: Expr) -> Expr {
+    let ub = Scalar::unsigned(Width::Byte);
+    let v = match x {
+        Expr::Load { addr, .. } => Expr::Load { addr, ty: ub },
+        x => Expr::Convert {
+            value: Box::new(x),
+            ty: ub,
+            in_place: false,
+        },
+    };
+    Expr::Binary {
+        op: IrBinOp::Shr,
+        lhs: Box::new(v),
+        rhs: Box::new(Expr::Const { value: 7, ty: ub }),
+        ty: ub,
+    }
+}
+
 /// The blocks of the data sections where the unit has no static data but a
 /// routine that loads A5 in always mode (`--a5-always`,
 /// `--a5-always-from`): an empty [`DataArea`], which the m68k emitter makes
@@ -10874,6 +10897,12 @@ fn copy(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
     check_device_access(p, target, false)?;
     check_device_access(p, value, true)?;
     let chars = match (byte_copy(p, target.ty), byte_copy(p, value.ty)) {
+        // Rev 8.89: by longwords where both are known to be even.
+        (ByteCopy::Chars, ByteCopy::Chars)
+            if p.compiler_revision.as_deref() == Some("8.89") =>
+        {
+            !(bytes % 2 == 0 && even_chars(p, target) && even_chars(p, value))
+        }
         (ByteCopy::Chars, ByteCopy::Chars) => true,
         (ByteCopy::Unsettled(what), _) | (_, ByteCopy::Unsettled(what)) => {
             best_effort(
@@ -14220,23 +14249,9 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
             ty,
         )),
         Builtin::Ord if !p.types.is_boolean(args[0].ty) => Ok(convert(value_of(p, &args[0])?, ty)),
-        // A boolean's ordinal: its byte (0xFF or 0) widened, `and` 1 (best
-        // effort, not byte-identical; bead domain-pascal-338r, domain-c's
-        // gap 22; no kernel site).  Reported, not checked here: the DOMAIN
-        // C compiler's attr_curr_align_env (cc.m68k 0x0A63F6) `moveq #1,D0;
-        // and.b <byte>,D0`.
-        Builtin::Ord => {
-            best_effort(
-                e.span,
-                "`ord` of a boolean (its byte `and` 1; no site) is",
-            )?;
-            Ok(Expr::Binary {
-                op: IrBinOp::And,
-                lhs: Box::new(convert(value_of(p, &args[0])?, ty)),
-                rhs: Box::new(Expr::Const { value: 1, ty }),
-                ty,
-            })
-        }
+        // A boolean's ordinal, 0 or 1: its top bit, the byte then
+        // zero-extended ([`boolean_ordinal`]).
+        Builtin::Ord => Ok(convert(boolean_ordinal(value_of(p, &args[0])?), ty)),
         // `chr(n)` (p. 4-39): "number & 16#FF", the low byte.
         Builtin::Chr => {
             let v = value_of(p, &args[0])?;
@@ -15566,6 +15581,49 @@ fn even(p: &Program, e: &SExpr) -> Option<bool> {
     }
 }
 
+/// Whether Rev 8.89 copies the array of char `e` by words and longwords: it
+/// is at an address known to be even, a pointer's target taken to be so
+/// (ref 3.15.6.7, p. 3-75: the target is assumed naturally aligned).  An
+/// argument passed by address and another unit's object are not, whatever
+/// their type says (Reported by domain-c: addarg 0x5A610, preprocess
+/// 0x5A978 and obj_$get_my_obj_info 0x887CA are the only byte loops of
+/// cc.m68k, each with such a side, the last declared `[aligned(1)]` by
+/// domain-c; open_include 0x54A80, preprocess 0x5ACAC go through pointers,
+/// by longwords; bead domain-pascal-tsb8n).
+fn even_chars(p: &Program, e: &SExpr) -> bool {
+    match &e.kind {
+        ExprKind::Field { base, offset, .. } => offset % 2 == 0 && even_chars(p, base),
+        ExprKind::Index {
+            base,
+            index,
+            lo,
+            elem_size,
+            elem_bits: None,
+        } => {
+            even_chars(p, base)
+                && (elem_size % 2 == 0
+                    || index
+                        .value
+                        .as_ref()
+                        .and_then(ConstValue::ordinal)
+                        .is_some_and(|i| (i - lo) % 2 == 0))
+        }
+        ExprKind::Deref(_) => true,
+        ExprKind::WithRecord(w) => even_chars(p, &with_binding(*w).0),
+        ExprKind::Transfer(x) => even_chars(p, x),
+        ExprKind::Var { var, .. } => match &p.var(*var).storage {
+            Storage::Extern { .. } | Storage::HiddenResult { .. } => false,
+            Storage::Param { index } => {
+                let owner = p.var(*var).owner.expect("a parameter has an owner routine");
+                let prm = &p.routine(owner).params[*index];
+                prm.passing() != Passing::ByAddress || prm.copy_offset.is_some()
+            }
+            _ => even(p, e) == Some(true),
+        },
+        _ => even(p, e) == Some(true),
+    }
+}
+
 /// Whether an object of type `ty` whose place only its type tells (a
 /// pointer's target, an argument passed by address, another unit's object)
 /// is at an even address ([`even`]): its alignment is 2 or more and it has
@@ -15842,21 +15900,7 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                             "an array index of boolean type (`lsr.b #7`, then the byte widened: \
                              SIO2681_$SET_LINE 0xE1D2F0, one site; codegen-patterns 5.2) is",
                         )?;
-                        let ub = Scalar::unsigned(Width::Byte);
-                        let v = match ix {
-                            Expr::Load { addr, .. } => Expr::Load { addr, ty: ub },
-                            x => Expr::Convert {
-                                value: Box::new(x),
-                                ty: ub,
-                                in_place: false,
-                            },
-                        };
-                        let bit = Expr::Binary {
-                            op: IrBinOp::Shr,
-                            lhs: Box::new(v),
-                            rhs: Box::new(Expr::Const { value: 7, ty: ub }),
-                            ty: ub,
-                        };
+                        let bit = boolean_ordinal(ix);
                         ix = convert(bit, Scalar::unsigned(Width::Word));
                     } else {
                         best_effort(

@@ -1,0 +1,44 @@
+.text
+.globl RUN
+RUN:
+link.w %fp,#-8
+movem.l %d2-%d4,-(%sp)
+move.l (8,%fp),%d0
+move.l (0xc,%fp),%d2
+move.l %d0,%d3
+subq.l #2,%sp
+move.w #1,-(%sp)
+jsr (MORE).l
+addq.w #4,%sp
+move.b %d0,%d4
+subq.l #2,%sp
+move.b %d4,-(%sp)
+move.l %d3,-(%sp)
+jsr (SINK).l
+addq.w #8,%sp
+andi.l #-0x8040001,%d3
+subq.l #2,%sp
+ori.l #0x20000000,%d3
+move.w (0x10,%fp),-(%sp)
+jsr (MORE).l
+addq.w #4,%sp
+or.b %d0,%d4
+subq.l #2,%sp
+move.b %d4,-(%sp)
+move.l %d3,-(%sp)
+jsr (SINK).l
+addq.w #8,%sp
+or.l %d2,%d3
+subq.l #2,%sp
+move.w #2,-(%sp)
+jsr (MORE).l
+addq.w #4,%sp
+and.b %d0,%d4
+subq.l #2,%sp
+move.b %d4,-(%sp)
+move.l %d3,-(%sp)
+jsr (SINK).l
+movem.l (-0x14,%fp),%d2-%d4
+unlk %fp
+rts
+.balignw 4,0x2048
