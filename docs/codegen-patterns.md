@@ -14849,6 +14849,11 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     set V and leave the dividend): the original accepts that, `dpc` does
     the same.  The same quotient used as a longword calls M$ARITH
     (0xE14076 `M$DIU$LLW` of the same 0xE23C98 by 50, then `add.l`).
+    **Not under Rev 8.89** (Reported by domain-c, its gap 74; implemented,
+    bead domain-pascal-cex6e): every `divs.w` by a constant of cc.m68k and
+    cc.a88k (10 and 8) divides a word extended with `ext.l`; a longword
+    calls `M$DIS$LLW` (mu_$free_tle cc.m68k 0x059A9C, `(p - q) div 524`
+    assigned to an `integer`).  Golden `expr/div_const_rev889`.
   - **A word constant divided by a longword** (Verified; implemented, bead
     domain-pascal-92eiy; Reported by ../source): an unsigned longword
     divisor is compared with the dividend first, the dividend cleared
