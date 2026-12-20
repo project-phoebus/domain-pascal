@@ -604,9 +604,18 @@ what it predicts of the two images.
 ### The model
 
 1. **Ranges.**  A variable has one live range for each group of definitions
-   that meet at a use, over two points per statement; jumps are statements.
-   Ranges are numbered by their definitions' statements, parameters first
-   and by falling offset, then the enclosing routine's frame.
+   that meet at a use, over two points per statement; jumps and labels are
+   statements, and a `while` is `jump test; body; test: branch body`.
+   Ranges are numbered by their definitions' statements.
+   - Each parameter is defined by a statement of its own after the entry,
+     from the last (opt_main `add_use_defs_for_statics_and_params`).
+   - A variable passed by address is used by a statement before the call
+     and, unless the parameter is `in`, defined by one after it
+     (`add_use_defs_for_call_site`); these uses cost nothing.
+   - A local or a function result of type `univ_ptr` is no candidate
+     (reg_alloc `defined_var`: ranged types, sets up to 4 bytes and
+     `ptr_type` only).  A function whose result is none, and whose last
+     statement returns a local, has that local as its result.
    - A `for` loop has a count of its own, worked out once before it; its
      index is stepped only where the body reads it (cc.a88k
      0x53274..0x532BA `move.w D2,D1; subq.w #1,D1; bmi; moveq #1,D2; ..;
@@ -616,16 +625,32 @@ what it predicts of the two images.
 2. **Cost.**  Over the basic blocks of a range: (6 * uses + 4 * definitions
    - 4 * loads) * (loop depth + 1) squared; the priority is that times the
    routine's statements over the range's.  A range of cost 0, or only passed
-   to calls by address, gets no register.
+   to calls by address, gets no register.  The loads at a range's last use
+   and at the blocks it does not reach count for an assigned variable, and
+   a parameter (`param_vat`) is never one, though the latter count from its
+   first assignment on.
 3. **Class.**  A pointer, and what is dereferenced anywhere, is of the
    address class; the rest of the data class.
+   - reg_cost_68k asks for `ptr_type`, and `univ_ptr` is a kind of its own;
+     but a rule that a `univ_ptr` parameter only stored is data is
+     **refuted**: it loses 146 parameters.  Those the image has in D
+     registers (PDS_$MAKE_POINTER_REC 0x6B9C2: `name_p` D2, `type_desc_p`
+     D3, `src_loc_p` A2) are there for want of an address register: the
+     record's pointer is in A1 and the `with` statement's copy of it in A0,
+     and each store needs two more.  MAKE_SHORT_FIELD 0x6D1F0, with one
+     register for the record, has both in A registers.
+   - `with p^ do` copied to a temporary of its own, a range like any other,
+     gives exactly those registers; Rev 8.89 always makes the copy
+     (codegen-patterns 5.2, "`with`").
 4. **Scratch registers.**  Each statement needs some for its operators, and
    an operand's are counted twice (`resolve_temp_reg_consumption_overlap`
    0x0EC024): `x^.f := y^.g` takes three of the five address registers.
    `*`, `div` and `mod` by a power of two need one, as a shift (0x210B5A
-   `addq.l #1,D1; lsr.l #1,D1`).
-5. **Colours.**  In order of priority, the later of equals first, the lowest
-   register free at each statement of the range.  Where no address register
+   `addq.l #1,D1; lsr.l #1,D1`).  A sign extension is an operator
+   (`extend_top`), any other conversion is not (`value_top`).
+5. **Colours.**  In order of priority, the first met of equals first (the
+   range itself, then its conflicts in `run_interference`'s order: the
+   lower numbers rising, then the higher falling), the lowest register free at each statement of the range.  Where no address register
    is left once the scratch ones are counted, the range is tried again as
    data: the pointers in D registers while A3 and A4 are unused.
 
@@ -638,6 +663,11 @@ once outside loops gets no register there.  In cc.a88k it depends on the use
 - a parameter passed **by address** and passed on is held: 161, 6 not
   (ass_$os_error, from 0x67A12);
 - any other use holds it (0x4CEE2 `move.b (16,A6),D2`).
+
+Not settled: 14 by-address parameters with one use, a pass-on, stay in their
+slots while 84 are held, some in one routine (OPEN_INCLUDE_LIST: (14,A6) and
+(22,A6) held, (18,A6) not; EXS_$EXCEPTION_RAISE_STRATEGY 0x69FCC: both `var
+univ_ptr`).  Neither type nor mode separates them.
 
 The model applies the first to any number of uses that are all pushes, and
 to locals as well (codegen-patterns 12.5).
@@ -692,8 +722,12 @@ before the rest of the model is applied).  cc.a88k 0x6B022 (procedure:
 `movea.l (16,A6),A2; movea.l (8,A6),A3`), 0x23BBAE (function: `movea.l
 (12,A6),A3; movea.l (8,A6),A2`).  Golden `control/entry_order_rev889`.
 
-One thing differs from DOMAIN C's source as translated: of ranges of equal
-priority the later one is coloured first (the other order loses 135).
+The order of equals was first taken to be the reverse of DOMAIN C's.  With
+the parameters' own statements, the labels and the calls' `use_def`
+statements in place the original's order is the right one: 3,071 parameters
+of 4,137 in the image's register against 2,955, the same saved registers in
+1,295 routines of 2,712 against 1,253 (2026-12-20, both on the same
+sources).
 
 **The kernel's compilers** (SAU2, 3,054 parameters): the same classes in
 78% unfitted (A/A 1,436, D/D 938, A/D 224, D/A 108), below the fitted rules

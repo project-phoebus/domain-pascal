@@ -118,6 +118,7 @@ unlk %fp
 rts
 WITHS:
 link.w %fp,#-0x18
+pea (%a2)
 move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 move.l (0x10,%fp),%d2
@@ -135,17 +136,17 @@ add.l %d3,%d3
 add.l %d3,%d2
 .balignw 4,0x2048
 2:
-lea (0,%a1,%d2.l),%a0
+lea (0,%a1,%d2.l),%a2
 move.l %d1,%d3
 add.l %d3,%d3
 move.l %d3,%d1
 lsl.l #2,%d1
 add.l %d1,%d3
-move.w (0xa,%a0),%d1
+move.w (0xa,%a2),%d1
 ext.l %d1
 add.l %d1,%d3
 addi.l #0xc,%d2
-add.l (0xc,%a0),%d3
+add.l (0xc,%a2),%d3
 move.l %d3,%d1
 dbf %d0,2b
 clr.w %d0
@@ -153,8 +154,9 @@ subq.l #1,%d0
 bcc.s 2b
 1:
 move.l %d1,%d0
-move.l (-0x20,%fp),%d2
-move.l (-0x1c,%fp),%d3
+move.l (-0x24,%fp),%d2
+move.l (-0x20,%fp),%d3
+movea.l (-0x1c,%fp),%a2
 unlk %fp
 rts
 UP:

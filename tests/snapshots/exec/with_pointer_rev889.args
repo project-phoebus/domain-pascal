@@ -1,0 +1,1 @@
+tests/exec/with_pointer_rev889.pas -I tests/exec --compiler-revision=8.89

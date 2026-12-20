@@ -7783,6 +7783,14 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   24 away, 15 of them from it (HINT_$ADD_NET, FLP_$INT, four DIR_$OLD_
   routines, ...); the latter may be no `with` in the original.  Driver test
   `with_pointer_temporary`, exec test `with_pointer_temporary`.
+
+  **Rev 8.89 makes the copy in every unit** (bead domain-pascal-e5akw):
+  cc.a88k PDS_$MAKE_POINTER_REC 0x6B9C2 `movea.l A0,A1; move.l
+  D2,(32,A0); ...; movea.l A1,A0`, the other PDS_$MAKE_*_REC, OBJ_$OPEN_W
+  0x8ADB2 (`move.l A0,(-4,A6)`, the variable, then `movea.l A0,A2`),
+  OBJ_$GET_NAME, the same token for token with it.  Domain-c finds about
+  150 routines of each image with such a copy.  Golden
+  `with_pointer_rev889`.
 - **`addr(x)` as a value (ref "Addr", p. 4-13; Verified by survey;
   implemented, beads domain-pascal-5aw.19, domain-pascal-j28d).**
   Stored: `lea <ea>,An; move.l An,<dst>` (`lea X,An` directly followed by `move.l An,<mem>`:

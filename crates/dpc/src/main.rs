@@ -171,7 +171,8 @@
 //! dialoglib, dblib not), so a per-build property (bead
 //! domain-pascal-njy0).  The pointer is then copied to a temporary of its
 //! own that the body's references use (TTY_$K_FLUSH_OUTPUT 0xE1C0E6; bead
-//! domain-pascal-w5vq).
+//! domain-pascal-w5vq).  Rev 8.89 does this in every unit, without the
+//! option (DOMAIN C 6.9's images; bead domain-pascal-e5akw).
 //!
 //! `--program-forms` (a per-unit build setting; 2026-11-26): a module's
 //! routines take the code forms of a program's routines (the forms

@@ -392,6 +392,10 @@ pub struct Function {
     /// that a backend may hold in registers across the body as it holds
     /// locals ([`BodyStatic`]); empty for every other routine.
     pub body_statics: Vec<BodyStatic>,
+    /// The scalar locals of type `univ_ptr` (ref 3.13.2), by frame offset.
+    pub univ_locals: Vec<i32>,
+    /// The result is of a scalar type other than `univ_ptr`.
+    pub plain_result: bool,
     /// A routine of a `program` (ref 7.1), not of a module: its
     /// [`Addr::Static`] data is the program's (codegen-patterns 13: a
     /// merging program merges word constants off A5, /com/login 0x856A,

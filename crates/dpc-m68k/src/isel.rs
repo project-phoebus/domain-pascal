@@ -2580,7 +2580,24 @@ fn select_body_once(
         // Every other pointer local in an address register, on both CPUs
         // ([`free_pointer_locals`]).
         taken.extend(call_ptrs.iter().copied());
-        taken.extend(DROPPED_PTRS.with(|d| d.borrow().clone()));
+        let dropped = DROPPED_PTRS.with(|d| d.borrow().clone());
+        // Rev 8.89: a pointer in a data register where the model has it in
+        // one, and where the address registers run out.
+        if s.rev_8_89 {
+            for o in free_pointer_locals(f, &taken) {
+                let mut mine = s.model.iter().filter(|m| m.offset == o);
+                let data = matches!((mine.next(), mine.next()), (Some(m), None)
+                    if m.reg.is_some_and(|r| r < 8));
+                if data || dropped.contains(&o) {
+                    let d = s.alloc_d()?;
+                    s.webs.push((o, d));
+                    s.reg_locals.push(o);
+                    s.prefer_model(o, Reg::D(d));
+                    taken.push(o);
+                }
+            }
+        }
+        taken.extend(dropped);
         let free = free_pointer_locals(f, &taken);
         s.free_ptrs = free.clone();
         s.ptr_locals.extend(free.into_iter().map(|o| (o, None)));
@@ -7489,6 +7506,32 @@ pub(crate) fn drop_count_moves(out: &mut Vec<Insn>) {
             out.remove(i);
         }
         i += 1;
+    }
+}
+
+/// Rev 8.89: no copy of an address register straight back to where it came
+/// from, `movea.l Ax,Ay; movea.l Ay,Ax` (the `with` copy of a pointer just
+/// returned: cc.a88k PDS_$MAKE_POINTER_REC 0x6B9C2; 12 such pairs among the
+/// 24,104 register copies of cc.a88k and cc.m68k).  With an instruction
+/// between them both stay (DEF_SUBR 0x47842 `movea.l A0,A1; move.w
+/// #128,(2,A1); movea.l A1,A0`).
+pub(crate) fn drop_copies_back(out: &mut Vec<Insn>) {
+    let copy = |i: &Insn| match i {
+        Insn::Movea {
+            size: Size::L,
+            src: Ea::Reg(Reg::A(a)),
+            dst,
+        } => Some((*a, *dst)),
+        _ => None,
+    };
+    let mut i = 1;
+    while i < out.len() {
+        match (copy(&out[i - 1]), copy(&out[i])) {
+            (Some((a, b)), Some((c, d))) if (a, b) == (d, c) => {
+                out.remove(i);
+            }
+            _ => i += 1,
+        }
     }
 }
 

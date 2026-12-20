@@ -19,7 +19,10 @@
 //! not modelled, so that a range here may get a register the original had
 //! given to one of those.
 
-use dpc_ir::{Addr, Arg, BinOp, Call, Callee, Cond, Expr, Function, LinkArg, Stmt, StmtKind, UnOp, Width};
+use dpc_ir::{
+    Addr, Arg, BinOp, Call, Callee, Cond, Expr, Function, LinkArg, Scalar, Sign, Stmt, StmtKind,
+    UnOp, Width,
+};
 use std::collections::HashMap;
 
 /// A set of registers: D0..D7 are 0..7, A0..A7 8..15, FP0..FP7 16..23; the
@@ -65,6 +68,8 @@ struct S {
     to: Vec<usize>,
     /// A jump: nothing is evaluated.
     empty: bool,
+    /// The held copies it names ([`B::homes`]).
+    copies: Vec<i32>,
 }
 
 #[derive(Debug, Clone)]
@@ -103,6 +108,16 @@ struct B {
     loops: Vec<(usize, usize)>,
     end: usize,
     result: Option<usize>,
+    /// The copies of a variable the body holds in registers of their own
+    /// ([`dpc_ir::BodyStatic`]), with the variable: one to the original.
+    homes: Vec<(i32, usize)>,
+    /// The variables the current statement's calls take by address: used
+    /// before it, assigned after it where the routine may write them
+    /// (`add_use_defs_for_call_site`).
+    pre: Vec<usize>,
+    post: Vec<usize>,
+    /// The statement that defines each parameter on entry.
+    entry: HashMap<usize, usize>,
 }
 
 /// `s` added to `regs`, and as many markers of each class again: an
@@ -121,6 +136,25 @@ fn overlap(regs: &mut Regs, s: Regs) {
                 n -= 1;
             }
         }
+    }
+}
+
+/// The scratch register of an assignment of `e`: a data one for a constant
+/// (registers_consumed_by_assign_operator).
+fn constant(e: &Expr) -> Regs {
+    if matches!(e, Expr::Const { .. }) {
+        D1
+    } else {
+        0
+    }
+}
+
+/// The scratch registers of a conversion of `e`: one of each class where
+/// it is a variable (`value_top`, registers_consumed_by_tree_operator).
+fn conversion(e: &Expr) -> Regs {
+    match e {
+        Expr::Load { .. } => D1 | A1,
+        _ => D1,
     }
 }
 
@@ -145,8 +179,40 @@ impl B {
     }
     fn place(&mut self, l: usize) {
         self.labels[l] = self.s.len();
+        // A label is a statement of its own.
+        let cur = std::mem::take(&mut self.cur);
+        let i = self.emit1(0, true, vec![]);
+        self.s[i].empty = true;
+        self.cur = cur;
+    }
+    /// A `use_def_ob` of `v`, outside the current statement.
+    fn aside(&mut self, v: usize, def: bool) {
+        let cur = std::mem::take(&mut self.cur);
+        self.cur.by_call = true;
+        if def {
+            self.cur.defs.push(v);
+        } else {
+            self.cur.uses.push(v);
+        }
+        self.emit1(0, true, vec![]);
+        self.cur = cur;
     }
     fn emit(&mut self, cons: Regs, falls: bool, to: Vec<usize>) -> usize {
+        for v in std::mem::take(&mut self.pre) {
+            self.aside(v, false);
+        }
+        let post = std::mem::take(&mut self.post);
+        let branch = !to.is_empty() || !falls;
+        if branch {
+            post.iter().for_each(|v| self.aside(*v, true));
+        }
+        let i = self.emit1(cons, falls, to);
+        if !branch {
+            post.iter().for_each(|v| self.aside(*v, true));
+        }
+        i
+    }
+    fn emit1(&mut self, cons: Regs, falls: bool, to: Vec<usize>) -> usize {
         let mut s = std::mem::take(&mut self.cur);
         s.cons = cons;
         s.depth = self.depth;
@@ -160,6 +226,9 @@ impl B {
         self.s[i].empty = true;
     }
     fn var(&mut self, o: i32) -> Option<usize> {
+        if self.homes.iter().any(|h| h.0 == o) {
+            self.cur.copies.push(o);
+        }
         self.at.get(&o).copied()
     }
 
@@ -178,7 +247,10 @@ impl B {
                 self.cur.uses.extend(v);
                 0
             }
-            Addr::Symbol { .. } | Addr::OtherStatic { .. } => A1,
+            // An address register for a variable beyond the reach of a
+            // displacement or in a section of its own (`xdynm_vat` ..
+            // `xextrndef_vat`, `sect_vat`).
+            Addr::OtherStatic { .. } | Addr::Symbol { .. } => A1,
             Addr::Const(_) | Addr::Static(_) => 0,
             Addr::Indirect { base, .. } => A1 | self.base(base),
             Addr::Index {
@@ -217,6 +289,18 @@ impl B {
             }
         }
         self.expr(e)
+    }
+    /// `e` as a `ty`.  Sign-extended (`extend_top`), an operator of one data
+    /// scratch register; otherwise (`value_top`) the conversion's registers
+    /// and `e`'s are not held together
+    /// (`assert_tree_result_depends_on_operands`, 0x0ECEB6).
+    fn convert(&mut self, e: &Expr, ty: Scalar) -> Regs {
+        let a = self.expr(e);
+        if (ty.width as u8) > (e.ty().width as u8) && e.ty().sign == Sign::Signed {
+            self.tree(D1, &[a])
+        } else {
+            a | conversion(e)
+        }
     }
     fn tree(&mut self, op: Regs, kids: &[Regs]) -> Regs {
         let mut a = 0;
@@ -310,10 +394,7 @@ impl B {
                 };
                 self.tree(o, &[a])
             }
-            Expr::Convert { value, .. } => {
-                let a = self.expr(value);
-                self.tree(D1, &[a])
-            }
+            Expr::Convert { value, ty, .. } => self.convert(value, *ty),
             Expr::SetSr(x) => self.expr(x) | D1,
             Expr::Call { call, .. } => self.call(call),
             Expr::Test(c) => self.value_cond(c),
@@ -341,11 +422,10 @@ impl B {
                 Arg::Address { addr, writable, .. } => {
                     if let Addr::Frame(o) = addr {
                         if let Some(v) = self.var(*o) {
-                            self.cur.uses.push(v);
+                            self.pre.push(v);
                             if *writable {
-                                self.cur.defs.push(v);
+                                self.post.push(v);
                             }
-                            self.cur.by_call = true;
                         }
                         0
                     } else {
@@ -460,18 +540,32 @@ impl B {
     }
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
+            StmtKind::SetResult(Expr::Load {
+                addr: Addr::Frame(o),
+                ..
+            }) if self.result.is_some() && self.at.get(o) == self.result.as_ref() => {}
             StmtKind::SetResult(e) => {
                 let k = self.expr(e);
-                let mut c = if matches!(e, Expr::Const { .. }) { 0 } else { D1 };
+                let mut c = constant(e);
                 overlap(&mut c, k);
                 if let Some(v) = self.result {
                     self.cur.defs.push(v);
                 }
                 self.emit(c, true, vec![]);
             }
+            // The variable's copy loaded from its home: no statement of the
+            // original's.
+            StmtKind::Store {
+                addr: Addr::Frame(d),
+                value:
+                    Expr::Load {
+                        addr: Addr::Frame(h),
+                        ..
+                    },
+            } if self.homes.iter().any(|c| c.0 == *d && self.at.get(h) == Some(&c.1)) => {}
             StmtKind::Store { addr, value } => {
                 let k = self.expr(value);
-                let op = if matches!(value, Expr::Const { .. }) { 0 } else { D1 };
+                let op = constant(value);
                 self.store(addr, &[k], op);
             }
             StmtKind::StoreBits { addr, value, .. } => {
@@ -542,13 +636,15 @@ impl B {
             }
             StmtKind::While { cond, body } => {
                 let (h, e) = (self.label(), self.label());
+                let t = self.label();
+                self.jump(h);
                 self.depth += 1;
-                self.place(h);
-                self.branch(cond, None, Some(e));
+                self.place(t);
                 self.loops.push((h, e));
                 self.body(body);
                 self.loops.pop();
-                self.jump(h);
+                self.place(h);
+                self.branch(cond, Some(t), None);
                 self.depth -= 1;
                 self.place(e);
             }
@@ -744,6 +840,10 @@ pub fn allocate(f: &Function) -> Vec<Range> {
         loops: vec![],
         end: 0,
         result: None,
+        homes: vec![],
+        pre: vec![],
+        post: vec![],
+        entry: HashMap::new(),
     };
     for p in &f.value_params {
         b.declare(p.offset, p.ty.pointer, true);
@@ -753,8 +853,27 @@ pub fn allocate(f: &Function) -> Vec<Range> {
         let v = b.at[o];
         b.vars[v].by_ref = true;
     }
-    for p in &f.scalar_locals {
+    for c in &f.body_statics {
+        if let (Some(l), dpc_ir::Home::Frame(h)) = (c.local, c.home) {
+            b.declare(h, c.ty.pointer, false);
+            let v = b.at[&h];
+            b.at.insert(l, v);
+            b.homes.push((l, v));
+        }
+    }
+    for (l, h) in copies(f) {
+        if let Some(v) = b.at.get(&h).copied() {
+            b.at.insert(l, v);
+            b.homes.push((l, v));
+        }
+    }
+    // A `univ_ptr` local is no candidate (`defined_var` of reg_alloc.pas:
+    // `univ_ptr_type` is neither ranged nor `ptr_type`).
+    for p in f.scalar_locals.iter().filter(|p| !f.univ_locals.contains(&p.offset)) {
         b.declare(p.offset, p.ty.pointer, false);
+    }
+    for o in &f.with_temps {
+        b.declare(*o, true, false);
     }
     dpc_ir::visit_stmts(&f.body, &mut |s| {
         if let StmtKind::For(l) = &s.kind {
@@ -766,14 +885,25 @@ pub fn allocate(f: &Function) -> Vec<Range> {
         let v = b.at[&LINK];
         b.vars[v].by_ref = true;
     }
-    if let Some(r) = &f.result {
+    if let Some(r) = f.result.as_ref().filter(|_| f.plain_result) {
         b.declare(RESULT, r.ty.pointer, false);
         b.result = Some(b.at[&RESULT]);
+    } else if let Some(l) = returned_local(f) {
+        // No candidate itself: the value returned is the local's.
+        if let Some(v) = b.at.get(&l).copied() {
+            b.at.insert(RESULT, v);
+            b.result = Some(v);
+        }
     }
-    // The entry defines the parameters, the end reads the result.
-    b.cur.defs = (0..b.vars.len()).filter(|v| b.vars[*v].param).collect();
-    b.cur.by_call = true;
+    // After the entry a statement defines each parameter, from the last
+    // (`add_use_defs_for_statics_and_params`); the end reads the result.
     b.emit(r(&[8, 27]), true, vec![]);
+    let mut params: Vec<usize> = (0..b.vars.len()).filter(|v| b.vars[*v].param).collect();
+    params.sort_by_key(|v| -i64::from(b.vars[*v].offset));
+    for v in params {
+        b.entry.insert(v, b.s.len());
+        b.aside(v, true);
+    }
     b.end = b.label();
     b.body(&f.body);
     let e = b.end;
@@ -786,14 +916,31 @@ pub fn allocate(f: &Function) -> Vec<Range> {
     let mut ws = g.ranges(f);
     g.costs(&mut ws);
     g.colour(&mut ws);
-    ws.iter()
+    let mut out: Vec<Range> = ws
+        .iter()
         .filter(|w| g.b.vars[w.v].offset >= LINK)
         .map(|w| Range {
             offset: g.b.vars[w.v].offset,
             reg: w.reg,
-            at_entry: w.at(1),
+            at_entry: g.b.entry.get(&w.v).is_some_and(|d| w.at(2 * d + 1)),
         })
-        .collect()
+        .collect();
+    // Each held copy by the range that has the most of its references.
+    for &(l, v) in &g.b.homes {
+        let refs = |w: &W| {
+            (g.b.s.iter().enumerate())
+                .filter(|(i, s)| s.copies.contains(&l) && (w.at(2 * i) || w.at(2 * i + 1)))
+                .count()
+        };
+        if let Some(w) = ws.iter().filter(|w| w.v == v).max_by_key(|w| refs(w)) {
+            out.push(Range {
+                offset: l,
+                reg: w.reg,
+                at_entry: false,
+            });
+        }
+    }
+    out
 }
 
 /// The statements with their successors.
@@ -940,10 +1087,11 @@ impl Graph {
         let n = self.b.s.len();
         for w in ws.iter_mut() {
             let st = |s: usize| &self.b.s[s];
-            let assigned = (0..n)
+            // Never a parameter (`param_vat`).
+            let assigned = !self.b.vars[w.v].param && (0..n)
                 .any(|s| st(s).defs.contains(&w.v) && w.at(2 * s + 1) && !st(s).by_call);
             let (mut cost, mut len, mut only_calls) = (0, 0, true);
-            let (mut uses_all, mut pushes) = (0, 0);
+            let (mut uses_all, mut pushes, mut stored) = (0, 0, false);
             let mut i = 0;
             while i < n {
                 let e = (i + 1..n).find(|e| self.leader[*e]).unwrap_or(n);
@@ -953,6 +1101,7 @@ impl Graph {
                     len += 1;
                     let u = st(s).uses.iter().filter(|x| **x == w.v).count() as i64;
                     if u > 0 && w.at(2 * s) {
+                        let u = if st(s).by_call { 0 } else { u };
                         uses += u;
                         uses_all += u;
                         pushes += st(s).pushes.iter().filter(|x| **x == w.v).count() as i64;
@@ -963,13 +1112,14 @@ impl Graph {
                     }
                     if st(s).defs.contains(&w.v) && w.at(2 * s + 1) {
                         defs += 1;
+                        stored |= !st(s).by_call;
                         if st(s).by_call || !w.at(2 * s) && u > 0 {
                             loads += 1;
                         }
                     }
                 }
                 if any {
-                    if assigned && w.at(2 * (e - 1)) {
+                    if (assigned || stored) && w.at(2 * (e - 1)) {
                         loads += self.succ[e - 1].iter().filter(|s| !w.at(2 * **s)).count() as i64;
                     }
                     let d = st(i).depth + 1;
@@ -995,7 +1145,7 @@ impl Graph {
         // parameters of a class the last has the first register in a
         // procedure (cc.a88k 0x9330E, 0x6B022), the second in a function
         // (0x23BBAE, 0x6B4E8).
-        if let Some(i) = ws.iter().position(|w| self.b.vars[w.v].offset == RESULT) {
+        if let Some(i) = ws.iter().position(|w| Some(w.v) == self.b.result) {
             ws.swap(0, i);
         }
     }
@@ -1075,6 +1225,9 @@ impl Graph {
                 .filter(|k| *k != i && ws[*k].all() == ws[i].all())
                 .filter(|k| meet(&ws[i].live, &ws[*k].live))
                 .collect();
+            // In the order `run_interference` adds them.
+            let at = ws[i].conf.partition_point(|k| *k < i);
+            ws[i].conf[at..].reverse();
             ws[i].prefer = ws[i].all() & !MARKERS;
             let m = self.avail(&mut ws[i], &free);
             if m <= 0 {
@@ -1112,14 +1265,13 @@ impl Graph {
                         ws[k].prefer |= own;
                     }
                 }
-                // The one of highest priority first, the later of equals
-                // (cc.a88k 0x67A12..0x67A32: A2, A3 and A4 for the first
-                // three parameters, D2 for the last).
+                // The one of highest priority first, the first met of
+                // equals.
                 let mut best = i;
                 for &k in &ws[i].conf {
                     let w = &ws[k];
                     if w.priority != 0
-                        && w.priority >= ws[best].priority
+                        && w.priority > ws[best].priority
                         && w.reg.is_none()
                         && !w.easy
                     {
@@ -1163,5 +1315,46 @@ impl Graph {
                 }
             }
         }
+    }
+}
+
+/// The pointer locals assigned once, at the head of the body, from a
+/// parameter nothing assigns: the parameter itself to the original's
+/// allocator, its copy propagated (cc.a88k 0x6BC64 `movea.l (8,A6),A3`
+/// for `r := var_p`, no copy).
+fn copies(f: &Function) -> Vec<(i32, i32)> {
+    let mut defs: HashMap<i32, u32> = HashMap::new();
+    dpc_ir::visit_stmts(&f.body, &mut |s| {
+        if let StmtKind::Store { addr: Addr::Frame(o), .. } = &s.kind {
+            *defs.entry(*o).or_default() += 1;
+        }
+    });
+    let local = |o: i32| f.scalar_locals.iter().any(|l| l.offset == o && l.ty.pointer);
+    let param = |o: i32| f.value_params.iter().any(|l| l.offset == o && l.ty.pointer);
+    let mut out = vec![];
+    for s in &f.body {
+        match &s.kind {
+            StmtKind::Store {
+                addr: Addr::Frame(d),
+                value: Expr::Load { addr: Addr::Frame(h), .. },
+            } if local(*d) && param(*h) && defs[d] == 1 && !defs.contains_key(h) => out.push((*d, *h)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The local a function's one assignment of its result copies, as its last
+/// statement: returned itself (cc.a88k number_of_inputs 0xB9F56, `n` in D0
+/// and the parameter before the other pointer in A0).
+fn returned_local(f: &Function) -> Option<i32> {
+    let mut n = 0;
+    dpc_ir::visit_stmts(&f.body, &mut |s| n += u32::from(matches!(s.kind, StmtKind::SetResult(_))));
+    match f.body.last().map(|s| &s.kind) {
+        Some(StmtKind::SetResult(Expr::Load {
+            addr: Addr::Frame(o),
+            ..
+        })) if n == 1 && *o < 0 => Some(*o),
+        _ => None,
     }
 }

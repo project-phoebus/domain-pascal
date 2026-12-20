@@ -2703,6 +2703,10 @@ fn lower_routine_in_context(
         uplevel_refs: uplevel.to_vec(),
         // Listed once every routine is lowered (`set_body_statics`).
         body_statics: Vec::new(),
+        univ_locals: univ_locals(p, r),
+        plain_result: r.result.as_ref().is_some_and(|res| {
+            register_scalar(p, res.ty).is_some() && !is_univ(p, res.ty)
+        }),
         in_program: p.is_program || p.program_forms,
         compiler_date: p.compiler_date,
         section_cells: pic_section_cells(p),
@@ -3858,6 +3862,21 @@ fn scalar_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<ValueP
                 return None;
             }
             Some(ValueParam { offset, ty })
+        })
+        .collect()
+}
+
+fn is_univ(p: &Program, ty: TypeId) -> bool {
+    matches!(p.types.kind(p.types.canon(ty)), TypeKind::UnivPtr)
+}
+
+/// [`Function::univ_locals`].
+fn univ_locals(p: &Program, r: &Routine) -> Vec<i32> {
+    r.frame_vars
+        .iter()
+        .filter_map(|&v| match p.var(v).storage {
+            Storage::Frame { offset } if is_univ(p, p.var(v).ty) => Some(offset),
+            _ => None,
         })
         .collect()
 }
@@ -6868,7 +6887,12 @@ impl Cx<'_> {
             let by_value = matches!(&a, Addr::Indirect { base, .. }
                 if matches!(&**base, Expr::Load { addr: Addr::Frame(o), ty } if *o > 0 && ty.pointer))
                 && self.only_use(rec);
-            let own = p.with_pointer_slots && matches!(rec.kind, ExprKind::Deref(_)) && !by_value;
+            //
+            // Rev 8.89 always has it: cc.a88k PDS_$MAKE_POINTER_REC 0x6B9C2
+            // `movea.l A0,A1`, the stores through A0, `movea.l A1,A0`;
+            // OBJ_$GET_NAME, OBJ_$OPEN_W 0x8ADB2 `move.l A0,(-4,A6)`, then
+            // `movea.l A0,A2` (bead domain-pascal-e5akw).
+            let own = (p.with_pointer_slots || rev_8_89(p)) && matches!(rec.kind, ExprKind::Deref(_)) && !by_value;
             if own {
                 self.with_elem_temps.set(self.with_elem_temps.get() + 1);
             }
