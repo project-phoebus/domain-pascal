@@ -34936,6 +34936,32 @@ impl Selector {
     /// address register: best effort (not byte-identical), no site.
     fn store_set_const(&mut self, set: &Addr, bits: &[u8]) -> Res<()> {
         let n = bits.len() as i32;
+        if self.rev_8_89 && n >= 12 && bits.iter().all(|b| *b == 0) {
+            // Rev 8.89 steps through a larger set it clears, as through a
+            // block (cc.a88k need_copy_in_this_bb 0x262D36 `lea
+            // (-40,A6),A1; clr.l (A1)+; clr.l (A1)+; clr.l (A1)+; clr.l
+            // (A1)`): 55 walks of 3 to 8 longwords, and 4 to 7 stored
+            // directly never.  An address made for it is stepped itself.
+            let mark = self.out.len();
+            let src = self.large_set_ea(set)?;
+            let made = |r: RegNo| self.out[mark..].iter().any(|i| crate::regs::access(i).defs.contains(&Reg::A(r)));
+            let a = match src {
+                Ea::Ind(r) if made(r) => r,
+                _ => {
+                    let a = self.alloc_a()?;
+                    self.out.push(Insn::Lea { src, dst: a });
+                    a
+                }
+            };
+            let mut left = n;
+            while left > 0 {
+                let size = if left >= 4 { Size::L } else { Size::W };
+                left -= if size == Size::L { 4 } else { 2 };
+                let dst = if left > 0 { Ea::PostInc(a) } else { Ea::Ind(a) };
+                self.out.push(Insn::Clr { size, dst });
+            }
+            return Ok(());
+        }
         let mut ea = self.large_set_ea(set)?;
         if ea_plus(&ea, n).is_none() {
             let a = self.alloc_a()?;
@@ -35938,6 +35964,12 @@ impl Selector {
                     Val::Tmp(l) => Ea::Reg(Reg::D(l)),
                     // Best effort (not byte-identical): `c - x`, the
                     // constant `andi`ed into `~x` (no site).
+                    // Rev 8.89: not for the full set, `[0..31] - x`, the
+                    // complement alone (cc.a88k need_copy_in_this_bb
+                    // 0x262D46 `move.l (A1),D1; not.l D1; move.l
+                    // D1,(-24,A6)`; no `andi #-1` in cc.a88k or cc.m68k,
+                    // 210 complements stored).
+                    Val::Imm(c) if self.rev_8_89 && imm(i64::from(c), w) == imm(-1, w) => return Ok(d),
                     Val::Imm(c) => {
                         self.out.push(Insn::AluImm {
                             op: AluOp::And,
