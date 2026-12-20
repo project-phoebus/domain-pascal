@@ -43,7 +43,15 @@ use crate::insn::{AluOp, Cond, Ea, Insn, Reg, Size};
 /// (SIO_$K_SET_PARAM 0xE682EC `andi.l #-8193,D2; bra.s`); gap 101, bead
 /// domain-pascal-fqly.  After the arms' shared tails are merged: an arm
 /// that shares one keeps it.
-pub fn branch_past_tests(out: &mut Vec<Insn>) {
+///
+/// Rev 8.89: where that is a `while`'s closing branch, back to the loop's
+/// head right after the `bra`, the entry branches over the loop instead, on
+/// the opposite condition: cc.a88k 0x22C90A, 0x2252E6, 0x225342, 0x225350,
+/// 0x2258A6 `move.l D0,D4; ble.s <end>; 1: ..; subq.l #1,D4; tst.l D4;
+/// bgt.s 1b` (15 sites after a move and none that enters at the `bgt`;
+/// after an add the `bra` to the test stays, 0x2252F8; reported by
+/// domain-c, its gap 116; bead domain-pascal-s8uke).
+pub fn branch_past_tests(out: &mut Vec<Insn>, rev_8_89: bool) {
     let mut i = 1;
     while i < out.len() {
         let Insn::Branch {
@@ -60,16 +68,28 @@ pub fn branch_past_tests(out: &mut Vec<Insn>) {
             i += 1;
             continue;
         };
-        // The target, after the test.
-        let l = match &out[q + 1] {
+        // The target, after the test; or after the loop's closing branch.
+        let mut to = q + 1;
+        let mut over = Cond::T;
+        if rev_8_89 && matches!(out[i - 1], Insn::Move { .. }) {
+            let head = out[i + 1..].iter().find(|x| !matches!(x, Insn::Align4));
+            if let (Some(Insn::Label(h)), Insn::Branch { cond, label, .. }) = (head, &out[to]) {
+                if h == label && *cond != Cond::T {
+                    over = cond.negate();
+                    to += 1;
+                }
+            }
+        }
+        let l = match &out[to] {
             Insn::Label(l) => *l,
             _ => {
                 let l = crate::crossjump::fresh_label(out);
-                out.insert(q + 1, Insn::Label(l));
+                out.insert(to, Insn::Label(l));
                 l
             }
         };
-        if let Insn::Branch { label, .. } = &mut out[i] {
+        if let Insn::Branch { cond, label, .. } = &mut out[i] {
+            *cond = over;
             *label = l;
         }
         if own {
