@@ -78,8 +78,8 @@ PR_$UNION:
 link.w %fp,#-8
 movem.l %d2-%d5/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
-move.w (0xa,%fp),%d2
-move.w (8,%fp),%d3
+move.w (0xa,%fp),%d3
+move.w (8,%fp),%d2
 bsr.w SETUP
 moveq #2,%d0
 move.l %d0,(8,%a5)
@@ -90,14 +90,14 @@ move.l %d4,(0x20,%a5)
 moveq #-1,%d5
 move.l %d5,(-4,%fp)
 pea (-4,%fp)
-move.w %d2,%d0
+move.w %d3,%d0
 ext.l %d0
 lsl.l #2,%d0
 move.l %d0,%d1
 add.l %d1,%d1
 add.l %d1,%d0
 pea (-0xc,%a5,%d0.l)
-move.w %d3,%d0
+move.w %d2,%d0
 ext.l %d0
 lsl.l #2,%d0
 move.l %d0,%d1
@@ -107,7 +107,7 @@ pea (-0xc,%a5,%d0.l)
 bsr.w JOIN
 lea (0xc,%sp),%sp
 move.l (-4,%fp),%d4
-move.w %d3,%d0
+move.w %d2,%d0
 ext.l %d0
 lsl.l #2,%d0
 move.l %d0,%d1
@@ -117,7 +117,7 @@ pea (-0xc,%a5,%d0.l)
 bsr.w ROOT_OF
 addq.w #4,%sp
 movea.l %a0,%a1
-move.w %d2,%d0
+move.w %d3,%d0
 movea.l %a1,%a2
 ext.l %d0
 lsl.l #2,%d0
@@ -160,16 +160,18 @@ unlk %fp
 rts
 APPLY:
 link.w %fp,#-8
-movea.l (8,%fp),%a0
-cmpa.w #0,%a0
+pea (%a2)
+movea.l (8,%fp),%a2
+cmpa.w #0,%a2
 bne.s 1f
 moveq #-1,%d0
 bra.s 2f
 1:
 subq.l #2,%sp
 move.w (0xc,%fp),-(%sp)
-jsr (%a0)
+jsr (%a2)
 2:
+movea.l (-0xc,%fp),%a2
 unlk %fp
 rts
 .globl PR_$THRU

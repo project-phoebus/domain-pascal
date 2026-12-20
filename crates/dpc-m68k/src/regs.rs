@@ -852,6 +852,19 @@ thread_local! {
     static ENTRY_LIVE: std::cell::RefCell<Vec<Reg>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+thread_local! {
+    /// Registers with the one each should get, assigned before the others
+    /// and to that one when it is free: the parameters loaded at entry
+    /// under Rev 8.89 ([`crate::ralloc`]).  Set by the selector for the
+    /// body it allocates ([`set_preferred`]).
+    static PREFERRED: std::cell::RefCell<Vec<(Reg, Reg)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Set [`PREFERRED`] (an empty list clears it).
+pub(crate) fn set_preferred(regs: Vec<(Reg, Reg)>) {
+    PREFERRED.with(|e| *e.borrow_mut() = regs);
+}
+
 /// Set [`ENTRY_LIVE`] (an empty list clears it).
 pub(crate) fn set_entry_live(regs: Vec<Reg>) {
     ENTRY_LIVE.with(|e| *e.borrow_mut() = regs);
@@ -1049,6 +1062,8 @@ pub(crate) fn allocate_blame(
             order.insert(il, p);
         }
     }
+    let preferred = PREFERRED.with(|p| p.borrow().clone());
+    order.sort_by_key(|r| !preferred.iter().any(|(v, _)| v == r));
     // `recycle`'s pairs that are not interference edges too: kept apart
     // as long as a register is otherwise free (below).
     let mut soft: HashMap<RegKey, BTreeSet<RegKey>> = HashMap::new();
@@ -1083,7 +1098,8 @@ pub(crate) fn allocate_blame(
         let pick = class
             .iter()
             .copied()
-            .find(|r| !taken.contains(r))
+            .find(|r| !taken.contains(r) && preferred.contains(&(v, *r)))
+            .or_else(|| class.iter().copied().find(|r| !taken.contains(r)))
             .or_else(|| {
                 recycled(
                     v,

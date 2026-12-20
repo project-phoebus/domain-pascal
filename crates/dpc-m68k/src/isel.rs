@@ -1062,6 +1062,7 @@ pub fn select_in_unit(
     VOLATILE_INSNS.with(|v| v.borrow_mut().clear());
     // The unit's large statics through the block's label ([`large`]).
     let f = large::absolute_large_statics(f);
+    crate::regs::set_preferred(vec![]);
     let insns = select_in_context(&f, sched, overlays, merge, cpu);
     dpc_syntax::diag::set_context(outer);
     insns
@@ -18564,6 +18565,8 @@ impl Selector {
         // and in which class ([`crate::ralloc`]).
         let model: Option<Vec<crate::ralloc::Range>> =
             self.rev_8_89.then(|| crate::ralloc::allocate(f));
+        // ... and which register each gets, if it is free.
+        let mut preferred: Vec<(Reg, Reg)> = vec![];
         for (offset, ty) in params {
             let mine: Vec<ParamUse> = uses
                 .iter()
@@ -18729,6 +18732,10 @@ impl Selector {
                 )?;
             }
             let r = self.alloc(class)?;
+            if let Some(Some(g)) = given {
+                let g = g as RegNo;
+                preferred.push((r, if g < 8 { Reg::D(g) } else { Reg::A(g - 8) }));
+            }
             if class == RegClass::Data && (ty.is_none() || mine.contains(&ParamUse::Base)) {
                 self.data_ptr_regs.push(r);
             }
@@ -18752,6 +18759,7 @@ impl Selector {
             });
             self.pinned.push((offset, r));
         }
+        crate::regs::set_preferred(preferred);
         Ok(())
     }
 

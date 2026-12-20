@@ -19,16 +19,14 @@ rts
 .globl CHS_$DIGITS
 CHS_$DIGITS:
 link.w %fp,#0
-pea (%a5)
-move.l %d3,-(%sp)
-move.l %d2,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (0xe,%fp),%d2
-move.w (0xc,%fp),%d1
+move.w (0xc,%fp),%d3
 subq.l #2,%sp
-move.l (8,%fp),%d3
-move.w %d1,-(%sp)
-move.l %d3,-(%sp)
+move.l (8,%fp),%d4
+move.w %d3,-(%sp)
+move.l %d4,-(%sp)
 jsr (M$OIS$WLW).l
 addq.w #8,%sp
 addi.w #0x30,%d0
@@ -40,9 +38,7 @@ lsr.l #4,%d0
 addi.b #0x30,%d0
 move.b %d0,-(%sp)
 jsr (PUT).l
-move.l (-0xc,%fp),%d2
-move.l (-8,%fp),%d3
-movea.l (-4,%fp),%a5
+movem.l (-0x10,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

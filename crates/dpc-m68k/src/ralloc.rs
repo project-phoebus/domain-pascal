@@ -676,6 +676,19 @@ impl W {
     }
 }
 
+/// The emptied ranges out, each place taken by the last range left
+/// (`compress_graph`, 0x0C44C4).
+fn compress(ws: &mut Vec<W>) {
+    let mut i = 0;
+    while i < ws.len() {
+        if ws[i].class == Class::None {
+            ws.swap_remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
 fn set(v: &mut [u64], p: usize) {
     v[p / 64] |= 1 << (p % 64);
 }
@@ -832,17 +845,6 @@ impl Graph {
                         todo.extend(&self.succ[s]);
                     }
                 }
-                // Joined with those it shares a point with.
-                let mut k = 0;
-                while k < sets.len() {
-                    if meet(&sets[k], &l) {
-                        let o = sets.swap_remove(k);
-                        l.iter_mut().zip(&o).for_each(|(a, b)| *a |= b);
-                        k = 0;
-                    } else {
-                        k += 1;
-                    }
-                }
                 sets.push(l);
             }
             for live in sets {
@@ -866,7 +868,27 @@ impl Graph {
             }
         }
         ws.sort_by_key(|w| (w.0, w.1));
-        ws.into_iter().map(|w| w.2).collect()
+        let mut ws: Vec<W> = ws.into_iter().map(|w| w.2).collect();
+        loop {
+            let mut changed = false;
+            for i in 0..ws.len() {
+                for j in (0..ws.len()).filter(|j| *j != i) {
+                    let (a, b) = (&ws[i], &ws[j]);
+                    let none = a.class == Class::None || b.class == Class::None;
+                    if none || a.v != b.v || !meet(&a.live, &b.live) {
+                        continue;
+                    }
+                    let live = std::mem::take(&mut ws[j].live);
+                    ws[i].live.iter_mut().zip(&live).for_each(|(a, b)| *a |= b);
+                    ws[j].class = Class::None;
+                    changed = true;
+                }
+            }
+            if !changed {
+                return ws;
+            }
+            compress(&mut ws);
+        }
     }
 
     /// The priorities (`compute_costs`): over the blocks of a range, (6 *
@@ -930,7 +952,15 @@ impl Graph {
                 w.class = Class::None;
             }
         }
-        ws.retain(|w| w.class != Class::None);
+        compress(ws);
+        // The function's result changes places with the first, the last
+        // parameter (reg_alloc.pas, "moved to the first slot"): with two
+        // parameters of a class the last has the first register in a
+        // procedure (cc.a88k 0x9330E, 0x6B022), the second in a function
+        // (0x23BBAE, 0x6B4E8).
+        if let Some(i) = ws.iter().position(|w| self.b.vars[w.v].offset == RESULT) {
+            ws.swap(0, i);
+        }
     }
 
     /// The registers free at each statement, its scratch ones taken first
@@ -1005,7 +1035,8 @@ impl Graph {
         let mut free = self.free();
         for i in 0..ws.len() {
             ws[i].conf = (0..ws.len())
-                .filter(|k| *k != i && meet(&ws[i].live, &ws[*k].live))
+                .filter(|k| *k != i && ws[*k].all() == ws[i].all())
+                .filter(|k| meet(&ws[i].live, &ws[*k].live))
                 .collect();
             ws[i].prefer = ws[i].all() & !MARKERS;
             let m = self.avail(&mut ws[i], &free);

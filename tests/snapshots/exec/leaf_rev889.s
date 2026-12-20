@@ -46,20 +46,22 @@ move.w %d0,(%a0)
 rts
 FACT:
 link.w %fp,#-0xc
-move.w (8,%fp),%d1
+move.l %d2,-(%sp)
+move.w (8,%fp),%d2
 moveq #1,%d0
 bra.s 2f
 .balignw 4,0x2048
 1:
 subq.l #2,%sp
-move.w %d1,-(%sp)
+move.w %d2,-(%sp)
 move.l %d0,-(%sp)
 jsr (M$MIS$LLW).l
 addq.w #8,%sp
-subq.w #1,%d1
+subq.w #1,%d2
 2:
-cmpi.w #1,%d1
+cmpi.w #1,%d2
 bgt.s 1b
+move.l (-0x10,%fp),%d2
 unlk %fp
 rts
 .globl LEAF_$RUN
