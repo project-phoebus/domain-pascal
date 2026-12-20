@@ -32,7 +32,8 @@
 //!   what every branch there agrees on lives on (an `else` part reads what
 //!   its test loaded: DIR_$FIX_DIR 0xE53EEC `move.l D0,(A3)` after the
 //!   `then` part's call; data registers only, and a `tst` there reads
-//!   memory: XNS_IDP_$OPEN 0xE187FA; at the next join only with every
+//!   memory: XNS_IDP_$OPEN 0xE187FA; not a copy loaded into a register
+//!   cleared wider for it, [`widened`]; at the next join only with every
 //!   branch there still holding it; beads domain-pascal-f7nf8, -se7wk), a call (a stored local is pushed from its
 //!   slot after one 38 times, from a callee-saved register 10: 12.5), and
 //!   `Words`/`Encoded` instructions;
@@ -245,6 +246,36 @@ impl State {
         self.entries.clear();
         self.base.clear();
     }
+}
+
+/// Whether `e` was loaded into a register cleared wider for it first (`clr.w
+/// D0; ...; move.b (-6,A6),D0` for a set test's `btst D0,D1`): the image
+/// does not take such a copy into the part after an unconditional transfer
+/// (cc.a88k alias_$ind_for_captured_lvalue compares the byte in memory
+/// again, `cmpi.b #14,(-6,A6)`; Reported by domain-c; bead
+/// domain-pascal-8l3v6), where it does a plain load (DIR_$FIX_DIR
+/// 0xE53EEC).
+fn widened(out: &[Insn], e: &Entry) -> bool {
+    if e.stored {
+        return false;
+    }
+    for i in out[..e.at].iter().rev() {
+        if matches!(i, Insn::Label(_)) {
+            return false;
+        }
+        if access(i).defs.contains(&e.reg) {
+            let bytes = |z: Size| match z {
+                Size::B => 1,
+                Size::W => 2,
+                Size::L => 4,
+            };
+            return matches!(i, Insn::Clr { size, dst: Ea::Reg(r) }
+                    if *r == e.reg && bytes(*size) > bytes(e.size))
+                || matches!(i, Insn::Moveq { value: 0, dst }
+                    if Reg::D(*dst) == e.reg && e.size != Size::L);
+        }
+    }
+    false
 }
 
 /// How many bytes after `e` the location `l` is, both rooted at one place.
@@ -728,7 +759,7 @@ pub fn store_cache(
                 let snap = snaps.remove(&l);
                 if !fallthrough && src.iter().all(|&s| s < k) {
                     st = snap.unwrap_or_default();
-                    st.entries.retain(|e| matches!(e.reg, Reg::D(_)));
+                    st.entries.retain(|e| matches!(e.reg, Reg::D(_)) && !widened(out, e));
                     for e in &mut st.entries {
                         e.from_branch = true;
                     }

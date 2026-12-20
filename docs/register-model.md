@@ -214,6 +214,14 @@ What the rows say:
   51 routines nearer, 11 further, 6 newly identical; the further ones
   (PROC2_$SUSPEND, PMAP_$FLUSH, TPAD_$DATA in part) load again and are
   not explained.  Golden `regalloc/else_keeps_test`.
+  Not a copy loaded into a register cleared wider for it (`clr.w D0;
+  ...; move.b c,D0` for a set test's `btst`): the `else` part reads the
+  byte in memory again (Verified in Rev 8.89 images: cc.a88k
+  alias_$ind_for_captured_lvalue `cmpi.b #14,(-6,A6)`, get_integer
+  0x556B6 `cmpi.b #65,(11016,A5)`, get 0x55B70 loads it again; Reported
+  by domain-c; bead domain-pascal-8l3v6).  Rev 8.89 mean 0.7900 ->
+  0.7901 (7 routines nearer, 5 further by register choices nearby);
+  SAU2 and SAU7 1 nearer.  Golden `regalloc/else_widened_copy`.
 - **F5. Calls** (P5 not settled).  Entries in callee-saved registers
   mostly survive a call: SAU2 frame stores 31 / 9, pointer loads 24 / 2,
   frame loads 17 / 3.  Those counts mix in B's held locals, so "calls
