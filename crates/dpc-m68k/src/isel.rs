@@ -3885,9 +3885,21 @@ fn select_body_once(
     // [`crate::cache`]), on the allocated body with its spills, before
     // scheduling: reads rewritten, the loads that left dead removed.
     crate::cache::load_tested(&mut out, exit, &volatile_insns);
+    // The pointers loaded from memory, to see which the cache makes copies.
+    let loaded: Vec<bool> = out
+        .iter()
+        .map(|i| matches!(i, Insn::Movea { size: Size::L, src, .. } if is_memory_ea(src)))
+        .collect();
     let dead = crate::cache::store_cache(&mut out, exit, &volatile_insns, &[], f.pic, rev_8_89(f));
+    let copies: Vec<usize> = (0..out.len())
+        .filter(|&k| loaded[k] && !dead.contains(&k))
+        .filter(|&k| matches!(out[k], Insn::Movea { src: Ea::Reg(Reg::A(_)), .. }))
+        .map(|k| k - dead.iter().filter(|&&d| d < k).count())
+        .collect();
     let mut units = drop_insns(&mut out, units, &mut volatile_insns, &dead);
     if rev_8_89(f) {
+        let dead = crate::cache::fold_copies(&mut out, exit, &copies);
+        units = drop_insns(&mut out, units, &mut volatile_insns, &dead);
         // After the cache: the loads it drops come between the compares.
         for k in crate::cache::load_compared(&mut out, exit, &volatile_insns) {
             // The compare's branch is one later, after a load.

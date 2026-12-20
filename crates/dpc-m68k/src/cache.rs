@@ -17,7 +17,8 @@
 //!   data register as a stored one is (SAU2: as an operand 48 / 0, stored
 //!   elsewhere 45 / 3, into another data register 35 / 5), while a pointer
 //!   loaded into an address register is loaded again (6 / 84; 12.4 R8).
-//!   Not so under Rev 8.89, which reads it from its register too.
+//!   Not so under Rev 8.89, which reads it from its register too
+//!   ([`fold_copies`]).
 //!   L is M, or, for M
 //!   through an address register that a `movea.l` loaded from a variable
 //!   V and that has not changed since, "V's pointer + d", so that the
@@ -53,7 +54,7 @@
 use std::collections::HashMap;
 
 use crate::insn::{AluOp, Cond, Ea, Insn, Reg, RegNo, Size};
-use crate::regs::{access, liveness, RegKey};
+use crate::regs::{access, liveness, rename, RegKey};
 
 const FP: RegNo = 6;
 const A5: RegNo = 5;
@@ -858,6 +859,60 @@ pub fn store_cache(
         if before[k].contains(&key) && !after[k].contains(&key) {
             dead.push(k);
         }
+    }
+    dead
+}
+
+/// Rev 8.89 reads a held pointer in the register it was loaded into
+/// (cc.a88k: 2,666 reads so, 7 reloads into another register with nothing
+/// stored between; bead domain-pascal-nzt7b), where the selector's reload
+/// takes the other register and [`store_cache`] makes it a copy,
+/// `movea.l A0,A1`.  Such a copy (`copies`, by index) is not written: the
+/// uses of its register to the end of the block name the first one.
+/// Returns the copies to drop.  A copy stays where its register is
+/// changed, or read past the block, or the first one changes before its
+/// last use.
+pub fn fold_copies(out: &mut [Insn], exit: &[Reg], copies: &[usize]) -> Vec<usize> {
+    let mut dead = Vec::new();
+    for &k in copies {
+        let Insn::Movea { src: Ea::Reg(a @ Reg::A(_)), dst, .. } = out[k] else {
+            continue;
+        };
+        let b = Reg::A(dst);
+        let live = liveness(out, exit, &[]);
+        let mut last = None;
+        for j in k + 1..out.len() {
+            let acc = access(&out[j]);
+            if matches!(out[j], Insn::Label(_)) || acc.defs.contains(&b) {
+                break;
+            }
+            if !live[j].contains(&RegKey(b)) {
+                // Dead after `j`: every use is in `k + 1..=j`.
+                last = Some(j);
+                break;
+            }
+            // `a` changed with `b` still to be read.
+            if acc.defs.contains(&a)
+                || matches!(
+                    out[j],
+                    Insn::Branch { .. } | Insn::Dbf { .. } | Insn::DbfFwd { .. } | Insn::TableJump { .. }
+                        | Insn::Words(_) | Insn::Encoded { .. } | Insn::MovemOne { .. } | Insn::NosaveWrites
+                )
+            {
+                break;
+            }
+        }
+        let Some(last) = last else { continue };
+        // The last use may step the first register only if it is not read
+        // there too.
+        let acc = access(&out[last]);
+        if acc.defs.contains(&a) && acc.uses.contains(&a) {
+            continue;
+        }
+        for i in &mut out[k + 1..=last] {
+            rename(i, &|r| if r == b { a } else { r });
+        }
+        dead.push(k);
     }
     dead
 }

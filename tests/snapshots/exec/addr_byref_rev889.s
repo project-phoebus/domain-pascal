@@ -5,15 +5,12 @@ addq.l #1,(%a0)
 rts
 WORK:
 link.w %fp,#-4
-pea (%a2)
 move.l (8,%fp),-(%sp)
 bsr.s BUMP
 addq.w #4,%sp
 movea.l (8,%fp),%a0
-movea.l %a0,%a1
-move.l (%a0),(4,%a1)
-movea.l %a0,%a2
-pea (4,%a2)
+move.l (%a0),(4,%a0)
+pea (4,%a0)
 bsr.s BUMP
 addq.l #2,%sp
 movea.l (8,%fp),%a0
@@ -23,7 +20,6 @@ addq.l #2,%sp
 movea.l (8,%fp),%a0
 move.w (6,%a0),-(%sp)
 jsr (EXEC_$MARK).l
-movea.l (-8,%fp),%a2
 unlk %fp
 rts
 .globl AB_$RUN
