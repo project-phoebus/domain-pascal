@@ -39,8 +39,6 @@ movea.l (%a0),%a0
 2:
 tst.l (%a0)
 bne.s 1b
-movea.l %a0,%a1
-movea.l %a1,%a0
 rts
 JOIN:
 link.w %fp,#-4
@@ -59,14 +57,13 @@ movea.l %a0,%a2
 pea (%a3)
 bsr.s ROOT_OF
 addq.w #4,%sp
-movea.l %a0,%a1
-cmpa.l %a1,%a2
+cmpa.l %a0,%a2
 beq.s 2f
-move.l %a1,(%a2)
+move.l %a0,(%a2)
 move.l (8,%a2),%d0
-add.l %d0,(8,%a1)
-movea.l %d2,%a0
-move.l (8,%a1),(%a0)
+add.l %d0,(8,%a0)
+movea.l %d2,%a1
+move.l (8,%a0),(%a1)
 2:
 move.l (-0x10,%fp),%d2
 movea.l (-0xc,%fp),%a2
@@ -116,9 +113,8 @@ add.l %d1,%d0
 pea (-0xc,%a5,%d0.l)
 bsr.w ROOT_OF
 addq.w #4,%sp
-movea.l %a0,%a1
 move.w %d3,%d0
-movea.l %a1,%a2
+movea.l %a0,%a2
 ext.l %d0
 lsl.l #2,%d0
 move.l %d0,%d1
@@ -127,8 +123,7 @@ add.l %d1,%d0
 pea (-0xc,%a5,%d0.l)
 bsr.w ROOT_OF
 addq.w #4,%sp
-movea.l %a0,%a1
-cmpa.l %a2,%a1
+cmpa.l %a2,%a0
 beq.s 1f
 moveq #-2,%d4
 1:

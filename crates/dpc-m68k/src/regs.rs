@@ -865,6 +865,25 @@ pub(crate) fn clear_preferred() {
     PREFERRED.with(|e| e.borrow_mut().clear());
 }
 
+thread_local! {
+    /// Whether the two address registers of a copy may be one where the
+    /// source dies at it (Rev 8.89), as a result's copy out of D0 may.  A
+    /// pointer function's result stays in A0: in cc.a88k 3,732 calls are
+    /// followed by a use of A0 itself and 62 by `movea.l A0,A1`
+    /// (make_tree_node 0x21CC6C).  Not two data registers: the image has
+    /// more `move.l Dn,Dm` than dpc.
+    static JOIN_COPIES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn set_join_copies(join: bool) {
+    JOIN_COPIES.with(|j| j.set(join));
+}
+
+/// A copy of an address register into another.
+fn pointer_copy(insn: &Insn) -> bool {
+    matches!(insn, Insn::Movea { size: Size::L, src: Ea::Reg(Reg::A(_)), .. })
+}
+
 /// `virt` should get the physical register `reg` ([`PREFERRED`]).
 pub(crate) fn prefer(virt: Reg, reg: Reg) {
     PREFERRED.with(|e| e.borrow_mut().push((virt, reg)));
@@ -1032,7 +1051,8 @@ fn colour(
                 // (0xE01B9C `move.w D0,D1; lsl.w #2,D1`; CAL_$DECODE_TIME
                 // 0xE687E0 `move.l D0,D1; addq.l #1,D1`).
                 let result = result_copy(insn) == Some(d)
-                    && !insns.iter().map(access).any(|a| a.defs.contains(&d) && a.uses.contains(&d));
+                    && !insns.iter().map(access).any(|a| a.defs.contains(&d) && a.uses.contains(&d))
+                    || JOIN_COPIES.with(|j| j.get()) && pointer_copy(insn);
                 for &u in &acc.reg_operands {
                     if !coalesce.contains(&(d, u)) && !result {
                         edge(d, u);
@@ -1189,7 +1209,13 @@ fn result_copy(insn: &Insn) -> Option<Reg> {
 /// A call's result that stays in D0: its copy, now `move.<s> D0,D0` right
 /// after the call (or after its pop), is `tst.<s> D0` where its flags are
 /// read and nothing elsewhere.
-pub fn drop_result_copies(out: &mut Vec<Insn>) {
+///
+/// `join`: so does every copy of an address register into itself
+/// ([`JOIN_COPIES`]).
+pub fn drop_result_copies(out: &mut Vec<Insn>, join: bool) {
+    if join {
+        out.retain(|i| !matches!(i, Insn::Movea { size: Size::L, src: Ea::Reg(Reg::A(a)), dst } if a == dst));
+    }
     let flags = crate::sched::cc_live_out(out);
     let call = |i: &Insn| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. });
     let mut drop = Vec::new();

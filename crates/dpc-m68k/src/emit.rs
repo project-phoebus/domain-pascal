@@ -499,7 +499,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     if f.in_program {
                         crate::crossjump::fold_result_copies(&mut i, f);
                     }
-                    crate::regs::drop_result_copies(&mut i);
+                    crate::regs::drop_result_copies(&mut i, crate::isel::rev_8_89(f));
                     // The tests whose outcome is known go before the pass,
                     // so that it sees the code around them, and again after
                     // it.
