@@ -14724,10 +14724,10 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
         Builtin::Odd => {
             let mut x = value_of(p, &args[0])?;
             if x.ty().width == Width::Byte {
-                // Widened to a word first: best effort (not byte-
-                // identical; bead domain-pascal-338r, domain-c's gap 39; no
-                // site).
-                best_effort(e.span, "`odd` of a byte value (widened to a word; no site) is")?;
+                // Tested in memory by the selector, `btst #0` (Reported by
+                // ../source: SAU6 RING_$GET_ID 0x7803841C `btst #0,(7,A2)`,
+                // the low byte of a device register; bead
+                // domain-pascal-ftpxx).
                 x = convert(x, Scalar::unsigned(Width::Word));
             }
             // The right shift of an unsigned word: shifted as a word, bit 0

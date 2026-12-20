@@ -48,6 +48,19 @@ move.w #5,(%a5)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
+.globl LOW_BYTE
+LOW_BYTE:
+link.w %fp,#0
+pea (%a5)
+lea (.Ldata).l,%a5
+movea.l (8,%fp),%a0
+btst #0,(1,%a0)
+beq.s 1f
+move.w #6,(%a5)
+1:
+movea.l (-4,%fp),%a5
+unlk %fp
+rts
 .balignw 4,0x2048
 .section ".bss.moddata.ONE_BIT","aw",@nobits
 .balign 4

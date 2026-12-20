@@ -4819,7 +4819,9 @@ this pair.
   as a value refused (`scs` into another register at both sites, the
   load in D3 at 0xE70E98: bead domain-pascal-uwfe); `odd` of a byte in
   memory tests it there in a condition (SAU7 SCSI_$DO_COMMAND 0x3C4B897C
-  `btst #0,(-1,A0,D0.l); beq.s`, `odd(ord(cdb.b[n - 1]))`; /com/db
+  `btst #0,(-1,A0,D0.l); beq.s`, `odd(ord(cdb.b[n - 1]))`;
+  SAU6 RING_$GET_ID 0x7803841C `btst #0,(7,A2)`, the low byte of a device
+  register, bead domain-pascal-ftpxx; /com/db
   ringlog_$show_body 0x3A8D6 `btst #0,(19,A2)`), as a value is widened to
   a word first, best effort; `odd` of a value held in
   an address register (`odd(integer32(p))`, SR10.2 /lib/dblib's xptb,
@@ -14408,8 +14410,7 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   (`dpc`: the loaded one, best effort, as at /lib/streams 0x12BE6,
   /lib/swtlib 0x26CAA and /lib/pmlib 0x242D6; `lsr.b #1;
   scs` into another register at both kernel sites, 0xE052FA and 0xE70E98, the
-  latter's load in D3: bead domain-pascal-uwfe), `odd` of a byte
-  (`dpc-ir`), and storing `odd(x)` of a register (like any comparison
+  latter's load in D3: bead domain-pascal-uwfe), and storing `odd(x)` of a register (like any comparison
   stored, 7.1).  Goldens `control/and_or`, `control/one_bit`; exec tests
   `bools`, `onebit`.
 - **Shifts (ref pp. 4-109, 4-171, 4-29; Verified):** `lsl`/`lsr`/`asr` on
