@@ -278,7 +278,6 @@ clr.w -(%sp)
 7:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 cmpi.l #-0x80000000,%d2
 bcs.s 3f
 subq.l #2,%sp
@@ -290,7 +289,6 @@ clr.w -(%sp)
 8:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 cmpi.l #-0x80000000,%d2
 bcc.s 5f
 subq.l #2,%sp
@@ -301,7 +299,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 9:
 jsr (EXEC_$MARK).l
-6:
 move.l (-4,%fp),%d2
 unlk %fp
 rts
@@ -321,7 +318,6 @@ clr.w -(%sp)
 9:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 cmpi.l #-5,%d2
 blt.s 3f
 subq.l #2,%sp
@@ -333,7 +329,6 @@ clr.w -(%sp)
 10:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 cmpi.l #-1,%d2
 bge.s 5f
 subq.l #2,%sp
@@ -345,7 +340,6 @@ clr.w -(%sp)
 11:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-6:
 moveq #-1,%d0
 cmp.l %d2,%d0
 bge.s 7f
@@ -357,7 +351,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 12:
 jsr (EXEC_$MARK).l
-8:
 move.l (-4,%fp),%d2
 unlk %fp
 rts
@@ -380,7 +373,6 @@ clr.w -(%sp)
 9:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 clr.l %d0
 move.w %d2,%d0
 cmpi.l #0x11170,%d0
@@ -394,7 +386,6 @@ clr.w -(%sp)
 10:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 move.w %d3,%d0
 ext.l %d0
 cmpi.l #0x9c40,%d0
@@ -408,7 +399,6 @@ clr.w -(%sp)
 11:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-6:
 move.w %d3,%d0
 ext.l %d0
 cmpi.l #-0x9c40,%d0
@@ -421,7 +411,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 12:
 jsr (EXEC_$MARK).l
-8:
 movem.l (-8,%fp),%d2-%d3
 unlk %fp
 rts

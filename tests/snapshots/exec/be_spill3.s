@@ -336,7 +336,6 @@ move.l (0x24,%fp),-(%sp)
 6:
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-5:
 pea (-2,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp

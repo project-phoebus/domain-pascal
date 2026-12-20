@@ -1,7 +1,7 @@
-//! Rev 8.89's branch simplification and cross-jumping, after the
-//! peephole pass of Apollo's compilers (bead domain-pascal-t5fsp).
+//! Branch simplification and cross-jumping, after the peephole pass of
+//! Apollo's compilers (beads domain-pascal-t5fsp, domain-pascal-no7s3).
 //!
-//! The algorithm is the one domain-c reconstructed from the DOMAIN C 6.9
+//! The algorithm is Rev 8.89's, as domain-c reconstructed it from the DOMAIN C 6.9
 //! image (its `final.pas`; addresses in cc.m68k): `peepholer_ops`
 //! 0x111950 goes over the routine's cells from the first to the last and
 //! starts again while a pass changed something, goes over them once more,
@@ -37,6 +37,34 @@
 //! `addq` from the start, so the first pass merges the two instructions),
 //! seven share from the call before `jsr prtint` on (a pop of 12, rewritten
 //! to a `lea`: the first pass finds nothing alike, the second all).
+//!
+//! The later compilers of SR10.2's kernel, /com and /lib follow the same
+//! pass with these differences, each found by comparing the images'
+//! instructions with and without it (SAU2, SAU7, /com and /lib; the code
+//! of those compilers' own pass has not been looked for):
+//!
+//! - one instruction that agrees is enough (the kernel's 56 shared pops,
+//!   codegen-patterns 1.1);
+//! - the code before a `bra`'s label is looked at before that of the other
+//!   `bra`s, and of these the last first (TERM_$INQUIRE, TTY_$I_RCV
+//!   0xE1BA00 and 0xE1BA1C `bra.s 0xE1BA38`, the third `case` arm's);
+//! - a pop does not take in the next call's pad (`addq.w #4,SP; subq.l
+//!   #2,SP` at AST_$PAGE_ZERO 0xE00F04 and 348 more places of SAU2).
+
+//!
+//! Cross-jumping in the kernel's images (bead domain-pascal-k1da; ref
+//! 6.4.24, p. 6-27 lists it among the `-opt` levels' optimizations without
+//! saying more): SAU2 0xE06156 `bsr.w; bra.s 0xE06194`, the other part's
+//! `addq.w #4,SP`; RIP_$SEND_UPDATES 0xE688B8 `st -(SP); bra.s 0xE688BE`
+//! into the other part's `jsr RIP_$BROADCAST`; LOG_$ADD 0xE176C8 `beq.s
+//! 0xE176D2`, the `then` part gone, its one store the inner `if`'s copy;
+//! PARITY_$CHK_IO 0xE0B1A4 `bne.s 0xE0B1AA` to the outer `else` part's
+//! `clr.w D0`; SAU9 SCSI_$C90_INT 0x3C4A5B36 `bra.s 0x3C4A5BA0` into the
+//! last of seven `case` arms.  Uncertain: the sites that keep an earlier
+//! copy for no reason found (FILE_$LOCAL_LOCK_VERIFY 0xE608B6, 0xE608CC
+//! `beq.s 0xE6086A`; DIR_$VALIDATE_PAGES 0xE53898).  An instruction that
+//! accesses memory at an absolute address is never shared
+//! ([`absolute_access`]; bead domain-pascal-4t5e).
 
 use std::collections::HashMap;
 
@@ -68,6 +96,8 @@ struct Cell {
 
 struct Pass {
     cells: Vec<Cell>,
+    /// Rev 8.89's pass: the module's comment says what differs.
+    rev_8_89: bool,
     changed: bool,
     labels: u32,
 }
@@ -182,7 +212,7 @@ fn target_of(i: &Insn) -> Option<u32> {
 }
 
 impl Pass {
-    fn new(code: Vec<Insn>) -> Pass {
+    fn new(code: Vec<Insn>, rev_8_89: bool) -> Pass {
         let labels = 1 + code
             .iter()
             .filter_map(|i| if let Insn::Label(l) = i { Some(*l) } else { None })
@@ -190,6 +220,7 @@ impl Pass {
             .unwrap_or(0);
         let mut p = Pass {
             cells: Vec::new(),
+            rev_8_89,
             changed: false,
             labels,
         };
@@ -443,8 +474,8 @@ impl Pass {
     }
 
     /// `crossjump` 0x10B5D2: the code before `a` and before `b` agrees over
-    /// two instructions or more: the cell before it at `a`, and its first
-    /// cell at `b`.
+    /// two instructions or more (later compilers: one): the cell before it
+    /// at `a`, and its first cell at `b`.
     fn crossjump(&self, a: Id, b: Id, depth: u32) -> Option<(Id, Id)> {
         let mut x = self.cells[a].prev;
         if x == HEAD || is_label(self.insn(x)) {
@@ -473,7 +504,7 @@ impl Pass {
             }
             y = self.prvcc(y);
         }
-        if n < 2 {
+        if n < if self.rev_8_89 { 2 } else { 1 } {
             return None;
         }
         Some((x, sb))
@@ -533,7 +564,10 @@ impl Pass {
             return next;
         }
         self.label_merge(c);
-        let refs = self.cells[c].refs.clone();
+        let mut refs = self.cells[c].refs.clone();
+        if !self.rev_8_89 {
+            refs.reverse();
+        }
         for r in refs {
             if self.cells[r].to != Some(c) || !is_bra(self.insn(r)) {
                 continue;
@@ -580,6 +614,15 @@ impl Pass {
                 return next;
             }
         }
+        // Later compilers look at the code before the label first
+        // (MMAP_$FREE_LIST 0xE0CB40: the `bra` past a `while`'s test goes
+        // to the `move.l D2,D3` before it, 0xE0CB6A, and is not turned
+        // into the test's branch inverted).
+        if !self.rev_8_89 {
+            if let Some((pa, pb)) = self.cells[c].to.and_then(|l| self.crossjump(c, l, 0)) {
+                return self.makejump(pa, pb);
+            }
+        }
         let q = self.nxtcc(c);
         if let Insn::Branch { cond, .. } = self.insn(t) {
             if *cond != Cond::T && self.br_target(t) == q {
@@ -595,7 +638,11 @@ impl Pass {
         let Some(l) = self.cells[c].to else { return next };
         let refs = self.cells[l].refs.clone();
         let at = refs.iter().position(|&r| r == c).unwrap_or(0);
-        for &j in &refs[at + 1..] {
+        let mut after = refs[at + 1..].to_vec();
+        if !self.rev_8_89 {
+            after.reverse();
+        }
+        for j in after {
             if is_bra(self.insn(j)) {
                 if let Some((pa, pb)) = self.crossjump(c, j, 0) {
                     return self.makejump(pa, pb);
@@ -645,7 +692,7 @@ impl Pass {
         self.cells[c].seen = true;
         let next = self.cells[c].next;
         if let (Some(n), Insn::Subq { size: Size::L, value: 2, dst }) = (pop_bytes(self.insn(c)), self.insn(next)) {
-            if n > 2 && *dst == sp() && next != HEAD {
+            if self.rev_8_89 && n > 2 && *dst == sp() && next != HEAD {
                 self.cells[c].insn = if n - 2 <= 8 {
                     Insn::Addq {
                         size: Size::L,
@@ -715,8 +762,8 @@ impl Pass {
 }
 
 /// The pass over one routine's code.
-pub fn run(out: &mut Vec<Insn>) {
-    let mut p = Pass::new(std::mem::take(out));
+pub fn run(out: &mut Vec<Insn>, rev_8_89: bool) {
+    let mut p = Pass::new(std::mem::take(out), rev_8_89);
     for _ in 0..200 {
         p.changed = false;
         p.pass(false);

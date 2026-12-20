@@ -11,14 +11,12 @@ move.w (8,%fp),%d0
 st (-8,%fp)
 move.w %d0,%d1
 bmi.s 4f
-1:
 cmpi.w #0xa,%d1
 ble.s 3f
 4:
 bsr.s BAD_SPEC
 3:
 move.b (-8,%fp),%d0
-2:
 unlk %fp
 rts
 .globl NESTED_RESULT_STORE

@@ -27,11 +27,11 @@ bpl.s 1f
 subq.l #2,%sp
 move.w (%a2),-(%sp)
 jsr (TICK).l
-bra.s 2f
+bra.s 3f
 1:
 pea (%a2)
 jsr (TAKE).l
-2:
+3:
 movea.l (-4,%fp),%a2
 unlk %fp
 rts

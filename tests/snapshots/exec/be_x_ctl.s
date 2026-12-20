@@ -9,13 +9,12 @@ tst.w (%a2)
 ble.s 1f
 pea (%a2)
 jsr (EXEC_$LOG_W).l
-bra.s 2f
-move.w #5,(%a5)
+bra.s 3f
 1:
 subq.l #2,%sp
 move.w #2,-(%sp)
 jsr (EXEC_$MARK).l
-2:
+3:
 movem.l (-8,%fp),%a2/%a5
 unlk %fp
 rts
@@ -26,16 +25,13 @@ movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 clr.w %d2
-bra.s 2f
+bra.s 4f
 .balignw 4,0x2048
 1:
 addq.w #1,%d2
 cmp.w (%a0),%d2
-bne.s 4f
-bra.s 3f
-move.w #7,(%a5)
+beq.s 3f
 4:
-2:
 cmpi.w #0xa,%d2
 blt.s 1b
 3:
@@ -61,7 +57,6 @@ move.w (%a2),-(%sp)
 jsr (EXEC_$MARK).l
 3:
 addq.w #4,%sp
-2:
 subq.l #2,%sp
 move.w #7,-(%sp)
 jsr (EXEC_$MARK).l
@@ -128,8 +123,6 @@ moveq #1,%d1
 2:
 add.w %d1,(%a5)
 cmpi.w #0x64,(%a5)
-bgt.w 3f
-3:
 addq.w #1,%d1
 dbf %d0,2b
 1:

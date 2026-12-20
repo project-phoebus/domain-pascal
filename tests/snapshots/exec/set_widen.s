@@ -212,7 +212,6 @@ move.l #PAS_$OUTPUT,-(%sp)
 move.w #3,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
-2:
 move.l (0xe,%a5),%d0
 clr.l %d1
 not.l %d0
@@ -239,11 +238,11 @@ and.w %d1,%d0
 bne.s 3f
 move.w #4,-(%sp)
 pea (.Lc10,%pc)
-bra.s 6f
+bra.s 7f
 3:
 move.w #3,-(%sp)
 pea (.Lc11,%pc)
-6:
+7:
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #3,-(%sp)
 jsr (PAS_$WRITE).l
@@ -251,7 +250,6 @@ lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
 addq.w #4,%sp
-4:
 clr.l (-0x10,%fp)
 clr.l (-0xc,%fp)
 clr.l (-8,%fp)

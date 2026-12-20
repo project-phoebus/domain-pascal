@@ -52,11 +52,10 @@ move.l (8,%fp),%d1
 move.l (0xc,%fp),%d0
 tst.b (0xc,%a5)
 bpl.s 5f
-1:
 cmp.l (8,%a5),%d1
 bne.s 3f
 moveq #1,%d0
-bra.s 4f
+bra.s 6f
 3:
 cmp.l (8,%a5),%d0
 bne.s 5f
@@ -65,8 +64,6 @@ bra.s 6f
 5:
 clr.w %d0
 6:
-4:
-2:
 clr.b (0xc,%a5)
 movea.l (-8,%fp),%a5
 unlk %fp

@@ -38,7 +38,7 @@ pea (.Lc3,%pc)
 jsr (EXT_$FIND).l
 addq.w #8,%sp
 tst.b %d0
-bmi.s 1f
+bmi.s 2f
 subq.l #2,%sp
 move.w #0x10,-(%sp)
 pea (.Lc3,%pc)
@@ -53,7 +53,6 @@ tst.b %d0
 bmi.s 2f
 clr.b %d2
 2:
-1:
 pea (.Lc4,%pc)
 jsr (EXT_$ODD).l
 move.b %d2,%d0

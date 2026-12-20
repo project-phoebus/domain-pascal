@@ -23,7 +23,6 @@ clr.w -(%sp)
 7:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-2:
 moveq #0x20,%d0
 add.l %d2,%d0
 cmpi.l #0x5f,%d0
@@ -52,7 +51,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 8:
 jsr (EXEC_$LOGV_W).l
-6:
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts

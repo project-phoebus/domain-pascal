@@ -62,7 +62,6 @@ movea.l (%a0),%a0
 movea.l (0x2c,%a0),%a0
 move.l (%a0),(-4,%fp)
 4:
-2:
 movea.l (-4,%fp),%a0
 movea.l (-8,%fp),%a5
 unlk %fp
@@ -99,7 +98,6 @@ bra.s 4f
 3:
 move.l (-4,%fp),(-8,%fp)
 4:
-2:
 movea.l (-8,%fp),%a0
 movea.l (-0xc,%fp),%a5
 unlk %fp

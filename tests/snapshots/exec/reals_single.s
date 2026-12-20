@@ -198,7 +198,6 @@ clr.w -(%sp)
 25:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-2:
 move.l #-0x40000000,(%a5)
 move.l (%a5),-(%sp)
 jsr (FPP_$ESLV).l
@@ -213,7 +212,6 @@ clr.w -(%sp)
 26:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-4:
 move.l (%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0xff34
@@ -227,7 +225,6 @@ clr.w -(%sp)
 27:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-6:
 move.l (%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0xff34
@@ -241,7 +238,6 @@ clr.w -(%sp)
 28:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-8:
 clr.l (%a5)
 move.l (%a5),-(%sp)
 jsr (FPP_$ESLV).l
@@ -256,7 +252,6 @@ clr.w -(%sp)
 29:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-10:
 move.l (%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0xff34
@@ -270,7 +265,6 @@ clr.w -(%sp)
 30:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-12:
 move.l (4,%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0xff34
@@ -284,7 +278,6 @@ clr.w -(%sp)
 31:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-14:
 move.l (8,%a5),-(%sp)
 move.l (4,%a5),-(%sp)
 jsr (FPP_$ESLV).l
@@ -299,7 +292,6 @@ clr.w -(%sp)
 32:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-16:
 move.l (4,%a5),-(%sp)
 move.l (8,%a5),-(%sp)
 jsr (FPP_$ESLV).l
@@ -314,7 +306,6 @@ clr.w -(%sp)
 33:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-18:
 move.l (4,%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0050,0x4040,0x0000
@@ -328,7 +319,6 @@ clr.w -(%sp)
 34:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-20:
 pea (-0x18,%fp)
 move.l (8,%a5),-(%sp)
 move.l (4,%a5),-(%sp)
@@ -346,7 +336,6 @@ clr.w -(%sp)
 35:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-22:
 clr.l (-8,%fp)
 clr.l (-0xc,%fp)
 move.w %d6,%d0

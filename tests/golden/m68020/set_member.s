@@ -93,7 +93,7 @@ lea (.Ldata).l,%a5
 move.w (PROC1_$CURRENT).l,%d0
 movea.l (8,%fp),%a0
 cmpi.w #1,(%a0)
-bne.s 1f
+bne.s 2f
 move.w %d0,%d1
 clr.l %d0
 subq.w #1,%d1
@@ -102,7 +102,6 @@ bftst (0x98,%a5){%d0:#1}
 beq.s 2f
 clr.w (G).l
 2:
-1:
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

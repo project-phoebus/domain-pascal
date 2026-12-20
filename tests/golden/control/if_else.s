@@ -6,7 +6,6 @@ move.w (0xa,%fp),%d1
 movea.l (0xc,%fp),%a0
 tst.l (0x14,%a5)
 beq.s 9f
-1:
 move.w #0x400,(%a0)
 cmpi.w #0x400,%d1
 bcc.s 3f
@@ -20,7 +19,7 @@ bra.s 5f
 move.w #5,(%a0)
 5:
 cmpi.w #0x400,%d0
-bls.s 6f
+bls.s 8f
 cmpi.w #0x400,%d1
 bls.s 7f
 9:
@@ -29,8 +28,6 @@ bra.s 8f
 7:
 move.w #1,(%a0)
 8:
-6:
-2:
 unlk %fp
 rts
 IF_FAR:

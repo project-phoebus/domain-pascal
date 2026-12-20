@@ -81,7 +81,6 @@ pea (.Lc1,%pc)
 4:
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-3:
 clr.l (8,%a5)
 move.b #0xf,(%a5)
 subq.l #2,%sp

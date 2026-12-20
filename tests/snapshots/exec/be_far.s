@@ -63,7 +63,7 @@ clr.l (0x78,%a5)
 clr.l (0x7c,%a5)
 tst.w %d2
 beq.s 3f
-jmp (1f).l
+jmp (2f).l
 3:
 move.l #1,(%a5)
 move.l #1,(4,%a5)
@@ -4552,7 +4552,6 @@ move.w #1,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 2:
-1:
 subq.l #2,%sp
 move.w %d2,%d0
 move.w %d0,%d1

@@ -21,8 +21,6 @@ bra.s 5f
 pea (.Lc2,%pc)
 5:
 jsr (EXEC_$LOG_L).l
-4:
-2:
 movem.l (-0x14,%fp),%d2-%d5/%a2
 unlk %fp
 rts

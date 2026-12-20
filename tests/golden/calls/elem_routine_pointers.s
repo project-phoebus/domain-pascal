@@ -16,7 +16,6 @@ tst.w (0x12c,%a1)
 bne.s 3f
 move.l #0x100009,(%a0)
 3:
-2:
 tst.l (%a0)
 4:
 seq %d0
@@ -131,7 +130,6 @@ bra.s 6f
 addq.w #1,%d1
 lea (0x20,%a2),%a2
 dbf %d0,2b
-1:
 tst.l (%a1)
 bne.s 5f
 6:

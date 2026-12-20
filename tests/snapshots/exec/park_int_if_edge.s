@@ -91,7 +91,7 @@ jsr (PARK_INT_$GETD).l
 addq.w #8,%sp
 move.l %a0,%d0
 tst.l (%a2)
-bne.s 1f
+bne.s 2f
 moveq #1,%d3
 cmpi.l #0xa,%d2
 bge.s 2f
@@ -99,7 +99,6 @@ movea.l %d0,%a0
 move.l (4,%a0),%d3
 add.l %d2,%d3
 2:
-1:
 move.l %d3,%d0
 movem.l (-0x18,%fp),%d2-%d3/%a2
 unlk %fp
@@ -167,7 +166,7 @@ move.l %a0,%d0
 tst.l (%a2)
 beq.s 1f
 moveq #3,%d0
-bra.s 2f
+bra.s 4f
 1:
 movea.l %d0,%a0
 move.l (4,%a0),%d1
@@ -179,7 +178,6 @@ bra.s 4f
 3:
 moveq #2,%d0
 4:
-2:
 movem.l (-0x10,%fp),%d2/%a2
 unlk %fp
 rts

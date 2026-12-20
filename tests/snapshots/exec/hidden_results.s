@@ -21,7 +21,6 @@ movea.l (8,%fp),%a0
 movea.l (0xc,%fp),%a1
 cmpi.w #1,(%a1)
 beq.s 6f
-1:
 cmpi.w #3,(%a1)
 bne.s 3f
 lea (0x1c,%a5),%a1
@@ -35,8 +34,6 @@ lea (0x14,%a5),%a1
 move.l (%a1)+,(%a0)
 move.l (%a1)+,(4,%a0)
 5:
-4:
-2:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

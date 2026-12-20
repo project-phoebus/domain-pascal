@@ -55,7 +55,6 @@ movea.l #UID_$NIL,%a1
 move.l (%a1)+,(%a0)
 move.l (%a1)+,(4,%a0)
 3:
-2:
 unlk %fp
 rts
 .globl ASSIGN_LOCAL

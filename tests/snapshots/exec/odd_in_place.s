@@ -11,7 +11,6 @@ bra.s 3f
 pea (.Lc1,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 unlk %fp
 rts
 .balignw 4,0x2048
@@ -31,7 +30,6 @@ bra.s 3f
 pea (.Lc0,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 unlk %fp
 rts
 INNER:
@@ -46,7 +44,6 @@ bra.s 3f
 pea (.Lc1,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 unlk %fp
 rts
 .globl OUTER
@@ -95,7 +92,6 @@ pea (.Lc1,%pc)
 5:
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-2:
 move.w (%a2),%d0
 btst #8,%d0
 beq.s 3f
@@ -105,7 +101,6 @@ bra.s 6f
 pea (.Lc1,%pc)
 6:
 jsr (EXEC_$LOG_L).l
-4:
 movea.l (-4,%fp),%a2
 unlk %fp
 rts

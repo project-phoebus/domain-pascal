@@ -63,14 +63,13 @@ move.w #1,(R).l
 bra.s 1f
 3:
 tst.b (B).l
-bpl.s 7f
+bpl.s 5f
 move.w #2,(R).l
 bra.s 1f
 4:
 move.w #3,(R).l
 bra.s 1f
 5:
-7:
 move.w #4,(R).l
 subq.l #2,%sp
 move.w #5,-(%sp)

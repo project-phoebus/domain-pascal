@@ -13,11 +13,11 @@ bpl.s 1f
 subq.l #2,%sp
 move.w (%a2),-(%sp)
 jsr (FP_$GET_FP).l
-bra.s 2f
+bra.s 3f
 1:
 pea (%a2)
 jsr (PEB_$GET_FP).l
-2:
+3:
 movea.l (-4,%fp),%a2
 unlk %fp
 rts
@@ -33,11 +33,11 @@ bpl.s 1f
 subq.l #2,%sp
 move.w (%a2),-(%sp)
 jsr (FP_$PUT_FP).l
-bra.s 2f
+bra.s 3f
 1:
 pea (%a2)
 jsr (PEB_$PUT_FP).l
-2:
+3:
 movea.l (-4,%fp),%a2
 unlk %fp
 rts

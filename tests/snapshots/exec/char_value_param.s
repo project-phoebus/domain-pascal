@@ -15,7 +15,6 @@ bra.s 6f
 2:
 move.b #0x78,(-9,%fp,%d0.w)
 subq.w #1,%d0
-3:
 tst.w %d0
 6:
 ble.s 5f

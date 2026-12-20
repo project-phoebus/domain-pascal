@@ -164,7 +164,7 @@ COMPUTER INC.").
   - **Implemented** (bead domain-pascal-bzl; `crates/dpc-m68k/src/isel.rs`,
     `Selector::call` with `Tail` / `seq_clean`): the no-pop rule.  The
     shared pop is made by the emitter's cross-jumping (section 7.1,
-    "Identical ends"; `crossjump.rs`, bead domain-pascal-k1da).  Goldens
+    "Identical ends"; `peephole.rs`, bead domain-pascal-k1da).  Goldens
     `tests/golden/calls/pop_branches.pas`, `calls/calls.pas`.
 - **Implemented** (`crates/dpc-m68k/src/isel.rs`, `Selector::call`):
   pad, right-to-left pushes, `jsr`/`bsr`, `addq.w`/`lea` pop, the no-pop
@@ -10934,7 +10934,7 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     `else` part's identical `clr.w D0` rather than a copy of it before
     the threaded `bra` ("Identical ends" below, bead
     domain-pascal-sggk); dpc merges them since bead domain-pascal-k1da
-    (`crossjump.rs`).
+    (`peephole.rs`).
   - **Implemented** (`crates/dpc-m68k/src/isel.rs` `thread_branches`,
     after selection, before register allocation): every `Insn::Branch`
     to a label that a `bra` follows (other labels between) takes that
@@ -10992,14 +10992,13 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   with the opposite sense, no `bra` (PROC1_$GET_INFO `cmpi.w #64,D2;
   bhi.s`, AREA_$COPY, DISK_$LV_UID, FILE_$IMPORT_LK; ../source's
   /lib/streams pad_$create_icon 0x23EBA `cmpi.w #1023,D2; bgt.s`; bead
-  domain-pascal-23bf).  dpc does so only when no `bra`, `jmp`, `rts` or
-  call lies between the arm and the copy: across one the image keeps the
-  arm inline (../source gate 23bf: XPD_$PUT_REGISTERS 0xE5C410,
-  SCSI_$ABORT_OPERATION sau9 0x3C4A4F74, AREA_$TOUCH sau6 0x78009CF4,
-  FIM_$BUILD_DF, GPU_$CMND, XNS_IDP_$OS_DEMUX), and dpc's shared copy
-  there stays behind a `bra` as before.  The rule is a fit to those
-  sites, not an explanation (Uncertain): it also leaves DISK_$LV_UID and
-  FILE_$IMPORT_LK, which the image does share, as before.  **An absolute access
+  domain-pascal-23bf).  It does so across
+  a `bra`, `rts` or call as well; that such an arm stays inline
+  (../source gate 23bf) is refuted (2026-12-19, bead domain-pascal-no7s3):
+  the arms the images keep differ in a register, XPD_$PUT_REGISTERS
+  0xE5C412 `movea.l D4,A0` and 0xE5C48E `movea.l D4,A1`,
+  SCSI_$ABORT_OPERATION sau9 0x3C4A4F76 `movea.l D2,A2` and 0x3C4A4FB8
+  `movea.l D2,A4`.  **An absolute access
   ends a shared tail (Verified at the SAU2 sites; one site against,
   Uncertain there; bead domain-pascal-4t5e):** an instruction that reads
   or writes memory at an absolute address (another unit's variable, a
@@ -11027,15 +11026,29 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   0xE68AE0 `bne.s 0xE68B16`, the first `if`'s `then` part, `return`
   after the same four statements as the second's, gone into the
   second's copy, which starts with `addq.w #1,RIP_$STATS+8`.  Why the
-  compiler treats absolute accesses so is not known.  **Implemented** (`crates/dpc-m68k/src/crossjump.rs`, on each
-  routine's final code before the branches are sized): the identical
-  straight-line suffixes of the arms reaching one join (the forward
-  `bra`s to its label and the arm falling through) are merged, every
-  arm but one ending in a `bra` into the kept copy.  The arm falling
-  through to the join keeps its copy (the sites above; NETWORK_$REPORT_
-  FAILURE 0xE10428 `moveq #1,D0; bra.s` to the other arm's `move.l
-  D0,(772,A5)`); with none, on every processor (revised 2026-12-18,
-  beads domain-pascal-gwwc, earlier domain-pascal-4t5e):
+  compiler treats absolute accesses so is not known.
+
+  **Implemented** (`crates/dpc-m68k/src/peephole.rs`, on each routine's
+  final code before the branches are sized): since 2026-12-19 (bead
+  domain-pascal-no7s3) the pass described under "Rev 8.89's cross-jumping"
+  below, for every compiler; before that rules of its own, fitted to these
+  sites (`merge_tails`), whose exceptions it replaces.  The later
+  compilers differ from Rev 8.89 in this (found by comparing the images'
+  instructions with and without each point):
+  - one instruction alike is enough, not two (with two: SAU2 311 routines
+    further, 24 nearer; /com and /lib 728 and 191);
+  - the code before a `bra`'s label is looked at before that of the other
+    `bra`s to it, and of these the last first;
+  - a pop does not take in the next call's pad (AST_$PAGE_ZERO 0xE00F04
+    `addq.w #4,SP; subq.l #2,SP`, 349 places in SAU2).
+
+  Against the fitted rules, routines nearer their image and further: SAU2
+  27 and 18, SAU5 24 and 11, SAU7 26 and 13, SAU9 31 and 15, /com and /lib
+  133 and 68; none that had the image's instructions lost them.  Most of
+  the further ones have registers unlike the image's in the arms (the
+  two above; KBD_$TRANSLATE_KEY 0xE1CCBA).
+
+  With no arm falling through to the join:
   - **the last arm keeps the copy (Verified):** TTY_$I_RCV 0xE1BA00 and
     0xE1BA1C `bra.s 0xE1BA38` into the third `case` arm's `pea (A2);
     bsr.w; bra.w`; XPD_$CAPTURE_FAULT 0xE5B2A8 `bra.s 0xE5B304`;
@@ -11126,7 +11139,7 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   branch over it inverted (LOG_$ADD's `beq.s 0xE176D2`; SIO_$K_SET_PARAM
   0xE68258 `cmpi.w #3,(20,A2); bhi.s 0xE682D4`, three `in_range` checks
   sharing one status store, golden `control/in_range_subrange`).
-  Goldens `control/cross_jump`, `m68020/cross_jump`; tests
+  Goldens `control/cross_jump`, `control/shared_tails`, `m68020/cross_jump`; tests
   `if_parts_share_the_pop`, `case_arms_share_the_pop`,
   `absolute_access_is_no_shared_tail`, `inner_arm_keeps_the_shared_copy`;
   srcsurvey:

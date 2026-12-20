@@ -27,7 +27,6 @@ clr.w -(%sp)
 5:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 move.w (0xc,%a5),%d0
 ext.l %d0
 add.l %d0,%d0
@@ -42,7 +41,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 6:
 jsr (EXEC_$MARK).l
-4:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts
@@ -74,7 +72,6 @@ clr.w -(%sp)
 5:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 move.w (0xc,%a5),%d0
 ext.l %d0
 lsl.l #2,%d0
@@ -89,7 +86,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 6:
 jsr (EXEC_$MARK).l
-4:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts

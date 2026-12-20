@@ -86,7 +86,6 @@ move.w #0x15,-(%sp)
 3:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 subq.l #2,%sp
 move.w #0x1d,-(%sp)
 jsr (EXEC_$MARK).l

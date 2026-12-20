@@ -49,7 +49,6 @@ clr.w -(%sp)
 5:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-2:
 cmpi.w #3,%d2
 ble.s 3f
 subq.l #2,%sp
@@ -69,7 +68,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 6:
 jsr (EXEC_$LOGV_W).l
-4:
 movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts
@@ -113,7 +111,6 @@ clr.w -(%sp)
 7:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-2:
 subq.l #2,%sp
 move.w #1,-(%sp)
 bsr.w PX
@@ -136,7 +133,6 @@ clr.w -(%sp)
 8:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-4:
 subq.l #2,%sp
 move.w (0xe,%fp),-(%sp)
 bsr.w PX
@@ -158,7 +154,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 9:
 jsr (EXEC_$LOGV_W).l
-6:
 movem.l (-8,%fp),%a2/%a5
 unlk %fp
 rts

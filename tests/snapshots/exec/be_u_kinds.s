@@ -1040,7 +1040,6 @@ jsr (M$DIS$LLW).l
 neg.l %d0
 3:
 move.b %d0,%d1
-2:
 move.b %d3,%d0
 clr.w %d2
 ext.w %d0

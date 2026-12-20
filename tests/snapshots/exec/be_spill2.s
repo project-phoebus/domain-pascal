@@ -396,7 +396,6 @@ clr.l -(%sp)
 5:
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-2:
 move.l (%a2),%d0
 cmp.l (%a4),%d0
 ble.s 3f
@@ -407,7 +406,6 @@ move.l (%a4),-(%sp)
 6:
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-4:
 move.l (%a2),-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
@@ -502,7 +500,6 @@ move.w %d6,-(%sp)
 5:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-3:
 jsr (EXEC_$CLOBBER).l
 move.w %d6,%d0
 add.w (0x10,%fp),%d0

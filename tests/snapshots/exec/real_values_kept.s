@@ -207,7 +207,7 @@ move.l (-0x1c,%fp),(-0xc,%fp)
 cmpi.w #1,%d6
 bne.s 1f
 move.l #0x40900000,(-4,%fp)
-bra.s 2f
+bra.s 3f
 1:
 cmpi.w #2,%d6
 bne.s 3f
@@ -222,7 +222,6 @@ jsr (FPP_$ESLV).l
 .short 0x002c,0x42c8,0x0000,0x0000,0x0068
 bra.s 4f
 3:
-2:
 pea (-0x20,%fp)
 pea (-0x1c,%fp)
 move.l (-8,%fp),-(%sp)

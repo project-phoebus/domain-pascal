@@ -7,7 +7,7 @@ move.l (%a0),%d0
 cmpi.l #-1,%d0
 bne.s 1f
 clr.w (-6,%fp)
-bra.s 2f
+bra.s 4f
 1:
 cmpi.l #0xfff5,%d0
 bge.s 3f
@@ -16,7 +16,6 @@ bra.s 4f
 3:
 move.w #-0xb,(-6,%fp)
 4:
-2:
 move.l (0xc,%fp),-(%sp)
 pea (-6,%fp)
 jsr (HC_$SET).l

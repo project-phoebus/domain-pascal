@@ -16,7 +16,6 @@ tst.w (0x12c,%a1)
 bne.s 3f
 move.l #0x100009,(%a0)
 3:
-2:
 tst.l (%a0)
 4:
 seq %d0
@@ -77,7 +76,7 @@ move.w %d2,-(%sp)
 bsr.w CHECK_UNIT
 addq.w #8,%sp
 tst.b %d0
-bpl.s 1f
+bpl.s 2f
 move.w %d2,%d0
 lsl.w #5,%d0
 lea (0,%a5,%d0.w),%a3
@@ -93,7 +92,6 @@ move.l (0x118,%a3),-(%sp)
 movea.l (0x74,%a2),%a0
 jsr (%a0)
 2:
-1:
 movem.l (-0x14,%fp),%d2/%a2-%a3/%a5
 unlk %fp
 rts
@@ -109,7 +107,7 @@ move.w %d2,-(%sp)
 bsr.w CHECK_UNIT
 addq.w #8,%sp
 tst.b %d0
-bpl.s 1f
+bpl.s 2f
 move.w %d2,%d0
 lsl.w #5,%d0
 lea (0,%a5,%d0.w),%a3
@@ -125,7 +123,6 @@ move.l (0x118,%a3),-(%sp)
 movea.l (0x70,%a2),%a0
 jsr (%a0)
 2:
-1:
 movem.l (-0x14,%fp),%d2/%a2-%a3/%a5
 unlk %fp
 rts

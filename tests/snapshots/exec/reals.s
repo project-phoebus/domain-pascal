@@ -111,7 +111,6 @@ clr.w -(%sp)
 9:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-2:
 pea (%a5)
 jsr (FPP_$).l
 .short 0x0074,0x00b8,0x4023,0x0000,0x0000,0x0000
@@ -125,7 +124,6 @@ clr.w -(%sp)
 10:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-4:
 move.l (0x10,%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0050,0x4000,0x0000
@@ -139,7 +137,6 @@ clr.w -(%sp)
 11:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-6:
 pea (-0x14,%fp)
 move.l (0x10,%a5),-(%sp)
 jsr (FPP_$ESLV).l
@@ -160,7 +157,6 @@ clr.w -(%sp)
 12:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-8:
 move.l #0x3f800000,(0x10,%a5)
 move.l (0x10,%a5),-(%sp)
 jsr (EXEC_$LOGV_L).l

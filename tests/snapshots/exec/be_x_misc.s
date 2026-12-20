@@ -64,7 +64,6 @@ subq.l #2,%sp
 move.w %d2,-(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 movem.l (-0xc,%fp),%d2/%a2
 unlk %fp
 rts

@@ -18,8 +18,6 @@ subq.l #2,%sp
 move.w #2,-(%sp)
 5:
 jsr (EXEC_$MARK).l
-4:
-2:
 unlk %fp
 rts
 .globl RECORD_CONST_ARG

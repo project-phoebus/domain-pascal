@@ -218,7 +218,7 @@ move.l (-0x20,%fp),%d5
 add.l %d5,(-0x1c,%fp)
 ori.l #1,(-0x20,%fp)
 btst #0,%d0
-bne.s 3f
+bne.s 4f
 moveq #5,%d5
 moveq #1,%d6
 .balignw 4,0x2048
@@ -238,7 +238,6 @@ addq.l #1,%d3
 addq.w #1,%d6
 dbf %d5,5b
 4:
-3:
 addq.w #1,%d0
 subq.w #1,(-0x2e,%fp)
 bcc.s 2b

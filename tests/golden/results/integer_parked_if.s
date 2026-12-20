@@ -37,11 +37,11 @@ jsr (GET_DESC).l
 addq.w #8,%sp
 move.l %a0,%d0
 tst.l (%a3)
-bne.s 1f
+bne.s 4f
 cmpi.w #0x11,(%a2)
 bls.s 2f
 move.l #0x350002,(%a3)
-bra.s 1f
+bra.s 4f
 2:
 movea.l %d0,%a3
 move.w (%a2),%d1
@@ -57,7 +57,6 @@ st -(%sp)
 pea (%a3)
 jsr (SET_DFL).l
 4:
-1:
 movem.l (-0x10,%fp),%d2/%a2-%a3
 unlk %fp
 rts

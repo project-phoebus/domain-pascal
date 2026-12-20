@@ -49,7 +49,6 @@ movea.l (0x64,%a5),%a0
 move.l (%a0),-(%sp)
 3:
 jsr (EXEC_$LOGV_L).l
-2:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
@@ -109,7 +108,7 @@ move.l (%a0),(0x60,%a5)
 cmpi.l #1,(0x60,%a5)
 bne.s 1f
 move.l (0x3c,%a5),(-8,%fp)
-bra.s 2f
+bra.s 4f
 1:
 cmpi.l #2,(0x60,%a5)
 bne.s 3f
@@ -118,7 +117,6 @@ bra.s 4f
 3:
 clr.l (-8,%fp)
 4:
-2:
 movea.l (-8,%fp),%a0
 movea.l (-0xc,%fp),%a5
 unlk %fp
@@ -256,15 +254,12 @@ movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 cmpi.w #1,%d2
-beq.w 1f
-1:
 subq.l #2,%sp
 move.w %d2,-(%sp)
 bsr.s FTEMP
 addq.w #4,%sp
 move.l %a0,(0x64,%a5)
 bsr.w SHOW
-2:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts
@@ -294,7 +289,6 @@ bra.s 4f
 3:
 move.l (4,%a0),(-8,%fp)
 4:
-2:
 movea.l (-8,%fp),%a0
 movea.l (-0xc,%fp),%a5
 unlk %fp

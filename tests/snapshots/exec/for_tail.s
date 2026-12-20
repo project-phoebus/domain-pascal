@@ -456,7 +456,7 @@ move.l %d2,-(%sp)
 move.l (8,%fp),%d0
 clr.l %d2
 cmpi.l #-0x8000,%d0
-ble.s 1f
+ble.s 2f
 move.w %d0,%d1
 subq.w #1,%d1
 bmi.s 2f
@@ -466,7 +466,6 @@ move.w %d1,%d0
 addq.l #1,%d2
 dbf %d0,3b
 2:
-1:
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
@@ -594,7 +593,7 @@ pea (8,%fp)
 jsr (EXEC_$ID_W).l
 addq.w #4,%sp
 move.w %d0,(-2,%fp)
-beq.s 4f
+beq.s 5f
 moveq #8,%d0
 move.w #1,(-2,%fp)
 .balignw 4,0x2048
@@ -607,7 +606,6 @@ beq.s 5f
 addq.w #1,(-2,%fp)
 dbf %d0,6b
 5:
-4:
 subq.l #2,%sp
 move.w (-2,%fp),-(%sp)
 jsr (EXEC_$MARK).l
@@ -665,12 +663,10 @@ move.w #2,-(%sp)
 12:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-10:
 subq.l #2,%sp
 move.w %d2,-(%sp)
 11:
 jsr (EXEC_$MARK).l
-8:
 movem.l (-0x1c,%fp),%d2-%d5/%a5
 unlk %fp
 rts

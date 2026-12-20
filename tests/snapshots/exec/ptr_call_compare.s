@@ -62,7 +62,6 @@ pea (.Lc1,%pc)
 7:
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-4:
 subq.l #2,%sp
 move.w (8,%fp),-(%sp)
 bsr.w PICK
@@ -79,7 +78,6 @@ bra.s 8f
 pea (.Lc1,%pc)
 8:
 jsr (EXEC_$LOG_W).l
-6:
 movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts

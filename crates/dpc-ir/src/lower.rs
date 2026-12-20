@@ -7328,6 +7328,8 @@ impl Cx<'_> {
                 // value, whatever the index's type, so that a bound
                 // outside it is compared as it is (ISO 7185 6.8.3.9;
                 // reference-clarifications 47, the owner's answer).
+                // The SAU 31 kernel needs it: AST_$ALLOCATE_PAGES' last loop
+                // runs `0 to count div 4 - 1` with a count that may be 0.
                 Some(c) if p.exact_for_bounds && p.types.is_integer(e.ty) && ty.bytes() < 4 => {
                     const_of(c, Scalar::signed(Width::Long), e.span)
                 }

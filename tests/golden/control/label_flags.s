@@ -6,12 +6,11 @@ movea.l (U).l,%a0
 subq.w #1,(0x30,%a0)
 bpl.s 1f
 clr.w (0x30,%a0)
-bra.s 2f
+bra.s 3f
 1:
 bne.s 3f
 jsr (Z).l
 3:
-2:
 unlk %fp
 rts
 .globl REL_ABS
@@ -20,12 +19,11 @@ link.w %fp,#0
 subq.w #1,(N).l
 bpl.s 1f
 clr.w (N).l
-bra.s 2f
+bra.s 3f
 1:
 bne.s 3f
 jsr (Z).l
 3:
-2:
 unlk %fp
 rts
 .globl SETDOWN
@@ -46,12 +44,11 @@ link.w %fp,#0
 tst.w (N).l
 ble.s 1f
 jsr (Z).l
-bra.s 2f
+bra.s 3f
 1:
 bne.s 3f
 jsr (Y).l
 3:
-2:
 unlk %fp
 rts
 .globl TST_ELSE_ORDERED
@@ -60,12 +57,11 @@ link.w %fp,#0
 tst.w (N).l
 bne.s 1f
 jsr (Z).l
-bra.s 2f
+bra.s 3f
 1:
 ble.s 3f
 jsr (Y).l
 3:
-2:
 unlk %fp
 rts
 .globl EQ_AFTER_SUB
@@ -85,12 +81,11 @@ subq.w #1,(N).l
 tst.w (N).l
 ble.s 1f
 jsr (Z).l
-bra.s 2f
+bra.s 3f
 1:
 bne.s 3f
 jsr (Y).l
 3:
-2:
 unlk %fp
 rts
 .globl CMPI_ELSE
@@ -99,13 +94,12 @@ link.w %fp,#0
 cmpi.w #0x20,(N).l
 bne.s 1f
 jsr (Z).l
-bra.s 2f
+bra.s 3f
 1:
 tst.w (N).l
 bne.s 3f
 jsr (Y).l
 3:
-2:
 unlk %fp
 rts
 .globl UNTIL_AFTER_JOIN

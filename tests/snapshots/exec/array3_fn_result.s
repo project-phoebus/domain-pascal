@@ -14,7 +14,6 @@ lea (%a0),%a2
 move.b (%a1)+,(%a2)+
 move.b (%a1)+,(%a2)+
 move.b (%a1)+,(%a2)+
-2:
 movea.l (-8,%fp),%a2
 unlk %fp
 rts

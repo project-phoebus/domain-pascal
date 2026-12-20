@@ -38,7 +38,7 @@ move.w %d0,%d1
 move.w (%a0),%d2
 add.l %d1,%d2
 cmpi.l #0x400,%d2
-bls.s 2f
+bls.s 4f
 cmpi.w #0x400,%d0
 bls.s 3f
 clr.w (%a0)
@@ -48,7 +48,6 @@ move.w #0x400,%d2
 sub.w %d0,%d2
 move.w %d2,(%a0)
 4:
-2:
 move.l %d1,%d0
 add.l (0x5b0,%a5),%d0
 move.l %d0,(0x5b4,%a5)

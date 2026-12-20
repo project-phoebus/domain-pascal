@@ -60,13 +60,12 @@ clr.l (%a0)
 cmpi.w #0x1f,%d0
 ble.s 1f
 move.l #0x100008,(%a0)
-bra.s 2f
+bra.s 3f
 1:
 tst.w (ACQUIRED).l
 bne.s 3f
 move.l #0x100009,(%a0)
 3:
-2:
 unlk %fp
 rts
 .globl CALL_THEN_TEST

@@ -112,7 +112,6 @@ movea.l (0x18,%a5),%a0
 move.w (%a0),-(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 movea.l (-8,%fp),%a5
 unlk %fp
 rts
@@ -153,7 +152,6 @@ subq.l #2,%sp
 move.w (%a2),-(%sp)
 7:
 jsr (EXEC_$MARK).l
-6:
 movem.l (-0x10,%fp),%a2/%a5
 unlk %fp
 rts

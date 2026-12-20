@@ -27,15 +27,14 @@ sne %d2
 tst.b %d2
 bpl.s 5f
 jsr (P).l
-5:
 .balignw 4,0x2048
-6:
+5:
 jsr (P).l
 jsr (G).l
 cmpi.l #5,%d0
 sge %d2
 tst.b %d2
-bpl.s 6b
+bpl.s 5b
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts

@@ -253,9 +253,9 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.l (0xa,%fp),%d1
 tst.w %d0
-beq.s 1f
+beq.s 2f
 cmpi.w #3,%d0
-bgt.s 1f
+bgt.s 2f
 move.w %d0,%d2
 ext.l %d2
 lsl.l #2,%d2
@@ -263,7 +263,6 @@ lea (8,%a5,%d2.l),%a0
 cmp.l (%a0),%d1
 beq.s 6f
 2:
-1:
 cmpi.l #0x63,%d1
 bne.s 4f
 suba.l %a1,%a1
@@ -276,7 +275,6 @@ jsr (EXEC_$ID_P).l
 6:
 movea.l %a0,%a1
 5:
-3:
 movea.l %a1,%a0
 movem.l (-0x14,%fp),%d2/%a5
 unlk %fp
@@ -311,7 +309,6 @@ addq.w #4,%sp
 pea (.Lc3,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts

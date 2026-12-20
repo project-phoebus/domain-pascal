@@ -44,7 +44,7 @@ move.l (%a1)+,(-8,%fp)
 move.l (%a1)+,(-4,%fp)
 movea.l (0xc,%fp),%a1
 btst #5,(3,%a1)
-beq.s 1f
+beq.s 2f
 moveq #1,%d0
 moveq #1,%d1
 and.l (-8,%fp),%d0
@@ -53,7 +53,6 @@ cmp.l %d1,%d0
 beq.s 2f
 move.w #1,(GW).l
 2:
-1:
 unlk %fp
 rts
 .globl READ

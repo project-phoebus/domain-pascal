@@ -55,13 +55,12 @@ movea.l (8,%a5),%a0
 tst.w (%a0)
 bpl.s 3f
 move.w #1,(0xe,%a5)
-bra.s 4f
+bra.s 5f
 3:
 tst.b (5,%a5)
 bmi.s 5f
 move.w #2,(0xe,%a5)
 5:
-4:
 subq.l #2,%sp
 move.w (0xe,%a5),-(%sp)
 jsr (EXEC_$LOGV_W).l

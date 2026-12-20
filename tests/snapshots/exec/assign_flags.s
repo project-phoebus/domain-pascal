@@ -15,7 +15,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.w %d2,(%a5)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
@@ -36,7 +35,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.w %d2,(%a5)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
@@ -57,7 +55,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.w %d2,(%a5)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
@@ -78,7 +75,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.l %d2,(4,%a5)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
@@ -99,7 +95,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.l %d2,(4,%a5)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
@@ -123,7 +118,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.b %d3,(8,%a5)
 move.b %d2,%d3
 move.b %d3,(8,%a5)
@@ -148,7 +142,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.w %d2,(%a5)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
@@ -171,7 +164,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 move.l %d2,(4,%a5)
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp

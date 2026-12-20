@@ -64,7 +64,6 @@ movea.l (0x70,%a5),%a0
 move.l (%a0),-(%sp)
 3:
 jsr (EXEC_$LOGV_L).l
-2:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
@@ -104,7 +103,6 @@ lea (0,%a5,%d1.l),%a0
 movea.l (0x28,%a0),%a0
 move.l (4,%a0),(-4,%fp)
 4:
-2:
 movea.l (-4,%fp),%a0
 movea.l (-8,%fp),%a5
 unlk %fp
@@ -274,7 +272,6 @@ bra.s 3f
 lea (%a5),%a1
 3:
 move.l %a1,(%a0)
-2:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

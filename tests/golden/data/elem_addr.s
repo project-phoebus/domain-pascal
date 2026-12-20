@@ -13,13 +13,12 @@ move.w (-8,%a0),%d1
 cmp.w (CUR).l,%d1
 beq.s 1f
 moveq #1,%d0
-bra.s 2f
+bra.s 3f
 1:
 tst.w (-6,%a0)
 bne.s 3f
 moveq #2,%d0
 3:
-2:
 move.l (-0xc,%fp),%d2
 unlk %fp
 rts

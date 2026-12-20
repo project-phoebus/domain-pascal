@@ -15,13 +15,12 @@ addq.w #4,%sp
 cmpi.w #3,%d2
 bne.s 4f
 ori.l #0x200,%d3
-bra.s 5f
+bra.s 6f
 4:
 cmpi.w #4,%d2
 bne.s 6f
 andi.l #-0x201,%d3
 6:
-5:
 subq.w #1,%d2
 2:
 tst.w %d2

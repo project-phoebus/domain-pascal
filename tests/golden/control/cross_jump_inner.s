@@ -45,7 +45,6 @@ bpl.s 4f
 addq.l #3,%d0
 4:
 move.l %d0,(%a0)
-3:
 movem.l (-0xc,%fp),%a2-%a3
 unlk %fp
 rts

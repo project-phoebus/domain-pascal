@@ -11,7 +11,6 @@ bra.s 3f
 moveq #2,%d0
 3:
 move.l %d0,(%a0)
-2:
 unlk %fp
 rts
 .globl ENTRY_LOAD_FLAGS_$WNEG
@@ -27,7 +26,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 unlk %fp
 rts
 .globl ENTRY_LOAD_FLAGS_$WGE
@@ -43,7 +41,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 unlk %fp
 rts
 .globl ENTRY_LOAD_FLAGS_$LEQ
@@ -57,7 +54,6 @@ bra.s 3f
 pea (0x14).w
 3:
 jsr (EXEC_$LOGV_L).l
-2:
 unlk %fp
 rts
 .globl ENTRY_LOAD_FLAGS_$LNEG
@@ -71,7 +67,6 @@ bra.s 3f
 clr.l -(%sp)
 3:
 jsr (EXEC_$LOGV_L).l
-2:
 unlk %fp
 rts
 .globl ENTRY_LOAD_FLAGS_$CEQ
@@ -87,7 +82,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 unlk %fp
 rts
 .globl ENTRY_LOAD_FLAGS_$BOOLP
@@ -102,7 +96,6 @@ bra.s 3f
 moveq #4,%d0
 3:
 move.l %d0,(%a0)
-2:
 unlk %fp
 rts
 .globl ENTRY_LOAD_FLAGS_$FIRST

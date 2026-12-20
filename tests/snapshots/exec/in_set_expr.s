@@ -33,7 +33,6 @@ clr.w -(%sp)
 11:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-3:
 moveq #0x6f,%d0
 lea (%a5),%a0
 sub.w %d2,%d0
@@ -57,7 +56,6 @@ clr.w -(%sp)
 12:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-5:
 moveq #0x6f,%d0
 lea (%a5),%a0
 sub.w %d2,%d0
@@ -81,7 +79,6 @@ clr.w -(%sp)
 13:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-7:
 moveq #0x6f,%d0
 lea (0xe,%a5),%a0
 sub.w %d2,%d0
@@ -112,7 +109,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 14:
 jsr (EXEC_$LOGV_W).l
-10:
 movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts

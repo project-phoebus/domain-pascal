@@ -160,20 +160,20 @@ clr.w -(%sp)
 move.w %d2,-(%sp)
 move.w #2,-(%sp)
 bsr.w ELEMENTS
-bra.s 11f
+bra.s 17f
 8:
 tst.b (3,%a5)
-bra.s 22f
+bmi.s 21f
+bra.s 14f
 9:
 tst.w (2,%a5)
-22:
 bpl.s 14f
 21:
 moveq #1,%d0
-bra.s 11f
+bra.s 17f
 14:
 clr.l %d0
-bra.s 11f
+bra.s 17f
 1:
 cmp.w (-6,%fp),%d2
 sne %d0
@@ -187,7 +187,6 @@ bra.s 17f
 clr.l %d0
 move.w (-4,%fp),%d0
 17:
-11:
 movem.l (-0x14,%fp),%d2/%a5
 unlk %fp
 rts

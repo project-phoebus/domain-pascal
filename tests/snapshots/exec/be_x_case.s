@@ -23,7 +23,6 @@ subq.l #2,%sp
 move.w #9,-(%sp)
 5:
 jsr (EXEC_$MARK).l
-1:
 unlk %fp
 rts
 .globl BX_CASE_$EMPTY
@@ -37,8 +36,6 @@ cmpi.w #1,%d0
 beq.s 1f
 cmpi.w #5,%d0
 beq.s 1f
-bra.w 2f
-2:
 subq.l #2,%sp
 move.w #9,-(%sp)
 jsr (EXEC_$MARK).l
@@ -82,7 +79,6 @@ addq.w #1,%d1
 tst.w %d1
 beq.s 2f
 cmpi.w #5,%d1
-beq.s 1f
 bra.s 1f
 2:
 subq.l #2,%sp
