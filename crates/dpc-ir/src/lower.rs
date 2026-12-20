@@ -17054,16 +17054,12 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
     // checker holds other routines to the full list).  The arguments given
     // are pushed as usual: /com/acl 0x8218 `error_$print_format` with six of
     // its sixteen, `lea (24,SP),SP` after.  Those are all by address, so
-    // there is no pad; with word slots the pad of what is pushed is taken
-    // (codegen-patterns 1.4), which no site shows.
+    // there is no pad; with word slots the pad is that of what is pushed
+    // (codegen-patterns 1.4): DOMAIN C 6.9, cc.a88k 0x24BC40 `subq.l #2,SP`
+    // and 10 bytes, 0x246EAE 10 of a possible 18, 0x2498AA 18 bytes, `lea
+    // (20,SP),SP` after (reported by domain-c; bead domain-pascal-fl4c9).
     let pad = if c.args.len() < params.len() {
         let pushed: u32 = c.args.iter().map(|a| a.conv.slot_size).sum();
-        if pushed % 4 != 0 || c.args.iter().any(|a| a.conv.passing == Passing::ByValue) {
-            best_effort(
-                span,
-                "a call with fewer arguments than parameters and a value in a slot (ref 5.5.5;                  its pad is not catalogued) is",
-            )?;
-        }
         (4 - pushed % 4) % 4
     } else {
         pad

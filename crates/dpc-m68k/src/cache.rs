@@ -17,6 +17,7 @@
 //!   data register as a stored one is (SAU2: as an operand 48 / 0, stored
 //!   elsewhere 45 / 3, into another data register 35 / 5), while a pointer
 //!   loaded into an address register is loaded again (6 / 84; 12.4 R8).
+//!   Not so under Rev 8.89, which reads it from its register too.
 //!   L is M, or, for M
 //!   through an address register that a `movea.l` loaded from a variable
 //!   V and that has not changed since, "V's pointer + d", so that the
@@ -334,6 +335,80 @@ pub fn load_tested(out: &mut [Insn], exit: &[Reg], volatile: &[usize]) {
     }
 }
 
+/// Two branches on one compare, `if a <= b then if a = b then ..`: Rev 8.89
+/// compares once, two registers, and the second branch reads the same
+/// flags.  Here the operand in memory goes into a register that is free; [`repeated_compares`] then drops the second compare.
+///
+/// Verified by a scan (`tmp/lead/twobr.py`): where a branch falls into the
+/// compare that came before it, cc.a88k compares once at 33 sites, cc.m68k
+/// at 24, 32 and 23 of them two registers (sort_ap_table, cc.a88k 0x26AD22
+/// `move.b (28,A1),D1; ..; move.b (28,A0),D0; cmp.b D1,D0; bcs.s; bne.s`),
+/// and neither repeats a compare of registers there.  The one compare with
+/// memory that comes twice, bin_$advance_to_location 0x222F94 `cmp.l
+/// (100,A5),D2; bgt.s; cmp.l (100,A5),D2; bge.s`, follows a loop: its
+/// first branch goes back.  Reported by domain-c (calc_ln); bead
+/// domain-pascal-w1o09.  Returns the places to which an instruction was
+/// added, the branches after them one later.
+pub fn load_compared(out: &mut [Insn], exit: &[Reg], volatile: &[usize]) -> Vec<usize> {
+    let mut at = Vec::new();
+    for k in 0..out.len().saturating_sub(3) {
+        if !compared_twice(out, k) || volatile.contains(&k) || volatile.contains(&(k + 2)) {
+            continue;
+        }
+        let Insn::Cmp { size, src, dst } = out[k].clone() else {
+            continue;
+        };
+        if root(&src).is_none() {
+            continue;
+        }
+        let live = liveness(out, exit, &[]);
+        // A saved register only where the routine writes it anyway
+        // (gen_unwind_$add_scope, cc.a88k 0x7C300, has D4).
+        let free = (0..8).find(|&d| {
+            d != dst
+                && !live[k].contains(&RegKey(Reg::D(d)))
+                && (d < 2 || out.iter().any(|i| access(i).defs.contains(&Reg::D(d))))
+        });
+        let Some(d) = free else { continue };
+        out[k + 2] = out[k + 1].clone();
+        out[k] = Insn::Move {
+            size,
+            src,
+            dst: Ea::Reg(Reg::D(d)),
+        };
+        out[k + 1] = Insn::Cmp {
+            size,
+            src: Ea::Reg(Reg::D(d)),
+            dst,
+        };
+        at.push(k);
+    }
+    at
+}
+
+/// Whether the compare at `k` comes again after the branch that follows
+/// it, for another branch.
+fn compared_twice(out: &[Insn], k: usize) -> bool {
+    let cond = |i: Option<&Insn>, forward: bool| {
+        matches!(i, Some(Insn::Branch { cond, back, .. }) if *cond != Cond::T && !(forward && *back))
+    };
+    matches!(out[k], Insn::Cmp { .. })
+        && cond(out.get(k + 1), true)
+        && out.get(k + 2) == Some(&out[k])
+        && cond(out.get(k + 3), false)
+}
+
+/// The second of two compares of the same two registers with only a
+/// branch between ([`load_compared`]), to drop.
+pub fn repeated_compares(out: &[Insn]) -> Vec<usize> {
+    (0..out.len())
+        .filter(|&k| {
+            matches!(&out[k], Insn::Cmp { src: Ea::Reg(_), .. }) && compared_twice(out, k)
+        })
+        .map(|k| k + 2)
+        .collect()
+}
+
 /// Rewrite the reads `out` can take from registers stores left holding
 /// them, and return the indices of the loads that made dead (to drop).
 /// `skip`: instructions already dropped; `volatile`: instructions that
@@ -345,6 +420,7 @@ pub fn store_cache(
     volatile: &[usize],
     skip: &[usize],
     pic: bool,
+    rev_8_89: bool,
 ) -> Vec<usize> {
     let frame_escaped = out.iter().any(|i| {
         matches!(
@@ -704,6 +780,25 @@ pub fn store_cache(
                         at: k,
                         stored: true,
                     });
+                }
+            }
+            // Rev 8.89 reads a pointer it has loaded from its register too:
+            // of the 224,000 lines of cc.a88k 23 load a static or frame
+            // pointer that a register still holds (`tmp/lead/reload.py`;
+            // jmp_br_setup, cc.m68k 0x0BA8C4..0x0BA8D8, one load for two
+            // tests and the store after them; reported by domain-c, bead
+            // domain-pascal-aviui).
+            if let Insn::Movea { size: Size::L, src, dst } = &out[k] {
+                if rev_8_89 && root(src).is_some() && !addr_regs(src).contains(dst) {
+                    if let Some(l) = st.loc(src) {
+                        st.entries.push(Entry {
+                            loc: l,
+                            size: Size::L,
+                            reg: Reg::A(*dst),
+                            at: k,
+                            stored: false,
+                        });
+                    }
                 }
             }
             // A load into a data register (into an address register it is
