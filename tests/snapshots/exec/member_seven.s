@@ -86,9 +86,9 @@ ori.l #0x80,%d5
 17:
 move.l %d4,%d6
 add.l %d6,%d6
-move.l %d6,%d4
-lsl.l #2,%d4
-add.l %d4,%d6
+move.l %d6,%d7
+lsl.l #2,%d7
+add.l %d7,%d6
 move.l %d6,%d4
 tst.b %d5
 bpl.s 18f

@@ -60,6 +60,7 @@ rts
 .globl SQR_$IN
 SQR_$IN:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 move.w (0xa,%fp),%d0
 bpl.s 1f
 addq.w #1,%d0
@@ -69,15 +70,17 @@ move.w (8,%fp),%d1
 ext.l %d0
 ext.l %d1
 sub.l %d0,%d1
-move.l %d1,%d0
-move.l %d0,-(%sp)
-move.l %d0,-(%sp)
+move.l %d1,%d2
+move.l %d2,-(%sp)
+move.l %d2,-(%sp)
 jsr (M$MIS$LLL).l
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl SQR_$OUT
 SQR_$OUT:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 ext.l %d0
@@ -88,10 +91,11 @@ addq.l #1,%d1
 1:
 asr.l #1,%d1
 add.l %d1,%d0
-move.l %d0,%d1
-move.l %d1,-(%sp)
-move.l %d1,-(%sp)
+move.l %d0,%d2
+move.l %d2,-(%sp)
+move.l %d2,-(%sp)
 jsr (M$MIS$LLL).l
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .balignw 4,0x2048

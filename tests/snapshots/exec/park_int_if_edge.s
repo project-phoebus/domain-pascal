@@ -55,7 +55,7 @@ rts
 .globl PIE_$CMPX
 PIE_$CMPX:
 link.w %fp,#-0xc
-movem.l %d2-%d3/%a2,-(%sp)
+movem.l %d2-%d4/%a2,-(%sp)
 move.l (8,%fp),%d2
 movea.l (0xc,%fp),%a2
 moveq #5,%d3
@@ -67,15 +67,15 @@ move.l %a0,%d0
 tst.l (%a2)
 seq %d1
 tst.l %d2
-sne %d2
-and.b %d2,%d1
+sne %d4
+and.b %d4,%d1
 bpl.s 1f
 movea.l %d0,%a0
 move.l (4,%a0),%d3
 add.l %d3,%d3
 1:
 move.l %d3,%d0
-movem.l (-0x18,%fp),%d2-%d3/%a2
+movem.l (-0x1c,%fp),%d2-%d4/%a2
 unlk %fp
 rts
 .globl PIE_$NEST

@@ -18,9 +18,9 @@ lsl.l #2,%d0
 move.l %d0,%d1
 neg.l %d0
 lsl.l #3,%d1
-movea.l #LOVL_$LOT,%a0
+movea.l #LOVL_$LOT,%a1
 add.l %d1,%d0
-move.b (-2,%a0,%d0.l),%d0
+move.b (-2,%a1,%d0.l),%d0
 unlk %fp
 rts
 .globl LOVL_$C
@@ -41,11 +41,11 @@ rts
 LOVL_$D:
 link.w %fp,#0
 movea.l (8,%fp),%a0
+movea.l #LOVL_$DATA,%a1
 move.l (%a0),%d0
-movea.l #LOVL_$DATA,%a0
 lsl.l #8,%d0
 lsl.l #2,%d0
-clr.w (0,%a0,%d0.l)
+clr.w (0,%a1,%d0.l)
 unlk %fp
 rts
 .balignw 4,0x2048

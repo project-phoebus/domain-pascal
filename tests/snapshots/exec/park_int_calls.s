@@ -69,11 +69,11 @@ bra.s 1f
 clr.w (%a5)
 1:
 movea.l %d0,%a2
-move.w (%a5),%d0
-ext.l %d0
-subq.l #3,%d0
-add.l %d2,%d0
-move.l %d0,-(%sp)
+move.w (%a5),%d1
+ext.l %d1
+subq.l #3,%d1
+add.l %d2,%d1
+move.l %d1,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 add.l %d2,(4,%a2)

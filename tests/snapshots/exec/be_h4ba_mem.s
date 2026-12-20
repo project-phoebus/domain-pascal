@@ -121,10 +121,10 @@ lsr.w #3,%d1
 movea.l #BH_$BITS,%a0
 lea (0,%a0,%d1.w),%a0
 moveq #7,%d1
-moveq #7,%d2
+moveq #7,%d3
 and.b %d0,%d1
-sub.b %d1,%d2
-btst %d2,(%a0)
+sub.b %d1,%d3
+btst %d3,(%a0)
 beq.s 9f
 subq.l #2,%sp
 move.w #1,-(%sp)

@@ -1709,8 +1709,12 @@ v,D0` (best effort; the image forms a boolean, 7.1).
     (5.4 gives a routine parameter's parameters no options; whether a
     `val_param` routine may be passed to one is an open question).  A
     pointer result of a call through a routine pointer (or parameter) is
-    read from A0, A0 and D0 under the type's `d0_return` (ref 5.5.10;
-    best effort, no site; domain-c's gap 36).
+    read from A0 (ref 5.5.10; best effort, no site; domain-c's gap 36),
+    from D0 under the type's `d0_return` (Verified at one site, the DOMAIN
+    C compiler's PDS_$CREATE_SYMBOLS_SECTIONS, cc.a88k 0x72A34 `jsr (A0);
+    addq.w #4,SP; move.l D0,(1054,A2)`; Apollo's own prsvr.ins.pas
+    declares such types; bead domain-pascal-tm13t).  A routine without the
+    option does not match a type that has it; one with it matches both.
     Refused: nested and `internal` routines (their address; the C
     compiler passes a trampoline built in the parent's frame, not
     modelled).  Exec test `routine_params`.  Conformance: `tests/conformance/atbus_ring_interrupt.pas`
@@ -2760,7 +2764,7 @@ module supplies the two run-time routines).
   (-k,A6),A0` reload a slot written before a call (BAT_$ALLOC_VTOCE
   0xE3AEC0, MST_$REMAP_PRIVI 0xE43A0C, 0xE43182).  `d0_return` (both registers,
   ref 5.5.10 p. 5-20) is seen at no compiled routine of the kernel; the
-  DOMAIN C compiler has 47 (Pascal Rev 8.89; Verified; implemented, bead
+  DOMAIN C compiler has 40 (pds, debug_sym_dmp; Pascal Rev 8.89; Verified; implemented, bead
   domain-pascal-wdaxo): the result is in A0 as without the option, then
   `move.l A0,D0` before the restores (PDS_$MAKE_FILE_ENTRY, cc.a88k
   0x6C374), or after the first one when the instruction before loads A0
@@ -6051,13 +6055,11 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     #ACL_$DIR_ACL,A2` past a dead A0; CAL_$WRITE_TIMEZONE 0xE3E628 A3
     past A0), 69 of 79 with `lea (d,An),Am` (the 10 others mostly a base
     loaded in the same statement: 0xE180C4, 0xE6BB56; 0xE462AA a held
-    A3).  **Refused** with `lea (An),Am`: which register the second
-    address takes is not modelled, and dpc's lowest free would be the
-    dead one, so a second address coloured into it is refused after
-    allocation (`isel.rs` `block_addresses`, `held_firsts`; bead
-    domain-pascal-76uw; acl_$convert_rights and cal_$write_timezone of
-    ../source stub on it).  With `lea (d,An),Am`, the form before this
-    entry, dpc is unchanged (it takes the dead register).
+    A3).  The rule of 12.4 gives this: the statement reads the pointer,
+    so its register is taken (implemented, beads domain-pascal-76uw,
+    -xt6v6).  A second address still coloured into it (a pointer named in
+    that statement only) is best effort (`isel.rs` `block_addresses`,
+    `held_firsts`).
     - *Arrays of char:* the same addresses, then a byte copy ("Arrays
       of char", below).
     **Implemented** (`isel.rs` `block_address`, for copies and record
@@ -19451,6 +19453,33 @@ register, then `addi.l`/`subi.l`; the kept base's `lea` into a register
 the allocator picks; a longword in a register narrowed to a byte read at
 the byte's width; a constant index past the array as `addr`'s operand.
 Exec tests: `tests/exec/be_h4ba_{arith,mem,flow,misc}.pas`.
+
+- **A temporary never gets the register of a variable its statement reads
+  (Verified; implemented for every revision, bead domain-pascal-xt6v6).**
+  The original allocates variables over whole statements and gives the
+  temporaries the registers left (domain-c's rebuilt `reg_life.pas`,
+  `reg_color_68k.pas`), so a variable's register is taken in the statement
+  of its last read too.  STD_$IN_RANGE_LOWER_TO_UPPER (Pascal Rev 8.89,
+  cc.a88k 0x74C5C) `cmp.l D1,D0; sle D3; cmp.l D2,D1; sle D4; and.b
+  D4,D3; move.b D3,D0`; TTY_$I_ENABLE_CRASH_FUNC 0xE672B0 `lea
+  (0,A0,D2.w),A1`; ACL_$USED_SUSER 0xE492EC likewise.  Against the images:
+  SAU2 81 routines nearer and 22 further (7 more identical), DOMAIN C's
+  compiler some 300 nearer and 90 further of 5,038.  A pointer parameter
+  or local loaded from its frame slot is such a variable also where one
+  statement names it: in the SAU2 image a load through An within three
+  instructions of `movea.l (d,A6),An` goes to another address register 142
+  times, to An twice (TIME_$ADVANCE_CALLBACK 0xE16438 `movea.l (8,A6),A0;
+  movea.l (A0),A1; movea.l (8,A1),A2`; AST_$ALLOCATE_AOTE's `movea.l
+  (-16,A6),A0 .. movea.l (4,A0),A1; movea.l (4,A2),A4`).  Such variables
+  loaded in turn in one statement may share a register (DISK_$SORT
+  0xE3C420).  Not so:
+  - a temporary that begins as a copy of the variable, or that one
+    instruction makes and the next copies to a variable or the result
+    (written at the statement's end);
+  - the held address of a constant or of data, which is no variable:
+    SMD_$UTIL_INIT 0xE6DF14, PROC2_$INFO 0xE407EC `lea (0,A1,D0.l),A1`
+    from `movea.l #..,A1`.  The enclosing frame's address in a nested
+    routine is one (VFMT_OUTPUT_CHAR 0xE6A9F6 goes on to A2).
 
 ### 12.5 Local variables held in registers (rule Verified on the TTY Pascal, 41 of 43 locals; supported by the C corpus; implemented)
 

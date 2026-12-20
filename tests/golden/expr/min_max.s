@@ -7,14 +7,14 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 move.w %d0,%d2
-move.w (%a5),%d0
+move.w (%a5),%d3
 ext.l %d2
-ext.l %d0
-move.l #0xb0,%d3
-sub.l %d0,%d3
-cmp.l %d3,%d2
+ext.l %d3
+move.l #0xb0,%d0
+sub.l %d3,%d0
+cmp.l %d0,%d2
 ble.s 1f
-move.l %d3,%d2
+move.l %d0,%d2
 1:
 move.w %d1,%d0
 move.l (4,%a5),%d1

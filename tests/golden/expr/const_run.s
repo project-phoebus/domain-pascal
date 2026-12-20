@@ -84,8 +84,8 @@ moveq #0x6d,%d0
 movea.l (0xc,%fp),%a0
 cmp.w (2,%a2),%d0
 bne.s 1f
-movea.l (4,%a0),%a0
-move.w (2,%a0),%d1
+movea.l (4,%a0),%a1
+move.w (2,%a1),%d1
 cmp.w %d0,%d1
 beq.s 2f
 cmpi.w #0x91,%d1

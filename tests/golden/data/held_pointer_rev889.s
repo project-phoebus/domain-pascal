@@ -22,8 +22,8 @@ movea.l (0xc,%fp),%a0
 movea.l (8,%fp),%a1
 move.l %a1,(%a0)
 move.l %d1,(%a1)
-movea.l (%a0),%a0
-move.l %d0,(4,%a0)
+movea.l (%a0),%a1
+move.l %d0,(4,%a1)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

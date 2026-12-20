@@ -3,8 +3,8 @@
 HI2:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-ori.b #0xa0,(4,%a0)
+movea.l (%a0),%a1
+ori.b #0xa0,(4,%a1)
 unlk %fp
 rts
 .globl HI3
@@ -19,24 +19,24 @@ rts
 HI2D:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-andi.b #0xe7,(4,%a0)
+movea.l (%a0),%a1
+andi.b #0xe7,(4,%a1)
 unlk %fp
 rts
 .globl LO3
 LO3:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-andi.w #-0xe1,(4,%a0)
+movea.l (%a0),%a1
+andi.w #-0xe1,(4,%a1)
 unlk %fp
 rts
 .globl BOTH
 BOTH:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-ori.w #0x180,(4,%a0)
+movea.l (%a0),%a1
+ori.w #0x180,(4,%a1)
 unlk %fp
 rts
 .globl ABSOLUTE

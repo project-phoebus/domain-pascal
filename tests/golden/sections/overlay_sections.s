@@ -24,13 +24,13 @@ rts
 OVL_$COUNT:
 link.w %fp,#0
 movea.l (8,%fp),%a0
+movea.l #PCHIST_UNWIRED_D,%a1
 move.w (%a0),%d0
-movea.l #PCHIST_UNWIRED_D,%a0
 lsl.w #2,%d0
 move.w %d0,%d1
 lsl.w #2,%d1
 add.w %d1,%d0
-clr.l (-8,%a0,%d0.w)
+clr.l (-8,%a1,%d0.w)
 clr.l (OVL_$INIT_SEC+4).l
 unlk %fp
 rts

@@ -67,8 +67,8 @@ and.w %d0,%d1
 lsr.l %d1,%d2
 move.w %d0,%d1
 lsr.w #3,%d1
-lea (0,%a5,%d1.w),%a0
-or.b %d2,(0x18,%a0)
+lea (0,%a5,%d1.w),%a1
+or.b %d2,(0x18,%a1)
 1:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
@@ -87,8 +87,8 @@ and.w %d0,%d1
 lsr.l %d1,%d2
 move.w %d0,%d1
 lsr.w #3,%d1
-lea (0,%a5,%d1.w),%a0
-and.b %d2,(0x18,%a0)
+lea (0,%a5,%d1.w),%a1
+and.b %d2,(0x18,%a1)
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts

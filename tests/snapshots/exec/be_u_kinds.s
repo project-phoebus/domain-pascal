@@ -2,36 +2,40 @@
 .globl BU_$ADDR_A
 BU_$ADDR_A:
 link.w %fp,#-8
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 lsl.l #3,%d1
-move.l %d1,%d0
+move.l %d1,%d2
 neg.l %d1
-lsl.l #5,%d0
+lsl.l #5,%d2
 movea.l #BU_$BLKS,%a0
-add.l %d0,%d1
+add.l %d2,%d1
 lea (0,%a0,%d1.l),%a1
 lea (-0xf8,%a1),%a0
 move.l (%a0),%d0
 add.l (0xf4,%a0),%d0
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl BU_$ADDR_THRU
 BU_$ADDR_THRU:
 link.w %fp,#-8
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 lsl.l #3,%d1
-move.l %d1,%d0
+move.l %d1,%d2
 neg.l %d1
-lsl.l #5,%d0
+lsl.l #5,%d2
 movea.l (BU_$BP).l,%a0
-add.l %d0,%d1
+add.l %d2,%d1
 lea (0,%a0,%d1.l),%a0
 lea (-0xf8,%a0),%a1
 move.l (0xf4,%a1),%d0
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl BU_$ADDR_STORE
@@ -53,11 +57,11 @@ lea (-0xf8,%a1),%a0
 move.l %a0,(%a5)
 move.w %d0,%d1
 lsl.w #3,%d1
-move.w %d1,%d0
+move.w %d1,%d2
 neg.w %d1
-lsl.w #5,%d0
+lsl.w #5,%d2
 movea.l #BU_$BLKS,%a0
-add.w %d0,%d1
+add.w %d2,%d1
 lea (0,%a0,%d1.w),%a0
 move.l %a0,(6,%a5)
 movea.l (%a5),%a0
@@ -98,17 +102,17 @@ rts
 .globl IS_SECOND
 IS_SECOND:
 link.w %fp,#-4
-pea (%a5)
+movem.l %a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w %d0
 movea.l (8,%fp),%a0
+movea.l (0x24,%a5),%a2
 lea (%a0),%a1
-movea.l (0x24,%a5),%a0
-cmpa.l (%a0),%a1
+cmpa.l (%a2),%a1
 bne.s 1f
 moveq #1,%d0
 1:
-movea.l (-8,%fp),%a5
+movem.l (-0xc,%fp),%a2/%a5
 unlk %fp
 rts
 .globl BU_$PCMP
@@ -217,17 +221,17 @@ rts
 .globl BU_$ADDR_MASK
 BU_$ADDR_MASK:
 link.w %fp,#-8
-move.l %d2,-(%sp)
+movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d1
 move.l (0xa,%fp),%d0
 move.w %d1,%d2
 ext.l %d2
 lsl.l #3,%d2
-move.l %d2,%d1
+move.l %d2,%d3
 neg.l %d2
-lsl.l #5,%d1
+lsl.l #5,%d3
 movea.l #BU_$BLKS,%a0
-add.l %d1,%d2
+add.l %d3,%d2
 move.l %d0,%d1
 lea (0,%a0,%d2.l),%a1
 andi.l #0x3ff,%d1
@@ -236,7 +240,7 @@ add.l %a0,%d1
 move.l %d1,%d0
 .short 0x90bc
 .long BU_$BLKS
-move.l (-0xc,%fp),%d2
+movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
 rts
 .globl BU_$ADDR_BITS
@@ -320,8 +324,8 @@ rts
 FIELD_OF:
 link.w %fp,#-4
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-lea (%a0),%a0
+movea.l (%a0),%a1
+lea (%a1),%a0
 unlk %fp
 rts
 .globl BU_$PRESULT
@@ -465,8 +469,8 @@ ext.l %d0
 clr.l %d1
 move.w (%a2),%d1
 cmp.l %d1,%d0
-sne %d2
-tst.b %d2
+sne %d4
+tst.b %d4
 bpl.s 8f
 addi.w #0x3e8,%d3
 8:
@@ -523,7 +527,7 @@ rts
 .globl BU_$UZERO
 BU_$UZERO:
 link.w %fp,#-8
-move.l %d2,-(%sp)
+movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d0
 clr.w %d1
 move.w %d0,%d2
@@ -543,9 +547,9 @@ bmi.s 4f
 addq.w #8,%d1
 4:
 clr.l %d2
+moveq #6,%d3
 move.w %d0,%d2
-moveq #6,%d0
-and.l %d2,%d0
+and.l %d2,%d3
 beq.s 5f
 addi.w #0x10,%d1
 5:
@@ -567,7 +571,7 @@ bcs.s 8f
 addi.w #0x80,%d1
 8:
 move.w %d1,%d0
-move.l (-0xc,%fp),%d2
+movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
 rts
 .globl BU_$SZERO
@@ -741,8 +745,8 @@ bne.s 9f
 addi.w #0x100,%d3
 9:
 cmpi.w #3,%d0
-slt %d0
-cmp.b %d2,%d0
+slt %d1
+cmp.b %d2,%d1
 beq.s 10f
 addi.w #0x200,%d3
 10:
@@ -928,11 +932,11 @@ blt.s 7f
 .balignw 4,0x2048
 8:
 move.l %d4,%d3
-move.w %d0,%d4
+move.w %d0,%d5
 add.l %d3,%d3
-ext.l %d4
+ext.l %d5
 subq.w #1,%d0
-add.l %d4,%d3
+add.l %d5,%d3
 move.l %d3,%d4
 dbf %d1,8b
 7:

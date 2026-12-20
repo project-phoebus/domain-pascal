@@ -20,20 +20,20 @@ rts
 .globl BX_ARITH_$VMINUS
 BX_ARITH_$VMINUS:
 link.w %fp,#0
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 move.w #0x3e8,(2,%a5)
 move.w %d0,%d2
-move.w (2,%a5),%d0
+move.w (2,%a5),%d3
 muls.w %d1,%d2
-sub.w %d2,%d0
-move.w %d0,(%a5)
+sub.w %d2,%d3
+move.w %d3,(%a5)
 subq.l #2,%sp
-move.w %d0,-(%sp)
+move.w %d3,-(%sp)
 jsr (EXEC_$LOGV_W).l
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl BX_ARITH_$UMOD
@@ -56,7 +56,7 @@ rts
 .globl BX_ARITH_$LUMOD
 BX_ARITH_$LUMOD:
 link.w %fp,#-4
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d0
 subq.l #2,%sp
@@ -65,12 +65,12 @@ move.w #0x40,-(%sp)
 move.l %d1,-(%sp)
 jsr (M$OIU$WLW).l
 addq.w #8,%sp
-clr.l %d1
-move.w %d0,%d1
-move.l %d1,(4,%a5)
-move.l %d1,-(%sp)
+clr.l %d2
+move.w %d0,%d2
+move.l %d2,(4,%a5)
+move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movea.l (-8,%fp),%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl BX_ARITH_$ADD9
@@ -98,22 +98,22 @@ rts
 .globl BX_ARITH_$BOTH
 BX_ARITH_$BOTH:
 link.w %fp,#0
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d0
 move.l (0xc,%fp),%d1
 move.l %d0,%d2
-move.l %d1,%d0
+move.l %d1,%d3
 addq.l #1,%d2
-addq.l #2,%d0
-move.l %d0,-(%sp)
+addq.l #2,%d3
+move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 jsr (M$MIS$LLL).l
 addq.w #8,%sp
 move.l %d0,(4,%a5)
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl BX_ARITH_$WMODL

@@ -56,19 +56,19 @@ rts
 .globl SET96_$RUN
 SET96_$RUN:
 link.w %fp,#-4
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.l (%a5)
 clr.l (4,%a5)
 clr.l (8,%a5)
 moveq #2,%d0
+moveq #0x5f,%d2
 move.w %d0,%d1
-moveq #0x5f,%d0
-addq.w #3,%d1
 lea (%a5),%a0
-sub.w %d1,%d0
-lsr.w #3,%d0
-bset %d1,(0,%a0,%d0.w)
+addq.w #3,%d1
+sub.w %d1,%d2
+lsr.w #3,%d2
+bset %d1,(0,%a0,%d2.w)
 moveq #0x5f,%d0
 moveq #0x5f,%d1
 lea (%a5),%a0
@@ -87,7 +87,7 @@ bsr.w ONE
 addq.w #4,%sp
 pea (0x14,%fp)
 bsr.w ONE
-movea.l (-8,%fp),%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

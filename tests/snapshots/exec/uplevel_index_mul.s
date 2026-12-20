@@ -51,14 +51,16 @@ unlk %fp
 rts
 INIT_BIG:
 link.w %fp,#-4
+pea (%a2)
 movea.l (%fp),%a0
 moveq #0x2e,%d0
 movea.l #UI_$BIG,%a1
 muls.w (-2,%a0),%d0
-movea.l (0xc,%a0),%a0
+movea.l (0xc,%a0),%a2
 lea (0,%a1,%d0.l),%a1
 adda.l #0x8fec,%a1
-move.w (%a0),(%a1)
+move.w (%a2),(%a1)
+movea.l (-8,%fp),%a2
 unlk %fp
 rts
 .globl SET_BIG
@@ -75,9 +77,9 @@ movea.l (%fp),%a0
 moveq #0x2e,%d0
 movea.l #UI_$BIG,%a1
 muls.w (-2,%a0),%d0
-lea (0,%a1,%d0.l),%a0
-adda.l #0x8fec,%a0
-move.w (%a0),%d0
+lea (0,%a1,%d0.l),%a1
+adda.l #0x8fec,%a1
+move.w (%a1),%d0
 unlk %fp
 rts
 .globl GET_BIG

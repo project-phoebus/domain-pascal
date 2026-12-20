@@ -210,7 +210,7 @@ rts
 .globl BE_ROWS_$PTR
 BE_ROWS_$PTR:
 link.w %fp,#-4
-movem.l %d2-%d4/%a5,-(%sp)
+movem.l %d2-%d5/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
@@ -228,9 +228,9 @@ ext.l %d3
 move.w %d0,%d4
 add.l %d3,%d3
 add.w %d4,%d4
-move.w %d4,%d0
-lsl.w #2,%d0
-add.w %d0,%d4
+move.w %d4,%d5
+lsl.w #2,%d5
+add.w %d5,%d4
 add.w %d1,%d4
 move.w %d4,(0,%a0,%d3.l)
 movea.l (0x90,%a5),%a0
@@ -240,7 +240,7 @@ movea.l (0x90,%a5),%a0
 lea (-6,%a0,%d2.l),%a1
 pea (0,%a1,%d3.l)
 jsr (EXEC_$LOG_W).l
-movem.l (-0x14,%fp),%d2-%d4/%a5
+movem.l (-0x18,%fp),%d2-%d5/%a5
 unlk %fp
 rts
 INNER:

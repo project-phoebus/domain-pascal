@@ -58,11 +58,13 @@ rts
 .globl TIE
 TIE:
 link.w %fp,#0
+pea (%a2)
 movea.l (0xc,%fp),%a0
-movea.l (8,%fp),%a1
-movea.l (%a0),%a0
-movea.l (%a1),%a1
-move.w (0xa,%a0),(6,%a1)
+movea.l (%a0),%a1
+movea.l (8,%fp),%a0
+movea.l (%a0),%a2
+move.w (0xa,%a1),(6,%a2)
+movea.l (-4,%fp),%a2
 unlk %fp
 rts
 .balignw 4,0x2048

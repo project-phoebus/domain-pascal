@@ -11,8 +11,8 @@ movea.l (%a0),%a0
 rts
 SECOND:
 movea.l (4,%sp),%a0
-movea.l (%a0),%a0
-movea.l (4,%a0),%a0
+movea.l (%a0),%a1
+movea.l (4,%a1),%a0
 rts
 .globl MARK
 MARK:

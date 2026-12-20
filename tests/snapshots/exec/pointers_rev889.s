@@ -231,6 +231,7 @@ rts
 PR_$WALK:
 link.w %fp,#-0xc
 pea (%a5)
+move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -239,9 +240,9 @@ clr.w %d0
 move.w %d2,%d1
 ext.l %d1
 lsl.l #2,%d1
-move.l %d1,%d2
-add.l %d2,%d2
-add.l %d2,%d1
+move.l %d1,%d3
+add.l %d3,%d3
+add.l %d3,%d1
 lea (-0xc,%a5,%d1.l),%a0
 bra.s 2f
 .balignw 4,0x2048
@@ -253,7 +254,8 @@ movea.l %a1,%a0
 2:
 cmpa.w #0,%a0
 bne.s 1b
-move.l (-0x14,%fp),%d2
+move.l (-0x18,%fp),%d2
+move.l (-0x14,%fp),%d3
 movea.l (-0x10,%fp),%a5
 unlk %fp
 rts

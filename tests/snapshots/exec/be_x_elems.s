@@ -64,17 +64,19 @@ rts
 .globl BX_ELEMS_$KEPT
 BX_ELEMS_$KEPT:
 link.w %fp,#-8
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 lsl.l #3,%d1
-move.l %d1,%d0
+move.l %d1,%d2
 neg.l %d1
-lsl.l #3,%d0
+lsl.l #3,%d2
 movea.l #EB_$BIG,%a0
-add.l %d0,%d1
+add.l %d2,%d1
 move.l (-0x38,%a0,%d1.l),%d0
 add.l (-4,%a0,%d1.l),%d0
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl BX_ELEMS_$TWO

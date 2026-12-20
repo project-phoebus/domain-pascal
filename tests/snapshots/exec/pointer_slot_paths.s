@@ -179,7 +179,7 @@ rts
 .globl FWITH
 FWITH:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 clr.l (0x6c,%a5)
@@ -192,8 +192,8 @@ move.w %d0,%d2
 ext.l %d2
 lsl.l #2,%d2
 tst.l (0x28,%a5,%d2.l)
-sne %d0
-and.b %d0,%d1
+sne %d3
+and.b %d3,%d1
 bpl.s 1f
 lea (0,%a5,%d2.l),%a0
 movea.l (0x28,%a0),%a0
@@ -203,7 +203,7 @@ bra.s 2f
 clr.l (-4,%fp)
 2:
 movea.l (-4,%fp),%a0
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl YS_SLOT_$T_WITH

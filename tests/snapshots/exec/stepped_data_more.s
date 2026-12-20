@@ -473,12 +473,12 @@ add.w %d3,(0x1e,%a1)
 addq.w #1,%d3
 dbf %d2,5b
 move.w (0x1a,%a0),%d2
+move.w (0x1e,%a0),%d3
 ext.l %d2
+ext.l %d3
 add.l %d0,%d2
-move.w (0x1e,%a0),%d0
-ext.l %d0
 addq.l #6,%a0
-add.l %d0,%d2
+add.l %d3,%d2
 move.l %d2,%d0
 dbf %d1,2b
 movem.l (-0x20,%fp),%d2-%d3/%a5

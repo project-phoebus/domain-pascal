@@ -3,24 +3,26 @@
 BB_$VIA:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-movea.l (4,%a0),%a0
-movea.l (0xc,%fp),%a1
-move.l (%a0)+,(%a1)
-move.l (%a0)+,(4,%a1)
+movea.l (%a0),%a1
+movea.l (4,%a1),%a1
+movea.l (0xc,%fp),%a0
+move.l (%a1)+,(%a0)
+move.l (%a1)+,(4,%a0)
 unlk %fp
 rts
 .globl BB_$VIA12
 BB_$VIA12:
 link.w %fp,#0
+pea (%a2)
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-movea.l (8,%a0),%a0
-lea (%a0),%a1
+movea.l (%a0),%a1
 movea.l (0xc,%fp),%a0
-move.l (%a1)+,(%a0)+
-move.l (%a1)+,(%a0)+
-move.l (%a1)+,(%a0)+
+movea.l (8,%a1),%a1
+lea (%a1),%a2
+move.l (%a2)+,(%a0)+
+move.l (%a2)+,(%a0)+
+move.l (%a2)+,(%a0)+
+movea.l (-4,%fp),%a2
 unlk %fp
 rts
 .globl BB_$VIA_T
@@ -152,29 +154,29 @@ BB_$ELEM8:
 link.w %fp,#0
 movea.l (8,%fp),%a0
 move.w (%a0),%d0
-movea.l #BB_$OARR,%a0
+movea.l #BB_$OARR,%a1
 lsl.w #3,%d0
-lea (-8,%a0,%d0.w),%a0
-movea.l (0xc,%fp),%a1
-move.l (%a0)+,(%a1)
-move.l (%a0)+,(4,%a1)
+lea (-8,%a1,%d0.w),%a1
+movea.l (0xc,%fp),%a0
+move.l (%a1)+,(%a0)
+move.l (%a1)+,(4,%a0)
 unlk %fp
 rts
 .globl BB_$ELEM12
 BB_$ELEM12:
 link.w %fp,#0
 movea.l (8,%fp),%a0
+movea.l #BB_$OARR12,%a1
 move.w (%a0),%d0
-movea.l #BB_$OARR12,%a0
 lsl.w #2,%d0
 move.w %d0,%d1
 add.w %d1,%d1
-movea.l (0xc,%fp),%a1
+movea.l (0xc,%fp),%a0
 add.w %d1,%d0
-lea (-0xc,%a0,%d0.w),%a0
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
+lea (-0xc,%a1,%d0.w),%a1
+move.l (%a1)+,(%a0)+
+move.l (%a1)+,(%a0)+
+move.l (%a1)+,(%a0)+
 unlk %fp
 rts
 .globl BB_$ELEM_T
@@ -207,27 +209,27 @@ rts
 .globl BB_$BOTH
 BB_$BOTH:
 link.w %fp,#0
-pea (%a5)
+movem.l %a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (0xc,%fp),%a0
+movea.l #BB_$OARR12,%a1
 move.w (%a0),%d0
-movea.l #BB_$OARR12,%a0
 lsl.w #2,%d0
 move.w %d0,%d1
 add.w %d1,%d1
-movea.l (8,%fp),%a1
+movea.l (8,%fp),%a0
 add.w %d1,%d0
-lea (-0xc,%a0,%d0.w),%a0
-move.w (%a1),%d0
+lea (-0xc,%a1,%d0.w),%a1
+move.w (%a0),%d0
 lsl.w #2,%d0
 move.w %d0,%d1
 add.w %d1,%d1
 add.w %d1,%d0
-lea (0x14,%a5,%d0.w),%a1
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
-movea.l (-4,%fp),%a5
+lea (0x14,%a5,%d0.w),%a2
+move.l (%a1)+,(%a2)+
+move.l (%a1)+,(%a2)+
+move.l (%a1)+,(%a2)+
+movem.l (-8,%fp),%a2/%a5
 unlk %fp
 rts
 .globl BB_$BOTH_T
@@ -272,19 +274,21 @@ rts
 .globl BB_$COMPUTED
 BB_$COMPUTED:
 link.w %fp,#0
+pea (%a2)
 movea.l (8,%fp),%a0
+movea.l #BB_$OARR12,%a2
 move.w (%a0),%d0
-movea.l #BB_$OARR12,%a0
 add.w %d0,%d0
 lsl.w #2,%d0
 move.w %d0,%d1
 add.w %d1,%d1
-movea.l (0xc,%fp),%a1
+movea.l (0xc,%fp),%a0
 add.w %d1,%d0
-lea (-0x18,%a0,%d0.w),%a0
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
-move.l (%a0)+,(%a1)+
+lea (-0x18,%a2,%d0.w),%a2
+move.l (%a2)+,(%a0)+
+move.l (%a2)+,(%a0)+
+move.l (%a2)+,(%a0)+
+movea.l (-4,%fp),%a2
 unlk %fp
 rts
 .globl BB_$UNROLLED
@@ -340,17 +344,17 @@ rts
 .globl BB_$SLOT
 BB_$SLOT:
 link.w %fp,#0
-pea (%a5)
+movem.l %a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (0xc,%fp),%a0
-movea.l (%a0),%a0
-movea.l (8,%fp),%a1
-move.w (%a1),%d0
+movea.l (%a0),%a1
+movea.l (8,%fp),%a0
+move.w (%a0),%d0
 lsl.w #3,%d0
-lea (-8,%a5,%d0.w),%a1
-move.l (%a1)+,(4,%a0)
-move.l (%a1)+,(8,%a0)
-movea.l (-4,%fp),%a5
+lea (-8,%a5,%d0.w),%a2
+move.l (%a2)+,(4,%a1)
+move.l (%a2)+,(8,%a1)
+movem.l (-8,%fp),%a2/%a5
 unlk %fp
 rts
 .globl BB_$SLOT_T

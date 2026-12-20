@@ -43,8 +43,8 @@ bra.s 5f
 moveq #0xa,%d0
 bra.s 1f
 4:
-movea.l (%a0),%a0
-move.w #5,(4,%a0)
+movea.l (%a0),%a1
+move.w #5,(4,%a1)
 moveq #0x14,%d0
 bra.s 1f
 5:

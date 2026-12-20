@@ -18,9 +18,9 @@ movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d1
 move.w %d1,%d0
-move.w %d0,%d1
-add.w %d1,%d1
-add.w %d1,%d0
+move.w %d0,%d2
+add.w %d2,%d2
+add.w %d2,%d0
 move.w %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_W).l

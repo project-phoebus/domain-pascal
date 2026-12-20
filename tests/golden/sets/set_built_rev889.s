@@ -33,13 +33,17 @@ and.w %d0,(%a0)
 unlk %fp
 rts
 WORD_MASK:
-move.w (8,%sp),%d0
+link.w %fp,#-4
+move.l %d2,-(%sp)
+move.w (0xc,%fp),%d0
 moveq #0x1f,%d1
-movea.l (4,%sp),%a0
+movea.l (8,%fp),%a0
 and.w %d0,%d1
-clr.l %d0
-bset %d1,%d0
-or.l %d0,(%a0)
+clr.l %d2
+bset %d1,%d2
+or.l %d2,(%a0)
+move.l (-8,%fp),%d2
+unlk %fp
 rts
 .globl RUN
 RUN:

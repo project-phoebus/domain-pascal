@@ -78,6 +78,7 @@ unlk %fp
 rts
 LONGS:
 link.w %fp,#-0x14
+move.l %d4,-(%sp)
 move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 move.l (0x10,%fp),%d2
@@ -90,19 +91,19 @@ sub.l %d3,%d0
 blt.s 1f
 move.l %d3,%d2
 lsl.l #2,%d2
-move.l %d2,%d3
-add.l %d3,%d3
-add.l %d3,%d2
+move.l %d2,%d4
+add.l %d4,%d4
+add.l %d4,%d2
 .balignw 4,0x2048
 2:
 move.l %d1,%d3
 add.l %d3,%d3
-move.l %d3,%d1
-lsl.l #2,%d1
-add.l %d1,%d3
-move.w (0xa,%a1,%d2.l),%d1
-ext.l %d1
-add.l %d1,%d3
+move.l %d3,%d4
+lsl.l #2,%d4
+add.l %d4,%d3
+move.w (0xa,%a1,%d2.l),%d4
+ext.l %d4
+add.l %d4,%d3
 add.l (0xc,%a1,%d2.l),%d3
 addi.l #0xc,%d2
 move.l %d3,%d1
@@ -112,15 +113,14 @@ subq.l #1,%d0
 bcc.s 2b
 1:
 move.l %d1,%d0
-move.l (-0x1c,%fp),%d2
-move.l (-0x18,%fp),%d3
+move.l (-0x20,%fp),%d2
+move.l (-0x1c,%fp),%d3
+move.l (-0x18,%fp),%d4
 unlk %fp
 rts
 WITHS:
 link.w %fp,#-0x18
-pea (%a2)
-move.l %d3,-(%sp)
-move.l %d2,-(%sp)
+movem.l %d2-%d4/%a2,-(%sp)
 move.l (0x10,%fp),%d2
 move.l (0xc,%fp),%d0
 movea.l (8,%fp),%a1
@@ -131,20 +131,20 @@ sub.l %d3,%d0
 blt.s 1f
 move.l %d3,%d2
 lsl.l #2,%d2
-move.l %d2,%d3
-add.l %d3,%d3
-add.l %d3,%d2
+move.l %d2,%d4
+add.l %d4,%d4
+add.l %d4,%d2
 .balignw 4,0x2048
 2:
 lea (0,%a1,%d2.l),%a2
 move.l %d1,%d3
 add.l %d3,%d3
-move.l %d3,%d1
-lsl.l #2,%d1
-add.l %d1,%d3
-move.w (0xa,%a2),%d1
-ext.l %d1
-add.l %d1,%d3
+move.l %d3,%d4
+lsl.l #2,%d4
+add.l %d4,%d3
+move.w (0xa,%a2),%d4
+ext.l %d4
+add.l %d4,%d3
 addi.l #0xc,%d2
 add.l (0xc,%a2),%d3
 move.l %d3,%d1
@@ -154,13 +154,12 @@ subq.l #1,%d0
 bcc.s 2b
 1:
 move.l %d1,%d0
-move.l (-0x24,%fp),%d2
-move.l (-0x20,%fp),%d3
-movea.l (-0x1c,%fp),%a2
+movem.l (-0x28,%fp),%d2-%d4/%a2
 unlk %fp
 rts
 UP:
 link.w %fp,#-0x14
+move.l %d4,-(%sp)
 move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 movea.l (8,%fp),%a1
@@ -171,25 +170,24 @@ moveq #0xc,%d2
 2:
 move.l %d1,%d3
 add.l %d3,%d3
-move.l %d3,%d1
-lsl.l #2,%d1
-add.l %d1,%d3
-move.w (8,%a1,%d2.l),%d1
-ext.l %d1
+move.l %d3,%d4
+lsl.l #2,%d4
+add.l %d4,%d3
+move.w (8,%a1,%d2.l),%d4
+ext.l %d4
 addi.l #0xc,%d2
-add.l %d1,%d3
+add.l %d4,%d3
 move.l %d3,%d1
 dbf %d0,2b
 move.l %d1,%d0
-move.l (-0x1c,%fp),%d2
-move.l (-0x18,%fp),%d3
+move.l (-0x20,%fp),%d2
+move.l (-0x1c,%fp),%d3
+move.l (-0x18,%fp),%d4
 unlk %fp
 rts
 DOWN:
 link.w %fp,#-0x14
-move.l %d4,-(%sp)
-move.l %d3,-(%sp)
-move.l %d2,-(%sp)
+movem.l %d2-%d5,-(%sp)
 move.w (0xc,%fp),%d0
 movea.l (8,%fp),%a1
 clr.l %d1
@@ -201,30 +199,29 @@ bmi.s 1f
 2:
 move.l %d1,%d3
 add.l %d3,%d3
-move.l %d3,%d1
-lsl.l #2,%d1
-add.l %d1,%d3
-move.w %d2,%d1
-ext.l %d1
-lsl.l #2,%d1
-move.l %d1,%d4
-add.l %d4,%d4
-add.l %d4,%d1
-move.w (8,%a1,%d1.l),%d1
-ext.l %d1
+move.l %d3,%d4
+lsl.l #2,%d4
+add.l %d4,%d3
+move.w %d2,%d4
+ext.l %d4
+lsl.l #2,%d4
+move.l %d4,%d5
+add.l %d5,%d5
+add.l %d5,%d4
+move.w (8,%a1,%d4.l),%d4
+ext.l %d4
 subq.w #1,%d2
-add.l %d1,%d3
+add.l %d4,%d3
 move.l %d3,%d1
 dbf %d0,2b
 1:
 move.l %d1,%d0
-move.l (-0x20,%fp),%d2
-move.l (-0x1c,%fp),%d3
-move.l (-0x18,%fp),%d4
+movem.l (-0x24,%fp),%d2-%d5
 unlk %fp
 rts
 BELOW:
 link.w %fp,#-0x14
+move.l %d4,-(%sp)
 move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 move.w (0xc,%fp),%d0
@@ -240,17 +237,18 @@ lsl.l #2,%d2
 .balignw 4,0x2048
 2:
 move.l %d1,%d0
-move.l %d0,%d1
-lsl.l #2,%d1
-add.l %d1,%d0
+move.l %d0,%d4
+lsl.l #2,%d4
+add.l %d4,%d0
 add.l (0x4c,%a1,%d2.l),%d0
 addq.l #4,%d2
 move.l %d0,%d1
 dbf %d3,2b
 1:
 move.l %d1,%d0
-move.l (-0x1c,%fp),%d2
-move.l (-0x18,%fp),%d3
+move.l (-0x20,%fp),%d2
+move.l (-0x1c,%fp),%d3
+move.l (-0x18,%fp),%d4
 unlk %fp
 rts
 AFTER:
@@ -328,7 +326,7 @@ rts
 .globl LOOPS_$RUN
 LOOPS_$RUN:
 link.w %fp,#-0xc
-movem.l %d2-%d3/%a2-%a5,-(%sp)
+movem.l %d2-%d4/%a2-%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w #4,(%a5)
 move.w #3,(2,%a5)
@@ -357,9 +355,9 @@ moveq #1,%d3
 move.l %d3,(0xc,%a2)
 move.w %d1,%d3
 ext.l %d3
-move.l %d3,%d1
-add.l %d1,%d1
-add.l %d1,%d3
+move.l %d3,%d4
+add.l %d4,%d4
+add.l %d4,%d3
 addq.l #4,%d3
 move.l %d3,(0x64,%a3)
 move.w %d2,%d1
@@ -545,7 +543,7 @@ lsr.b #7,%d0
 move.b %d0,%d1
 move.l %d1,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x24,%fp),%d2-%d3/%a2-%a5
+movem.l (-0x28,%fp),%d2-%d4/%a2-%a5
 unlk %fp
 rts
 .balignw 4,0x2048

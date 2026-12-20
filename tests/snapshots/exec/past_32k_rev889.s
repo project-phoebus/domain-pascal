@@ -1,6 +1,7 @@
 .text
 PUT:
 link.w %fp,#-4
+move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 move.l (0xc,%fp),%d0
 move.l (8,%fp),%d1
@@ -8,14 +9,15 @@ addq.l #1,(.Ldata+6).l
 move.l %d1,%d2
 movea.l #.Ldata+4,%a0
 lsl.l #2,%d2
-move.l %d2,%d1
-lsl.l #3,%d1
-add.l %d1,%d2
+move.l %d2,%d3
+lsl.l #3,%d3
+add.l %d3,%d2
 move.l %d0,(6,%a0,%d2.l)
 move.l %d0,%d1
 addq.l #1,%d1
 move.l %d1,(0x26,%a0,%d2.l)
-move.l (-8,%fp),%d2
+move.l (-0xc,%fp),%d2
+move.l (-8,%fp),%d3
 unlk %fp
 rts
 .globl PAST32_$RUN

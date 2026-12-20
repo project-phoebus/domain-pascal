@@ -2,41 +2,41 @@
 .globl ABS_MORE_$NARROW_U
 ABS_MORE_$NARROW_U:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d1
 move.w (0xa,%fp),%d0
 move.w %d1,%d2
-clr.l %d1
+clr.l %d3
 ext.l %d2
-move.w %d0,%d1
-add.l %d1,%d2
+move.w %d0,%d3
+add.l %d3,%d2
 bpl.s 1f
 neg.l %d2
 1:
 move.w %d2,(2,%a5)
 move.w %d2,%d0
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl ABS_MORE_$NARROW_W
 ABS_MORE_$NARROW_W:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d1
 move.w (0xa,%fp),%d0
 move.w %d1,%d2
-clr.l %d1
+clr.l %d3
 ext.l %d2
-move.w %d0,%d1
-add.l %d1,%d2
+move.w %d0,%d3
+add.l %d3,%d2
 bpl.s 1f
 neg.l %d2
 1:
 move.w %d2,(%a5)
 move.w %d2,%d0
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl ABS_MORE_$MULC

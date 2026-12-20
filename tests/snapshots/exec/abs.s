@@ -228,15 +228,15 @@ rts
 .globl ABS_$W_DIFF
 ABS_$W_DIFF:
 link.w %fp,#-4
-movem.l %d2-%d3,-(%sp)
+movem.l %d2-%d4,-(%sp)
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d1
 move.l (0xc,%fp),%d0
 move.w %d2,%d3
-move.w %d1,%d2
+move.w %d1,%d4
 ext.l %d3
-ext.l %d2
-sub.l %d2,%d3
+ext.l %d4
+sub.l %d4,%d3
 bpl.s 2f
 neg.l %d3
 2:
@@ -247,7 +247,7 @@ bra.s 3f
 1:
 clr.w %d0
 3:
-movem.l (-0xc,%fp),%d2-%d3
+movem.l (-0x10,%fp),%d2-%d4
 unlk %fp
 rts
 .globl ABS_$QUOT_L

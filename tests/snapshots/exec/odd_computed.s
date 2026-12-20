@@ -225,13 +225,13 @@ lsr.b #1,%d1
 bcc.s 4f
 addq.w #1,%d2
 4:
-move.w (-8,%fp,%d0.l),%d0
-add.w (-0xe,%fp),%d0
-lsr.b #1,%d0
+move.w (-8,%fp,%d0.l),%d1
+add.w (-0xe,%fp),%d1
+lsr.b #1,%d1
 subq.l #2,%sp
-scs %d0
+scs %d1
 move.w (-0xe,%fp),-(%sp)
-move.b %d0,%d4
+move.b %d1,%d4
 bsr.w NEXT
 addq.w #4,%sp
 lsr.b #1,%d0

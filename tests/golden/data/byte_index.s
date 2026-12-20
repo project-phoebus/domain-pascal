@@ -32,8 +32,8 @@ move.w #0x12,(0xa4,%a1)
 clr.w %d0
 move.b (0x2a4,%a0),%d0
 add.w %d0,%d0
-lea (0,%a0,%d0.w),%a0
-move.w #0x11,(0xa4,%a0)
+lea (0,%a0,%d0.w),%a1
+move.w #0x11,(0xa4,%a1)
 unlk %fp
 rts
 .balignw 4,0x2048

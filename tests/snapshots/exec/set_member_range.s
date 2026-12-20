@@ -246,9 +246,9 @@ move.w %d3,%d4
 lsl.w #2,%d4
 add.w %d4,%d3
 clr.w %d4
+moveq #0x1f,%d5
 move.b %d3,%d4
-moveq #0x1f,%d3
-cmp.w %d4,%d3
+cmp.w %d4,%d5
 bcs.s 15f
 move.l #0x40400,%d3
 btst %d4,%d3

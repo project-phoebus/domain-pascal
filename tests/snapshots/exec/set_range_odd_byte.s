@@ -2,7 +2,7 @@
 .globl SET_RANGE_ODD_BYTE_$RUN
 SET_RANGE_ODD_BYTE_$RUN:
 link.w %fp,#0
-movem.l %d2-%d5/%a5,-(%sp)
+movem.l %d2-%d6/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w (0xa,%fp),%d3
@@ -39,14 +39,14 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 moveq #-1,%d0
 move.w %d4,%d1
-moveq #-1,%d4
+moveq #-1,%d5
 ext.l %d1
 lsl.l %d1,%d0
-move.l %d1,%d5
-addq.l #1,%d5
-lsl.l %d5,%d4
-not.l %d4
-and.l %d4,%d0
+move.l %d1,%d6
+addq.l #1,%d6
+lsl.l %d6,%d5
+not.l %d5
+and.l %d5,%d0
 move.l %d0,(%a5)
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
@@ -86,7 +86,7 @@ subq.l #2,%sp
 clr.w -(%sp)
 6:
 jsr (EXEC_$LOGV_W).l
-movem.l (-0x14,%fp),%d2-%d5/%a5
+movem.l (-0x18,%fp),%d2-%d6/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

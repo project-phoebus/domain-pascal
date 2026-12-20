@@ -14,14 +14,15 @@ rts
 .globl HANDLER
 HANDLER:
 link.w %fp,#0
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d1
 lsl.w #3,%d1
-move.w %d1,%d0
+move.w %d1,%d2
 neg.w %d1
-lsl.w #3,%d0
+lsl.w #3,%d2
 movea.l #DTTE,%a0
-add.w %d0,%d1
+add.w %d2,%d1
 tst.l (0x28,%a0,%d1.w)
 bne.s 1f
 clr.w (COUNT).l
@@ -29,6 +30,7 @@ bra.s 2f
 1:
 move.l (0x28,%a0,%d1.w),(LAST).l
 2:
+move.l (-4,%fp),%d2
 unlk %fp
 rts
 .globl ACROSS_IF

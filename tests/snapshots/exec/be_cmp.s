@@ -100,14 +100,14 @@ rts
 .globl BE_CMP_$MUL_GT
 BE_CMP_$MUL_GT:
 link.w %fp,#0
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
-move.l %d1,%d0
-add.l %d0,%d0
-add.l %d0,%d1
+move.l %d1,%d2
+add.l %d2,%d2
+add.l %d2,%d1
 tst.l %d1
 ble.s 1f
 move.w #1,(2,%a5)
@@ -117,7 +117,7 @@ clr.w (2,%a5)
 2:
 pea (2,%a5)
 jsr (EXEC_$LOG_W).l
-movea.l (-4,%fp),%a5
+movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

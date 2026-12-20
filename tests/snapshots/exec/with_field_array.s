@@ -11,10 +11,10 @@ WFA_$EXT:
 link.w %fp,#-4
 pea (%a2)
 movea.l (8,%fp),%a0
+movea.l #WFA_$SCB,%a1
 move.w (%a0),%d0
-movea.l #WFA_$SCB,%a0
 lsl.w #3,%d0
-lea (0,%a0,%d0.w),%a2
+lea (0,%a1,%d0.w),%a2
 move.l #0x11170,(0x3c,%a2)
 bset #2,(0x40,%a2)
 move.w #7,(0x42,%a2)

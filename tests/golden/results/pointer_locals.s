@@ -28,8 +28,8 @@ rts
 INNER:
 link.w %fp,#-4
 movea.l (%fp),%a0
-movea.l (-4,%a0),%a0
-move.w (%a0),(%a5)
+movea.l (-4,%a0),%a1
+move.w (%a1),(%a5)
 unlk %fp
 rts
 .globl UPLEVEL
