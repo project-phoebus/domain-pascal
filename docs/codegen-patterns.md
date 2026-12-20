@@ -14185,7 +14185,15 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   `andi.w #-1024`, constants -1024 ×19, -4096, -512, -256, -513, ...;
   after `addi.l` 12), but -32768 `andi.l` (25 such sites, none
   `andi.w` of a longword: 0xE445EA, 0xE07804).  The flags are then the
-  low word's, and a test is `tst.l` (0xE3EE6E).  `x ! c` of a longword
+  low word's, and a test is `tst.l` (0xE3EE6E).  A computed longword
+  sum and a mask that clears bits of the low byte only (-256..-1) take
+  `andi.b` (Verified: 0xE32888 `addq.l #7,D1; andi.b #-8,D1; add.l
+  D1,D0`, 0xE5D02E `addq.l #1,D1; andi.b #-2,D1; cmp.l`; cc.a88k
+  0x21E434 and its other Rev 8.89 sites, Reported by domain-c, gap 85;
+  implemented, bead domain-pascal-w5d31); a set's difference keeps
+  `andi.l` (0xE68112 `andi.l #-33,D2; btst #6,D2`, the 8 such `andi.l` of
+  SAU2), a word `andi.w` (0xE00936, 0xE4F4B8 `addq.w #3; andi.w #-4`).
+  Golden `expr/and_low_byte_mask`.  `x ! c` of a longword
   with `c` in 128..16#FFFF is `ori.w` in the same way (Verified: 0xE17B80
   and 0xE302FC `andi.l #15,D3; ori.w #7680,D3`, 0xE431AA `subq.l #1,D2;
   ori.w #32767,D2`, and 10 library sites, /lib/gprlib 0x11BFC `move.l
