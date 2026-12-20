@@ -8,7 +8,9 @@
     operand is best effort, codegen-patterns 12.4 R9);
   - an unsigned product divided: `M$DIU' (MST_$INIT 0xE30C9E..0xE30CAC
     `(pages * 10) div 100');
-  - `(word + 3) div 4' of a `0..65535' word: `lsr.l' (DXM_$ADD_CALLBACK);
+  - by a power of two: signed, `bpl; add; asr.l' (NET_IO_$COPY_PACKET
+    0xE0E538 `(data_len + 1023) div 1024'), where `rshft' of the sum is
+    `lsr.l' (DXM_$ADD_CALLBACK 0xE17016; bead domain-pascal-svvnl);
   - a `mod' keeps its operands' own types: signed for an unsigned sum
     (SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE `(head + 255) mod 256',
     `M$OIS$WLW'). }
@@ -33,7 +35,8 @@ begin
 end;
 procedure words;
 begin
-  n := (size + 3) div 4;
+  n := (size + 1023) div 1024;
+  n := rshft(size + 3, 2);
 end;
 procedure previous;
 begin

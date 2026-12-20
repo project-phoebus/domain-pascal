@@ -26,6 +26,10 @@ type
     pad2: integer;
     oflags: flags32;
   end;
+  regs = packed record
+    mode_hi: 0..255;
+    mode_lo: 0..255;
+  end;
 var
   r: integer;
 
@@ -50,4 +54,10 @@ procedure held(v: integer32); options(val_param);
 begin
   if (v & 16#1000) <> 0 then r := 4;
   if (rshft(v, 4) & 16#10) <> 0 then r := 5;
+end;
+
+{ A byte in memory: SAU6 RING_$GET_ID 0x7803841C `btst #0,(7,A2)'. }
+procedure low_byte(in g: regs);
+begin
+  if odd(g.mode_lo) then r := 6;
 end;

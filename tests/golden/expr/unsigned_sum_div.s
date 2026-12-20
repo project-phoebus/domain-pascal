@@ -29,9 +29,18 @@ WORDS:
 link.w %fp,#0
 clr.l %d0
 move.w (SIZE).l,%d0
-addq.l #3,%d0
-lsr.l #2,%d0
-move.w %d0,(N).l
+move.l %d0,%d1
+addi.l #0x3ff,%d1
+bpl.s 1f
+addi.l #0x3ff,%d1
+1:
+asr.l #8,%d1
+asr.l #2,%d1
+move.w %d1,(N).l
+move.l %d0,%d1
+addq.l #3,%d1
+lsr.l #2,%d1
+move.w %d1,(N).l
 unlk %fp
 rts
 .globl PREVIOUS

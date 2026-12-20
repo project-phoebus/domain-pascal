@@ -1456,7 +1456,6 @@ fn one_bit_test_refusals() {
             "if (c & 4) <> 0 then r := 0;",
             "one bit of a byte widened for the `&`",
         ),
-        ("if odd(c) then r := 0;", "`odd` of a byte value"),
         (
             "b := (w & 4) <> 0;",
             "one bit of a variable in memory as a boolean value",

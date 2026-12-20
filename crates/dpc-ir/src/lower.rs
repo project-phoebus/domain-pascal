@@ -783,16 +783,10 @@ fn lower_tree(
     // DOMAIN C compiler's il_utils_$search_tree_for_node emits
     // search_point (0x07E206) before search_walk (0x07E252), which is
     // declared `forward` and called by search_point.
-    let at = |n: RoutineId| {
-        let nr = p.routine(n);
-        match (&nr.body, nr.options.forward) {
-            (Some(b), true) => b.stmts.first().map_or(nr.span.lo, |s| s.span.lo),
-            _ => nr.span.lo,
-        }
-    };
-    let mut nested = r.nested.clone();
-    nested.sort_by_key(|&n| at(n));
-    for &n in &nested {
+    // `nested` is in that order, not sorted by position here: a span counts
+    // within its own file, and routines may come from included files (bead
+    // domain-pascal-4a4wo; AST_$INVALIDATE's two, 0xE062FA and 0xE064B0).
+    for &n in &r.nested {
         let nr = p.routine(n);
         if nr.body.is_none() {
             errors.push(unsupported(nr.span, "a nested routine without a body is"));
@@ -14044,10 +14038,7 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         // #2,D5`; AST_$TOUCH_AREA `addi.l #256,D4; lsr.l #8,D4`;
         // RINGLOG_$LOGIT `addi.l #30,D2; lsr.l #1,D2`; FLP_$REVALIDATE
         // `lsl.l #2,D1; lsr.l #1,D1`; TTY_$I_CALC_COLUMN 0xE1B4DE.
-        // Against, signed: NET_IO_$COPY_PACKET 0xE0E540 `clr.l D2; move.w
-        // D1,D2; addi.l #1023,D2; bpl` (a `for` bound) and MST_$GROW_AREA
-        // 0xE436AE (`+ 16#7FFF`, `asr.l`), which ../source's types may
-        // explain.  A `mod` keeps its operands' own types: SMD_$LOC_EVENT
+        // A `mod` keeps its operands' own types: SMD_$LOC_EVENT
         // 0xE6E9EC..0xE6E9FE zero-extends a word, adds 255 and calls
         // `M$OIS$WLW`.
         // A `mod` of an unsigned quotient (or remainder) is unsigned too
@@ -14055,10 +14046,28 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         // mod 1000`, `linteger` = 0..2147483647, calls `m$oiu$wlw` after
         // `m$diu$llw`), where a sum keeps its own type (SMD_$LOC_EVENT,
         // above).
+        // But a sum divided by a power of two is divided signed (Uncertain;
+        // bead domain-pascal-svvnl): NET_IO_$COPY_PACKET 0xE0E538 `clr.l
+        // D2; move.w D1,D2; addi.l #1023,D2; bpl; addi; asr.l` and
+        // MST_$PRE_INIT 0xE30A76, zero-extended words.  Every unsigned
+        // one is a plain `lsr.l`, which `rshft` gives too, and a divide
+        // by another number keeps `M$DIU$LLW`.  Not Rev 8.89, whose images
+        // have 9 `lsr.l` against one `asr.l` (cc.a88k 0x2AF18C).
+        let power = !rev_8_89(p)
+            && rhs
+                .value
+                .as_ref()
+                .and_then(|v| v.ordinal())
+                .is_some_and(|n| n > 1 && n & (n - 1) == 0);
+        let sum_by_power = |x: &SExpr| {
+            power
+                && sign_of(&p.types, x.ty) == Sign::Signed
+                && matches!(&x.kind, ExprKind::Binary { op: BinOp::Add, .. })
+        };
         let runtime_unsigned = |x: &SExpr| {
             x.value.is_none()
                 && if op == IrBinOp::Div {
-                    unsigned_operand(p, x)
+                    unsigned_operand(p, x) && !sum_by_power(x)
                 } else {
                     sign_of(&p.types, x.ty) == Sign::Unsigned
                         || matches!(&x.kind, ExprKind::Binary {
@@ -14715,10 +14724,10 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
         Builtin::Odd => {
             let mut x = value_of(p, &args[0])?;
             if x.ty().width == Width::Byte {
-                // Widened to a word first: best effort (not byte-
-                // identical; bead domain-pascal-338r, domain-c's gap 39; no
-                // site).
-                best_effort(e.span, "`odd` of a byte value (widened to a word; no site) is")?;
+                // Tested in memory by the selector, `btst #0` (Reported by
+                // ../source: SAU6 RING_$GET_ID 0x7803841C `btst #0,(7,A2)`,
+                // the low byte of a device register; bead
+                // domain-pascal-ftpxx).
                 x = convert(x, Scalar::unsigned(Width::Word));
             }
             // The right shift of an unsigned word: shifted as a word, bit 0

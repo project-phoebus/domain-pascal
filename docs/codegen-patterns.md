@@ -4819,7 +4819,9 @@ this pair.
   as a value refused (`scs` into another register at both sites, the
   load in D3 at 0xE70E98: bead domain-pascal-uwfe); `odd` of a byte in
   memory tests it there in a condition (SAU7 SCSI_$DO_COMMAND 0x3C4B897C
-  `btst #0,(-1,A0,D0.l); beq.s`, `odd(ord(cdb.b[n - 1]))`; /com/db
+  `btst #0,(-1,A0,D0.l); beq.s`, `odd(ord(cdb.b[n - 1]))`;
+  SAU6 RING_$GET_ID 0x7803841C `btst #0,(7,A2)`, the low byte of a device
+  register, bead domain-pascal-ftpxx; /com/db
   ringlog_$show_body 0x3A8D6 `btst #0,(19,A2)`), as a value is widened to
   a word first, best effort; `odd` of a value held in
   an address register (`odd(integer32(p))`, SR10.2 /lib/dblib's xptb,
@@ -14408,8 +14410,7 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   (`dpc`: the loaded one, best effort, as at /lib/streams 0x12BE6,
   /lib/swtlib 0x26CAA and /lib/pmlib 0x242D6; `lsr.b #1;
   scs` into another register at both kernel sites, 0xE052FA and 0xE70E98, the
-  latter's load in D3: bead domain-pascal-uwfe), `odd` of a byte
-  (`dpc-ir`), and storing `odd(x)` of a register (like any comparison
+  latter's load in D3: bead domain-pascal-uwfe), and storing `odd(x)` of a register (like any comparison
   stored, 7.1).  Goldens `control/and_or`, `control/one_bit`; exec tests
   `bools`, `onebit`.
 - **Shifts (ref pp. 4-109, 4-171, 4-29; Verified):** `lsl`/`lsr`/`asr` on
@@ -14838,10 +14839,16 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     AST_$TOUCH_AREA `addi.l #256,D4; lsr.l #8,D4`; RINGLOG_$LOGIT
     `addi.l #30,D2; lsr.l #1,D2`; FLP_$REVALIDATE `lsl.l #2,D1; lsr.l
     #1,D1`; TTY_$I_CALC_COLUMN 0xE1B4DE `addq.l #7,D2; lsr.l #3,D2`.
-    Against, signed: NET_IO_$COPY_PACKET 0xE0E540..0xE0E546 `clr.l D2;
-    move.w D1,D2; addi.l #1023,D2; bpl` (a `for` bound) and
-    MST_$GROW_AREA 0xE436AE (`+ 16#7FFF` of what ../source types
-    `0..2147483647`, `bpl; addi; asr.l`).  A `mod` keeps its operands'
+    **But a sum divided by a power of two is divided signed** (Uncertain;
+    implemented, bead domain-pascal-svvnl): NET_IO_$COPY_PACKET
+    0xE0E538..0xE0E54C `clr.l D2; move.w D1,D2; addi.l #1023,D2; bpl;
+    addi.l #1023,D2; asr.l #8,D2; asr.l #2,D2`, MST_$PRE_INIT
+    0xE30A76..0xE30A8E (MST_$SEG_TN `+ 63`), both of zero-extended words;
+    so MST_$GROW_AREA 0xE436AA, MST_$MAP_CANNED, VTOCE_$TRUNCATE.  The
+    `lsr.l` sites above (DXM_, AST_$TOUCH_AREA, RINGLOG_, TTY_) are then
+    `rshft`, which gives the same code; nothing but the sign of the others
+    tells them apart.  Rev 8.89 keeps the unsigned form: its images have 9
+    `lsr.l` and one `asr.l`, cc.a88k 0x2AF18C.  A `mod` keeps its operands'
     own types: SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE zero-extends a word,
     adds 255 and calls `M$OIS$WLW`.  The sum itself stays one level deep
     (section 5, "Signedness of results").  Golden

@@ -953,6 +953,45 @@ fn forward_call_to_later_body() {
 /// the `extern` heading comes from an `%include`d `.ins.pas` ahead of
 /// every body, and the routine is still emitted where its body is
 /// (codegen-patterns 6, "Order").
+/// Nested routines from included files are emitted in the order of the
+/// source, however far into its file each heading is (DIR_$INSERT_ENTRY's
+/// eight from 0xE4EA9C; AST_$INVALIDATE's two, 0xE062FA, 0xE064B0; bead
+/// domain-pascal-4a4wo).
+#[test]
+fn nested_routines_of_included_files_in_order() {
+    let dir = scratch("nested_routines_of_included_files_in_order");
+    let body = "begin n := n + 1 end;\n";
+    std::fs::write(
+        dir.join("a.ins.pas"),
+        format!("{{ a heading comment longer than the other file's }}\nprocedure first; {body}"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("b.ins.pas"), format!("procedure second; {body}")).unwrap();
+    let src = dir.join("m.pas");
+    std::fs::write(
+        &src,
+        "module m;
+procedure outer(var r: integer);
+var n: integer;
+%include 'a.ins.pas';
+%include 'b.ins.pas';
+begin
+  n := 0;
+  second;
+  first;
+  r := n;
+end;
+",
+    )
+    .unwrap();
+    let out = dir.join("m.s");
+    let run = dpc().arg("-I").arg(&dir).arg("-o").arg(&out).arg(&src).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let asm = std::fs::read_to_string(&out).unwrap();
+    let at = |n: &str| asm.find(&format!("\n{n}:")).unwrap();
+    assert!(at("FIRST") < at("SECOND") && at("SECOND") < at("OUTER"), "{asm}");
+}
+
 #[test]
 fn included_extern_heading_placed_at_body() {
     let dir = scratch("included_extern_heading_placed_at_body");

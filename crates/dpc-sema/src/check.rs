@@ -3606,6 +3606,14 @@ impl<'t> Checker<'t> {
                 if r.body.is_some() && self.routines[id.0 as usize].body.is_none() =>
             {
                 self.complete_heading(id, r);
+                // A nested routine declared `forward` is emitted where its
+                // body is: after every heading before it (`dpc-ir`,
+                // `lower_tree`; beads domain-pascal-338r, -4a4wo).
+                if let Some(p) = parent {
+                    let nested = &mut self.routines[p.0 as usize].nested;
+                    nested.retain(|&n| n != id);
+                    nested.push(id);
+                }
                 id
             }
             _ => {
@@ -4096,12 +4104,9 @@ impl<'t> Checker<'t> {
             });
         }
         if let Some(p) = parent {
-            // Heading order: the emission order of nested routines
-            // (codegen-patterns 6, "Order").  A nested routine declared
-            // `forward` is listed at its heading; top-level routines are
-            // placed at their bodies (`decls`).  Whether nested ones follow
-            // body order too is not seen in the image (`dpc-ir` refuses a
-            // `forward` nested routine).
+            // Source order: the emission order of nested routines
+            // (codegen-patterns 6, "Order").  One declared `forward` is
+            // moved to its body's place ([`Self::routine_in_context`]).
             self.routines[p.0 as usize].nested.push(id);
         }
         id
