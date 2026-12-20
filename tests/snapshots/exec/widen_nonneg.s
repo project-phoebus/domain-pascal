@@ -66,17 +66,17 @@ rts
 .globl DIFF
 DIFF:
 link.w %fp,#-8
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(%a5)
 clr.w %d1
 clr.l %d0
+clr.l %d2
 move.w %d1,%d0
-clr.l %d1
-move.w (%a5),%d1
-sub.l %d1,%d0
-movea.l (-0xc,%fp),%a5
+move.w (%a5),%d2
+sub.l %d2,%d0
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

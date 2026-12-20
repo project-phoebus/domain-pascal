@@ -80,9 +80,9 @@ move.l %d1,-(%sp)
 move.l %d2,-(%sp)
 jsr (M$MIS$LLL).l
 addq.w #8,%sp
-move.l %d3,%d1
-addq.l #1,%d1
-move.l %d1,-(%sp)
+move.l %d3,%d4
+addq.l #1,%d4
+move.l %d4,-(%sp)
 move.l %d0,-(%sp)
 jsr (M$MIS$LLL).l
 addq.w #8,%sp

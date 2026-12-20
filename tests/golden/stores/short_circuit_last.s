@@ -28,8 +28,8 @@ movea.l (8,%fp),%a0
 cmpi.w #0x81,(%a0)
 bne.s 3f
 movea.l (8,%fp),%a0
-movea.l (4,%a0),%a0
-move.b (2,%a0),%d0
+movea.l (4,%a0),%a1
+move.b (2,%a1),%d0
 not.b %d0
 bra.s 4f
 3:

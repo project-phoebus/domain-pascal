@@ -57,15 +57,15 @@ rts
 .globl BX_CMPFOR_$ANDCALL
 BX_CMPFOR_$ANDCALL:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 cmpi.w #2,%d0
 sgt %d1
 move.b %d1,%d2
 cmpi.w #0xa,%d0
-slt %d0
-and.b %d0,%d2
+slt %d3
+and.b %d3,%d2
 bmi.s 2f
 pea (8,%fp)
 jsr (EXEC_$ID_W).l
@@ -83,7 +83,7 @@ clr.w (2,%a5)
 subq.l #2,%sp
 move.w (2,%a5),-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl BX_CMPFOR_$EQCOUNT

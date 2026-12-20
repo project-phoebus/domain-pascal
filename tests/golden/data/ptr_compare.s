@@ -22,9 +22,9 @@ rts
 P_$TWO:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (0xc,%fp),%a1
-movea.l (%a0),%a0
-cmpa.l (4,%a1),%a0
+movea.l (%a0),%a1
+movea.l (0xc,%fp),%a0
+cmpa.l (4,%a0),%a1
 beq.s 1f
 pea (.Lc0,%pc)
 jsr (STOP_TIMER).l

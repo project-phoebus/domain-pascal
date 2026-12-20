@@ -80,7 +80,7 @@ rts
 .globl SOF_$SHOW
 SOF_$SHOW:
 link.w %fp,#-0x10
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata.WIRED_DATA).l,%a5
 move.l (%a5),%d0
 moveq #5,%d1
@@ -91,10 +91,10 @@ move.w (0x18,%a0),%d2
 ext.l %d2
 add.l %d0,%d2
 add.l (0x1c,%a0),%d2
-move.w (0x1a,%a0),%d0
-ext.l %d0
+move.w (0x1a,%a0),%d3
+ext.l %d3
 addq.l #8,%a0
-add.l %d0,%d2
+add.l %d3,%d2
 move.l %d2,%d0
 dbf %d1,2b
 moveq #8,%d1
@@ -107,13 +107,13 @@ ext.l %d2
 add.l %d2,%d0
 dbf %d1,5b
 move.w (0xa,%a5),%d1
+moveq #0x64,%d2
 muls.w #0x3e8,%d1
+muls.w (0x50,%a5),%d2
 add.l %d0,%d1
-moveq #0x64,%d0
-muls.w (0x50,%a5),%d0
-add.l %d0,%d1
+add.l %d2,%d1
 move.l %d1,%d0
-movem.l (-0x18,%fp),%d2/%a5
+movem.l (-0x1c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SOF_$SETUP
@@ -296,7 +296,7 @@ rts
 .globl SOF_$DOWNREC_IN
 SOF_$DOWNREC_IN:
 link.w %fp,#-0x10
-move.l %d2,-(%sp)
+movem.l %d2-%d3,-(%sp)
 clr.l %d0
 moveq #3,%d1
 movea.l (8,%fp),%a0
@@ -305,17 +305,17 @@ lea (8,%a0),%a1
 2:
 move.l %d0,%d2
 add.l %d2,%d2
-move.l %d2,%d0
-lsl.l #2,%d0
-add.l %d0,%d2
-move.w (6,%a1),%d0
-ext.l %d0
+move.l %d2,%d3
+lsl.l #2,%d3
+add.l %d3,%d2
+move.w (6,%a1),%d3
+ext.l %d3
 subq.l #2,%a1
-add.l %d0,%d2
+add.l %d3,%d2
 move.l %d2,%d0
 dbf %d1,2b
 subi.l #0x457,%d0
-move.l (-0x14,%fp),%d2
+movem.l (-0x18,%fp),%d2-%d3
 unlk %fp
 rts
 .globl SOF_$DOWNREC

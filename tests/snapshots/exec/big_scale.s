@@ -9,10 +9,10 @@ movea.l (8,%fp),%a0
 move.w (%a0),%d0
 ext.l %d0
 swap %d0
-movea.l (%a5),%a0
+movea.l (%a5),%a1
 clr.w %d0
 lsl.l #2,%d0
-lea (0,%a0,%d0.l),%a0
+lea (0,%a1,%d0.l),%a0
 move.l %a0,%d0
 movea.l (%a5),%a0
 lea (%a0),%a1

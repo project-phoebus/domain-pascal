@@ -16,9 +16,9 @@ clr.l %d1
 movea.l #AREAS,%a0
 move.w %d0,%d1
 lsl.l #4,%d1
-move.l %d1,%d0
-add.l %d0,%d0
-add.l %d0,%d1
+move.l %d1,%d2
+add.l %d2,%d2
+add.l %d2,%d1
 move.l (-0x30,%a0,%d1.l),%d0
 2:
 move.l (-8,%fp),%d2
@@ -27,16 +27,18 @@ rts
 .globl BY_LOCAL
 BY_LOCAL:
 link.w %fp,#-8
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d1
 clr.l %d0
 movea.l #AREAS,%a0
 move.w %d1,%d0
 lsl.l #4,%d0
-move.l %d0,%d1
-add.l %d1,%d1
-add.l %d1,%d0
+move.l %d0,%d2
+add.l %d2,%d2
+add.l %d2,%d0
 move.l (-0x30,%a0,%d0.l),%d0
+move.l (-0xc,%fp),%d2
 unlk %fp
 rts
 .globl BY_ID

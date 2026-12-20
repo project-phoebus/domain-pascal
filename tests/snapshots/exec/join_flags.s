@@ -44,30 +44,27 @@ rts
 .globl NEAR
 NEAR:
 link.w %fp,#0
-move.l %d2,-(%sp)
+movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 movea.l (0xc,%fp),%a0
 cmp.w %d1,%d0
 bge.s 1f
 move.w %d1,%d2
-move.w %d0,%d1
-ext.l %d2
-ext.l %d1
-sub.l %d1,%d2
+move.w %d0,%d3
 bra.s 5f
 1:
 move.w %d0,%d2
-move.w %d1,%d0
-ext.l %d2
-ext.l %d0
-sub.l %d0,%d2
+move.w %d1,%d3
 5:
+ext.l %d2
+ext.l %d3
+sub.l %d3,%d2
 cmpi.l #3,%d2
 bge.s 4f
 addq.w #1,(%a0)
 4:
-move.l (-4,%fp),%d2
+movem.l (-8,%fp),%d2-%d3
 unlk %fp
 rts
 .globl COUNT

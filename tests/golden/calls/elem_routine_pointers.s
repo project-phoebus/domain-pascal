@@ -135,8 +135,8 @@ bne.s 5f
 6:
 move.w (%a0),%d0
 lsl.w #5,%d0
-lea (0,%a5,%d0.w),%a0
-move.w #1,(0x12c,%a0)
+lea (0,%a5,%d0.w),%a1
+move.w #1,(0x12c,%a1)
 5:
 movem.l (-0xc,%fp),%a2/%a5
 unlk %fp

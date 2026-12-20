@@ -126,7 +126,7 @@ pub enum TypeKind {
 pub struct Signature {
     pub params: Vec<SigParam>,
     pub result: Option<TypeId>,
-    /// The options given with the type (only `val_param` is accepted).
+    /// The options given with the type (`val_param`, `d0_return`).
     pub options: crate::conv::RoutineOptions,
     /// Pad the caller pushes before the arguments, as
     /// [`crate::Routine::arg_pad`] (codegen-patterns 1.4: MAC_OS_$OPEN

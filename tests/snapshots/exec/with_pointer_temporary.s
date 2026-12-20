@@ -8,9 +8,9 @@ rts
 ADVANCE:
 link.w %fp,#-4
 movea.l (8,%fp),%a0
-movea.l (8,%fp),%a1
-movea.l (%a0),%a0
-move.l (0xa,%a0),(%a1)
+movea.l (%a0),%a1
+movea.l (8,%fp),%a0
+move.l (0xa,%a1),(%a0)
 unlk %fp
 rts
 PLAIN:

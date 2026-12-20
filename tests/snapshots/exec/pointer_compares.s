@@ -3,9 +3,9 @@
 TWO:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (0xc,%fp),%a1
-movea.l (%a0),%a0
-cmpa.l (%a1),%a0
+movea.l (%a0),%a1
+movea.l (0xc,%fp),%a0
+cmpa.l (%a0),%a1
 bne.s 1f
 pea (.Lc0,%pc)
 bra.s 3f

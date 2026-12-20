@@ -3,15 +3,17 @@
 .globl TIME_$GET_ADJUST
 TIME_$GET_ADJUST:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 move.l (TIME_$CURRENT_DELTA).l,%d0
 movea.l (8,%fp),%a0
 move.l %d0,%d1
 divs.l #0x3d090,%d1
 move.l %d1,(%a0)
 move.l %d0,%d1
-divsl.l #0x3d090,%d0:%d1
-lsl.l #2,%d0
-move.l %d0,(4,%a0)
+divsl.l #0x3d090,%d2:%d1
+lsl.l #2,%d2
+move.l %d2,(4,%a0)
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl PCHIST_$SPAN

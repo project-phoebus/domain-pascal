@@ -2,24 +2,24 @@
 .globl SEND
 SEND:
 link.w %fp,#0
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
-clr.l %d2
 movea.l (0xc,%fp),%a0
+clr.l %d2
+move.w %d1,%d3
 move.w %d0,%d2
-move.w %d1,%d0
-ext.l %d0
-add.l %d0,%d2
-clr.l %d0
-move.w (2,%a0),%d0
-addi.l #0x100,%d0
-cmp.l %d0,%d2
+ext.l %d3
+add.l %d3,%d2
+clr.l %d3
+move.w (2,%a0),%d3
+addi.l #0x100,%d3
+cmp.l %d3,%d2
 ble.s 1f
 move.w #2,(%a5)
 1:
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SUM3

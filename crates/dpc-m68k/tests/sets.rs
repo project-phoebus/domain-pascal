@@ -317,7 +317,8 @@ fn membership() {
         ]
     );
     // A 64-bit set and a word element in memory (MSG_$OPENI
-    // 0xE59250..0xE5925E: `moveq #63`, the element, the `lea`).
+    // 0xE59250..0xE5925E: `moveq #63`, the element, the `lea`); the set's
+    // address beside the two pointers read (codegen-patterns 12.4).
     assert_eq!(
         body(
             "procedure t(p: rp; q: kp); options(val_param);
@@ -326,18 +327,20 @@ fn membership() {
                 .as_str()
         ),
         [
+            "pea\t(%a2)",
             "movea.l\t(8,%fp),%a0",
             "movea.l\t(0xc,%fp),%a1",
             "clr.w\t(GW).l",
             "moveq\t#0x3f,%d0",
             "move.w\t(%a1),%d1",
-            "lea\t(0x26,%a0),%a1",
+            "lea\t(0x26,%a0),%a2",
             "sub.w\t%d1,%d0",
             "lsr.w\t#3,%d0",
-            "btst\t%d1,(0,%a1,%d0.w)",
+            "btst\t%d1,(0,%a2,%d0.w)",
             "beq.s\t1f",
             "move.w\t#1,(GW).l",
-            "1:"
+            "1:",
+            "movea.l\t(-4,%fp),%a2"
         ]
     );
 }

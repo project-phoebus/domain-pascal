@@ -2567,11 +2567,14 @@ impl<'t> Checker<'t> {
     /// (Table 5-1), which the image needs: its driver dispatches push
     /// small values by value (MAC_OS_$OPEN 0xE0B3E4 `move.w (0x30,A3),-(SP)`
     /// before `jsr (A1)`; KBD_$RCV 0xE1CE56 `move.b D0,-(SP)` before `jsr
-    /// (A0)`; codegen-patterns 1.6).  The other options are refused: what
-    /// `extern` (the p. 4-146 example) or `forward` mean on a type is not
-    /// stated, and no call through a pointer shows the effect of
-    /// `d0_return`, `a0_return`, `c_param`, `variable`, `abnormal`,
-    /// `nosave` or `noreturn`.
+    /// (A0)`; codegen-patterns 1.6).  `d0_return` has the caller read a
+    /// pointer result from D0 (ref 5.5.10, p. 5-20; the DOMAIN C compiler's
+    /// PDS_$CREATE_SYMBOLS_SECTIONS, cc.a88k 0x72A34 `jsr (A0); addq.w
+    /// #4,SP; move.l D0,(1054,A2)`; bead domain-pascal-tm13t).  The other
+    /// options are refused: what `extern` (the p. 4-146 example) or
+    /// `forward` mean on a type is not stated, and no call through a
+    /// pointer shows the effect of `a0_return`, `c_param`, `variable`,
+    /// `abnormal`, `nosave` or `noreturn`.
     fn signature_options(&mut self, sig: &ast::RoutineSig) -> RoutineOptions {
         let mut opts = RoutineOptions::default();
         for o in &sig.options {
@@ -2587,24 +2590,26 @@ impl<'t> Checker<'t> {
                 );
                 continue;
             }
-            let only_val_param = RoutineOptions {
-                val_param: true,
+            let known = RoutineOptions {
+                val_param: one.val_param,
+                d0_return: one.d0_return,
                 ..RoutineOptions::default()
             };
-            if one != only_val_param {
+            if one != known {
                 // TODO(ref-question): what other options mean on a type
                 // (docs/reference-clarifications.md, open question 19).
                 self.unsupported(
                     o.span,
                     &format!(
                         "the routine option `{}` on a routine pointer type (only `val_param` \
-                         is)",
+                         and `d0_return` are)",
                         o.name
                     ),
                 );
                 continue;
             }
-            opts.val_param = true;
+            opts.val_param |= one.val_param;
+            opts.d0_return |= one.d0_return;
         }
         // TODO(ref-question) (open question 20): 5.6.4 (p. 5-22) applies
         // default_routine_options to "every subsequent routine in that
@@ -6472,6 +6477,11 @@ impl<'t> Checker<'t> {
             })
             && rt.result.as_ref().map(|x| x.ty) == sig.result
             && (lax || rt.options.small_by_value() == sig.options.small_by_value())
+            // Where the caller looks for a pointer result (ref 5.5.10):
+            // a routine that leaves it in A0 only does not fit a type read
+            // from D0; one with `d0_return` fits both.
+            && (!sig.options.d0_return || rt.options.d0_return || rt.options.c_param
+                || !sig.result.is_some_and(|t| self.types.is_pointer(t)))
     }
 
     fn call_expr_routine(&mut self, r: RoutineId, args: &[ast::Expr], span: Span) -> Expr {

@@ -101,10 +101,10 @@ bge.s 3f
 addq.w #4,(%a5)
 3:
 move.l %d0,%d2
-move.l %d1,%d0
+move.l %d1,%d3
 andi.l #0xfffff,%d2
-andi.l #0xfffff,%d0
-cmp.l %d0,%d2
+andi.l #0xfffff,%d3
+cmp.l %d3,%d2
 beq.s 4f
 addq.w #8,(%a5)
 4:

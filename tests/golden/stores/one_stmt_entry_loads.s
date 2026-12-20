@@ -10,8 +10,8 @@ move.b %d0,(0x4d8,%a0)
 clr.w %d1
 move.b %d0,%d1
 add.w %d1,%d1
-lea (0,%a0,%d1.w),%a0
-move.w #0x11,(0xa4,%a0)
+lea (0,%a0,%d1.w),%a1
+move.w #0x11,(0xa4,%a1)
 bra.s 2f
 1:
 tst.b (0x4d8,%a0)

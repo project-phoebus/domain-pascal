@@ -16,9 +16,9 @@ movea.l (%fp),%a0
 moveq #0x2e,%d0
 movea.l #BIG,%a1
 muls.w (-2,%a0),%d0
-lea (0,%a1,%d0.l),%a0
-adda.l #0x8fec,%a0
-move.w #1,(%a0)
+lea (0,%a1,%d0.l),%a1
+adda.l #0x8fec,%a1
+move.w #1,(%a1)
 unlk %fp
 rts
 .globl UI_$ACQUIRE

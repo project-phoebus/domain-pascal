@@ -88,21 +88,21 @@ rts
 .globl COUNT
 COUNT:
 link.w %fp,#-4
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (PROC1_$CURRENT).l,%d0
 movea.l (8,%fp),%a0
 cmpi.w #1,(%a0)
 bne.s 2f
 move.w %d0,%d1
-clr.l %d0
+clr.l %d2
 subq.w #1,%d1
-move.w %d1,%d0
-bftst (0x98,%a5){%d0:#1}
+move.w %d1,%d2
+bftst (0x98,%a5){%d2:#1}
 beq.s 2f
 clr.w (G).l
 2:
-movea.l (-8,%fp),%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl USED

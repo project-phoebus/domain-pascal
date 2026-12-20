@@ -1,0 +1,1 @@
+tests/exec/d0_return_pointer.pas -I tests/exec --compiler-revision=8.89

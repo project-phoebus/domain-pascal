@@ -72,15 +72,15 @@ and.b %d5,(%a0)
 addq.w #1,%d2
 dbf %d1,2b
 move.w %d0,%d1
-moveq #7,%d0
+moveq #7,%d2
 subq.w #1,%d1
-move.l #0x80,%d2
-and.w %d1,%d0
-lsr.l %d0,%d2
-move.w %d1,%d0
-lsr.w #3,%d0
-lea (0,%a5,%d0.w),%a0
-or.b %d2,(%a0)
+move.l #0x80,%d3
+and.w %d1,%d2
+lsr.l %d2,%d3
+move.w %d1,%d2
+lsr.w #3,%d2
+lea (0,%a5,%d2.w),%a0
+or.b %d3,(%a0)
 pea (.Lc0,%pc)
 pea (%a5)
 jsr (EXEC_$LOG_MEM).l
@@ -134,15 +134,15 @@ or.b %d5,(%a0)
 addq.w #1,%d2
 dbf %d1,2b
 move.w %d0,%d1
-moveq #7,%d0
+moveq #7,%d2
 subq.w #1,%d1
-move.l #-0x81,%d2
-and.w %d1,%d0
-lsr.l %d0,%d2
-move.w %d1,%d0
-lsr.w #3,%d0
-lea (0,%a5,%d0.w),%a0
-and.b %d2,(%a0)
+move.l #-0x81,%d3
+and.w %d1,%d2
+lsr.l %d2,%d3
+move.w %d1,%d2
+lsr.w #3,%d2
+lea (0,%a5,%d2.w),%a0
+and.b %d3,(%a0)
 pea (.Lc0,%pc)
 pea (%a5)
 jsr (EXEC_$LOG_MEM).l
@@ -187,8 +187,8 @@ and.w %d0,%d1
 lsr.l %d1,%d2
 move.w %d0,%d1
 lsr.w #3,%d1
-lea (0,%a5,%d1.w),%a0
-or.b %d2,(%a0)
+lea (0,%a5,%d1.w),%a1
+or.b %d2,(%a1)
 pea (.Lc0,%pc)
 pea (%a5)
 jsr (EXEC_$LOG_MEM).l
@@ -206,12 +206,12 @@ clr.w %d1
 subq.b #1,%d0
 move.b %d0,%d1
 lsr.w #3,%d1
-lea (0,%a5,%d1.w),%a0
+lea (0,%a5,%d1.w),%a1
 moveq #7,%d1
 moveq #7,%d2
 and.b %d0,%d1
 sub.b %d1,%d2
-btst %d2,(%a0)
+btst %d2,(%a1)
 sne %d0
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
@@ -219,7 +219,7 @@ rts
 .globl PACKED_BOOLS_$LO2
 PACKED_BOOLS_$LO2:
 link.w %fp,#-4
-movem.l %d2/%a2/%a5,-(%sp)
+movem.l %d2-%d3/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
 pea (.Lc1,%pc)
@@ -231,13 +231,13 @@ jsr (EXEC_$CLOBBER).l
 move.w %d2,%d0
 moveq #7,%d1
 subq.w #2,%d0
-move.l #0x80,%d2
+move.l #0x80,%d3
 and.w %d0,%d1
-lsr.l %d1,%d2
+lsr.l %d1,%d3
 move.w %d0,%d1
 lsr.w #3,%d1
 lea (0,%a5,%d1.w),%a0
-or.b %d2,(8,%a0)
+or.b %d3,(8,%a0)
 pea (.Lc1,%pc)
 pea (8,%a5)
 jsr (EXEC_$LOG_MEM).l
@@ -276,7 +276,7 @@ subq.l #2,%sp
 clr.w -(%sp)
 jsr (EXEC_$MARK).l
 2:
-movem.l (-0x10,%fp),%d2/%a2/%a5
+movem.l (-0x14,%fp),%d2-%d3/%a2/%a5
 unlk %fp
 rts
 .Lc1:
@@ -284,23 +284,23 @@ rts
 .globl PACKED_BOOLS_$CLR2
 PACKED_BOOLS_$CLR2:
 link.w %fp,#0
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
+moveq #7,%d2
 move.w %d0,%d1
-moveq #7,%d0
+move.l #-0x81,%d3
 subq.w #2,%d1
-move.l #-0x81,%d2
-and.w %d1,%d0
-lsr.l %d0,%d2
-move.w %d1,%d0
-lsr.w #3,%d0
-lea (0,%a5,%d0.w),%a0
-and.b %d2,(8,%a0)
+and.w %d1,%d2
+lsr.l %d2,%d3
+move.w %d1,%d2
+lsr.w #3,%d2
+lea (0,%a5,%d2.w),%a0
+and.b %d3,(8,%a0)
 pea (.Lc1,%pc)
 pea (8,%a5)
 jsr (EXEC_$LOG_MEM).l
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

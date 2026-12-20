@@ -25,10 +25,10 @@ bpl.s 1f
 neg.w %d0
 1:
 movea.l (8,%fp),%a0
+movea.l (8,%a5),%a1
 move.w (%a0),%d1
-movea.l (8,%a5),%a0
 add.w %d1,%d1
-move.w %d0,(-2,%a0,%d1.w)
+move.w %d0,(-2,%a1,%d1.w)
 moveq #2,%d2
 lea (2,%a5),%a2
 .balignw 4,0x2048

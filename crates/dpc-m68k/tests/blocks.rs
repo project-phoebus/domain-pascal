@@ -45,21 +45,24 @@ fn error(routine: &str) -> String {
 }
 
 /// The pointer held for a copy's source dies at its `lea (A0),Am`; the
-/// destination's `lea (A5)` would take A0, which the image never does
-/// (CAL_$WRITE_TIMEZONE 0xE3E628 `lea (A5),A3`; bead domain-pascal-76uw).
+/// destination's `lea (A5)` does not take A0, which its statement reads
+/// (CAL_$WRITE_TIMEZONE 0xE3E628 `lea (A0),A1; lea (A5),A3`; codegen-patterns
+/// 12.4; beads domain-pascal-76uw, -xt6v6).
 #[test]
 fn second_address_in_a_dead_held_pointer() {
-    let e = error(
-        "procedure t(in r: rec12; out n: integer);
+    let asm = compile(&format!(
+        "{DECLS}procedure t(in r: rec12; out n: integer);
 begin
   n := 0;
   if r.a = 0 then
     n := 1;
   mine := r;
 end;
-",
-    );
-    assert!(e.contains("domain-pascal-76uw"), "{e}");
+"
+    ))
+    .unwrap()
+    .join("\n");
+    assert!(asm.contains("lea\t(%a0),%a1\nlea\t(%a5),%a2\nmove.l\t(%a1)+,(%a2)+"), "{asm}");
 }
 
 /// Arrays of char are copied byte by byte at every address (the image:

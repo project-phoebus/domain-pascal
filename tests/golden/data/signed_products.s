@@ -38,8 +38,8 @@ link.w %fp,#-4
 movea.l (%fp),%a0
 move.w (-2,%a0),%d0
 mulu.w #0xe4,%d0
-lea (0,%a5,%d0.w),%a0
-move.w #0x3e8,(-0xe2,%a0)
+lea (0,%a5,%d0.w),%a1
+move.w #0x3e8,(-0xe2,%a1)
 unlk %fp
 rts
 .globl SP_$PLAIN

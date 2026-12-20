@@ -17,8 +17,8 @@ moveq #0xf,%d2
 and.b (%a5),%d1
 cmp.w %d0,%d2
 btst %d0,%d1
-shi %d0
-move.b %d0,(0xc,%a5)
+shi %d1
+move.b %d1,(0xc,%a5)
 pea (0xc,%a5)
 jsr (EXEC_$LOG_BOOL).l
 move.l (-8,%fp),%d2

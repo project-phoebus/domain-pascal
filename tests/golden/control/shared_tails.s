@@ -26,15 +26,15 @@ rts
 .globl CHECK
 CHECK:
 link.w %fp,#0
-move.l %d2,-(%sp)
+movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 movea.l (0xc,%fp),%a0
 cmpi.w #0xa,%d0
 sgt %d2
 tst.w %d0
-slt %d0
-or.b %d0,%d2
+slt %d3
+or.b %d3,%d2
 bmi.s 5f
 cmpi.w #3,%d1
 bne.s 3f
@@ -49,7 +49,7 @@ bra.s 2f
 4:
 clr.l (%a0)
 2:
-move.l (-4,%fp),%d2
+movem.l (-8,%fp),%d2-%d3
 unlk %fp
 rts
 .balignw 4,0x2048

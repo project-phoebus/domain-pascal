@@ -3345,9 +3345,9 @@ end;
     // first operand in the result's register.
     assert!(
         asm.contains(
-            "move.w\t%d0,%d2\n\tmove.w\t(%a5),%d0\n\text.l\t%d2\n\text.l\t%d0\n\t\
-             move.l\t#0xb0,%d3\n\tsub.l\t%d0,%d3\n\tcmp.l\t%d3,%d2\n\tble.s\t1f\n\t\
-             move.l\t%d3,%d2\n1:"
+            "move.w\t%d0,%d2\n\tmove.w\t(%a5),%d3\n\text.l\t%d2\n\text.l\t%d3\n\t\
+             move.l\t#0xb0,%d0\n\tsub.l\t%d3,%d0\n\tcmp.l\t%d0,%d2\n\tble.s\t1f\n\t\
+             move.l\t%d0,%d2\n1:"
         ),
         "{asm}"
     );
@@ -3962,7 +3962,7 @@ end;
     // 0xE0DAF6).
     let asm = compile_with("cc_both", &unit("if k + 1 > w - 1 then u := 0;"), &[]).unwrap();
     assert!(
-        asm.contains("\taddq.l\t#1,%d1\n\tcmp.l\t%d0,%d1\n\tble.s\t"),
+        asm.contains("\taddq.l\t#1,%d1\n\tcmp.l\t%d2,%d1\n\tble.s\t"),
         "{asm}"
     );
 }
@@ -5151,7 +5151,7 @@ fn char_set_constant_of_1987() {
     let lines: Vec<&str> = asm.lines().map(|l| l.trim()).collect();
     let i = lines.iter().position(|l| *l == "moveq\t#0,%d1").unwrap();
     assert!(lines[i + 1].starts_with("move.b\t"), "{asm}");
-    assert_eq!(&lines[i + 2..i + 5], ["move.w\t#0xff,%d0", "sub.w\t%d1,%d0", "lsr.w\t#3,%d0"], "{asm}");
+    assert_eq!(&lines[i + 2..i + 5], ["move.w\t#0xff,%d2", "sub.w\t%d1,%d2", "lsr.w\t#3,%d2"], "{asm}");
     assert!(lines[i + 6].starts_with("btst\t%d1,") && lines[i + 7].starts_with("beq.s"), "{asm}");
     assert!(!asm.contains("bcs.s"), "{asm}");
     let later = compile_with("cs.pas", src, &[]).unwrap();
@@ -8459,9 +8459,9 @@ procedure c(in x: pr); begin if x^.d = 4 then q end;
     let asm = |opts: &[&str]| compile_default("bc.pas", src, opts).1.unwrap();
     for opts in [&[][..], &["--compiler-revision=8.7.127"], &["--compiler-revision=8.89"]] {
         let a = asm(opts);
-        assert!(a.contains("\tcmpi.b\t#3,(1,%a0)\n\tbls.s\t"), "{a}");
-        assert!(a.contains("\ttst.b\t(1,%a0)\n\tbne.s\t"), "{a}");
-        assert!(a.contains("\tmove.b\t(3,%a0),%d0\n\tcmpi.w\t#4,%d0\n"), "{a}");
+        assert!(a.contains("\tcmpi.b\t#3,(1,%a1)\n\tbls.s\t"), "{a}");
+        assert!(a.contains("\ttst.b\t(1,%a1)\n\tbne.s\t"), "{a}");
+        assert!(a.contains("\tmove.b\t(3,%a1),%d0\n\tcmpi.w\t#4,%d0\n"), "{a}");
     }
 }
 

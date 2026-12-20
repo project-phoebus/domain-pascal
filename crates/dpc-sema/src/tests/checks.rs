@@ -1823,8 +1823,16 @@ fn routine_pointer_conventions() {
     );
     assert_err(
         "module m; type t = ^procedure (x: integer); extern;",
-        "the routine option `extern` on a routine pointer type (only `val_param` is) is not \
-         supported yet",
+        "the routine option `extern` on a routine pointer type (only `val_param` and \
+         `d0_return` are) is not supported yet",
+    );
+    assert_err(
+        "module m;
+         type f_t = ^function (x: integer32): univ_ptr; options(val_param, d0_return);
+         var v: f_t;
+         function f(x: integer32): univ_ptr; options(val_param); extern;
+         procedure p; begin v := addr(f); end;",
+        "does not match the routine pointer type",
     );
     assert_err(
         "module m; routine_option default_routine_options = val_param;

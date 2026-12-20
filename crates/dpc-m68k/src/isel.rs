@@ -1314,6 +1314,126 @@ fn both_results_at(body: &[Insn], end: &[Insn]) -> usize {
     usize::from(loads && single)
 }
 
+/// The pairs of a statement's temporaries with the variables it reads, to
+/// be kept in different registers (bead domain-pascal-xt6v6).
+///
+/// The original allocates variables over whole statements (domain-c's
+/// rebuilt reg_life.pas: two points to a statement, the variables it reads
+/// live at the first) and takes the temporaries from the registers left
+/// there (reg_color_68k.pas `availcolors`).  So a temporary never gets the
+/// register of a variable its statement reads, not even after the last
+/// read: STD_$IN_RANGE_LOWER_TO_UPPER, cc.a88k 0x74C5C `cmp.l D1,D0; sle
+/// D3; cmp.l D2,D1; sle D4; and.b D4,D3; move.b D3,D0`.
+///
+/// A temporary is a value named in one statement only; a jump or a label
+/// ends a statement too (`marks` has the source's, as the original's
+/// numbering counts jumps).  Not kept apart: a temporary that begins as a
+/// copy of the variable (HTM_$BUCKET `move.l (12,A6),D0; and.l (12,A0),D0`:
+/// the parameter loaded where it is used), and one that a single
+/// instruction makes and the next copies to a variable or the result,
+/// which are written at the statement's end (PASS_1_ISC_CALL_ADDR_OF_TEMP
+/// `movea.l (8,A6),A0; movea.l (72,A0),A0`).
+fn temporaries_apart(out: &[Insn], marks: &[usize], entry: &[Reg]) -> Vec<(Reg, Reg)> {
+    use crate::regs::{access, is_virtual, RegKey};
+    let mut cuts = vec![0];
+    cuts.extend((1..out.len()).filter(|&i| {
+        marks.contains(&i)
+            || matches!(out[i], Insn::Label(_))
+            || matches!(out[i - 1], Insn::Branch { .. } | Insn::Dbf { .. } | Insn::Label(_))
+    }));
+    cuts.push(out.len());
+    let statements: Vec<&[Insn]> = cuts.windows(2).map(|w| &out[w[0]..w[1]]).collect();
+    // The first and the last statement that names each value.
+    let mut named: std::collections::BTreeMap<RegKey, (usize, usize)> = Default::default();
+    for (n, insns) in statements.iter().enumerate() {
+        for acc in insns.iter().map(access) {
+            for &r in acc.uses.iter().chain(&acc.defs).filter(|&&r| is_virtual(r)) {
+                named.entry(RegKey(r)).or_insert((n, n)).1 = n;
+            }
+        }
+    }
+    // The held address of a constant or of data: no variable, its register
+    // is given on at its last use (SMD_$UTIL_INIT 0xE6DF14, PROC2_$INFO
+    // 0xE407EC `lea (0,A1,D0.l),A1` from `movea.l #..,A1`).
+    let base = |r: Reg| {
+        out.iter().filter(|i| access(i).defs.contains(&r)).all(|i| match i {
+            Insn::Movea { src: Ea::Reg(_) | Ea::Disp(..) | Ea::Ind(_), .. } => false,
+            Insn::Lea { src: Ea::Disp(..) | Ea::Ind(_), .. } => false,
+            Insn::Movea { .. } | Insn::Lea { .. } => access(i).uses.is_empty(),
+            _ => false,
+        })
+    };
+    // A pointer parameter or local loaded from its frame slot is the
+    // variable's own register, also when one statement names it (the SAU2
+    // image: `movea.l (d,A6),An` followed within three instructions by a
+    // load through An, 142 times into another address register, twice into
+    // An: TIME_$ADVANCE_CALLBACK 0xE16438 `movea.l (8,A6),A0; movea.l
+    // (A0),A1; movea.l (8,A1),A2`).
+    let frame_loads: Vec<RegKey> = out
+        .iter()
+        .filter_map(|i| match *i {
+            Insn::Movea { src: Ea::Disp(_, FP), dst, .. } => Some(RegKey(Reg::A(dst))),
+            Insn::Move { src: Ea::Disp(_, FP), dst: Ea::Reg(d), .. } => Some(RegKey(d)),
+            _ => None,
+        })
+        .collect();
+    let frame = |r: Reg| matches!(r, Reg::A(_)) && frame_loads.contains(&RegKey(r));
+    let temporary = |r: Reg| {
+        let (first, last) = named[&RegKey(r)];
+        first == last && !entry.contains(&r) && !frame(r)
+    };
+    // `(written, read)` of a copy between registers.
+    let copy = |i: &Insn| match *i {
+        Insn::Move { src: Ea::Reg(s), dst: Ea::Reg(d), .. } => Some((d, s)),
+        Insn::Movea { src: Ea::Reg(s), dst, .. } => Some((Reg::A(dst), s)),
+        _ => None,
+    };
+    let mut pairs = std::collections::BTreeSet::new();
+    for insns in statements {
+        // The variables read (with where one was loaded in the statement)
+        // and the temporaries (with where each is first made).
+        let (mut read, mut temps) = (Vec::new(), Vec::new());
+        let mut written: std::collections::BTreeMap<RegKey, usize> = Default::default();
+        for (n, acc) in insns.iter().map(access).enumerate() {
+            for &r in acc.uses.iter().filter(|r| is_virtual(**r)) {
+                let loaded = written.get(&RegKey(r)).copied();
+                if !temporary(r) && !base(r) && (loaded.is_none() || frame(r)) {
+                    read.push((r, loaded));
+                }
+            }
+            for &r in acc.defs.iter().filter(|r| is_virtual(**r)) {
+                let first = *written.entry(RegKey(r)).or_insert(n);
+                if temporary(r) || frame(r) {
+                    temps.push((r, first));
+                }
+            }
+        }
+        let at_the_end = |t: Reg| {
+            let makers = insns.iter().filter(|i| access(i).defs.contains(&t)).count();
+            makers == 1
+                && insns.windows(2).any(|w| {
+                    access(&w[0]).defs.contains(&t)
+                        && copy(&w[1])
+                            .is_some_and(|(d, s)| s == t && !(is_virtual(d) && temporary(d)))
+                })
+        };
+        temps.retain(|&(t, _)| !at_the_end(t));
+        for &(v, loaded) in &read {
+            for &(t, made) in &temps {
+                let same_class = matches!((v, t), (Reg::D(_), Reg::D(_)) | (Reg::A(_), Reg::A(_)));
+                // Two parameters loaded in turn may share (DISK_$SORT
+                // 0xE3C420), and so may what was made before the load
+                // (XPD_$GET_EC's A1).
+                let free = loaded.is_some_and(|at| frame(t) || made < at);
+                if same_class && v != t && !free && !insns.iter().any(|i| copy(i) == Some((t, v))) {
+                    pairs.insert((RegKey(t), RegKey(v)));
+                }
+            }
+        }
+    }
+    pairs.into_iter().map(|(t, v)| (t.0, v.0)).collect()
+}
+
 /// Whether the end of `body` (where the epilogue goes) is reached: by
 /// falling off its last instruction, or by a branch to a label after it.
 fn end_reached(body: &[Insn]) -> bool {
@@ -3154,6 +3274,7 @@ fn select_body_once(
             }
         }
     }
+    apart.extend(temporaries_apart(&s.out, &s.stmt_marks, &s.entry_regs));
     let pre = s.out.clone();
     LOOP_WANTS.with(|w| *w.borrow_mut() = bases_to_hoist(&pre, &s.loop_wants, &s.for_heads));
     // A body coloured with spills ([`crate::spill`]): the reloads before
@@ -11056,6 +11177,8 @@ pub struct Selector {
     /// The index in `out` of the first instruction of the statement being
     /// selected.
     stmt_start: usize,
+    /// Where each statement's code begins ([`temporaries_apart`]).
+    stmt_marks: Vec<usize>,
     /// The statement (its start in `out` and span) that last addressed an
     /// element of another unit's array ([`Self::other_unit_index`]).
     other_elem: Option<(usize, Span)>,
@@ -11802,6 +11925,7 @@ impl Selector {
             marith_calls: Vec::new(),
             span,
             stmt_start: 0,
+            stmt_marks: Vec::new(),
             other_elem: None,
             other_syms: Vec::new(),
             other_held: Vec::new(),
@@ -12280,6 +12404,7 @@ impl Selector {
         for (i, st) in body.iter().enumerate() {
             self.span = st.span;
             self.stmt_start = self.out.len();
+            self.stmt_marks.push(self.stmt_start);
             // A run of constant stores keeps its constants in registers
             // ([`ConstForm`]): a new run starts at any other statement.
             // Right after a run whose constants are in registers, a
@@ -19011,6 +19136,7 @@ impl Selector {
                 // FILE_$SET_REFCNT 0xE5E40A `movea.l (0xc,A6),A0; move.l
                 // (A0),D0`).
                 self.stmt_start = self.out.len();
+                self.stmt_marks.push(self.stmt_start);
                 let a = self.alloc_a()?;
                 self.out.push(Insn::Movea {
                     size: Size::L,
@@ -19052,6 +19178,7 @@ impl Selector {
                 )?;
             }
             self.stmt_start = self.out.len();
+            self.stmt_marks.push(self.stmt_start);
             let from = Addr::Indirect {
                 base: Box::new(Expr::Load {
                     addr: Addr::Frame(pc.slot),
@@ -22287,6 +22414,7 @@ impl Selector {
             goto_jumps,
             // Positions after an instruction.
             stmt_start,
+            stmt_marks,
             other_elem,
             fresh,
             consume,
@@ -22531,6 +22659,7 @@ impl Selector {
         cse.iter_mut().for_each(|c| at(&mut c.at));
         goto_jumps.iter_mut().for_each(|(p, _)| at(p));
         after(stmt_start);
+        stmt_marks.iter_mut().for_each(after);
         other_elem.iter_mut().for_each(|(p, _)| after(p));
         fresh.iter_mut().for_each(|(_, p, _)| after(p));
         consume.iter_mut().for_each(|(_, p)| after(p));

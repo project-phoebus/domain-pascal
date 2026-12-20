@@ -160,8 +160,8 @@ move.w %d2,%d0
 addq.w #1,%d0
 move.w #2,(0xa,%a5)
 btst #0,%d0
-sne %d0
-or.b (%a5),%d0
+sne %d1
+or.b (%a5),%d1
 bpl.s 3f
 move.w #3,(0xa,%a5)
 3:

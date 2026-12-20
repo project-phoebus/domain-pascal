@@ -2,7 +2,7 @@
 .globl ONE
 ONE:
 link.w %fp,#0
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.w %d2,%d0
@@ -31,16 +31,16 @@ cmpi.w #4,%d2
 sgt %d0
 move.w %d2,%d1
 subq.w #1,%d1
-move.w %d1,%d2
-lsr.w #3,%d2
+move.w %d1,%d3
+lsr.w #3,%d3
 movea.l (0x180,%a5),%a0
 lea (%a0),%a1
-lea (0,%a1,%d2.w),%a0
-moveq #7,%d2
+lea (0,%a1,%d3.w),%a0
 moveq #7,%d3
-and.b %d1,%d2
-sub.b %d2,%d3
-btst %d3,(%a0)
+moveq #7,%d4
+and.b %d1,%d3
+sub.b %d3,%d4
+btst %d4,(%a0)
 sne %d1
 and.b %d1,%d0
 move.b %d0,(0x184,%a5)
@@ -54,13 +54,13 @@ subq.l #2,%sp
 clr.w -(%sp)
 6:
 jsr (EXEC_$LOGV_W).l
-movem.l (-0xc,%fp),%d2-%d3/%a5
+movem.l (-0x10,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl PACKED_BOOL_WIDE_$RUN
 PACKED_BOOL_WIDE_$RUN:
 link.w %fp,#0
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (0xe,%fp),%d2
 lea (%a5),%a0
@@ -158,10 +158,10 @@ movea.l (0x180,%a5),%a0
 lea (%a0),%a1
 lea (0,%a1,%d1.w),%a0
 moveq #7,%d1
-moveq #7,%d2
+moveq #7,%d3
 and.b %d0,%d1
-sub.b %d1,%d2
-btst %d2,(%a0)
+sub.b %d1,%d3
+btst %d3,(%a0)
 beq.s 11f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -181,10 +181,10 @@ movea.l (0x180,%a5),%a0
 lea (%a0),%a1
 lea (0,%a1,%d1.w),%a0
 moveq #7,%d1
-moveq #7,%d2
+moveq #7,%d3
 and.b %d0,%d1
-sub.b %d1,%d2
-btst %d2,(%a0)
+sub.b %d1,%d3
+btst %d3,(%a0)
 beq.s 13f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -194,7 +194,7 @@ subq.l #2,%sp
 clr.w -(%sp)
 21:
 jsr (EXEC_$LOGV_W).l
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

@@ -25,11 +25,11 @@ link.w %fp,#0
 pea (%a5)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
-movea.l (4,%a0),%a0
-clr.l (%a0)+
-clr.l (%a0)+
-clr.l (%a0)+
-clr.l (%a0)
+movea.l (4,%a0),%a1
+clr.l (%a1)+
+clr.l (%a1)+
+clr.l (%a1)+
+clr.l (%a1)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

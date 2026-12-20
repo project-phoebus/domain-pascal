@@ -31,9 +31,9 @@ st %d2
 clr.w %d0
 move.w %d0,%d6
 add.w %d6,%d6
-move.w %d6,%d0
-lsl.w #2,%d0
-add.w %d0,%d6
+move.w %d6,%d1
+lsl.w #2,%d1
+add.w %d1,%d6
 add.w %d3,%d6
 4:
 tst.b %d2

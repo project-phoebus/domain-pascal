@@ -18,26 +18,28 @@ rts
 .globl PTRK_$SET
 PTRK_$SET:
 link.w %fp,#0
+pea (%a2)
 movea.l (8,%fp),%a0
-movea.l #5,%a1
-movea.l (%a0),%a0
-move.l %a1,(0x12,%a0)
+movea.l #5,%a2
+movea.l (%a0),%a1
+move.l %a2,(0x12,%a1)
+movea.l (-4,%fp),%a2
 unlk %fp
 rts
 .globl PTRK_$SET_STACK
 PTRK_$SET_STACK:
 link.w %fp,#0
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-move.l #0x7000,(2,%a0)
+movea.l (%a0),%a1
+move.l #0x7000,(2,%a1)
 unlk %fp
 rts
 .globl PTRK_$UNUSED
 PTRK_$UNUSED:
 link.w %fp,#-4
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
-cmpi.l #-1,(0xe,%a0)
+movea.l (%a0),%a1
+cmpi.l #-1,(0xe,%a1)
 seq %d0
 unlk %fp
 rts

@@ -162,9 +162,9 @@ addq.l #8,%a0
 8:
 move.w %d0,%d2
 add.w %d2,%d2
-move.w %d2,%d0
-lsl.w #2,%d0
-add.w %d0,%d2
+move.w %d2,%d3
+lsl.w #2,%d3
+add.w %d3,%d2
 add.w (0x3c2,%a0),%d2
 addq.l #4,%a0
 move.w %d2,%d0
@@ -206,7 +206,7 @@ rts
 .globl IF_$FACTORS
 IF_$FACTORS:
 link.w %fp,#-0xc
-movem.l %d2-%d4,-(%sp)
+movem.l %d2-%d5,-(%sp)
 move.w (8,%fp),%d1
 moveq #0x26,%d2
 move.w %d1,%d0
@@ -224,22 +224,22 @@ muls.w #0x1e00,%d4
 addi.w #0x114,%d3
 divs.w #0x1e00,%d4
 move.w %d2,%d0
-move.w %d3,%d2
+move.w %d3,%d5
 ext.l %d0
-ext.l %d2
-add.l %d2,%d0
-move.w %d4,%d2
-ext.l %d2
-lsl.l #3,%d2
-add.l %d2,%d0
-moveq #7,%d2
-and.w %d1,%d2
-move.w %d4,%d1
-muls.w #0,%d2
-ext.l %d1
-add.l %d2,%d0
-add.l %d1,%d0
-movem.l (-0x18,%fp),%d2-%d4
+ext.l %d5
+add.l %d5,%d0
+move.w %d4,%d5
+ext.l %d5
+lsl.l #3,%d5
+add.l %d5,%d0
+moveq #7,%d5
+and.w %d1,%d5
+muls.w #0,%d5
+add.l %d5,%d0
+move.w %d4,%d5
+ext.l %d5
+add.l %d5,%d0
+movem.l (-0x1c,%fp),%d2-%d5
 unlk %fp
 rts
 .globl IF_$ELEMS
@@ -297,14 +297,14 @@ moveq #3,%d1
 moveq #1,%d2
 move.w %d0,%d3
 ext.l %d3
-move.l %d3,%d0
-lsl.l #6,%d0
-move.l %d0,%d4
-lsl.l #2,%d4
-add.l %d4,%d0
-moveq #0x40,%d4
-lea (0,%a5,%d0.l),%a0
+move.l %d3,%d4
+lsl.l #6,%d4
+move.l %d4,%d5
+lsl.l #2,%d5
 moveq #0x40,%d0
+add.l %d5,%d4
+lea (0,%a5,%d4.l),%a0
+moveq #0x40,%d4
 .balignw 4,0x2048
 2:
 lea (0,%a0,%d0.w),%a1
@@ -333,9 +333,9 @@ bra.s 5f
 4:
 move.w %d0,%d1
 add.w %d1,%d1
-move.w %d1,%d0
-lsl.w #2,%d0
-add.w %d0,%d1
+move.w %d1,%d2
+lsl.w #2,%d2
+add.w %d2,%d1
 add.w (6,%a1),%d1
 movea.l (%a1),%a1
 move.w %d1,%d0
@@ -357,10 +357,10 @@ moveq #3,%d4
 move.w %d0,%d1
 ext.l %d1
 lsl.l #6,%d1
-move.l %d1,%d0
-lsl.l #2,%d0
+move.l %d1,%d5
+lsl.l #2,%d5
+add.l %d5,%d1
 move.w #0xc0,%d5
-add.l %d0,%d1
 lea (0,%a5,%d1.l),%a2
 .balignw 4,0x2048
 2:

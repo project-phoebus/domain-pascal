@@ -114,16 +114,18 @@ rts
 POSITIVE:
 link.w %fp,#-8
 pea (%a5)
+move.l %d3,-(%sp)
 move.l %d2,-(%sp)
 lea (.Ldata).l,%a5
 move.l (8,%fp),%d1
 clr.l %d0
 moveq #0x1f,%d2
 and.w %d1,%d2
-clr.l %d1
-bset %d2,%d1
-or.l %d1,%d0
-move.l (-0x10,%fp),%d2
+clr.l %d3
+bset %d2,%d3
+or.l %d3,%d0
+move.l (-0x14,%fp),%d2
+move.l (-0x10,%fp),%d3
 movea.l (-0xc,%fp),%a5
 unlk %fp
 rts

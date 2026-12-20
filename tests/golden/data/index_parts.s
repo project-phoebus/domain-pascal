@@ -80,6 +80,7 @@ rts
 .globl IP_$Z48
 IP_$Z48:
 link.w %fp,#-4
+move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 cmpi.w #-1,%d0
 bne.s 1f
@@ -90,11 +91,12 @@ clr.l %d1
 movea.l #WI_$R48,%a0
 move.w %d0,%d1
 lsl.l #4,%d1
-move.l %d1,%d0
-add.l %d0,%d0
-add.l %d0,%d1
+move.l %d1,%d2
+add.l %d2,%d2
+add.l %d2,%d1
 move.l (0,%a0,%d1.l),%d0
 2:
+move.l (-8,%fp),%d2
 unlk %fp
 rts
 .globl IP_$M12

@@ -32,15 +32,17 @@ rts
 TOUCH:
 link.w %fp,#0
 pea (%a5)
+move.l %d2,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 add.l %d1,%d1
-move.l %d1,%d0
-lsl.l #2,%d0
-add.l %d0,%d1
+move.l %d1,%d2
+lsl.l #2,%d2
+add.l %d2,%d1
 addq.w #1,(-6,%a5,%d1.l)
+move.l (-8,%fp),%d2
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
@@ -86,13 +88,13 @@ clr.w %d1
 lsr.b #7,%d3
 move.b %d3,%d1
 add.w %d1,%d1
-move.w %d1,%d2
+move.w %d1,%d3
 neg.w %d1
-lsl.w #4,%d2
-add.w %d2,%d1
-clr.l %d2
-move.w %d1,%d2
-add.l %d2,%d0
+lsl.w #4,%d3
+add.w %d3,%d1
+clr.l %d3
+move.w %d1,%d3
+add.l %d3,%d0
 movem.l (-0x28,%fp),%d2-%d3/%a2-%a5
 unlk %fp
 rts

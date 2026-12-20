@@ -58,11 +58,12 @@ end;
 
 #[test]
 fn bases_of_a_large_section() {
-    // At the section's start: the symbol itself (FILE_$CHECK_PROT 0xE5D1C8).
+    // At the section's start: the symbol itself (FILE_$CHECK_PROT 0xE5D1C8),
+    // beside the parameter's pointer (codegen-patterns 12.4).
     let lines = compile(&unit(0, 0x8000, "a[n] := 0;")).unwrap();
-    assert!(lines.contains(&"movea.l #SEC,%a0".to_string()), "{lines:?}");
+    assert!(lines.contains(&"movea.l #SEC,%a1".to_string()), "{lines:?}");
     assert!(
-        lines.contains(&"clr.w (-2,%a0,%d0.w)".to_string()),
+        lines.contains(&"clr.w (-2,%a1,%d0.w)".to_string()),
         "{lines:?}"
     );
     // At 0x7C00 and beyond, stepped in a `for` loop: 60000 bytes in
@@ -79,17 +80,23 @@ fn bases_of_a_large_section() {
     // At 0x7C00 and beyond, an element at a run-time index: 60000 bytes
     // in, beyond a byte, `lea (0,A0,Dx),A1` with A1 clean (ACL_$IN_SUBSYS
     // 0xE470AA..0xE470B6 `movea.l #0xe97294,A0; add.w D0,D0; lea
-    // (0,A0,D0.w),A1; tst.w (-15706,A1)`; bead domain-pascal-1ibr).
-    let lines = compile(&unit(0x7C00, 0x400, "a[n] := 0;")).unwrap();
+    // (0,A0,D0.w),A1; tst.w (-15706,A1)`; bead domain-pascal-1ibr).  The
+    // index by value: beside a parameter's pointer the base is not A0.
+    let by_value = unit(0x7C00, 0x400, "a[n] := 0;")
+        .replace("l: integer32);", "l: integer32); options(val_param);")
+        .replace("module m;", "module m; type index = 1..64;")
+        .replace("in n: integer;", "in n: index;");
+    let lines = compile(&by_value).unwrap();
     let at = lines
         .iter()
         .position(|l| l == "movea.l #SEC+60000,%a0")
         .unwrap_or_else(|| panic!("{lines:?}"));
     assert_eq!(
-        lines[at + 1..at + 4],
+        lines[at + 1..at + 5],
         [
-            "add.w %d0,%d0",
-            "lea (0,%a0,%d0.w),%a1",
+            "move.w %d0,%d1",
+            "add.w %d1,%d1",
+            "lea (0,%a0,%d1.w),%a1",
             "clr.w (-0x6e62,%a1)"
         ],
         "{lines:?}"

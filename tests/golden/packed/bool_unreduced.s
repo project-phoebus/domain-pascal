@@ -55,8 +55,8 @@ movea.l (%a0),%a1
 bclr #7,(2,%a1)
 movea.l (%a0),%a1
 bset #7,(%a1)
-movea.l (%a0),%a0
-bset #1,(3,%a0)
+movea.l (%a0),%a1
+bset #1,(3,%a1)
 unlk %fp
 rts
 .globl ABS_BITS

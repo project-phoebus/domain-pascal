@@ -39,9 +39,9 @@ addq.w #8,%sp
 move.l %a0,%d0
 pea (%a2)
 movea.l %d0,%a3
-move.l %d2,%d0
-addq.l #1,%d0
-move.l %d0,(-0xc,%fp)
+move.l %d2,%d1
+addq.l #1,%d1
+move.l %d1,(-0xc,%fp)
 pea (-0xc,%fp)
 jsr (PARK_INT_$GETD).l
 addq.w #8,%sp

@@ -64,18 +64,18 @@ move.w %d2,%d3
 movea.l (-4,%fp),%a0
 ext.l %d3
 add.l %d3,%d3
-lea (0,%a0,%d3.l),%a0
-adda.l #0x9c42,%a0
-move.w #-1,(%a0)
+lea (0,%a0,%d3.l),%a1
+adda.l #0x9c42,%a1
+move.w #-1,(%a1)
 addq.w #1,%d2
 dbf %d1,2b
 move.w %d0,%d1
 movea.l (-4,%fp),%a0
 ext.l %d1
 add.l %d1,%d1
-lea (0,%a0,%d1.l),%a0
-adda.l #0x9c42,%a0
-clr.w (%a0)
+lea (0,%a0,%d1.l),%a1
+adda.l #0x9c42,%a1
+clr.w (%a1)
 move.l (-4,%fp),-(%sp)
 bsr.w SCAN
 movea.l %fp,%a1
@@ -87,10 +87,10 @@ POKE:
 link.w %fp,#-4
 movea.l (%fp),%a0
 move.w (8,%fp),%d0
-movea.l (-4,%a0),%a0
+movea.l (-4,%a0),%a1
 ext.l %d0
 lsl.l #2,%d0
-addi.l #0x3e8,(0,%a0,%d0.l)
+addi.l #0x3e8,(0,%a1,%d0.l)
 unlk %fp
 rts
 .globl BIG_LOCAL_$RUN

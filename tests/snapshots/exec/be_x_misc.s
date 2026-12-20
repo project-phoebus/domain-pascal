@@ -2,24 +2,24 @@
 .globl BX_MISC_$KEPT
 BX_MISC_$KEPT:
 link.w %fp,#-8
-move.l %d2,-(%sp)
-move.w (8,%fp),%d0
-move.w (0xa,%fp),%d1
+movem.l %d2-%d3,-(%sp)
+move.w (8,%fp),%d1
+move.w (0xa,%fp),%d0
 clr.l %d2
-tst.w %d1
+tst.w %d0
 ble.s 1f
-move.w %d0,%d1
+move.w %d1,%d0
 movea.l #EB_$LONGS,%a0
-lsl.w #2,%d1
-move.l (4,%a0,%d1.w),%d2
+lsl.w #2,%d0
+move.l (4,%a0,%d0.w),%d2
 1:
-move.w %d0,%d1
+move.w %d1,%d3
 movea.l #EB_$LONGS,%a0
-ext.l %d1
+ext.l %d3
 move.l %d2,%d0
-lsl.l #2,%d1
-add.l (0,%a0,%d1.l),%d0
-move.l (-0xc,%fp),%d2
+lsl.l #2,%d3
+add.l (0,%a0,%d3.l),%d0
+movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
 rts
 .globl BX_MISC_$PAD

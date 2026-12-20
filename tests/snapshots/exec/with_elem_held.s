@@ -86,16 +86,16 @@ rts
 .globl WITH_ELEM_HELD_$FEED
 WITH_ELEM_HELD_$FEED:
 link.w %fp,#-4
-movem.l %a2/%a5,-(%sp)
+movem.l %d2/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 add.l %d1,%d1
-move.l %d1,%d0
+move.l %d1,%d2
 neg.l %d1
-lsl.l #3,%d0
-add.l %d0,%d1
+lsl.l #3,%d2
+add.l %d2,%d1
 lea (0,%a5,%d1.l),%a2
 move.l (-0xc,%a2),%d0
 cmp.l (-8,%a2),%d0
@@ -107,22 +107,22 @@ bra.s 2f
 1:
 move.w #2,(0x38,%a5)
 2:
-movem.l (-0xc,%fp),%a2/%a5
+movem.l (-0x10,%fp),%d2/%a2/%a5
 unlk %fp
 rts
 .globl WITH_ELEM_HELD_$TARGET
 WITH_ELEM_HELD_$TARGET:
 link.w %fp,#-4
-movem.l %a2/%a5,-(%sp)
+movem.l %d2/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 add.l %d1,%d1
-move.l %d1,%d0
+move.l %d1,%d2
 neg.l %d1
-lsl.l #3,%d0
-add.l %d0,%d1
+lsl.l #3,%d2
+add.l %d2,%d1
 lea (0,%a5,%d1.l),%a2
 tst.l (-4,%a2)
 beq.s 1f
@@ -136,7 +136,7 @@ move.w #3,(0x38,%a5)
 2:
 pea (0x38,%a5)
 jsr (EXEC_$LOG_W).l
-movem.l (-0xc,%fp),%a2/%a5
+movem.l (-0x10,%fp),%d2/%a2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

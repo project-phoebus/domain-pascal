@@ -2,7 +2,7 @@
 .globl GET_DESC
 GET_DESC:
 link.w %fp,#-8
-pea (%a2)
+movem.l %d2/%a2,-(%sp)
 movea.l (0xa,%fp),%a2
 subq.l #2,%sp
 pea (%a2)
@@ -13,11 +13,11 @@ tst.l (%a2)
 bne.s 1f
 move.w %d0,%d1
 lsl.w #3,%d1
-move.w %d1,%d0
+move.w %d1,%d2
 neg.w %d1
-lsl.w #3,%d0
+lsl.w #3,%d2
 movea.l #DTTE,%a0
-add.w %d0,%d1
+add.w %d2,%d1
 tst.l (0x28,%a0,%d1.w)
 bne.s 2f
 move.l #0xb000d,(%a2)
@@ -26,7 +26,7 @@ bra.s 1f
 move.l (0x28,%a0,%d1.w),(-4,%fp)
 1:
 movea.l (-4,%fp),%a0
-movea.l (-0xc,%fp),%a2
+movem.l (-0x10,%fp),%d2/%a2
 unlk %fp
 rts
 .globl FIND

@@ -80,9 +80,9 @@ jsr (GROW).l
 addq.w #4,%sp
 move.w (-2,%fp),%d0
 movea.l (8,%fp),%a0
-movea.l (%a0),%a0
+movea.l (%a0),%a1
 ext.l %d0
-add.l (%a0),%d0
+add.l (%a1),%d0
 move.w %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (GROW).l
@@ -92,9 +92,9 @@ rts
 NW_$STEP:
 link.w %fp,#0
 movea.l (0xc,%fp),%a0
-movea.l (%a0),%a0
-move.w (2,%a0),%d0
+movea.l (%a0),%a1
 movea.l (8,%fp),%a0
+move.w (2,%a1),%d0
 add.w %d0,(%a0)
 unlk %fp
 rts

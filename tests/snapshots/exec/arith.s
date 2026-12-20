@@ -128,19 +128,19 @@ rts
 .globl ARITH_$WIDE
 ARITH_$WIDE:
 link.w %fp,#0
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 move.w %d0,%d2
-move.w %d1,%d0
+move.w %d1,%d3
 ext.l %d2
-ext.l %d0
-add.l %d0,%d2
+ext.l %d3
+add.l %d3,%d2
 move.l %d2,(4,%a5)
 move.l %d2,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-8,%fp),%d2/%a5
+movem.l (-0xc,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

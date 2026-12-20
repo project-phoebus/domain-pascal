@@ -67,9 +67,9 @@ lsl.l #2,%d1
 add.l %d2,(8,%a5,%d1.l)
 move.w %d0,%d2
 lsl.w #2,%d2
-move.l (0xc,%a5,%d2.w),%d0
-lsl.l #2,%d0
-add.l %d0,(8,%a5,%d1.l)
+move.l (0xc,%a5,%d2.w),%d2
+lsl.l #2,%d2
+add.l %d2,(8,%a5,%d1.l)
 move.l (0x10,%a5),%d0
 movem.l (-0xc,%fp),%d2/%a5
 unlk %fp

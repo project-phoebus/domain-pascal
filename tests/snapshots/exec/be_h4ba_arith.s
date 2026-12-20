@@ -6,11 +6,11 @@ move.l %d2,-(%sp)
 move.w (8,%fp),%d0
 move.w %d0,%d2
 add.w %d2,%d2
-move.w %d2,%d0
-lsl.w #2,%d0
-add.w %d0,%d2
-add.w %d0,%d0
-add.w %d0,%d2
+move.w %d2,%d1
+lsl.w #2,%d1
+add.w %d1,%d2
+add.w %d1,%d1
+add.w %d1,%d2
 move.w %d2,(-2,%fp)
 subq.l #2,%sp
 move.w %d2,-(%sp)
