@@ -27962,10 +27962,22 @@ impl Selector {
                         Val::Reg(Reg::A(_)) => Val::Tmp(self.in_tmp(xv, w)?),
                         v => v,
                     };
+                    // A computed longword sum and a mask that clears bits
+                    // of the low byte only: `andi.b` (SAU2 0xE32888 `addq.l
+                    // #7,D1; andi.b #-8,D1; add.l D1,D0`, 0xE5D02E `addq.l
+                    // #1,D1; andi.b #-2,D1; cmp.l`; cc.a88k 0x21E434
+                    // `addq.l #7,D0; andi.b #-8,D0`, Reported by domain-c,
+                    // its gap 85; bead domain-pascal-w5d31).  A set's
+                    // difference keeps `andi.l` (0xE68112 `andi.l #-33,D2`;
+                    // cc.a88k's nine `andi.l`), as does a word `andi.w`
+                    // (0xE00936 `addq.w #3,D1; andi.w #-4,D1`).
+                    let byte_mask = w == Width::Long
+                        && (-256..0).contains(&long)
+                        && matches!(x, Expr::Binary { op: BinOp::Add | BinOp::Sub, .. });
                     if let Val::Tmp(d) = xv {
                         self.out.push(Insn::AluImm {
                             op: alu,
-                            size: and_size,
+                            size: if byte_mask { Size::B } else { and_size },
                             imm: if and_size == size { c } else { long },
                             dst: Ea::Reg(Reg::D(d)),
                         });
