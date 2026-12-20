@@ -14094,6 +14094,14 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   of 8 and the rest (×1024 0xE02AA6 `lsl.l #8,D0; lsl.l #2,D0`, 96 sites;
   ×32768 0xE00876 `lsl.l #8; lsl.l #7`); a count in a register: `lsl.w
   D1,D3` (0xE02D52).  Shifts of a 16-bit operand: the next entry.
+  **Sixteen or more of a longword go by its halves first** (Verified by
+  survey, `Selector::shift_by`, bead domain-pascal-4hjby): right `clr.w
+  Dn; swap Dn` (PMAP_ 0xE13DAA, 16 sites), left `swap; clr.w` (0xE0AC0A,
+  0xE2FA5E; with a rest 0xE3E77A `swap D4; clr.w D4; lsl.l #8,D4`),
+  signed `swap; ext.l` (0xE07904 `swap D4; ext.l D4; asr.l #2,D4`,
+  0xE087D2, 0xE08AF4), the rest of the count after.  No compiled code has
+  a shift by 8 twice for one count; cc.m68k and cc.a88k the same
+  (Reported by domain-c).  Golden `expr/long_shifts_halves`.
   `arshft` expands its operand too.  A count that
   adds a constant to a word is added in a longword, a mask loaded by
   `moveq` needing no `ext.l` (AST 0xE02D44 and PMAP 0xE1302E `moveq
@@ -14221,6 +14229,18 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   | 2^k - 1, k >= 3 | the 2^s part; `move Dn,Dm`; `neg Dn`; `Dm` shifted by k; `add Dm,Dn` | 28 (PEB_$GET_FP 0xE5AEF6), 56, 60, 120, 248 |
   | other, c of 1..127 | `moveq #c,Dn; mul<s>.w x,Dn`, the variable the source operand (section 5.2, "Scalings by element size") | 44 (TPAD_$SET_UNIT_MODE 0xE69824), 46, 84 (HINT_$GET_HINTS 0xE4999A), 92, 100 |
   | other, c of 128 and more | `mulu.w #c,Dn` (word results) | 150, 153, 204, 228, 244, 250, 268, 300, 336, 363, 564 (BAT_$GET_BAT_STEP 0xE3BB6A), 580, 1083, 1244, 1624, 5240, 12345 |
+
+  A longword times 2^16 or more, a power of two, is the shift by halves
+  (above): RING_$GET_ID 0xE2FA54 `clr.l D2; move.b (18,A1),D2; swap D2;
+  clr.w D2`.  Other longword products with a constant call M$MIS$LLL
+  (250000 0xE16914, 60296 0xE14C02, 64453 0xE14C36, 65173 0xE14C70).
+  **Rev 8.89 never calls for a constant** (`mul_digits`, bead
+  domain-pascal-sahm1; Reported by domain-c): the 2^s part, a copy, and
+  a sum over the odd part's bits from the lowest, three or more ones in
+  a row as one subtraction and one addition: ×163808, 32 × (-1 + 1024 +
+  4096), cc.m68k 0x099E60 `lsl.l #5; move.l; neg.l; lsl.l #8; lsl.l #2;
+  add.l; lsl.l #2; add.l`; ×26 cc.a88k 0x0B4B4A.  Golden
+  `expr/zero_extend_rev889`.
 
   The one exception is ×26 at 0xE71BBA (odd part 13, done bit by bit:
   `add.w D1,D1; move.w D1,D0; lsl.w #2,D0; add.w D0,D1; add.w D0,D0;
@@ -14549,7 +14569,24 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   ext.l D0; move.l D0,(-32,A6)`, an assignment; 610 `ext.l` in compiled
   code); an unsigned `0..65535` word with `clr.l Dn; move.w x,Dn`
   (0xE177A6..0xE177AC), or `andi.l #0xffff` on a value already in a
-  register (0xE11818); a `char` widened to a word with `clr.w Dn; move.b
+  register.  **A word just computed goes into another register**
+  (Verified by survey, bead domain-pascal-kwgn4): `clr.l Dm; move.w
+  Dn,Dm`, the `clr.l` often moved above the last operation (RING_$GET_ID
+  0xE2FA66 `clr.l D1; lsl.w #8,D0; move.w D0,D1`; 27 sites, 0xE08EBC,
+  0xE43FA8, against one in place, 0xE11818 before a `divu.w`; cc.m68k 38
+  against 1, cc.a88k 109 against 2).  A byte of 0..255 times a constant,
+  the product at most 65535, is formed in words and then widened so
+  (domain-c: 53 of 53, cc.a88k 0x26CA02).
+  `x & 16#FFFF` of a longword into another register: the kernel copies
+  and masks (VTOC_$HASH_UID 0xE383E8, 0xE3842A), Rev 8.89 zero-extends
+  the low word, `clr.l D1; move.w D5,D1; tst.l D1` (cc.a88k 0x220A9C; from
+  memory 0x24426E; bead domain-pascal-zdh2a).  A field masked and shifted
+  down in its longword is not masked again (cc.m68k 0x0C7814, bead
+  domain-pascal-kbsjq).
+  A signed byte is compared as a word, `move.b; ext.w; cmp.w` (Rev 8.89:
+  88 loads, cc.a88k 0x90766; no kernel site but a sign test in place,
+  `tst.b (185,A0); bmi` 0xE04380; bead domain-pascal-94zpm).
+  A `char` widened to a word with `clr.w Dn; move.b
   x,Dn` (0xE0E316..0xE0E318).  A byte widened to a longword occurs as
   `move.b; andi.l #0xff` (0xE00864..0xE00868) and as `clr.l Dn; move.b
   x,Dn` (MST_$LOOKUP_OBJECT 0xE43D52..0xE43D54), both from memory and

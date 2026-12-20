@@ -487,9 +487,8 @@ clr.l (4,%a5)
 move.l #0xffff000,%d0
 and.l (%a5),%d0
 lsr.l #8,%d0
-lsr.l #4,%d0
 clr.l %d1
-andi.l #0xffff,%d0
+lsr.l #4,%d0
 move.w %d3,%d1
 subq.l #1,%d0
 sub.l %d1,%d0

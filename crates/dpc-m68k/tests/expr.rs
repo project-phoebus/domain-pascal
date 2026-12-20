@@ -784,8 +784,8 @@ fn word_arithmetic_widened_is_done_in_32_bits() {
         [
             "move.w\t(W).l,%d0",
             "ext.l\t%d0",
-            "lsr.l\t#8,%d0",
-            "lsr.l\t#8,%d0",
+            "clr.w\t%d0",
+            "swap\t%d0",
             "move.w\t%d0,(W).l",
         ]
     );

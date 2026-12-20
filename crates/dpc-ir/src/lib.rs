@@ -588,6 +588,31 @@ pub fn by_shifts(c: i64) -> bool {
     m == 1 || (m - 1).is_power_of_two() || (m > 3 && s <= 8 && (m + 1).is_power_of_two())
 }
 
+thread_local! {
+    static LONG_BY_SHIFTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Sets, for the routines selected next on this thread, whether a longword
+/// times any positive constant is shifts and adds ([`long_by_shifts`]):
+/// so under Pascal Rev 8.89.
+pub fn set_long_by_shifts(on: bool) {
+    LONG_BY_SHIFTS.with(|x| x.set(on));
+}
+
+/// Whether a longword (not a widened word) times `c` is shifts and adds,
+/// not an M$ARITH call:
+///
+/// - `c` of [`by_shifts`], and a power of two of 2^16 or more (RING_$GET_ID
+///   0xE2FA54 `clr.l D2; move.b (18,A1),D2; swap D2; clr.w D2`);
+/// - any positive `c` under Rev 8.89 ([`set_long_by_shifts`]): neither of
+///   DOMAIN C 6.9's images passes a constant to M$MIS or M$MIU (Reported
+///   by domain-c: 26 cc.a88k 0x0B4B4A, 163808 cc.m68k 0x099E60).  The
+///   kernel calls (250000 0xE16914, 60296 0xE14C02).
+pub fn long_by_shifts(c: i64) -> bool {
+    let pow2 = (0x1_0000..=0x8000_0000).contains(&c) && c & (c - 1) == 0;
+    by_shifts(c) || pow2 || ((1..0x8000_0000).contains(&c) && LONG_BY_SHIFTS.with(|x| x.get()))
+}
+
 /// Whether a multiplication by the constant `c` that is not done with
 /// shifts and adds ([`by_shifts`]) is one `mul<s>.w` (codegen-patterns 8,
 /// "Multiplication by a constant"; `tools/arithsurvey.py scale`): `c` in

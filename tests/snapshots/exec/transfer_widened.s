@@ -67,9 +67,10 @@ pea (-4,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d2,%d0
+clr.l %d1
 sub.w %d3,%d0
-andi.l #0xffff,%d0
-move.l %d0,(-4,%fp)
+move.w %d0,%d1
+move.l %d1,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp

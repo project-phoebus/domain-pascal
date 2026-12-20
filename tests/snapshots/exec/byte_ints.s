@@ -99,7 +99,9 @@ subq.l #2,%sp
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-cmpi.b #0xff,(2,%a5)
+move.b (2,%a5),%d0
+ext.w %d0
+cmpi.w #-1,%d0
 bge.s 1f
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -120,7 +122,9 @@ move.w #3,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 3:
-cmpi.b #0x7f,(2,%a5)
+move.b (2,%a5),%d0
+ext.w %d0
+cmpi.w #0x7f,%d0
 bne.s 4f
 subq.l #2,%sp
 move.w #4,-(%sp)
@@ -376,7 +380,9 @@ move.w #9,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 1:
-cmpi.b #0x81,%d3
+move.b %d3,%d0
+ext.w %d0
+cmpi.w #-0x7f,%d0
 bge.s 2f
 subq.l #2,%sp
 move.w #0xa,-(%sp)
@@ -390,7 +396,9 @@ move.w #0xb,-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
 3:
-cmpi.b #0x7f,%d3
+move.b %d3,%d0
+ext.w %d0
+cmpi.w #0x7f,%d0
 blt.s 4f
 subq.l #2,%sp
 move.w #0xc,-(%sp)
