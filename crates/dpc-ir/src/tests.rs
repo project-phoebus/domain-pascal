@@ -600,26 +600,6 @@ end;
 }
 
 #[test]
-fn unsupported_result_type_is_reported_once() {
-    // A pointer result in A0 and D0 (`d0_return`, ref 5.5.10; no image
-    // site, codegen-patterns 3) is not lowered; the assignment to it must
-    // not add a second diagnostic.
-    let e = errs(
-        "module m;
-type ip = ^integer;
-function f(in p: ip): ip; options(d0_return);
-begin
-  f := p;
-end;
-",
-    );
-    assert_eq!(
-        e,
-        vec!["t.pas:3:1: error: a pointer result in A0 and D0 (`d0_return`, `c_param`) is not supported yet"]
-    );
-}
-
-#[test]
 fn unknown_result_conventions_are_refused_when_used() {
     // codegen-patterns 3: how sets, reals and records other than 4-byte
     // ones are returned is not known.  `dpc-sema` accepts the

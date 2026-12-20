@@ -2759,7 +2759,14 @@ module supplies the two run-time routines).
   (MST_$MAP 0xE438BE, MST_$MAPS 0xE439C8).  The three other `movea.l
   (-k,A6),A0` reload a slot written before a call (BAT_$ALLOC_VTOCE
   0xE3AEC0, MST_$REMAP_PRIVI 0xE43A0C, 0xE43182).  `d0_return` (both registers,
-  ref 5.5.10 p. 5-20) is seen at no compiled routine.
+  ref 5.5.10 p. 5-20) is seen at no compiled routine of the kernel; the
+  DOMAIN C compiler has 47 (Pascal Rev 8.89; Verified; implemented, bead
+  domain-pascal-wdaxo): the result is in A0 as without the option, then
+  `move.l A0,D0` before the restores (PDS_$MAKE_FILE_ENTRY, cc.a88k
+  0x6C374), or after the first one when the instruction before loads A0
+  and the registers are restored one by one (PDS_$MAKE_ARG 0x6BFCA
+  `movea.l A1,A0; move.l (-28,A6),D2; move.l A0,D0; movea.l
+  (-24,A6),A2`: 6 sites of 6).
   **Implemented** (`isel.rs`, `set_pointer_result`,
   `set_pointer_result_web`): as the only statement of the body, the
   memory form (conformance `tests/conformance/vfmt_get_next_arg.pas`,
@@ -2792,8 +2799,7 @@ module supplies the two run-time routines).
   moved into the variable's register, as the DOMAIN C compiler's
   clex_$catstring (Pascal Rev 8.89; reported by domain-c, not checked
   here: cc.m68k 0x055FE4 `movea.l A2,A0`; exec test
-  `ptr_result_param`).  Refused: `d0_return`/`c_param` pointer
-  results, and
+  `ptr_result_param`).  Refused:
   `a0_return` on a non-pointer result (no site in the image's terms;
   `../source` reads TTY_$I_GET_DESC and SIO_$I_GET_DESC so, bead
   domain-pascal-u52h).  Also refused: a

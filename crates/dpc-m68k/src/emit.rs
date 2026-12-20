@@ -1785,6 +1785,7 @@ mod tests {
             body_statics: Vec::new(),
             univ_locals: Vec::new(),
             plain_result: false,
+            result_in_both: false,
             in_program: false,
             compiler_date: None,
             section_cells: Vec::new(),
