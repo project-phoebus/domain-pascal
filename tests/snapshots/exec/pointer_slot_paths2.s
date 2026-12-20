@@ -277,7 +277,8 @@ move.w (8,%fp),%d0
 move.w %d0,%d1
 ext.l %d1
 lsl.l #2,%d1
-movea.l (0x1c,%a5,%d1.l),%a0
+lea (0,%a5,%d1.l),%a0
+movea.l (0x1c,%a0),%a0
 cmpa.w #0,%a0
 bne.s 1f
 moveq #1,%d0

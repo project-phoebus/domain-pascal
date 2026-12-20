@@ -12699,6 +12699,16 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
                 text: None,
             }),
             bytes: size,
+            // A constant that reaches the type's last value, rounded up to
+            // words, has no range check in Rev 8.89 (Reported by domain-c,
+            // DOMAIN C 6.9, its gap 70: an enumeration of 237 members is
+            // tested unchecked against 239 in 31 of 31 tests, checked
+            // against every smaller bound, over 500; one of 90 members 9 of
+            // 9 at 95; bead domain-pascal-jrmql).
+            covers: rev_8_89(p)
+                && p.types
+                    .ordinal_range(lhs.ty)
+                    .is_some_and(|(l, h)| l >= 0 && h < i64::from(size) * 8),
         });
     }
     if rhs.value.is_some()
@@ -12770,6 +12780,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
                 set: addr_of(p, rhs)?,
                 bytes,
                 small: false,
+                covers: false,
             };
             return Ok(Expr::Test(Box::new(Cond::AndThen(
                 Box::new(range),
@@ -12821,6 +12832,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         set: addr_of(p, rhs)?,
         bytes,
         small: small(p),
+        covers: false,
     })
 }
 

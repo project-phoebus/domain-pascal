@@ -45,7 +45,8 @@ bra.s 5f
 1:
 move.w %d0,%d1
 lsl.w #2,%d1
-movea.l (0,%a5,%d1.w),%a1
+lea (0,%a5,%d1.w),%a1
+movea.l (%a1),%a1
 tst.l (0x2c,%a1)
 bne.s 3f
 move.l #0x11001d,(%a0)
@@ -56,7 +57,8 @@ bra.s 4f
 clr.l (%a0)
 move.w %d0,%d1
 lsl.w #2,%d1
-movea.l (0,%a5,%d1.w),%a0
+lea (0,%a5,%d1.w),%a0
+movea.l (%a0),%a0
 movea.l (0x2c,%a0),%a0
 move.l (%a0),(-4,%fp)
 4:

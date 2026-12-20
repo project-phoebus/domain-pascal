@@ -5116,7 +5116,16 @@ model run against the bit model of Figure 3-6).
   cc.m68k 0x102EC0 `move.w #207,D5; move.w (2,A3),D6; sub.w D6,D5; bcs.s;
   lsr.w #3,D5; lea (pc),A0; btst D6,(0,A0,D5.w); bgt.s`; bead
   domain-pascal-zcfw; one longword site, dialoglib 0xB210, its element
-  sign-extended).  Another word element is
+  sign-extended).  Under Rev 8.89 a constant whose bits, rounded up to
+  words, reach the last value of the element's type has no check, and its
+  `lea` comes before the subtraction as a set variable's does (Reported by
+  domain-c, its gap 70, over cc.m68k and cc.a88k: an enumeration of 237
+  members bare in 31 of 31 tests against 239 and checked in over 500
+  against less, one of 90 members in 9 of 9 at 95): `move.w #239,D0; move.w
+  (2,A0),D1; lea set(PC),A1; sub.w D1,D0; lsr.w #3,D0; btst
+  D1,(0,A1,D0.w)`, `sne` as a value (golden `sets/const_covers_rev889`;
+  bead domain-pascal-jrmql; whether the kernel's compiler does so is not
+  known).  Another word element is
   best effort (not byte-identical; bead domain-pascal-338r): the word
   guard's `ble` reads N, the borrow only while the subtraction cannot
   overflow, and an `integer` below 0 or a `0..65535` above 32767 would
@@ -6947,6 +6956,47 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       18 / 30 without), nor the routine (the module-local 0xE00D46's
       loop at 0xE00D6C holds one array and loads two).  Not settled:
       refused.
+    - **A pointer element dereferenced (Verified by survey; implemented,
+      `isel.rs` `through_element`, bead domain-pascal-zk2ef).**  A pointer
+      that is an array's element is loaded into an address register in one
+      of two ways, by what the source does with it:
+      - *Dereferenced*, `a[i]^.f`: the element's address first, at any
+        displacement, 0 included: `lea (0,An,Dx),Am; movea.l (d,Am),Ak`
+        (APP_$RECEIVE 0xE0085C `lea (0,A0,D0.l),A1; movea.l (-4,A1),A4`;
+        MSG_$$SEND 0xE0DAC6 `...; movea.l (A1),A2`; IO_'s routine
+        pointers, section 1).  So too on the MC68020, the index shifted
+        and not scaled (SAU7 0x3C411748).
+      - *Assigned* to a pointer held in a register, `p := a[i]`: one
+        indexed `movea.l` on the MC68020 (SAU7 0x3C409530 `movea.l
+        (104,A5,D4.w),A2`, 0x3C40D75E `movea.l (0,A0,D0.w*4),A3`); on the
+        MC68010 so at displacement 0 (AST_ 0xE02132 `movea.l
+        (0,A5,D0.w),A2`; 0xE0BCE4) and through `lea` at another
+        (AREA_$FREE_SEGMENTS 0xE086AA `lea (0,A5,D4.w),A2; movea.l
+        (104,A2),A2`).  0xE12F42 `movea.l (-16,A1,D7.l),A2`, at a
+        loop's start, is the one compiled site against it.
+      - *The whole target by address*, `f(a[i]^)`: `lea (0,A1,D1.w),A1;
+        move.l (A1),-(SP)` (NET_IO_$CLEANUP_NIL 0xE74EF4,
+        ASKNODE_$INTERNET_INFO 0xE650B6, 0xE6530A); the pointer by value,
+        `f(a[i])`, is pushed directly (0xE1CF52 `move.l
+        (8,A5,D1.w),-(SP)`), and `addr(a[i]^.ec)`, `ec` the first field,
+        is loaded and then `pea (An)` (RIP_$INIT 0xE2FC6E, 6 of 6).
+      - *Through a pointer with a longword index*: a dereferenced element
+        of an array reached through a pointer is loaded directly where the
+        index is `.l` (survey of DOMAIN C 6.9's cc.m68k:
+        254 direct to 8; with a `.w` index 3 to 80 `lea`, of a symbol's
+        array 8 to 182).  The kernel has no such site; /lib has both
+        forms, its units' own pointers not told from their cells.
+      - *Rev 8.89* loads an assigned pointer directly at any displacement
+        (270 to 25), as the MC68020 code does; so does /lib out of an
+        array reached through a pointer (10 of 10).
+      The three sets with all of this: SAU2 51 routines nearer, 6 further;
+      SAU7 31 and 4; /lib and /com 153 and 27.
+      SAU2's compiled code, at a displacement within a byte: 22 `lea` off
+      A5 and 34 off another base, 0xE12F42 direct (0xE34AF4 and the like
+      are text); at displacement 0 the 5 and 10 direct ones are
+      assignments, or the pointer compared (0xE01BA8 `movea.l
+      (0,A5,D1.w),A0; cmpa.l (8,A6),A0`).  A load into a data register uses the indexed operand
+      (0xE0A9DC).  The register of the `lea`: the next entry.
     - *The element's address as a value (survey Verified for the
       register choice where the address is read twice or more or lives
       across a call, bead domain-pascal-o1kl, and where it is read once
@@ -10384,7 +10434,7 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   (TTY_$K_SET_FUNC_CHAR 0xE67500 `move.w (A3),D1; cmpi.w #31,D1; bhi.s;
   cmpi.w #17,D1; bls.s`; bead domain-pascal-es1u; golden
   `control/in_range`).  Only within one condition, and only where the
-  compares jump (Reported by domain-c, against Apollo's own source): in
+  compares jump (Reported by domain-c): in
   cc.m68k two compares formed as values stay in memory (0xFEFDA `cmpi.w
   #143,(2,A0); seq D0; cmpi.w #138,(2,A0); seq D1; or.b D1,D0`, 236 to
   27), and so do those of two statements (`while u^.kind = 118 do ..; if

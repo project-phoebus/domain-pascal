@@ -16386,9 +16386,9 @@ impl Selector {
                     // A set larger than a longword: `btst` on the byte
                     // ([`Self::set_member_at`]; 0xE1B750 `btst D1,(0,A0,D2.w);
                     // beq.b`).
-                    Expr::SetMemberAt { elem, set, bytes, small } => {
-                        self.set_member_at(elem, set, *bytes, *small)?;
-                        let cc = self.set_member_cc(set, *bytes);
+                    Expr::SetMemberAt { elem, set, bytes, small, covers } => {
+                        self.set_member_at(elem, set, *bytes, *small, *covers)?;
+                        let cc = self.set_member_cc(set, *bytes, *covers);
                         self.jump(if when { cc } else { cc.negate() }, l);
                         return Ok(());
                     }
@@ -21041,6 +21041,18 @@ impl Selector {
                         Val::Imm(n) => Ea::Imm(n),
                     },
                 };
+                let src = match (src, value) {
+                    (src @ Ea::Idx(d, ..), Expr::Load { addr, .. })
+                        if d != 0
+                            && !self.cpu.is_68020()
+                            && !self.rev_8_89
+                            && !matches!(addr, Addr::Index { base, .. }
+                                if self.array_by_pointer(base)) =>
+                    {
+                        self.through_element(src, addr)?
+                    }
+                    (src, _) => src,
+                };
                 self.ptr_defs.push((*o, self.out.len(), self.span));
                 self.out.push(Insn::Movea {
                     size: Size::L,
@@ -24074,6 +24086,40 @@ impl Selector {
                         dst,
                     });
                 }
+                // The whole target of an element, `f(a[i]^)`: the pointer
+                // pushed through the element's address, `lea (0,An,Dx),Am;
+                // move.l (d,Am),-(SP)` (4 of 4: ROUTE_$SHORT_PORT's argument
+                // at 0xE650B6 and 0xE6530A in ASKNODE_$INTERNET_INFO and
+                // 0xE74EF4 in NET_IO_$CLEANUP_NIL, SAU7 0x3C48B72C), where
+                // `addr(a[i]^.ec)`, the first field, is loaded and passed
+                // with `pea (An)` (6 of 6, RIP_$INIT 0xE2FC6E) and the
+                // pointer itself, `f(a[i])`, pushed directly (0xE1CF52
+                // `move.l (8,A5,D1.w),-(SP)`).
+                Addr::Indirect { base, offset: 0 }
+                    if matches!(
+                        &**base,
+                        Expr::Load {
+                            addr: Addr::Index { .. },
+                            ty: Scalar {
+                                width: Width::Long,
+                                ..
+                            },
+                        }
+                    ) =>
+                {
+                    let Expr::Load { addr: element, .. } = &**base else {
+                        unreachable!()
+                    };
+                    self.lea_element = true;
+                    let src = self.ea_of(element);
+                    self.lea_element = false;
+                    let src = self.through_element(src?, element)?;
+                    self.out.push(Insn::Move {
+                        size: Size::L,
+                        src,
+                        dst,
+                    });
+                }
                 // An object inside one a pointer in memory points to, the
                 // pointer loaded into an address register for the push:
                 // `movea.l <pointer>,An; pea (d,An)` (ad-hoc survey of
@@ -25280,15 +25326,15 @@ impl Selector {
                 });
                 Ok(Val::Tmp(n))
             }
-            Expr::SetMemberAt { elem, set, bytes, small } => {
+            Expr::SetMemberAt { elem, set, bytes, small, covers } => {
                 best_effort(
                     self.span,
                     "`in` on a set of more than a longword as a value (`s<cc>` after the byte \
                      `btst`: no site, codegen-patterns 5.1) is",
                 )?;
-                let r = self.set_member_at(elem, set, *bytes, *small)?;
+                let r = self.set_member_at(elem, set, *bytes, *small, *covers)?;
                 self.out.push(Insn::Scc {
-                    cond: self.set_member_cc(set, *bytes),
+                    cond: self.set_member_cc(set, *bytes, *covers),
                     dst: Ea::Reg(Reg::D(r)),
                 });
                 Ok(Val::Tmp(r))
@@ -33091,9 +33137,22 @@ impl Selector {
     /// element in memory).  **Uncertain:** the `lea` of a set in a record
     /// reached through a register comes after the `lsr` at MSG_$CLOSEI
     /// 0xE59432 and MSG_$FORK 0xE73F38 (`lea (472,A0),A1`).
-    fn set_member_at(&mut self, elem: &Expr, set: &Addr, bytes: u32, small: bool) -> Res<RegNo> {
+    fn set_member_at(
+        &mut self,
+        elem: &Expr,
+        set: &Addr,
+        bytes: u32,
+        small: bool,
+        covers: bool,
+    ) -> Res<RegNo> {
         let top = bytes as i64 * 8 - 1;
-        if let Addr::Const(_) = set {
+        // A constant set that reaches every value of the element's type is
+        // tested as a set variable is under Rev 8.89, `lea` first and no
+        // range check (Reported by domain-c: `move.w #239,D0; move.w
+        // (2,A0),D1; lea set(PC),A1; sub.w D1,D0; lsr.w #3,D0; btst
+        // D1,(0,A1,D0.w)`; bead domain-pascal-jrmql).
+        let checked = matches!(set, Addr::Const(_)) && !covers;
+        if checked {
             // The `ble`/`bgt` after the borrow reads N, which is the borrow
             // only while the subtraction cannot overflow: a one-byte
             // element (the kernel's sites, chars), or a word whose type has
@@ -33162,7 +33221,7 @@ impl Selector {
             return Ok(c);
         }
         let (k, c) = self.large_set_elem(elem, top)?;
-        if let Addr::Const(_) = set {
+        if checked {
             // A constant set in the code: guarded, `bcs` past the `btst`
             // when the element lies above the set's bits (UNMAP_CASE
             // 0xE54166..0xE54178 `moveq #95,D3; move.b D0,D2; sub.w D2,D3;
@@ -33501,8 +33560,8 @@ impl Selector {
             && self.compiler_date.is_some_and(|d| d < 19880101)
     }
 
-    fn set_member_cc(&self, set: &Addr, bytes: u32) -> Cond {
-        if self.unguarded_char_set(set, bytes) {
+    fn set_member_cc(&self, set: &Addr, bytes: u32, covers: bool) -> Cond {
+        if covers || self.unguarded_char_set(set, bytes) {
             return Cond::Ne;
         }
         if let Addr::Const(_) = set {
@@ -36159,6 +36218,55 @@ impl Selector {
         ok.then_some(a)
     }
 
+    /// Whether the array at `base` is reached through a pointer, not a
+    /// symbol's or the unit's own (a position-independent unit's cell holds
+    /// a symbol's address).
+    fn array_by_pointer(&self, base: &Addr) -> bool {
+        match base {
+            Addr::Indirect { base: p, .. } => {
+                !(self.pic && matches!(&**p, Expr::Load { addr: Addr::Static(o), .. } if *o < 0))
+            }
+            _ => false,
+        }
+    }
+
+    /// An array element's pointer loaded through the element's address,
+    /// `lea (0,An,Dx),Am; movea.l (d,Am),Ak`, for the indexed operand `src`
+    /// (codegen-patterns 5.2, "A pointer element dereferenced"):
+    ///
+    /// - where the pointer is dereferenced, `a[i]^.f`, whatever `d`, 0
+    ///   included, and on an MC68020 too, the index then shifted, not
+    ///   scaled (APP_$RECEIVE 0xE0085C `lea (0,A0,D0.l),A1; movea.l
+    ///   (-4,A1),A4`, MSG_$$SEND 0xE0DAC6 `lea (0,A0,D0.l),A1; movea.l
+    ///   (A1),A2`, SAU7 0x3C411748);
+    /// - where it is assigned to a pointer held in a register, `p := a[i]`,
+    ///   on the MC68010 with `d` other than 0 (AREA_$FREE_SEGMENTS 0xE086AA
+    ///   `lea (0,A5,D4.w),A2; movea.l (104,A2),A2`; SAU7's, 0x3C409530
+    ///   `movea.l (104,A5,D4.w),A2`; AST_ 0xE02132 `movea.l (0,A5,D0.w),A2`).
+    ///
+    /// Directly, one indexed `movea.l`: a pointer dereferenced whose array is
+    /// itself reached through a pointer and whose index is a longword (DOMAIN
+    /// C 6.9's cc.m68k, 254 of 262; with a word index 3 of 83, of a symbol's
+    /// array 8 of 190; the kernel has no site), and one assigned under Rev
+    /// 8.89 or out of an array reached through a pointer (/lib: 10 of 10).
+    ///
+    /// A routine pointer's call: [`Self::call_target`].
+    fn through_element(&mut self, src: Ea, element: &Addr) -> Res<Ea> {
+        let (d, lea) = match src {
+            Ea::Idx(d, base, x, long) => (d, Ea::Idx(0, base, x, long)),
+            Ea::Idx2(d, base, x, long, scale) if scale == 1 => (d, Ea::Idx(0, base, x, long)),
+            Ea::Idx2(d, base, x, long, scale) => (d, Ea::Idx2(0, base, x, long, scale)),
+            src => return Ok(src),
+        };
+        let e = self.alloc_a()?;
+        if self.split_base(element) {
+            // Its register: [`once_elem_lea`].
+            self.elem_leas.push((self.out.len(), self.span));
+        }
+        self.out.push(Insn::Lea { src: lea, dst: e });
+        Ok(if d == 0 { Ea::Ind(e) } else { Ea::Disp(d, e) })
+    }
+
     fn eval_a(&mut self, e: &Expr) -> Res<RegNo> {
         if let Expr::Load {
             addr: Addr::Frame(o),
@@ -36227,7 +36335,21 @@ impl Selector {
                     width: Width::Long, ..
                 },
             } => {
-                let ea = self.ea_of(addr)?;
+                // Through a pointer with a longword index, directly
+                // ([`Self::through_element`]).
+                let element = match addr {
+                    Addr::Index { base, index, .. } => {
+                        !(self.array_by_pointer(base) && index.ty().width == Width::Long)
+                    }
+                    _ => false,
+                };
+                self.lea_element = element;
+                let ea = self.ea_of(addr);
+                self.lea_element = false;
+                let mut ea = ea?;
+                if element {
+                    ea = self.through_element(ea, addr)?;
+                }
                 if let (true, Addr::Static(o)) = (self.pic, addr) {
                     if *o < 0 {
                         let a = self.alloc_a()?;
