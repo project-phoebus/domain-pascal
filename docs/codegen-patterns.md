@@ -14847,8 +14847,10 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     so MST_$GROW_AREA 0xE436AA, MST_$MAP_CANNED, VTOCE_$TRUNCATE.  The
     `lsr.l` sites above (DXM_, AST_$TOUCH_AREA, RINGLOG_, TTY_) are then
     `rshft`, which gives the same code; nothing but the sign of the others
-    tells them apart.  Rev 8.89 keeps the unsigned form: its images have 9
-    `lsr.l` and one `asr.l`, cc.a88k 0x2AF18C.  A `mod` keeps its operands'
+    tells them apart.  Rev 8.89 keeps the unsigned form: `lsr.l` at
+    all 9 such sites of cc.a88k (0x210B5A); the `asr.l` at 0x2AF18C
+    divides a sum with an `integer` in it (reported by domain-c).  A
+    `mod` keeps its operands'
     own types: SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE zero-extends a word,
     adds 255 and calls `M$OIS$WLW`.  The sum itself stays one level deep
     (section 5, "Signedness of results").  Golden

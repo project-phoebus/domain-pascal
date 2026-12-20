@@ -14052,7 +14052,7 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         // MST_$PRE_INIT 0xE30A76, zero-extended words.  Every unsigned
         // one is a plain `lsr.l`, which `rshft` gives too, and a divide
         // by another number keeps `M$DIU$LLW`.  Not Rev 8.89, whose images
-        // have 9 `lsr.l` against one `asr.l` (cc.a88k 0x2AF18C).
+        // have `lsr.l` at all 9 such sites (cc.a88k 0x210B5A).
         let power = !rev_8_89(p)
             && rhs
                 .value
