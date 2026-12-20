@@ -23,13 +23,13 @@ type
 var
   lim: integer;
   tab: array[0..9] of ent;
-procedure ask(var r: integer32); extern;
+procedure ask(r: univ_ptr); val_param; extern;
 procedure use(var e: ent); extern;
 
 procedure reply(var st: integer32; var n: integer);
 var r: integer32;
 begin
-  ask(r);
+  ask(addr(r));
   st := r;
   if st <> 0 then return;
   n := 1;
@@ -38,7 +38,7 @@ end;
 procedure field(var q: rec; var n: integer);
 var r: integer32;
 begin
-  ask(r);
+  ask(addr(r));
   q.b := r;
   if q.b <> 0 then return;
   n := 1;

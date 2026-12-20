@@ -103,7 +103,7 @@ rts
 .globl PARKED_POINTER_NIL_$RUN
 PARKED_POINTER_NIL_$RUN:
 link.w %fp,#-0x58
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w (%a5)
 pea (-0x20,%fp)
@@ -130,6 +130,7 @@ pea (.Lc1,%pc)
 pea (-0x10,%fp)
 bsr.w F
 lea (0x18,%sp),%sp
+move.l (-0x54,%fp),%d2
 move.w #1,-(%sp)
 pea (-0x14,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
@@ -155,7 +156,7 @@ move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.w #1,-(%sp)
-tst.l (-0x54,%fp)
+tst.l %d2
 seq %d0
 cmpi.w #3,(%a5)
 seq %d1
@@ -219,7 +220,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movea.l (-0x5c,%fp),%a5
+movem.l (-0x60,%fp),%d2/%a5
 unlk %fp
 rts
 .Lc0:

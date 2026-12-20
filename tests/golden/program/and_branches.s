@@ -16,7 +16,7 @@ beq.s 3f
 cmpi.w #2,(4,%a5)
 bne.s 2f
 3:
-moveq #2,%d1
+move.w #2,(2,%a5)
 2:
 cmpi.b #0x7a,%d0
 beq.s 5f

@@ -19,7 +19,6 @@ movea.l (0xc,%fp),%a1
 movea.l (0x10,%fp),%a2
 move.w (%a2),%d0
 bmi.s 1f
-move.w %d0,%d0
 clr.w %d1
 .balignw 4,0x2048
 2:
@@ -58,7 +57,6 @@ movea.l (0xc,%fp),%a1
 move.w (%a0),%d0
 move.w (%a1),%d1
 bmi.s 1f
-move.w %d1,%d1
 clr.w %d2
 .balignw 4,0x2048
 2:
@@ -165,11 +163,11 @@ move.w %d0,(-8,%fp)
 pea (-8,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
-move.w #0x1f,(-2,%fp)
+moveq #0x1f,%d0
 clr.w (-4,%fp)
-moveq #-0x16,%d0
-and.w %d0,(-2,%fp)
-move.w (-2,%fp),(-6,%fp)
+moveq #-0x16,%d1
+and.w %d0,%d1
+move.w %d1,(-6,%fp)
 pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
@@ -179,7 +177,8 @@ pea (-4,%fp)
 pea (-2,%fp)
 bsr.w MOVE_MEMBERS
 lea (0xc,%sp),%sp
-move.w (-4,%fp),(-6,%fp)
+move.w (-4,%fp),%d0
+move.w %d0,(-6,%fp)
 pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp

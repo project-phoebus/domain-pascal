@@ -2191,6 +2191,7 @@ fn settle_transfers(body: &mut [Stmt]) {
                             addr: Addr::Frame(*o),
                             slot: *slot,
                             writable: false,
+                            held: crate::HeldArg::default(),
                         };
                     }
                 }
@@ -3925,7 +3926,7 @@ fn set_body_statics(p: &Program, functions: &mut [Function]) {
             continue;
         }
         f.body_statics.push(crate::BodyStatic {
-            home,
+            home: crate::Home::Static(home),
             ty,
             local: None,
         });
@@ -5890,6 +5891,7 @@ impl Cx<'_> {
                                     addr: frame,
                                     slot,
                                     writable: false,
+                                    held: crate::HeldArg::default(),
                                 },
                                 Arg::Address {
                                     addr: Addr::Symbol {
@@ -5898,6 +5900,7 @@ impl Cx<'_> {
                                     },
                                     slot,
                                     writable: false,
+                                    held: crate::HeldArg::default(),
                                 },
                             ],
                             pad: 0,
@@ -5958,6 +5961,7 @@ impl Cx<'_> {
                                 addr: frame,
                                 slot,
                                 writable: false,
+                                held: crate::HeldArg::default(),
                             },
                             Arg::Address {
                                 addr: Addr::Symbol {
@@ -5966,6 +5970,7 @@ impl Cx<'_> {
                                 },
                                 slot,
                                 writable: false,
+                                held: crate::HeldArg::default(),
                             },
                         ],
                         pad: 0,
@@ -6533,6 +6538,7 @@ impl Cx<'_> {
                                 addr: addr_of(p, &args[0])?,
                                 slot: 4,
                                 writable: true,
+                                held: crate::HeldArg::default(),
                             }],
                             pad: 0,
                             link: None,
@@ -6582,6 +6588,7 @@ impl Cx<'_> {
                             addr: addr_of(p, &args[0])?,
                             slot: 4,
                             writable: true,
+                            held: crate::HeldArg::default(),
                         },
                     ];
                     for a in &args[1..] {
@@ -6625,6 +6632,7 @@ impl Cx<'_> {
                                     addr: addr_of(p, &args[0])?,
                                     slot: 4,
                                     writable: true,
+                                    held: crate::HeldArg::default(),
                                 },
                                 Arg::Value {
                                     value: Expr::Const {
@@ -11155,6 +11163,7 @@ fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
             }),
             slot: 4,
             writable: false,
+            held: crate::HeldArg::default(),
         });
     }
     if volatile_access(p, s).is_some() || p.types.has_volatile_part(s.ty) {
@@ -11168,6 +11177,7 @@ fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
             addr: addr_of(p, s)?,
             slot: 4,
             writable: false,
+            held: crate::HeldArg::default(),
         });
     }
     let Some(n) = p.types.char_array_len(s.ty).filter(|_| s.is_designator()) else {
@@ -11181,11 +11191,13 @@ fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
                     addr: new_result_temp(varying_temp_bytes(n)),
                     slot: 4,
                     writable: true,
+                    held: crate::HeldArg::default(),
                 },
                 Arg::Address {
                     addr: addr_of(p, s)?,
                     slot: 4,
                     writable: false,
+                    held: crate::HeldArg::default(),
                 },
                 Arg::Value {
                     value: Expr::Const {
@@ -11273,6 +11285,7 @@ fn substr_call(p: &Program, value: &SExpr) -> Res<(Call, Addr, u32)> {
                 addr: result.clone(),
                 slot: 4,
                 writable: true,
+                held: crate::HeldArg::default(),
             },
             varying_source(p, &args[0], value.ty)?,
             word(&args[1])?,
@@ -17016,6 +17029,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                             addr: addr_of(p, arg)?.offset_by(low),
                             slot,
                             writable: false,
+                            held: crate::HeldArg::default(),
                         });
                         continue;
                     }
@@ -17069,6 +17083,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                             addr: addr_of(p, arg)?.offset_by(low),
                             slot,
                             writable: false,
+                            held: crate::HeldArg::default(),
                         });
                         continue;
                     }
@@ -17133,6 +17148,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         addr: Addr::Const(cell),
                         slot,
                         writable: false,
+                        held: crate::HeldArg::default(),
                     });
                     continue;
                 }
@@ -17189,6 +17205,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                                 addr,
                                 slot,
                                 writable: false,
+                                held: crate::HeldArg::default(),
                             });
                             continue;
                         }
@@ -17258,6 +17275,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                                             addr: cell,
                                             slot,
                                             writable: false,
+                                            held: crate::HeldArg::default(),
                                         });
                                         continue;
                                     }
@@ -17269,6 +17287,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                                 addr: Addr::Const(PoolConst::address(name, offset)),
                                 slot,
                                 writable: false,
+                                held: crate::HeldArg::default(),
                             });
                             continue;
                         }
@@ -17324,6 +17343,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                             addr: temp,
                             slot,
                             writable: false,
+                            held: crate::HeldArg::default(),
                         });
                         continue;
                     }
@@ -17459,6 +17479,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                                     addr: Addr::Frame(*o),
                                     slot,
                                     writable: false,
+                                    held: crate::HeldArg::default(),
                                 });
                                 continue;
                             }
@@ -17470,6 +17491,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                                 addr: Addr::Static(o),
                                 slot,
                                 writable: false,
+                                held: crate::HeldArg::default(),
                             });
                             continue;
                         }
@@ -17494,6 +17516,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     // through a routine pointer, the mode of the pointer
                     // type's parameter (bead domain-pascal-5aw.16).
                     writable: matches!(mode, ParamMode::Var | ParamMode::Out | ParamMode::InOut),
+                    held: crate::HeldArg::default(),
                 }
             }
         });
@@ -17524,6 +17547,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                 addr: new_result_temp(p.types.size(ty)),
                 slot,
                 writable: true,
+                held: crate::HeldArg::default(),
             },
         );
     }

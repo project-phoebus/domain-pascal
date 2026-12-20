@@ -76,3 +76,6 @@ large_set_transfer skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITEL
 # `for' bounds outside the index's type: the original's words on the m68k,
 # the bounds' values elsewhere (reference-clarifications 47).
 for_long_low skip the original compiler's low-word bound (m68k only); exec-a64/for_exact
+for_ubound expect an unsigned word index to a bound below 0: the original's low word on the m68k, the value elsewhere
+for_uindex expect an unsigned word index to a bound below 0: the original's low word on the m68k, the value elsewhere
+for_wide expect an unsigned word index to a bound below 0: the original's low word on the m68k, the value elsewhere

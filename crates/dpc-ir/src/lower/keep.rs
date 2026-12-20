@@ -324,6 +324,7 @@ impl Out {
             addr: Addr::Frame(WEB_BASE - web as i32),
             slot: 4,
             writable,
+            held: crate::HeldArg::default(),
         });
         self.op(o);
     }

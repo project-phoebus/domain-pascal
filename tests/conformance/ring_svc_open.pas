@@ -30,7 +30,12 @@
   (their types only from their slot sizes). }
 module ring;
 type
-  status_$t = integer32;
+  { a record, as in ../source's base.ins.pas: a longword scalar passed by
+    address would be read back after the call (codegen-patterns 12.5) }
+  status_$t = packed record case integer of
+    1: (fail: boolean; subsys: 0..127; modc: 0..255; code: integer);
+    2: (all: integer32);
+  end;
   open_args_t = record
     w: array[1..8] of integer;
   end;

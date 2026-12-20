@@ -263,9 +263,10 @@ lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w (0xa,%fp),%d1
 clr.l (0x44,%a5)
+cmp.w %d1,%d0
+bhi.s 1f
 move.w %d1,%d2
 sub.w %d0,%d2
-bcs.s 1f
 move.w %d2,%d0
 .balignw 4,0x2048
 2:

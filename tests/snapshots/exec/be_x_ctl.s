@@ -22,27 +22,27 @@ rts
 .globl BX_CTL_$EXIT
 BX_CTL_$EXIT:
 link.w %fp,#-4
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
-clr.w (-2,%fp)
+clr.w %d2
 bra.s 2f
 .balignw 4,0x2048
 1:
-addq.w #1,(-2,%fp)
-move.w (-2,%fp),%d0
-cmp.w (%a0),%d0
+addq.w #1,%d2
+cmp.w (%a0),%d2
 bne.s 4f
 bra.s 3f
 move.w #7,(%a5)
 4:
 2:
-cmpi.w #0xa,(-2,%fp)
+cmpi.w #0xa,%d2
 blt.s 1b
 3:
+move.w %d2,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_W).l
-movea.l (-8,%fp),%a5
+movem.l (-0xc,%fp),%d2/%a5
 unlk %fp
 rts
 .globl BX_CTL_$SAMEPOP

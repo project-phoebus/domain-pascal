@@ -98,7 +98,7 @@ pea (8,%fp)
 jsr (PARK_INT_$GETD).l
 addq.w #8,%sp
 move.l %a0,%d0
-tst.l (-8,%fp)
+move.l (-8,%fp),%d1
 bne.s 1f
 clr.l %d2
 movea.l %d0,%a2

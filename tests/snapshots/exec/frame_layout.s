@@ -92,11 +92,11 @@ rts
 .globl FL_$RESULT
 FL_$RESULT:
 link.w %fp,#-0x18
-pea (%a5)
+movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 move.l (%a0),%d0
-move.l %d0,(-4,%fp)
+move.l %d0,%d2
 move.w #0x15,(-0xe,%fp)
 lea (0x22,%a5),%a0
 lea (-0x18,%fp),%a1
@@ -106,14 +106,15 @@ moveq #7,%d0
 move.b (%a0)+,(%a1)+
 dbf %d0,1b
 bsr.s FL_$SHOW
+move.l %d2,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 pea (-0xe,%fp)
 jsr (EXEC_$LOG_W).l
-move.l (-4,%fp),%d0
+move.l %d2,%d0
 subi.l #0x57,%d0
-movea.l (-0x1c,%fp),%a5
+movem.l (-0x20,%fp),%d2/%a5
 unlk %fp
 rts
 FL_$FILL:

@@ -58,7 +58,7 @@ rts
 .globl BOOL_STORES_$LOOP
 BOOL_STORES_$LOOP:
 link.w %fp,#-8
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d0
 move.w %d0,(2,%a5)
@@ -67,15 +67,16 @@ clr.w %d3
 .balignw 4,0x2048
 1:
 cmpi.w #2,%d2
-seq %d0
-move.b %d0,(-6,%fp)
+seq %d4
+tst.b %d4
 bpl.s 2f
 addq.w #1,%d3
 2:
-tst.b %d0
+tst.b %d4
 bmi.s 3f
 addq.w #2,%d3
 3:
+move.b %d4,(-6,%fp)
 pea (-6,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
@@ -87,7 +88,7 @@ move.w %d3,%d0
 subq.w #4,%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l
-movem.l (-0x14,%fp),%d2-%d3/%a5
+movem.l (-0x18,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .globl BOOL_STORES_$PUSH

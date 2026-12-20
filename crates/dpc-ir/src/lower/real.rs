@@ -502,6 +502,7 @@ impl Seq {
             addr: a,
             slot: 4,
             writable,
+            held: crate::HeldArg::default(),
         });
     }
 
@@ -1455,6 +1456,7 @@ pub(super) fn arg(p: &Program, x: &SExpr, q: Prec) -> Res<Option<Arg>> {
             }),
             slot: 4,
             writable: false,
+            held: crate::HeldArg::default(),
         }));
     }
     let mut s = Seq::new(x.span, false);

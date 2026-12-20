@@ -2,7 +2,7 @@
 .globl SKFP_$PTR
 SKFP_$PTR:
 link.w %fp,#-4
-movem.l %d2/%a5,-(%sp)
+movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
 move.l (0xa,%fp),%d0
@@ -14,15 +14,16 @@ move.b %d0,(1,%a5,%d1.w)
 pea (0xa,%fp)
 jsr (EXEC_$ID_P).l
 addq.w #4,%sp
-move.l %a0,(-4,%fp)
+move.l %a0,%d3
 seq %d0
 move.w %d2,%d1
 lsl.w #2,%d1
 add.w (%a5),%d1
 move.b %d0,(1,%a5,%d1.w)
+move.l %d3,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$ID_P).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl SKFP_$SHOW

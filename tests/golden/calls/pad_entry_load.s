@@ -71,7 +71,7 @@ rts
 .globl OLD_DIR_LOOKUP
 OLD_DIR_LOOKUP:
 link.w %fp,#-8
-pea (%a2)
+movem.l %d2/%a2,-(%sp)
 movea.l (0x10,%fp),%a2
 subq.l #2,%sp
 pea (-8,%fp)
@@ -80,16 +80,18 @@ move.w (0xc,%fp),-(%sp)
 move.l (8,%fp),-(%sp)
 jsr (DIR_$FIND).l
 lea (0x10,%sp),%sp
+move.l (-8,%fp),%d1
+move.l (-4,%fp),%d2
 tst.b %d0
 bpl.s 1f
 clr.l (%a2)
 bra.s 2f
 1:
-move.l (-4,%fp),%d0
-add.l (-8,%fp),%d0
+move.l %d2,%d0
+add.l %d1,%d0
 move.l %d0,(%a2)
 2:
-movea.l (-0xc,%fp),%a2
+movem.l (-0x10,%fp),%d2/%a2
 unlk %fp
 rts
 FLUSH_BATCH:

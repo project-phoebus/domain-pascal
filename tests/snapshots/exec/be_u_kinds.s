@@ -417,7 +417,6 @@ bsr.w CK
 addq.w #4,%sp
 ext.l %d0
 clr.l %d1
-move.l %d0,%d0
 move.w (%a2),%d1
 cmp.l %d1,%d0
 sne %d4
@@ -447,7 +446,6 @@ bsr.w CK
 addq.w #4,%sp
 ext.l %d0
 move.w %d2,%d1
-move.l %d0,%d0
 ext.l %d1
 add.l %d1,%d1
 subq.l #1,%d1
@@ -465,7 +463,6 @@ bsr.w CK
 addq.w #4,%sp
 ext.l %d0
 clr.l %d1
-move.l %d0,%d0
 move.w (%a2),%d1
 cmp.l %d1,%d0
 sne %d2

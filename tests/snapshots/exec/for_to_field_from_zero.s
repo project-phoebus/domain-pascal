@@ -7,7 +7,6 @@ clr.w (-4,%fp)
 clr.w (-6,%fp)
 move.w (2,%a0),%d0
 bmi.s 1f
-move.w %d0,%d0
 clr.w %d1
 .balignw 4,0x2048
 2:

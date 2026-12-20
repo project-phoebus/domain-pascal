@@ -9,7 +9,7 @@ rts
 .globl ADD_CONSTANT_IN_MEMORY_$RUN
 ADD_CONSTANT_IN_MEMORY_$RUN:
 link.w %fp,#-0x1c
-movem.l %d2-%d3/%a5,-(%sp)
+movem.l %d2-%d4/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l #0x10000,(-0x10,%fp)
 clr.l (-0xc,%fp)
@@ -118,8 +118,9 @@ clr.w %d0
 move.b (0xc,%a5),%d0
 addi.w #0x20,%d0
 move.b %d0,(0xc,%a5)
-addq.w #3,(-0x14,%fp)
+move.w (-0x14,%fp),%d2
 move.w #1,-(%sp)
+addq.w #3,%d2
 pea (8,%a5)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
@@ -158,6 +159,7 @@ move.l #PAS_$OUTPUT,-(%sp)
 move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
+move.w %d2,(-0x14,%fp)
 move.w #1,-(%sp)
 pea (-0x14,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
@@ -170,26 +172,26 @@ addq.w #4,%sp
 clr.l (%a5)
 clr.l (4,%a5)
 clr.w (-8,%fp)
-moveq #4,%d2
-moveq #1,%d3
+moveq #4,%d3
+moveq #1,%d4
 .balignw 4,0x2048
 2:
 addi.l #0x400,(%a5)
-cmpi.w #2,%d3
+cmpi.w #2,%d4
 ble.s 4f
 moveq #0x1e,%d0
 add.w %d0,(-8,%fp)
 4:
 addi.l #0x400,(4,%a5)
-cmpi.w #5,%d3
+cmpi.w #5,%d4
 bne.s 5f
 subi.l #0x400,(%a5)
 pea (%a5)
 bsr.w BUMP
 addq.w #4,%sp
 5:
-addq.w #1,%d3
-dbf %d2,2b
+addq.w #1,%d4
+dbf %d3,2b
 move.w #1,-(%sp)
 pea (-8,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
@@ -227,14 +229,14 @@ clr.l (%a5)
 clr.l (4,%a5)
 move.w #7,(8,%a5)
 move.w #3,(0xa,%a5)
-cmpi.w #1,(-0x14,%fp)
+cmpi.w #1,%d2
 bne.s 6f
 moveq #0x1e,%d0
 add.l %d0,(%a5)
 6:
 moveq #0x1e,%d0
 add.l %d0,(4,%a5)
-cmpi.w #1,(-0x14,%fp)
+cmpi.w #1,%d2
 bne.s 7f
 move.w #0x400,%d0
 add.w %d0,(8,%a5)
@@ -293,11 +295,11 @@ move.w #1,(0xa,%a5)
 move.w #-0x7fff,(-8,%fp)
 move.w #5,(-6,%fp)
 subi.b #4,(8,%a5)
-tst.w (-0x14,%fp)
+tst.w %d2
 beq.s 8f
 addi.b #-0x80,(0xa,%a5)
 8:
-tst.w (-0x14,%fp)
+tst.w %d2
 beq.s 9f
 subi.b #1,(-8,%fp)
 9:
@@ -345,7 +347,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x28,%fp),%d2-%d3/%a5
+movem.l (-0x2c,%fp),%d2-%d4/%a5
 unlk %fp
 rts
 .Lc0:

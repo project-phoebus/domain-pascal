@@ -27,16 +27,16 @@ cmp.b (0xa,%sp),%d0
 sne %d0
 rts
 LAST_OF:
+movea.l (4,%sp),%a0
 bra.s 2f
 .balignw 4,0x2048
 1:
-movea.l (4,%sp),%a0
-move.l (%a0),(4,%sp)
+movea.l (%a0),%a0
 2:
-movea.l (4,%sp),%a0
 tst.l (%a0)
 bne.s 1b
-movea.l (4,%sp),%a0
+movea.l %a0,%a1
+movea.l %a1,%a0
 rts
 ADD:
 move.w (4,%sp),%d0

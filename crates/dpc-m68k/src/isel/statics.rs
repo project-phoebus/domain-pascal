@@ -32,7 +32,82 @@
 //! on some path before each read.
 
 use super::{addrs_mut, walk, Node};
-use dpc_ir::{Addr, Arg, BodyStatic, Cond, Expr, Function, Stmt, StmtKind, ValueParam};
+use dpc_ir::{Addr, Arg, BodyStatic, Cond, Expr, Function, HeldArg, Home, Stmt, StmtKind, ValueParam};
+use std::collections::HashMap;
+
+/// `f` with its own locals whose address a call takes added to the
+/// candidates ([`Function::body_statics`]): 1, 2 or 4 bytes, not a `for`
+/// loop's index ([`super::Selector::call`] handles one).
+pub(super) fn with_frame_homes(f: &Function) -> Option<Function> {
+    let mut new = Vec::new();
+    for l in &f.scalar_locals {
+        let home = Home::Frame(l.offset);
+        let mut index = false;
+        dpc_ir::visit_stmts(&f.body, &mut |st| {
+            index |= matches!(&st.kind, StmtKind::For(x) if x.index.offset == l.offset);
+        });
+        // A pointer only copied whole is read from its place there
+        // (DIR_$OLD_SET_DAD 0xE55C22 `movea.l (-4,A6),A0`).
+        let copied = l.ty.pointer && {
+            let h = home.addr();
+            let (mut loads, mut whole) = (0, 0);
+            walk(&f.body, &mut |n| {
+                if let Node::Expr(Expr::Load { addr, .. }) = n {
+                    loads += usize::from(*addr == h);
+                }
+            });
+            dpc_ir::visit_stmts(&f.body, &mut |st| {
+                if let StmtKind::Store { value: Expr::Load { addr, .. }, .. }
+                | StmtKind::SetResult(Expr::Load { addr, .. }) = &st.kind
+                {
+                    whole += usize::from(*addr == h);
+                }
+            });
+            loads == whole
+        };
+        if !copied && !index && l.ty.bytes() <= 4 && passed_by_address(f, home) {
+            new.push(BodyStatic {
+                home,
+                ty: l.ty,
+                local: None,
+            });
+        }
+    }
+    // The routine's by-value parameters: a pointer one the body assigns;
+    // another one passed on by address and written (AST_$PURIFY 0xE05B28
+    // `move.w D5,(12,A6)` before the pushes).
+    for p in &f.value_params {
+        let home = Home::Frame(p.offset);
+        let asg = assigned(f, home);
+        let passed = passed_by_address(f, home);
+        let take = if p.ty.pointer {
+            asg && !passed
+        } else {
+            p.ty.bytes() <= 4 && passed && (asg || written_by_call(f, home))
+        };
+        // A nested routine reads the slot (PMAP_$FLUSH's `(8,A6)`,
+        // [`super::Selector::entry_loads`]); none holds its value across a
+        // call of an `abnormal` routine.
+        let (lo, hi) = (p.offset, p.offset + p.ty.bytes() as i32);
+        let up = f
+            .uplevel_refs
+            .iter()
+            .any(|&(o, n)| o < hi && lo < o + n as i32);
+        if take && p.offset > 0 && !up && !f.calls_abnormal {
+            new.push(BodyStatic {
+                home,
+                ty: p.ty,
+                local: None,
+            });
+        }
+    }
+    if new.is_empty() {
+        return None;
+    }
+    let mut g = f.clone();
+    g.body_statics.extend(new);
+    Some(g)
+}
 
 /// The candidates of `f` ([`Function::body_statics`]) that every reference
 /// of the body allows to hold, and that have a value before every read:
@@ -46,7 +121,7 @@ pub(super) fn candidates(f: &Function) -> Vec<usize> {
         .iter()
         .map(|b| plain_refs(f, b) || index_only(f, b))
         .collect();
-    let homes: Vec<(i32, bool)> = f
+    let homes: Vec<(Home, bool)> = f
         .body_statics
         .iter()
         .map(|b| (b.home, assigned(f, b.home)))
@@ -55,49 +130,130 @@ pub(super) fn candidates(f: &Function) -> Vec<usize> {
         homes: &homes,
         bad: 0,
     };
-    flow.stmts(&f.body, 0);
+    let entry = (f.body_statics.iter().enumerate())
+        .filter(|(_, b)| is_param(b.home))
+        .fold(0, |d, (k, _)| d | 1 << k);
+    flow.stmts(&f.body, entry);
     (0..f.body_statics.len())
         .filter(|&k| shape[k] && flow.bad & (1 << k) == 0)
         .collect()
 }
 
 /// `f` with the candidates `keep` (indexes into `f.body_statics`) as
-/// pseudo frame locals: their loads and stores moved to the pseudo slot,
-/// each added to [`Function::scalar_locals`] and given its
-/// [`BodyStatic::local`].  Calls that take the address keep the home.
-pub(super) fn hold(f: &Function, keep: &[usize]) -> Function {
+/// pseudo frame locals, one for each web read in a register
+/// ([`super::webs`]) but those in `skip`: the web's loads and stores
+/// moved to the pseudo slot, which is added to
+/// [`Function::scalar_locals`] and has an entry of its own in
+/// [`Function::body_statics`].  Calls that take the address keep the home
+/// and name the pseudo locals around them ([`dpc_ir::HeldArg`]).
+pub(super) fn hold(f: &Function, keep: &[usize], skip: &[i32]) -> Function {
     let mut g = f.clone();
-    let mut map: Vec<(i32, i32)> = Vec::new();
-    for (n, &k) in keep.iter().enumerate() {
-        let local = dpc_ir::BODY_STATIC_BASE - 8 * n as i32;
-        let b = &mut g.body_statics[k];
-        b.local = Some(local);
-        map.push((b.home, local));
-        g.scalar_locals.push(ValueParam {
-            offset: local,
-            ty: b.ty,
-        });
+    let mut refs: HashMap<*const Addr, i32> = HashMap::new();
+    let mut args: HashMap<*const Addr, HeldArg> = HashMap::new();
+    let mut new: Vec<BodyStatic> = Vec::new();
+    // The webs that a parameter's value at entry belongs to.
+    let mut entry: Vec<BodyStatic> = Vec::new();
+    let mut next = 0;
+    for &k in keep {
+        let b = g.body_statics[k];
+        let one = index_only(f, &b);
+        let found = super::webs::webs(&g, b.home, is_param(b.home));
+        let mut locals: Vec<Option<i32>> = Vec::new();
+        let n = if one { 1 } else { found.info.len() };
+        for w in 0..n {
+            let local = dpc_ir::BODY_STATIC_BASE - 8 * next;
+            next += 1;
+            let take = (one || found.info[w].read) && !skip.contains(&local);
+            locals.push(take.then_some(local));
+            if take {
+                new.push(BodyStatic {
+                    home: b.home,
+                    ty: b.ty,
+                    local: Some(local),
+                });
+            }
+        }
+        if is_param(b.home) {
+            let w = if one { 0 } else { found.entry };
+            if locals[w].is_some() {
+                entry.push(BodyStatic {
+                    local: locals[w],
+                    ..b
+                });
+            }
+        }
+        if one {
+            let Some(l) = locals[0] else { continue };
+            let asg = assigned(f, b.home);
+            let home = b.home.addr();
+            walk(&g.body, &mut |n| match n {
+                Node::Addr(a) if *a == home => {
+                    refs.entry(a).or_insert(l);
+                }
+                Node::Call(c) => {
+                    for a in &c.args {
+                        if let Arg::Address { addr, writable, .. } = a {
+                            if *addr == home {
+                                args.insert(
+                                    addr,
+                                    HeldArg {
+                                        store: asg.then_some(l),
+                                        load: writable.then_some(l),
+                                    },
+                                );
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            });
+            continue;
+        }
+        for (&p, &w) in &found.refs {
+            if let Some(l) = locals[w] {
+                refs.insert(p, l);
+            }
+        }
+        for (&p, &(u, d)) in &found.args {
+            let store = u.filter(|&u| found.info[u].assigned).and_then(|u| locals[u]);
+            args.insert(
+                p,
+                HeldArg {
+                    store,
+                    load: d.and_then(|d| locals[d]),
+                },
+            );
+        }
     }
     addrs_mut(&mut g.body, &mut |a| {
-        if let Addr::Static(o) = a {
-            if let Some(&(_, l)) = map.iter().find(|&&(h, _)| h == *o) {
-                *a = Addr::Frame(l);
-            }
+        let p = a as *const Addr;
+        if args.contains_key(&p) {
+            return;
+        }
+        if let Some(&l) = refs.get(&p) {
+            *a = Addr::Frame(l);
         }
     });
     for st in &mut g.body {
         dpc_ir::stmt_calls_mut(st, &mut |c| {
             for a in &mut c.args {
-                if let Arg::Address { addr, .. } = a {
-                    if let Addr::Frame(l) = addr {
-                        if let Some(&(h, _)) = map.iter().find(|&&(_, x)| x == *l) {
-                            *addr = Addr::Static(h);
-                        }
+                if let Arg::Address { addr, held, .. } = a {
+                    if let Some(&h) = args.get(&(addr as *const Addr)) {
+                        *held = h;
                     }
                 }
             }
         });
     }
+    // A home no reference is left of is no local of the body's.
+    for b in &new {
+        g.scalar_locals.push(ValueParam {
+            offset: b.local.unwrap(),
+            ty: b.ty,
+        });
+    }
+    g.body_statics.retain(|b| !new.iter().any(|n| n.home == b.home));
+    g.body_statics.extend(new);
     // A variable used only as a `for` index ([`index_only`]): the loop's
     // own index, as a local's ([`dpc_ir::ForLoop::home`] `None`).
     fn index_loops(body: &mut [Stmt], held: &[(i32, dpc_ir::Scalar)]) {
@@ -140,7 +296,29 @@ pub(super) fn hold(f: &Function, keep: &[usize]) -> Function {
         .collect();
     index_loops(&mut g.body, &held);
     drop_dead_reloads(&mut g);
+    let span = g.body.first().map(|s| s.span);
+    let loads: Vec<Stmt> = entry
+        .iter()
+        .filter_map(|b| {
+            Some(Stmt {
+                kind: StmtKind::Store {
+                    addr: Addr::Frame(b.local?),
+                    value: Expr::Load {
+                        addr: b.home.addr(),
+                        ty: b.ty,
+                    },
+                },
+                span: span?,
+            })
+        })
+        .collect();
+    g.body.splice(0..0, loads);
     g
+}
+
+/// Whether a home is a by-value parameter's slot: it has a value at entry.
+fn is_param(h: Home) -> bool {
+    matches!(h, Home::Frame(o) if o > 0)
 }
 
 /// Whether `b` is only a `for` loop's index: the home of one or more
@@ -151,29 +329,23 @@ pub(super) fn hold(f: &Function, keep: &[usize]) -> Function {
 /// D0, rldev `unit` D2, lopstr `strid` D3; ../source's probe g6.pas).
 pub(super) fn index_only(f: &Function, b: &BodyStatic) -> bool {
     let n = b.ty.bytes() as i32;
-    let covers = |o: i32| b.home <= o && o < b.home + n;
+    let home = b.home.addr();
     let mut total = 0;
     walk(&f.body, &mut |node| {
-        if let Node::Addr(Addr::Static(o)) = node {
-            if covers(*o) {
-                total += 1;
-            }
+        if let Node::Addr(a) = node {
+            total += usize::from(b.home.covers(a, n));
         }
     });
     let mut ok = 0;
     let mut loops = 0;
     dpc_ir::visit_stmts(&f.body, &mut |st| {
         if let StmtKind::For(l) = &st.kind {
-            if l.home == Some(Addr::Static(b.home)) && l.index.ty.width == b.ty.width {
+            if l.home.as_ref() == Some(&home) && l.index.ty.width == b.ty.width {
                 loops += 1;
                 ok += 1;
                 walk(&l.body, &mut |node| {
-                    if let Node::Expr(Expr::Load {
-                        addr: Addr::Static(o),
-                        ty,
-                    }) = node
-                    {
-                        if *o == b.home && ty.width == b.ty.width {
+                    if let Node::Expr(Expr::Load { addr, ty }) = node {
+                        if *addr == home && ty.width == b.ty.width {
                             ok += 1;
                         }
                     }
@@ -191,12 +363,13 @@ pub(super) fn held_at(f: &Function, o: i32) -> Option<&BodyStatic> {
 
 /// Whether some call takes the address of the variable at `home` for a
 /// parameter it may write ([`Arg::Address::writable`]).
-pub(super) fn written_by_call(f: &Function, home: i32) -> bool {
+pub(super) fn written_by_call(f: &Function, home: Home) -> bool {
+    let home = home.addr();
     let mut found = false;
     walk(&f.body, &mut |n| {
         if let Node::Call(c) = n {
             found |= c.args.iter().any(|a| {
-                matches!(a, Arg::Address { addr: Addr::Static(o), writable: true, .. } if *o == home)
+                matches!(a, Arg::Address { addr, writable: true, .. } if *addr == home)
             });
         }
     });
@@ -204,24 +377,26 @@ pub(super) fn written_by_call(f: &Function, home: i32) -> bool {
 }
 
 /// Whether some call takes the address of the variable at `home`.
-pub(super) fn passed_by_address(f: &Function, home: i32) -> bool {
+pub(super) fn passed_by_address(f: &Function, home: Home) -> bool {
+    let home = home.addr();
     let mut found = false;
     walk(&f.body, &mut |n| {
         if let Node::Call(c) = n {
             found |= c
                 .args
                 .iter()
-                .any(|a| matches!(a, Arg::Address { addr: Addr::Static(o), .. } if *o == home));
+                .any(|a| matches!(a, Arg::Address { addr, .. } if *addr == home));
         }
     });
     found
 }
 
 /// Whether the body assigns the variable at `home` as a whole.
-fn assigned(f: &Function, home: i32) -> bool {
+fn assigned(f: &Function, home: Home) -> bool {
+    let home = home.addr();
     let mut found = false;
     dpc_ir::visit_stmts(&f.body, &mut |s| {
-        found |= matches!(&s.kind, StmtKind::Store { addr: Addr::Static(o), .. } if *o == home);
+        found |= matches!(&s.kind, StmtKind::Store { addr, .. } if *addr == home);
     });
     found
 }
@@ -230,30 +405,23 @@ fn assigned(f: &Function, home: i32) -> bool {
 /// store of the whole variable, or its address passed to a call.
 fn plain_refs(f: &Function, b: &BodyStatic) -> bool {
     let n = b.ty.bytes() as i32;
-    let covers = |o: i32| b.home <= o && o < b.home + n;
+    let home = b.home.addr();
     let (mut total, mut plain) = (0, 0);
     walk(&f.body, &mut |node| match node {
-        Node::Addr(Addr::Static(o)) if covers(*o) => total += 1,
-        Node::Expr(Expr::Load {
-            addr: Addr::Static(o),
-            ty,
-        }) if *o == b.home && ty.width == b.ty.width => plain += 1,
+        Node::Addr(a) if b.home.covers(a, n) => total += 1,
+        Node::Expr(Expr::Load { addr, ty }) if *addr == home && ty.width == b.ty.width => plain += 1,
         Node::Call(c) => {
             plain += c
                 .args
                 .iter()
-                .filter(|a| matches!(a, Arg::Address { addr: Addr::Static(o), .. } if *o == b.home))
+                .filter(|a| matches!(a, Arg::Address { addr, .. } if *addr == home))
                 .count()
         }
         _ => {}
     });
     dpc_ir::visit_stmts(&f.body, &mut |s| {
-        if let StmtKind::Store {
-            addr: Addr::Static(o),
-            value,
-        } = &s.kind
-        {
-            if *o == b.home && value.ty().width == b.ty.width {
+        if let StmtKind::Store { addr, value } = &s.kind {
+            if *addr == home && value.ty().width == b.ty.width {
                 plain += 1;
             }
         }
@@ -270,16 +438,17 @@ fn plain_refs(f: &Function, b: &BodyStatic) -> bool {
 struct Flow<'a> {
     /// Each candidate's home and whether the body assigns it (then a call
     /// taking its address stores the register first, which reads it).
-    homes: &'a [(i32, bool)],
+    homes: &'a [(Home, bool)],
     /// The candidates read where they may have no value.
     bad: u64,
 }
 
 impl Flow<'_> {
-    fn bit(&self, o: i32) -> u64 {
+    fn bit(&self, a: &Addr) -> u64 {
+        let o = Home::of(a);
         self.homes
             .iter()
-            .position(|&(h, _)| h == o)
+            .position(|&(h, _)| Some(h) == o)
             .map_or(0, |k| 1 << k)
     }
 
@@ -298,21 +467,13 @@ impl Flow<'_> {
 
     fn node(&self, n: Node, reads: &mut u64, writes: &mut u64) {
         match n {
-            Node::Expr(Expr::Load {
-                addr: Addr::Static(o),
-                ..
-            }) => *reads |= self.bit(*o),
+            Node::Expr(Expr::Load { addr, .. }) => *reads |= self.bit(addr),
             Node::Call(c) => {
                 for a in &c.args {
-                    if let Arg::Address {
-                        addr: Addr::Static(o),
-                        writable,
-                        ..
-                    } = a
-                    {
-                        let k = self.bit(*o);
+                    if let Arg::Address { addr, writable, .. } = a {
+                        let k = self.bit(addr);
                         // Stored first when the body assigns it.
-                        if self.homes.iter().any(|&(h, asg)| h == *o && asg) {
+                        if self.homes.iter().any(|&(h, asg)| Some(h) == Home::of(addr) && asg) {
                             *reads |= k;
                         }
                         if *writable {
@@ -345,10 +506,7 @@ impl Flow<'_> {
                 let d = self.use_(self.expr(value), d);
                 let (r, w) = self.addr(addr);
                 let d = self.use_((r, w), d);
-                match addr {
-                    Addr::Static(o) => d | self.bit(*o),
-                    _ => d,
-                }
+                d | self.bit(addr)
             }
             StmtKind::If { cond, then_, else_ } => {
                 let d = self.use_(self.cond(cond), d);
@@ -378,7 +536,7 @@ impl Flow<'_> {
                 // A held index has its value in the body (the loop's own
                 // register).
                 let inner = match &l.home {
-                    Some(Addr::Static(o)) => d | self.bit(*o),
+                    Some(h @ (Addr::Static(_) | Addr::Frame(_))) => d | self.bit(h),
                     Some(h) => {
                         let x = self.addr(h);
                         self.use_(x, d)
@@ -431,7 +589,7 @@ impl Flow<'_> {
     }
 }
 
-/// Clear [`Arg::Address::writable`] on the arguments of the held
+/// Clear [`HeldArg::load`] on the arguments of the held
 /// variables of `g` ([`hold`]) whose value the body does not read again
 /// before assigning it, so [`super::Selector::call`] does not read the
 /// register back: /com/args reads `arg_len` back into D2 after
@@ -440,31 +598,12 @@ impl Flow<'_> {
 /// call writes again.  A backward liveness over the statements; `exit`,
 /// `next`, `return` and labels keep every variable live.
 pub(super) fn drop_dead_reloads(g: &mut Function) {
-    let held: Vec<(i32, i32)> = g
-        .body_statics
-        .iter()
-        .filter_map(|b| b.local.map(|l| (b.home, l)))
-        .collect();
-    if held.is_empty() {
+    let held: Vec<i32> = g.body_statics.iter().filter_map(|b| b.local).collect();
+    if held.is_empty() || held.len() > 64 {
         return;
     }
-    // The variables the body assigns: a call taking one's address stores
-    // the register first, a read of it ([`super::Selector::call`]).
-    let mut assigned = 0u64;
-    dpc_ir::visit_stmts(&g.body, &mut |st| {
-        if let StmtKind::Store {
-            addr: Addr::Frame(o),
-            ..
-        } = &st.kind
-        {
-            if let Some(k) = held.iter().position(|&(_, l)| l == *o) {
-                assigned |= 1 << k;
-            }
-        }
-    });
     let mut live = Live {
         held: &held,
-        assigned,
         dead: Vec::new(),
     };
     live.stmts(&g.body, 0);
@@ -476,14 +615,9 @@ pub(super) fn drop_dead_reloads(g: &mut Function) {
         dpc_ir::stmt_calls_mut(st, &mut |c| {
             let key = c as *const dpc_ir::Call;
             for a in &mut c.args {
-                if let Arg::Address {
-                    addr: Addr::Static(h),
-                    writable,
-                    ..
-                } = a
-                {
-                    if dead.contains(&(key, *h)) {
-                        *writable = false;
+                if let Arg::Address { held, .. } = a {
+                    if held.load.is_some_and(|l| dead.contains(&(key, l))) {
+                        held.load = None;
                     }
                 }
             }
@@ -493,31 +627,22 @@ pub(super) fn drop_dead_reloads(g: &mut Function) {
 
 /// The backward liveness of [`drop_dead_reloads`]: a bit per held variable.
 struct Live<'a> {
-    /// Home and pseudo local of each held variable.
-    held: &'a [(i32, i32)],
-    /// The held variables the body assigns.
-    assigned: u64,
-    /// The calls (by address) and homes whose read-back is dead.
+    /// The pseudo local of each held variable.
+    held: &'a [i32],
+    /// The calls (by address) and pseudo locals whose read-back is dead.
     dead: Vec<(*const dpc_ir::Call, i32)>,
 }
 
 const ALL: u64 = u64::MAX;
 
-/// A call, by address, and the held variables' homes it may write.
+/// A call, by address, and the pseudo locals read back after it.
 type CallWrites = (*const dpc_ir::Call, Vec<i32>);
 
 impl Live<'_> {
     fn bit_local(&self, o: i32) -> u64 {
         self.held
             .iter()
-            .position(|&(_, l)| l == o)
-            .map_or(0, |k| 1 << k)
-    }
-
-    fn bit_home(&self, o: i32) -> u64 {
-        self.held
-            .iter()
-            .position(|&(h, _)| h == o)
+            .position(|&l| l == o)
             .map_or(0, |k| 1 << k)
     }
 
@@ -533,23 +658,18 @@ impl Live<'_> {
                 ..
             }) => reads |= self.bit_local(*o),
             Node::Call(c) => {
-                let mut homes = Vec::new();
+                let mut back = Vec::new();
                 for a in &c.args {
-                    if let Arg::Address {
-                        addr: Addr::Static(h),
-                        writable,
-                        ..
-                    } = a
-                    {
-                        let k = self.bit_home(*h);
-                        reads |= k & self.assigned;
-                        if *writable && k != 0 {
-                            writes |= k;
-                            homes.push(*h);
-                        }
+                    let Arg::Address { held, .. } = a else {
+                        continue;
+                    };
+                    reads |= held.store.map_or(0, |l| self.bit_local(l));
+                    if let Some(l) = held.load {
+                        writes |= self.bit_local(l);
+                        back.push(l);
                     }
                 }
-                calls.push((c as *const _, homes));
+                calls.push((c as *const _, back));
             }
             _ => {}
         });
@@ -558,10 +678,10 @@ impl Live<'_> {
 
     /// Record the read-backs of `calls` dead where `after` lacks them.
     fn mark(&mut self, calls: &[CallWrites], after: u64) {
-        for (c, homes) in calls {
-            for &h in homes {
-                if after & self.bit_home(h) == 0 {
-                    self.dead.push((*c, h));
+        for (c, back) in calls {
+            for &l in back {
+                if after & self.bit_local(l) == 0 {
+                    self.dead.push((*c, l));
                 }
             }
         }

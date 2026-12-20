@@ -13,6 +13,9 @@
   0', `a to b - 1', `a downto b - 1', `b - 1 downto a', `a + 1 to b');
   `to a - c' with c beyond a word; a function result and a bit field; a
   bound whose range overflows 64 bits (dpc panicked).
+  On the m68k both bounds of an unsigned word index are formed in words,
+  as the original's (codegen-patterns 7.4, "An unsigned word index"; bead
+  domain-pascal-fjg2l): `n - 1' of n = 0 is 65535 and the loop runs.
 
   call: FORUB_$PTR @w:0
   call: FORUB_$PTR @w:5
@@ -88,7 +91,7 @@
     0
     1
     39999
-    0
+    65535
     0
     39999
     0
@@ -106,7 +109,7 @@
     5
     65535
     65535
-    0
+    32769
     0
     1
     32768
@@ -118,7 +121,7 @@
     0
     65534
     65534
-    0
+    65535
     3
     0
     0
@@ -134,28 +137,28 @@
     40001
     0
     0
-    0
+    65536
     2
     0
     0
     0
     65532
     0
-    0
+    6
     40000
     0
     40000
     40000
-    0
-    0
-    0
+    25537
     1
-    0
-    0
+    1
+    1
+    40001
+    40001
     25536
     0
-    0
-    0
+    65536
+    1
     65535
     65535
     39999

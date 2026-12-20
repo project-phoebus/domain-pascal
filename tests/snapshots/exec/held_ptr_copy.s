@@ -69,7 +69,8 @@ move.l %a0,(-0xc,%fp)
 pea (-0xc,%fp)
 bsr.w PV
 addq.w #8,%sp
-cmpi.w #7,(-6,%fp)
+move.w (-6,%fp),%d0
+cmpi.w #7,%d0
 sne %d0
 cmpi.w #0xf,(2,%a5)
 sne %d1

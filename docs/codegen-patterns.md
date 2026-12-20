@@ -13103,9 +13103,8 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
       -40000 runs no pass);
     - `for_wide` sets up the index's register for any read of the index,
       an element `a[i]` too (it steps no pointer): the word index of a
-      `downto` loop with a run-time bound, an unsigned word index up to a
-      run-time `e - c` (bead domain-pascal-1mtr's path, which left it
-      unset when only elements read it);
+      `downto` loop with a run-time bound (bead domain-pascal-1mtr's path,
+      which left it unset when only elements read it);
     - the index read after a loop with a run-time bound: the index's
       register set before the guard (`clr.w`/`moveq`), so that a loop
       the guard skips leaves it `from`; the image sets it after the
@@ -13309,9 +13308,29 @@ the image has the unsigned guard.
     image computes `x - c` first and compares that
     (mmap_$add_pages_to_wsl 0xE0C608..0xE0C612 `move.w D2,D0; subq.w
     #1,D0; cmpi.w #2,D0; bcs; subq.w #2,D0`, which runs 65534 passes for
-    x = 0); dpc folds `c` into k (`cmpi.w #k`, exact; best effort).
-  - A run-time `lo` is guarded `sub.w lo,T; bcs` (best effort), `downto`
-    (`for_wide`) `bcs`.
+    x = 0), and so does dpc.
+  - **Both bounds are words** (Verified; reported by ../source with a
+    repro, bead domain-pascal-fjg2l): a sum of words is formed in a word
+    (SMD_$SIGNAL SAU7 0x3C48235E `addq.w #1,D0; cmpi.w #2,D0; bcs; subq.w
+    #2,D0` for `2 to count + 1`), one with a longword operand is formed in
+    a longword and its low word compared (AST_$GET_SEG_MAP 0xE06B80
+    `add.l D2,D0; subq.l #1,D0; cmp.w D2,D0; bcs; sub.w D2,D0`).  So `a to
+    b - 1` with both 0 runs 65536 passes, as the original does.  Off the
+    m68k the bounds' values count (reference-clarifications question 47).
+  - From 1 to a computed bound: the test on the operation's flags
+    (FILE_$FW_PAGES SAU7 0x3C472020 `subq.w #1,D0; beq; subq.w #1,D0`).
+    From 0 to one: no guard, in a library either (AST_$TOUCH 0xE0340A
+    `move.w D2,D6; subq.w #1,D6`; gprlib gpr_bw_read_pixels 0x6938E).
+  - A run-time `lo`, the bound computed: compared, then subtracted
+    (FILE_$FW_PAGES SAU7 0x3C471FF2 `cmp.w D5,D1; bcs; sub.w D5,D1`;
+    gprlib 0x693C6).
+  - A computed `lo` to a constant or a variable: `lo` first, compared the
+    other way round, then the bound loaded (NAMEQ 0xE49EF4 `addq.w #1,D1;
+    cmp.w (A1),D1; bhi; move.w (A1),D2; sub.w D1,D2`; DIR_$OLD_ADD_ENTRY
+    0xE552E2 `addq.w #1,D3; cmpi.w #32,D3; bhi; moveq #32,D4; sub.w
+    D3,D4`).  The register `lo` was computed in is the index's, no copy
+    (0xE552F0; gprlib 0x693DA).
+  - `downto` (`for_wide`): `bcs`.  Golden `loops/unsigned_bounds`.
 - From a negative constant the guard is signed (`subq`/`addq`, `blt`).
 
 Exec test `tests/exec/for_ubound.pas`, driver test
@@ -13335,9 +13354,8 @@ loops (ct_transfer 0xE7732A `tst.w (-0x1e,A6); beq.w` and 0xE77484
 `tst.w D3; beq.s`, an `integer` index to `pinteger` bounds in
 ../source; ct_touch_pages 0xE76EC2 and ct_unwire_pages 0xE76F28 `subq.w
 #1; bmi` for `integer` bounds) already had the image's guards.  An
-unsigned word index to `e - c`, to a bound computed at 32 bits, or from a
-constant above 16#7FFF stays `for_wide`'s (best effort, no site looked
-at).  Exec tests `tests/exec/for_wide.pas`, `tests/exec/for_uindex.pas`
+unsigned word index from a constant above 16#7FFF stays `for_wide`'s
+(best effort, no site looked at).  Exec tests `tests/exec/for_wide.pas`, `tests/exec/for_uindex.pas`
 (the edges 0, 1, 16#7FFF, 16#8000 and 16#FFFF in each shape: a bound in
 a register, the unit's data, through a pointer, under a `with`, a `var`
 parameter, a frame slot, an array element, a function result, `n div 2`,
@@ -16753,8 +16771,9 @@ kinds from the C in `../source/domain_os`.
     DISK_$ADD_QUE 0xE3C790 (a pointer), and AST_$PURIFY 0xE05B28 `move.w
     D5,(0xc,A6)`, which holds the parameter in D5, changes it there
     (0xE05AA8 `andi.w #0x7fff,D5`) and stores it back before passing the
-    slot by address (0xE05B36 `pea (0xc,A6)`).  **Not settled** (bead
-    domain-pascal-r0ag).
+    slot by address (0xE05B36 `pea (0xc,A6)`): held like a local passed
+    by address (12.5, "Locals passed by address").  The others are **not
+    settled** (bead domain-pascal-r0ag).
   - *Working hypothesis (Uncertain; 13 sites against 3, review of bead
     domain-pascal-jyba):* each of the 13 parameters held in the entry
     register has an assignment whose value reads the parameter (`x :=
@@ -19544,6 +19563,49 @@ DELETE_FILE 0.866 to 0.920, CREATE_FILE 0.920 to 0.957, LOCK_OBJECT 0.949
 to 0.991.  Sources written with stand-ins for this (fst's `unit_w`,
 `len_w`, `argn_w`, `c_w`: the home as a variable of its own) gain only
 once rewritten.
+
+**Locals passed by address (Verified at the sites given; implemented;
+beads domain-pascal-cjlr4, -loyfe).**  A scalar local of 1, 2 or 4 bytes
+whose address a call takes is held like a program's variable above, its
+frame slot being the home, and so is a by-value parameter that the body
+assigns or a call may write.  Golden `regalloc/byref_locals`, exec
+`byref_webs`.
+- *Read back right after the call*, in the order of the pushes, before
+  the result is tested: NAME_$DROP 0xE4A2E8 `move.w (-12,A6),D2; tst.b
+  D0`; 0xE0A63A, four in a row.  Of SAU2's calls that take a local's
+  address, 95 words and 22 bytes are read back next; 2 words and no byte
+  are tested in place.  A result's own store comes first
+  (KBD_$GET_CHAR_AND_MODE 0xE724F6 `move.b D0,D2; move.w (-6,A6),D0`).
+- *A test right after uses the load's flags:* 55 sites (0xE0B72C `move.l`,
+  0xE3CA98 `move.b`, 0xE6ACE2 `move.w`), none with a `tst`.
+- *Stored before the call* only when the body assigns the value passed:
+  AST_$INIT 0xE2F094; a parameter, AST_$PURIFY 0xE05B28 `move.w
+  D5,(12,A6)`.
+- *Each web is a value of its own* (a definition and the reads it
+  reaches, joined where they meet; `isel/webs.rs`), and one that nothing
+  reads but the call stays in the slot: RING_$RCV_FROM_UNIT_PRIV stores
+  both values it passes there (0xE76242 `move.l (576,A2),(-28,A6)`,
+  0xE7624A `clr.l (-28,A6)`) and reads what comes back into D0 (0xE7626C).
+  A value read only by its own `x := x + y` stays too (cc.a88k 0x098CCC
+  `add.l D4,(-36,A6)`).  **Not settled:** INSTR_BUG_CHECK (cc.a88k
+  0x221A78) holds one only passed on in D2 because another assignment of
+  the variable is read (0x221ADC `move.l #99999,D2; move.l D2,(-4,A6)`);
+  joining all assigned webs gains there and loses as much elsewhere.
+- *The last copy takes the register over:* NETWORK_$GETHDR 0xE0F3B0
+  `move.l (-4,A6),D0; lsl.l #8,D0`; SERVER_UNMAP_NAME 0xE62D1A;
+  MST_$INIT_TABLE_PAGE 0xE42D0E.  No `move Dn,Dn` is left: the images
+  have them only for their flags.
+- *A pointer* that is only copied whole is read from its slot each time
+  (DIR_$OLD_SET_DAD 0xE55C22 `movea.l (-4,A6),A0`); one read through is
+  read back into an address register by the rules for pointer locals.
+- Kept in the slot: a `for` index ("The index passed by address",
+  7.4), a variable a nested routine refers to, one whose address
+  `addr` takes.
+
+Measured: SAU2's routines 2785.70 to 2788.39 (sum of similarities, of
+2008), SAU7's 2938.36 to 2940.09; of the /lib and /com routines that
+change, 598 closer and 78 further; cc.a88k and cc.m68k mean 0.710 to
+0.715.
 
 ### 12.6 Best-effort forms of the link test's refusals (bead domain-pascal-uaq7)
 

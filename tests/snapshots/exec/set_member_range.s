@@ -145,7 +145,7 @@ rts
 .globl OTHERS
 OTHERS:
 link.w %fp,#-0x1c
-movem.l %d2-%d4/%a2/%a5,-(%sp)
+movem.l %d2-%d5/%a2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w (-4,%fp)
 clr.w (-6,%fp)
@@ -217,7 +217,7 @@ lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
 addq.w #4,%sp
-clr.w (-4,%fp)
+clr.w %d2
 clr.w (-6,%fp)
 clr.w (-8,%fp)
 moveq #9,%d0
@@ -225,33 +225,33 @@ moveq #1,%d1
 lea (2,%a5),%a0
 .balignw 4,0x2048
 11:
-moveq #0x1f,%d2
-move.l #-0x7fffffff,%d3
-and.w (4,%a0),%d2
-btst %d2,%d3
-beq.s 13f
-addq.w #1,(-4,%fp)
-13:
-move.w %d1,%d2
-clr.l %d3
-move.l #0x7fe,%d4
-move.w %d2,%d3
+moveq #0x1f,%d3
+move.l #-0x7fffffff,%d4
+and.w (4,%a0),%d3
 btst %d3,%d4
+beq.s 13f
+addq.w #1,%d2
+13:
+move.w %d1,%d3
+clr.l %d4
+move.l #0x7fe,%d5
+move.w %d3,%d4
+btst %d4,%d5
 beq.s 14f
 addq.w #1,(-6,%fp)
 14:
-move.w %d1,%d2
-add.w %d2,%d2
-move.w %d2,%d3
-lsl.w #2,%d3
-add.w %d3,%d2
-clr.w %d3
-move.b %d2,%d3
-moveq #0x1f,%d2
-cmp.w %d3,%d2
+move.w %d1,%d3
+add.w %d3,%d3
+move.w %d3,%d4
+lsl.w #2,%d4
+add.w %d4,%d3
+clr.w %d4
+move.b %d3,%d4
+moveq #0x1f,%d3
+cmp.w %d4,%d3
 bcs.s 15f
-move.l #0x40400,%d2
-btst %d3,%d2
+move.l #0x40400,%d3
+btst %d4,%d3
 bls.s 15f
 addq.w #1,(-8,%fp)
 15:
@@ -259,7 +259,7 @@ addq.w #1,%d1
 addq.l #2,%a0
 dbf %d0,11b
 move.w #1,-(%sp)
-move.w (-4,%fp),%d0
+move.w %d2,%d0
 subq.w #4,%d0
 move.w %d0,(-0x1a,%fp)
 pea (-0x1a,%fp)
@@ -356,63 +356,63 @@ addq.l #2,%a2
 dbf %d2,21b
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x30,%fp),%d2-%d4/%a2/%a5
+movem.l (-0x34,%fp),%d2-%d5/%a2/%a5
 unlk %fp
 rts
 .globl BYTES
 BYTES:
 link.w %fp,#-0x18
-movem.l %d2-%d6/%a5,-(%sp)
+movem.l %d2-%d7/%a5,-(%sp)
 lea (.Ldata).l,%a5
 clr.w (-4,%fp)
-clr.w (-6,%fp)
 clr.w %d2
 clr.w %d3
+clr.w %d4
 move.b #0x21,(-0xe,%fp)
 st (-0xd,%fp)
-clr.w %d4
+clr.w %d5
 moveq #9,%d0
-move.b (-0xe,%fp),%d4
+move.b (-0xe,%fp),%d5
 lea (2,%a5),%a0
 .balignw 4,0x2048
 2:
 move.w (4,%a0),%d1
-clr.w %d5
-moveq #0xf,%d6
-move.b (-0xe,%fp),%d5
-cmp.w %d1,%d6
+clr.w %d6
+moveq #0xf,%d7
+move.b (-0xe,%fp),%d6
+cmp.w %d1,%d7
 bcs.s 4f
-btst %d1,%d5
+btst %d1,%d6
 bls.s 4f
 addq.w #1,(-4,%fp)
 4:
-clr.w %d5
-moveq #0xf,%d6
-move.b (-0xd,%fp),%d5
-cmp.w %d1,%d6
+clr.w %d6
+moveq #0xf,%d7
+move.b (-0xd,%fp),%d6
+cmp.w %d1,%d7
 bcs.s 7f
-btst %d1,%d5
+btst %d1,%d6
 bhi.s 6f
 7:
-addq.w #1,%d3
+addq.w #1,%d4
 6:
-clr.w %d5
-moveq #0xf,%d6
-move.b (-0xe,%fp),%d5
-cmp.w %d1,%d6
-btst %d1,%d5
+clr.w %d6
+moveq #0xf,%d7
+move.b (-0xe,%fp),%d6
+cmp.w %d1,%d7
+btst %d1,%d6
 shi %d1
 tst.b %d1
 bpl.s 8f
-addq.w #1,(-6,%fp)
+addq.w #1,%d2
 8:
 move.w (4,%a0),%d1
-moveq #0xf,%d5
-cmp.w %d1,%d5
+moveq #0xf,%d6
+cmp.w %d1,%d6
 bcs.s 9f
-btst %d1,%d4
+btst %d1,%d5
 bls.s 9f
-addq.w #1,%d2
+addq.w #1,%d3
 9:
 addq.l #2,%a0
 dbf %d0,2b
@@ -429,7 +429,7 @@ move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.w #1,-(%sp)
-move.w (-6,%fp),%d0
+move.w %d2,%d0
 addq.w #1,%d0
 move.w %d0,(-0x18,%fp)
 pea (-0x18,%fp)
@@ -444,7 +444,7 @@ move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.w #1,-(%sp)
-move.w %d2,%d0
+move.w %d3,%d0
 subq.w #1,%d0
 move.w %d0,(-0x18,%fp)
 pea (-0x18,%fp)
@@ -459,7 +459,7 @@ move.w #0x102,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.w #1,-(%sp)
-move.w %d3,%d0
+move.w %d4,%d0
 addq.w #2,%d0
 move.w %d0,(-0x18,%fp)
 pea (-0x18,%fp)
@@ -476,7 +476,7 @@ move.w %d1,%d2
 moveq #0xf,%d3
 cmp.w %d2,%d3
 bcs.s 14f
-btst %d2,%d4
+btst %d2,%d5
 bls.s 14f
 addq.w #1,(-4,%fp)
 14:
@@ -557,7 +557,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x30,%fp),%d2-%d6/%a5
+movem.l (-0x34,%fp),%d2-%d7/%a5
 unlk %fp
 rts
 .globl ELEMENTS

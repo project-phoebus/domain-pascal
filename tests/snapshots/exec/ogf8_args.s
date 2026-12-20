@@ -69,35 +69,33 @@ rts
 .globl WALK
 WALK:
 link.w %fp,#0
-move.l %d2,-(%sp)
+movem.l %d2/%a2,-(%sp)
+movea.l (8,%fp),%a2
 move.w (0xc,%fp),%d2
 bra.s 7f
 .balignw 4,0x2048
 1:
-move.l (8,%fp),-(%sp)
+pea (%a2)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-movea.l (8,%fp),%a0
-cmpi.l #0xa,(%a0)
+cmpi.l #0xa,(%a2)
 bne.s 4f
-clr.l (8,%fp)
+suba.l %a2,%a2
 bra.s 5f
 4:
-move.l (8,%fp),%d0
-subq.l #4,%d0
-move.l %d0,(8,%fp)
+subq.l #4,%a2
 5:
 subq.w #1,%d2
 2:
 tst.w %d2
 7:
 bgt.s 1b
-tst.l (8,%fp)
+cmpa.w #0,%a2
 bne.s 6f
 clr.l -(%sp)
 jsr (EXEC_$LOGV_L).l
 6:
-move.l (-4,%fp),%d2
+movem.l (-8,%fp),%d2/%a2
 unlk %fp
 rts
 .globl OGF8_ARGS_$PTR
