@@ -177,6 +177,22 @@ What the rows say:
   **refuted**.  The frame-cached locals (bead domain-pascal-g67r) need
   another explanation, probably B (a local becoming a candidate once its
   address no longer escapes).
+  **Rev 8.89 keeps the value** (Reported by domain-c, gap 122; bead
+  domain-pascal-07mtr): a field loaded again through the same pointer, with
+  no store, call or label between, is the first load's value, and what is
+  loaded between takes another register.  OPT_VEC_$PROCESS_LOOP, cc.m68k
+  0x967C0: `movea.l (56,A2),A0`, `movea.l (48,A2),A1`, `movea.l
+  (40,A0),A1`.  So is a field taken out with a mask and a shift, and an
+  `else` part one branch reaches has what its test loaded:
+  VARN_FROM_FORTRAN_SYMBOL, cc.a88k 0xAA0C6, one nibble compared with 3,
+  then 5, then stored.  Implemented before allocation
+  (`cache::share_loads`); the mean over DOMAIN C goes from 0.7894 to 0.7900,
+  three to one nearer, ENSURE_PARENTAL_CORRECTNESS and
+  LIST_TREE_$PRINT_TREE identical in both compilers.  On SAU2 the rule for
+  loads is 14 nearer, 19 further, so the kernel keeps F2.  Not done: the
+  last load into A1 (`dpc`: A0, which dies there), and a value in two
+  forms (a nibble in a word and in a longword).  Golden
+  `regalloc/field_loaded_again`, exec test `nonlocal_label_state`.
 - **F3. Destructive uses copy** (P4 refuted as stated).  A cached value
   needed in another register to be changed in place is copied far more
   often than reloaded (20 / 8 from stores, 26 / 3 from loads on SAU2).

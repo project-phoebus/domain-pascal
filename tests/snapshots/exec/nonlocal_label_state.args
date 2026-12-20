@@ -1,0 +1,1 @@
+tests/exec/nonlocal_label_state.pas -I tests/exec

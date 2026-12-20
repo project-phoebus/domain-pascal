@@ -429,6 +429,138 @@ pub fn repeated_compares(out: &[Insn]) -> Vec<usize> {
         .collect()
 }
 
+/// Before allocation, Rev 8.89: a value loaded from the same place through
+/// the same pointer as an earlier load is that load's value, where nothing
+/// between can change it or come in from elsewhere (no store or call;
+/// conditional branches pass, and a label after a transfer that one earlier
+/// branch reaches has that branch's values).  A load is the move and the
+/// mask, shifts and extension that take a field out of it.  The later one
+/// is dropped (left as empty [`Insn::Words`]) and its indices returned, its
+/// register renamed to the first one's, which the values loaded between
+/// then avoid: OPT_VEC_$PROCESS_LOOP, cc.m68k 0x967C0, `movea.l (56,A2),A0;
+/// ...; movea.l (48,A2),A1; ...; movea.l (40,A0),A1`;
+/// VARN_FROM_FORTRAN_SYMBOL, cc.a88k 0xAA0C6, a nibble compared with 3,
+/// then in the `else` part with 5, then stored (domain-c's gap 122, bead
+/// domain-pascal-07mtr; docs/register-model.md F2).  Only registers nothing
+/// else writes, and nothing `volatile`.  A label a non-local `goto` reaches
+/// is followed by an [`Insn::SymLabel`], which keeps nothing.  The kernel's
+/// compiler loads a pointer again.
+pub fn share_loads(out: &mut [Insn], volatile: &[usize]) -> Vec<usize> {
+    let key = |r: Reg| match r {
+        Reg::A(a) => (true, a),
+        Reg::D(d) => (false, d),
+    };
+    let mut defs: HashMap<(bool, RegNo), usize> = HashMap::new();
+    let mut branches: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (k, i) in out.iter().enumerate() {
+        for d in crate::regs::access(i).defs {
+            *defs.entry(key(d)).or_default() += 1;
+        }
+        match i {
+            Insn::Branch { label, .. } | Insn::Dbf { label, .. } | Insn::DbfFwd { label, .. } => {
+                branches.entry(*label).or_default().push(k)
+            }
+            Insn::TableJump { targets, .. } => {
+                for t in targets {
+                    branches.entry(*t).or_default().extend([k, k]);
+                }
+            }
+            Insn::TableEntry { target, .. } => branches.entry(*target).or_default().extend([k, k]),
+            _ => {}
+        }
+    }
+    let base = |ea: &Ea| match ea {
+        Ea::Ind(a) | Ea::Disp(_, a) if *a != 7 => Some(*a),
+        _ => None,
+    };
+    // The load starting at `k`: its instructions, the register it leaves
+    // the value in and the pointer it goes through.
+    let group = |out: &[Insn], k: usize| -> Option<(usize, Reg, RegNo)> {
+        let (j, mut b) = match &out[k] {
+            Insn::Movea { size: Size::L, src, dst } => (Reg::A(*dst), Some(base(src)?)),
+            Insn::Move { src: Ea::Imm(_), dst: Ea::Reg(r @ Reg::D(_)), .. } => (*r, None),
+            Insn::Moveq { dst, .. } => (Reg::D(*dst), None),
+            Insn::Move { src, dst: Ea::Reg(r @ Reg::D(_)), .. } => (*r, Some(base(src)?)),
+            _ => return None,
+        };
+        if !crate::regs::is_virtual(j) {
+            return None;
+        }
+        let mut n = 1;
+        while matches!(j, Reg::D(_)) && k + n < out.len() {
+            match &out[k + n] {
+                Insn::Alu { op: crate::insn::AluOp::And, src, dst, .. } if Reg::D(*dst) == j && b.is_none() => {
+                    b = Some(base(src)?)
+                }
+                Insn::Shift { count: crate::insn::ShiftCount::Imm(_), dst, .. } if Reg::D(*dst) == j && b.is_some() => {}
+                Insn::Ext { dst, .. } if Reg::D(*dst) == j && b.is_some() => {}
+                _ => break,
+            }
+            n += 1;
+        }
+        (defs.get(&key(j)) == Some(&n) && !(k..k + n).any(|i| volatile.contains(&i)))
+            .then_some((n, j, b?))
+    };
+    type Held = Vec<(Vec<Insn>, Reg, RegNo)>;
+    let mut dropped = Vec::new();
+    let mut held: Held = Vec::new();
+    let mut at_label: HashMap<u32, Held> = HashMap::new();
+    let mut k = 0;
+    while k < out.len() {
+        if let Some((n, j, b)) = group(out, k) {
+            let found = held.iter().find(|h| {
+                h.2 == b && h.0.len() == n && key(h.1).0 == key(j).0
+                    && (0..n).all(|m| {
+                        let mut x = out[k + m].clone();
+                        crate::regs::rename(&mut x, &|q| if q == j { h.1 } else { q });
+                        x == h.0[m]
+                    })
+            });
+            if let Some(i) = found.map(|h| h.1) {
+                for x in out[k + n..].iter_mut() {
+                    crate::regs::rename(x, &|q| if q == j { i } else { q });
+                }
+                for x in &mut out[k..k + n] {
+                    *x = Insn::Words(Vec::new());
+                }
+                dropped.extend(k..k + n);
+            } else {
+                held.retain(|h| Reg::A(h.2) != j);
+                held.push((out[k..k + n].to_vec(), j, b));
+            }
+            k += n;
+            continue;
+        }
+        match &out[k] {
+            Insn::Label(l) => {
+                let one = branches.get(l).is_some_and(|b| b.len() == 1);
+                let after = k > 0
+                    && matches!(&out[k - 1], Insn::Branch { cond: crate::insn::Cond::T, .. } | Insn::Rts);
+                held = at_label.remove(l).filter(|_| one && after).unwrap_or_default();
+            }
+            Insn::Branch { cond, label, .. } => {
+                at_label.insert(*label, held.clone());
+                if *cond == crate::insn::Cond::T {
+                    held.clear();
+                }
+            }
+            Insn::Move { .. } | Insn::Movea { .. } | Insn::Lea { .. } | Insn::Moveq { .. }
+            | Insn::Tst { .. } | Insn::Cmp { .. } | Insn::Cmpi { .. } | Insn::Cmpa { .. }
+            | Insn::CmpaZero(_) | Insn::CmpaImm(..) | Insn::Btst { .. } | Insn::BtstImm { .. }
+            | Insn::Alu { .. } | Insn::AluImm { .. } | Insn::Ext { .. } | Insn::Shift { .. }
+            | Insn::Pea(_) | Insn::Clr { .. } | Insn::Scc { .. } | Insn::Swap(_)
+            | Insn::Addq { .. } | Insn::Subq { .. } | Insn::Unary { .. }
+            | Insn::Bfextu { .. } | Insn::Bftst { .. } | Insn::Mul { .. } | Insn::Words(_)
+                if mem_write(&out[k]).is_none_or(|w| matches!(w.0, Ea::PreDec(7))) => {}
+            _ => held.clear(),
+        }
+        let acc = crate::regs::access(&out[k]);
+        held.retain(|h| !acc.defs.iter().any(|d| *d == h.1 || *d == Reg::A(h.2)));
+        k += 1;
+    }
+    dropped
+}
+
 /// Rewrite the reads `out` can take from registers stores left holding
 /// them, and return the indices of the loads that made dead (to drop).
 /// `skip`: instructions already dropped; `volatile`: instructions that
