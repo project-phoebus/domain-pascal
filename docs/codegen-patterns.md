@@ -11713,7 +11713,13 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   callee-saved one free), `tst.b`, `bmi`/`bpl`.  TPAD_$SET_UNIT
   0xE699DC compiles byte-identical (srcsurvey); TPAD_$SET_UNIT_MODE,
   _SET_PUNCH_IMPACT and _INQ_PUNCH_IMPACT then stop at the element
-  scaling by 44 (bead domain-pascal-r3yy).  Refused: a static
+  scaling by 44 (bead domain-pascal-r3yy).  The result
+  masked by a constant, `<> 0` or `= 0`: the `s<cc>` on the mask's own
+  flags, no `tst` (Verified: FIM_$BUILD_DF 0xE0A56A `jsr
+  PROC1_$GET_LOCKS; andi.l #0x0fffe000,D0; sne D2; tst.b D2; bpl`, the
+  same on the eight SAUs; the source `... or else not (12 in
+  fault_class) or ((proc1_$get_locks & 16#0FFFE000) <> 0)`, a plain
+  `or` before the call, where `or else` branches on the flags).  Refused: a static
   variable (D0) or an enclosing routine's (D1), not explained; a frame
   variable, another unit's, an element, one whose address is loaded
   for the compare (not seen in this form); a left operand other than a
