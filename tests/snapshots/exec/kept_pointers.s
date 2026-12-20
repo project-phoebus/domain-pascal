@@ -24,7 +24,7 @@ pea (%a5)
 move.l %d2,-(%sp)
 lea (.Ldata).l,%a5
 bsr.s SETUP
-lea (%a5),%a0
+movea.l %a5,%a0
 movea.l (%a5),%a1
 move.l (%a1),%d1
 lea (0x10,%a5),%a1

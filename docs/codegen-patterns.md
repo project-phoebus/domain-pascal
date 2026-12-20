@@ -6020,6 +6020,13 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       scratch test; **Uncertain:** no golden or conformance unit checks
       this order, and the ../source routine still stubs on another
       refusal);
+      **Rev 8.89 is the other way round** (Verified over cc.m68k and
+      cc.a88k; bead domain-pascal-zrqh7): `movea.l An,Am`, never `lea
+      (An),Am` (0 in both), also where An dies there: cc.a88k PUSH_FCON
+      `movea.l (8,A6),A0; movea.l A0,A1; move.l (A1)+,(-0x10,A6)`,
+      ASSERT_NONEMPTY_VAR_USE_SET 0x2AEC88.  Only a pointer loaded from
+      memory for the walk is stepped itself (COERCE `movea.l (8,A6),A1;
+      lea (-0x24,A2),A0; move.l (A1)+,(A0)+`);
     - *a pointer held in a data register:* `movea.l Dn,An`, that
       register used (TIME_$Q_SCAN_QUEUE 0xE16EBC `lea (-0x10,A6),A0;
       movea.l D3,A1; moveq #2,D0; cmpm.w`, `now` held in D3 as it is also

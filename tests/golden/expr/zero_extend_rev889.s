@@ -27,21 +27,26 @@ rts
 SUM:
 link.w %fp,#0
 pea (%a5)
+pea (%a2)
+move.l %d2,-(%sp)
 lea (.Ldata).l,%a5
-movea.l (8,%fp),%a0
+move.l (0xc,%fp),%d2
+movea.l (8,%fp),%a2
 clr.w %d0
-move.b (5,%a0),%d0
+move.b (5,%a2),%d0
 lsl.w #2,%d0
 move.w %d0,%d1
 add.w %d1,%d1
 add.w %d1,%d0
 clr.l %d1
 move.w %d0,%d1
-move.l (0xc,%fp),%d0
+move.l %d2,%d0
 subi.l #0x20,%d0
 sub.l %d1,%d0
 move.l %d0,-(%sp)
 jsr (SINK).l
+move.l (-0xc,%fp),%d2
+movea.l (-8,%fp),%a2
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

@@ -38,8 +38,8 @@ addq.w #1,(-2,%a0)
 unlk %fp
 rts
 PUT:
-movea.l %a1,%a0
 move.w (4,%sp),%d0
+movea.l %a1,%a0
 add.w %d0,(-2,%a0)
 rts
 PUT2:

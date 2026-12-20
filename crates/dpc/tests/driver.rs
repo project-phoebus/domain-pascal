@@ -8881,7 +8881,8 @@ fn write_byte_integer_and_literal() {
                procedure two;\nbegin\nwrite(0:5);\nend;\n";
     let asm = compile_default("wb.pas", src, &["--compiler-revision=8.89"]).1.unwrap();
     assert!(
-        asm.contains("clr.l\t%d0\n\tmove.b\t(%a0),%d0\n\tmove.l\t%d0,(-4,%fp)\n\tpea\t(-4,%fp)"),
+        // Held in A2: read in a call's arguments (cc.a88k FND_NAME).
+        asm.contains("clr.l\t%d0\n\tmove.b\t(%a2),%d0\n\tmove.l\t%d0,(-4,%fp)\n\tpea\t(-4,%fp)"),
         "{asm}"
     );
     assert_eq!(asm.matches("move.w\t#0xa79,-(%sp)").count(), 2, "{asm}");
@@ -9016,25 +9017,36 @@ fn rev_8_89_block_copies() {
              procedure p(x, y: rp); options(val_param);\nbegin x^ := y^; end;\n"
         );
         let asm = compile_default(&format!("blkcopy{words}.pas"), &src, opts).1.unwrap();
+        // The copy's instructions, its source `%s` and destination `%d`
+        // whichever registers they take (Rev 8.89 steps a copy of a held
+        // pointer, `movea.l %a0,%a2; move.l (%a2)+,(%a1)`).
         let t: Vec<String> = asm
             .lines()
-            .filter(|l| l.contains("(%a0)") || l.contains("moveq") || l.contains("dbf"))
             .map(|l| l.trim().replace('\t', " "))
+            .filter(|l| l.contains(" (%a") && l.contains(",") && !l.contains("(%fp)") || l.contains("moveq") || l.contains("dbf"))
+            .map(|l| match l.split_once(',') {
+                Some((s, d)) if l.starts_with("move.") => {
+                    let name = |x: &str, n: &str| x.replace(['0', '1', '2', '3'], "").replace("%a", n);
+                    let d = if d.starts_with("(4,") { format!("(4,{}", name(&d[3..], "%d")) } else { name(d, "%d") };
+                    format!("{},{d}", name(s, "%s"))
+                }
+                _ => l,
+            })
             .collect();
         t
     };
     let new = ["--compiler-revision=8.89"];
-    let l = "move.l (%a0)+,(%a1)+";
-    assert_eq!(copy(4, &new), ["move.l (%a0)+,(%a1)", "move.l (%a0),(4,%a1)"]);
-    assert_eq!(copy(4, &[]), ["move.l (%a0)+,(%a1)", "move.l (%a0)+,(4,%a1)"]);
-    assert_eq!(copy(5, &new), [l, l, "move.w (%a0),(%a1)"]);
+    let l = "move.l (%s)+,(%d)+";
+    assert_eq!(copy(4, &new), ["move.l (%s)+,(%d)", "move.l (%s),(4,%d)"]);
+    assert_eq!(copy(4, &[]), ["move.l (%s)+,(%d)", "move.l (%s)+,(4,%d)"]);
+    assert_eq!(copy(5, &new), [l, l, "move.w (%s),(%d)"]);
     assert_eq!(copy(24, &new).len(), 12);
     assert_eq!(copy(20, &new), ["moveq #4,%d0", l, l, "dbf %d0,1b"]);
     assert_eq!(
         copy(23, &new),
-        ["moveq #4,%d0", l, l, "dbf %d0,1b", l, "move.w (%a0),(%a1)"]
+        ["moveq #4,%d0", l, l, "dbf %d0,1b", l, "move.w (%s),(%d)"]
     );
-    assert_eq!(copy(31, &new), ["moveq #4,%d0", l, l, l, "dbf %d0,1b", "move.w (%a0),(%a1)"]);
+    assert_eq!(copy(31, &new), ["moveq #4,%d0", l, l, l, "dbf %d0,1b", "move.w (%s),(%d)"]);
     assert_eq!(copy(32, &new), ["moveq #3,%d0", l, l, l, l, "dbf %d0,1b"]);
     assert_eq!(copy(20, &[]), ["moveq #9,%d0", l, "dbf %d0,1b"]);
 }

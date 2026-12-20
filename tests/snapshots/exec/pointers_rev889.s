@@ -189,11 +189,11 @@ movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 BOTH_NIL:
+movea.l (8,%sp),%a1
 movea.l (4,%sp),%a0
 tst.l (%a0)
 seq %d0
-movea.l (8,%sp),%a0
-tst.l (%a0)
+tst.l (%a1)
 seq %d1
 and.b %d1,%d0
 rts

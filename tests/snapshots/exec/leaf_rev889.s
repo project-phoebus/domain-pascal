@@ -1,29 +1,38 @@
 .text
 SUM:
-move.w (4,%sp),%d0
-ext.l %d0
-add.l (6,%sp),%d0
-move.w (0xa,%sp),%d1
+link.w %fp,#-8
+move.l %d2,-(%sp)
+move.w (0xe,%fp),%d2
+move.l (0xa,%fp),%d0
+move.w (8,%fp),%d1
 ext.l %d1
-add.l %d1,%d0
+add.l %d0,%d1
+move.w %d2,%d0
+ext.l %d0
+add.l %d0,%d1
+move.l %d1,%d0
+move.l (-0xc,%fp),%d2
+unlk %fp
 rts
 PICK:
 link.w %fp,#-0x14
+move.w (0xc,%fp),%d0
 movea.l (8,%fp),%a0
 move.l (%a0)+,(-0x10,%fp)
 move.l (%a0),(-0xc,%fp)
-move.w (0xc,%fp),%d0
-ext.l %d0
-add.l %d0,%d0
-move.w (-0x12,%fp,%d0.l),%d0
+move.w %d0,%d1
+ext.l %d1
+add.l %d1,%d1
+move.w (-0x12,%fp,%d1.l),%d0
 unlk %fp
 rts
 IS_KIND:
+move.b (0xa,%sp),%d1
+move.w (8,%sp),%d0
 movea.l (4,%sp),%a0
-move.w (4,%a0),%d0
-cmp.w (8,%sp),%d0
+cmp.w (4,%a0),%d0
 seq %d0
-cmp.b (0xa,%sp),%d0
+cmp.b %d1,%d0
 sne %d0
 rts
 LAST_OF:
@@ -37,10 +46,16 @@ tst.l (%a0)
 bne.s 1b
 rts
 ADD:
-move.w (4,%sp),%d0
-add.w (6,%sp),%d0
-movea.l (8,%sp),%a0
-move.w %d0,(%a0)
+link.w %fp,#-4
+move.l %d2,-(%sp)
+movea.l (0xc,%fp),%a0
+move.w (0xa,%fp),%d0
+move.w (8,%fp),%d1
+move.w %d1,%d2
+add.w %d0,%d2
+move.w %d2,(%a0)
+move.l (-8,%fp),%d2
+unlk %fp
 rts
 FACT:
 link.w %fp,#-0xc
@@ -76,7 +91,7 @@ move.w #5,(-4,%fp)
 clr.l (-0x10,%fp)
 move.w #7,(-0xc,%fp)
 pea (-8,%fp)
-bsr.s LAST_OF
+bsr.w LAST_OF
 addq.w #4,%sp
 movea.l %a0,%a2
 subq.l #2,%sp

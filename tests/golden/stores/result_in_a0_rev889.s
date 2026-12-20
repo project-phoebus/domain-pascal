@@ -11,7 +11,7 @@ move.w (8,%fp),%d2
 move.w #0x14,-(%sp)
 jsr (ALLOC).l
 move.w %d2,(%a0)
-lea (%a5),%a1
+movea.l %a5,%a1
 lea (4,%a0),%a2
 move.l (%a1)+,(%a2)+
 move.l (%a1)+,(%a2)+

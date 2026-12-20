@@ -9,7 +9,7 @@ movea.l (0xc,%fp),%a0
 movea.l (8,%fp),%a1
 addq.l #1,(%a1)
 lea (4,%a1),%a2
-lea (%a0),%a1
+movea.l %a0,%a1
 move.l (%a2)+,(%a1)+
 move.l (%a2)+,(%a1)+
 move.l (%a2)+,(%a1)+
@@ -33,7 +33,7 @@ movea.l (0xc,%fp),%a0
 movea.l (8,%fp),%a1
 addq.l #1,(%a1)
 lea (4,%a1),%a2
-lea (%a0),%a1
+movea.l %a0,%a1
 moveq #7,%d0
 .balignw 4,0x2048
 1:
@@ -56,7 +56,7 @@ lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 move.w #1,(0x3c,%a0)
 lea (0x40,%a0),%a1
-lea (%a0),%a2
+movea.l %a0,%a2
 moveq #4,%d0
 .balignw 4,0x2048
 1:

@@ -2399,7 +2399,11 @@ fn select_body_once(
         .filter(|st| !matches!(st.kind, StmtKind::Label(_)))
         .collect();
     let control_only = stmts.len() == 1 && !is_simple(stmts[0]);
-    s.multi_body = stmts.len() >= 2 || control_only;
+    // Rev 8.89's allocator knows no such exception: a parameter it holds is
+    // loaded at entry also for one statement (cc.a88k COMPARE_BYTES, its two
+    // by-address parameters only passed on; STRINGS_$MEMCPY; reported by
+    // domain-c).
+    s.multi_body = stmts.len() >= 2 || control_only || s.rev_8_89 && !stmts.is_empty();
     // The routine's labels and the `goto`s to each ([`Selector::place_user_label`]).
     let mut nlabels = 0;
     dpc_ir::visit_stmts(&f.body, &mut |st| {
@@ -3108,6 +3112,22 @@ fn select_body_once(
         })
         .map(|&(o, _, _)| o)
         .collect();
+    if s.rev_8_89 {
+        // Rev 8.89 never writes `lea (An),Am` (0 in cc.m68k and cc.a88k,
+        // where the kernel's compilers use it for a block's held address)
+        // but `movea.l An,Am`, also where the pointer dies there: a pointer
+        // held as a variable is not stepped itself (const_op's C16_ADD
+        // `movea.l A4,A1; move.l (A0)+,(A1)+`; PUSH_FCON `movea.l
+        // (8,A6),A0; movea.l A0,A1`; ASSERT_NONEMPTY_VAR_USE_SET
+        // 0x2AEC88).  So this copy is not joined
+        // ([`crate::regs::keep_copy`]).
+        for i in s.out.iter_mut() {
+            if let Insn::Lea { src: Ea::Ind(r), dst } = *i {
+                *i = Insn::Movea { size: Size::L, src: Ea::Reg(Reg::A(r)), dst };
+                crate::regs::keep_copy(Reg::A(dst), Reg::A(r));
+            }
+        }
+    }
     let pre = s.out.clone();
     LOOP_WANTS.with(|w| *w.borrow_mut() = bases_to_hoist(&pre, &s.loop_wants, &s.for_heads));
     // A body coloured with spills ([`crate::spill`]): the reloads before
@@ -38097,6 +38117,8 @@ mod tests {
             nonlocal_labels: Vec::new(),
             data_base_slot: None,
             result_slot: None,
+            univ_locals: Vec::new(),
+            plain_result: false,
             body: body
                 .into_iter()
                 .map(|kind| Stmt { kind, span: span() })

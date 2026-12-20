@@ -1117,7 +1117,9 @@ impl Graph {
                         uses += u;
                         uses_all += u;
                         pushes += st(s).pushes.iter().filter(|x| **x == w.v).count() as i64;
-                        if st(s).to.is_empty() && !w.at(2 * s + 1) && assigned {
+                        // Not at a block's end (`ends_basic_block`, set on
+                        // every block's last statement): counted below.
+                        if s + 1 < e && !w.at(2 * s + 1) && assigned {
                             loads += 1;
                         }
                         only_calls &= st(s).by_call;
