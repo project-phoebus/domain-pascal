@@ -15873,7 +15873,17 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                 let by_type = variable && (k == 0 || rev_8_89(p));
                 let type_fits = fits(p.types.ordinal_range(index.ty));
                 let unsigned_type = p.types.ordinal_range(index.ty).is_some_and(|(l, _)| l >= 0);
-                if variable && type_fits {
+                // Rev 8.89: the constant part may take the type's range past
+                // 16 bits, and then the index is a longword: an `integer`
+                // `i` into one-byte elements is `.w` for `a[i]` and
+                // sign-extended for `a[i - 1]` (Reported by domain-c, cc.m68k
+                // 0x570A2..0x570AE `move.w D2,D0; ext.l D0; move.b D4,(-2,A0,
+                // D0.l); ...; move.b D4,(-1,A0,D2.w)`; an `i` that is `0..n`
+                // stays `.w`; bead domain-pascal-1kyph).
+                let sum_fits = k == 0
+                    || !rev_8_89(p)
+                    || fits(p.types.ordinal_range(index.ty).map(|(l, h)| (l + k, h + k)));
+                if variable && type_fits && sum_fits {
                     // A type whose every value times the size fits keeps
                     // the word, whatever the array's bounds: one value is
                     // `.w` for a small element and `.l` for a large one
@@ -15950,7 +15960,7 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                     }
                 } else if by_type
                     && !loaded_through_pointer(&ix)
-                    && (unsigned_type || s > 1)
+                    && (unsigned_type || s > 1 || !sum_fits)
                 {
                     // By the type of the index too (codegen-patterns 5.2,
                     // "The form of a scaled index"; beads

@@ -6515,7 +6515,15 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
         0xE1C43C) whose bounds may not fit a word.  Rev 8.89 does not have
         it: `a[i + 1]` there is `ext.l; lsl.l`, `.l` as `a[i]` is
         (cc.m68k contains_same_lvalue 0x75E3C `ext.l D4; lsl.l #2,D4; move.l
-        (24,A3,D4.l),-(SP)`).  Golden
+        (24,A3,D4.l),-(SP)`); and where the constant takes the type's range
+        past 16 bits a one-byte element's index is a longword too, `a[i]`
+        staying `.w` (Reported by domain-c, its gap 69; bead
+        domain-pascal-1kyph): 0x570A2..0x570AE `move.w D2,D0; ext.l D0;
+        move.b D4,(-2,A0,D0.l); ...; move.b D4,(-1,A0,D2.w)` by an
+        `integer`, where an index declared `0..n` is `.w` in both.  cc's
+        two programs: 33 routines nearer, 9 further; taking an unsigned
+        type's negative sum (`a[i - 1]` by `0..n`) there too, 39 and 27:
+        not done.  Goldens `data/index_sum_rev889`,
         `data/index_const_part`, exec test `index_forms`.
       - *A longword of a small type*, `[long] 0..16` (ref 3.15.5 p. 3-61;
         bead domain-pascal-tjic), is indexed by as a word of that type is:
