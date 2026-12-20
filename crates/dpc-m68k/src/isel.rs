@@ -3275,6 +3275,29 @@ fn select_body_once(
         }
     }
     apart.extend(temporaries_apart(&s.out, &s.stmt_marks, &s.entry_regs));
+    // Rev 8.89: a field loaded again is the first load's value, unless the
+    // body then runs out of registers ([`crate::cache::share_loads`]).
+    let mut shared: Vec<usize> = Vec::new();
+    if rev_8_89(f) {
+        let before = s.out.clone();
+        shared = crate::cache::share_loads(&mut s.out, &volatile_insns);
+        if !shared.is_empty()
+            && allocate_apart(
+                &mut s.out.clone(),
+                exit,
+                &holds,
+                &apart,
+                first.clone(),
+                &after,
+                &s.colour_coalesce,
+                &recycle,
+            )
+            .is_err()
+        {
+            s.out = before;
+            shared.clear();
+        }
+    }
     let pre = s.out.clone();
     LOOP_WANTS.with(|w| *w.borrow_mut() = bases_to_hoist(&pre, &s.loop_wants, &s.for_heads));
     // A body coloured with spills ([`crate::spill`]): the reloads before
@@ -3702,11 +3725,12 @@ fn select_body_once(
     }
     // Not in a spilled body: the copies' dataflow does not see the
     // spills' reloads (keeping a copy is correct).
-    let dropped = if spills.is_some() {
+    let mut dropped = if spills.is_some() {
         Vec::new()
     } else {
         reuse_pointer_copies(&mut s.out, &s.ptr_copies)
     };
+    dropped.extend(&shared);
     if !dropped.is_empty() {
         // A register only a dropped copy took is not saved.
         let mut used = RegSet::of(&[Reg::A(5)]);

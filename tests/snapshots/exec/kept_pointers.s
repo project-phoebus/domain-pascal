@@ -128,11 +128,10 @@ cmpi.l #1,(%a0)
 bne.s 1f
 tst.l (4,%a0)
 beq.s 1f
-movea.l (4,%a0),%a0
-cmpi.l #2,(%a0)
+movea.l (4,%a0),%a1
+cmpi.l #2,(%a1)
 bne.s 1f
 moveq #0xc,%d0
-movea.l (%a5),%a0
 move.l %d0,(%a0)
 movea.l (%a5),%a0
 moveq #0x14,%d1
