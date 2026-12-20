@@ -12016,7 +12016,12 @@ fn univ_const_type(
         // timeout as the cell 0x109B8 `ffff ffff`, its errlog the
         // command 32 to error_$print_format as 0xA268 `0000 0020`.
         Ok(p.types.builtins.integer32)
-    } else if cs < fs && p.types.is_char(cty) && !fint {
+    } else if cs < fs && p.types.is_char(cty) {
+        // A character for a larger parameter: its own cell, the byte and a
+        // pad, for an integer parameter too (Reported by ../source:
+        // SR10.2 /sys/boot_shell command_loop 0x8086BC, 0x8086E2 `pea` of
+        // `')'` at 0x808778 for vfmt_$write5's and vfmt_$write2's 4-byte
+        // `univ` argument, its length 1; bead domain-pascal-30q28).
         Ok(cty)
     } else if cs == 1 && fs == 2 && p.types.is_boolean(cty) {
         // A boolean for a 2-byte parameter: the word, `true` as -1

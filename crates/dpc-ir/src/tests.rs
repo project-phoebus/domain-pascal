@@ -4164,7 +4164,9 @@ end;
 /// -9286): an integer constant larger than the parameter, a boolean or
 /// enumeration constant of another size, an integer constant for a
 /// non-integer parameter of less than 4 bytes, and an expression
-/// temporary of another size than the parameter.
+/// temporary of another size than the parameter.  (A character for a
+/// larger integer parameter is passed as its own cell since bead
+/// domain-pascal-30q28.)
 #[test]
 fn univ_size_mismatches_are_refused() {
     let cases = [
@@ -4192,11 +4194,6 @@ fn univ_size_mismatches_are_refused() {
             "in a: univ char",
             "0",
             "2-byte constant of this type to a 1-byte `univ` parameter",
-        ),
-        (
-            "in a: univ integer32",
-            "'2'",
-            "1-byte constant of this type to a 4-byte `univ` parameter",
         ),
         (
             "in a: univ integer32",
