@@ -14993,6 +14993,16 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   for `offset + actual_len^ > 16#400` with two `0..65535` words.  `dpc`
   makes `+`, `*`, `&`, `!` of such operands unsigned (the analogue of ref
   4.3.3 for `div`/`mod`); `-` stays signed.
+  **A deeper sum or product compares unsigned too** (Verified; bead
+  domain-pascal-o0h7y): `a + b + 4 > c`, ROUTE_$INCOMING 0xE87934 `bls`;
+  `l * 2 + a > m`, DIR_$DO_OP_DIR_READU 0xE4DA88 `bhi`; the same in
+  AST_$ALLOCATE_PAGES, PKT_$BRK_INTERNET_HDR, DIR_$OLD_READ_ENTRIES,
+  RING_$OPEN_INTERNAL and SMD_$ADD_TRK_RECTS_INTERNAL, none against.  A
+  difference of two `0..2147483647` values stays signed: 4 routines
+  (DIR_$DO_OP_RESOLVE, HINT_$LOOKUP_CACHE, NAME_$LOCK_DIR,
+  NETWORK_$REQUEST_SERVER) against IO_$BUILD_DCTE_LIST 0xE3289A `bhi`,
+  whose types may be others.  Golden `expr/unsigned_sum_compare`, exec
+  test `unsigned_sum_compare`.
 - **Narrowing and widening (bead domain-pascal-8td; the forms Verified
   at the sites given, the choice between them Uncertain where noted;
   implemented).**  An integer value stored into an object, passed by

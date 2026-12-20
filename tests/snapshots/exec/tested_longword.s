@@ -74,10 +74,8 @@ beq.s 3f
 cmpi.l #9,%d1
 bne.s 2f
 moveq #-1,%d1
-move.l %d1,(%a2)
-bra.s 3f
 2:
-move.l (-4,%fp),(%a2)
+move.l %d1,(%a2)
 3:
 movea.l (0x10,%fp),%a1
 move.w %d0,(%a1)

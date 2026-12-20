@@ -8281,6 +8281,34 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
     let l = zeroed(l, lhs, &r);
     let r = zeroed(r, rhs, &l);
     let (l, r) = widen_operands(e, l, r)?;
+    // Two longwords neither of which can be negative are ordered unsigned,
+    // however deep the sum or product is ([`unsigned_operand`]; bead
+    // domain-pascal-o0h7y): `a + b + 4 > c` of words, ROUTE_$INCOMING
+    // 0xE87934 `bls`; `l * 2 + a > m`, DIR_$DO_OP_DIR_READU 0xE4DA88
+    // `bhi`; in all 7 SAU2 routines this changes the image branches
+    // unsigned.  A difference stays signed: of the routines that order one
+    // of two `linteger`s, DIR_$DO_OP_RESOLVE, HINT_$LOOKUP_CACHE,
+    // NAME_$LOCK_DIR and NETWORK_$REQUEST_SERVER branch signed, against
+    // IO_$BUILD_DCTE_LIST 0xE3289A `bhi`.
+    let signed_long = |x: &Expr| x.ty() == Scalar::signed(Width::Long);
+    let (l, r) = if !matches!(rel, Rel::Eq | Rel::Ne)
+        && l.ty().width == Width::Long
+        && r.ty().width == Width::Long
+        && !l.ty().pointer
+        && !r.ty().pointer
+        && (signed_long(&l) || signed_long(&r))
+        && unsigned_operand(p, lhs)
+        && unsigned_operand(p, rhs)
+    {
+        let u = Scalar::integer(Width::Long, Sign::Unsigned);
+        let re = |x: Expr| match x {
+            Expr::Binary { op, lhs, rhs, .. } => Expr::Binary { op, lhs, rhs, ty: u },
+            x => reinterpret(x, u),
+        };
+        (re(l), re(r))
+    } else {
+        (l, r)
+    };
     // Signed bytes are compared as words: Rev 8.89 has `move.b; ext.w`
     // before a `cmp.w`, a `cmpi.w` or a branch on 0 wherever it loads one
     // to compare (cc.a88k 0x9CF38, 0x90766; Reported by domain-c: 88

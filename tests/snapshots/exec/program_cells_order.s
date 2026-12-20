@@ -10,8 +10,6 @@ movea.l (-4,%a5),%a0
 move.w #0xb,(%a0)
 bra.s 5f
 1:
-movea.l (-4,%a5),%a0
-move.w (%a0),%d0
 movea.l (-0xc,%a5),%a0
 cmp.w (%a0),%d0
 bne.s 3f
@@ -19,8 +17,6 @@ movea.l (-4,%a5),%a0
 move.w #0x16,(%a0)
 bra.s 5f
 3:
-movea.l (-4,%a5),%a0
-move.w (%a0),%d0
 movea.l (-0x10,%a5),%a0
 cmp.w (%a0),%d0
 bne.s 5f

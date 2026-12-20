@@ -375,7 +375,7 @@ addq.w #4,%sp
 clr.l %d0
 move.w %d2,%d0
 cmpi.l #0x11170,%d0
-bge.s 3f
+bcc.s 3f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 10f

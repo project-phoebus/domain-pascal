@@ -9,12 +9,12 @@ beq.s 1f
 moveq #1,%d0
 bra.s 6f
 1:
-btst #3,(1,%a0)
+btst #3,%d0
 beq.s 3f
 moveq #2,%d0
 bra.s 6f
 3:
-btst #4,(1,%a0)
+btst #4,%d0
 beq.s 5f
 moveq #3,%d0
 bra.s 6f

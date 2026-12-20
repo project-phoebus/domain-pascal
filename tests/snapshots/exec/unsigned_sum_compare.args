@@ -1,0 +1,1 @@
+tests/exec/unsigned_sum_compare.pas -I tests/exec
