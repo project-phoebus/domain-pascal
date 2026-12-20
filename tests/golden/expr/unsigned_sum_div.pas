@@ -11,9 +11,13 @@
   - by a power of two: signed, `bpl; add; asr.l' (NET_IO_$COPY_PACKET
     0xE0E538 `(data_len + 1023) div 1024'), where `rshft' of the sum is
     `lsr.l' (DXM_$ADD_CALLBACK 0xE17016; bead domain-pascal-svvnl);
-  - a `mod' keeps its operands' own types: signed for an unsigned sum
-    (SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE `(head + 255) mod 256',
-    `M$OIS$WLW'). }
+  - a `mod' by a power of two keeps its operands' own types: signed for
+    an unsigned sum (SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE `(head + 255) mod
+    256', `M$OIS$WLW'); by anything else an unsigned sum is taken
+    unsigned (DIR_$OLD_RECLAIM_BLOCK 0xE54E94 `(h + 1) mod buckets',
+    `M$OIU$WLW'), and a shift of an unsigned value counts as one
+    (PACCT_$CLOCK_TO_COMP 0xE5AA64, `M$DIU$LLW'; bead
+    domain-pascal-7he2z). }
 module unsigned_sum_div;
 type
   linteger = 0..2147483647;
@@ -41,4 +45,8 @@ end;
 procedure previous;
 begin
   q := (head + 255) mod 100000;
+end;
+procedure shifted;
+begin
+  q := (lshft(count div 4, 4) + size) div 100000;
 end;

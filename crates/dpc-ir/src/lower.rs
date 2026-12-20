@@ -14038,9 +14038,12 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         // #2,D5`; AST_$TOUCH_AREA `addi.l #256,D4; lsr.l #8,D4`;
         // RINGLOG_$LOGIT `addi.l #30,D2; lsr.l #1,D2`; FLP_$REVALIDATE
         // `lsl.l #2,D1; lsr.l #1,D1`; TTY_$I_CALC_COLUMN 0xE1B4DE.
-        // A `mod` keeps its operands' own types: SMD_$LOC_EVENT
-        // 0xE6E9EC..0xE6E9FE zero-extends a word, adds 255 and calls
-        // `M$OIS$WLW`.
+        // A `mod` by a power of two keeps its operands' own types:
+        // SMD_$LOC_EVENT 0xE6E9EC..0xE6E9FE zero-extends a word, adds 255
+        // and calls `M$OIS$WLW` for `mod 256`.  By anything else, a sum is
+        // taken unsigned as for `div` (Reported by ../source:
+        // DIR_$OLD_RECLAIM_BLOCK 0xE54E84..0xE54E94 `andi.l #0xFFFF,D4;
+        // addq.l #1,D4`, `M$OIU$WLW` by a word variable).
         // A `mod` of an unsigned quotient (or remainder) is unsigned too
         // (Reported by ../source: SR10.2 /com/pst's `(clk.low32 div 250)
         // mod 1000`, `linteger` = 0..2147483647, calls `m$oiu$wlw` after
@@ -14066,7 +14069,7 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         };
         let runtime_unsigned = |x: &SExpr| {
             x.value.is_none()
-                && if op == IrBinOp::Div {
+                && if op == IrBinOp::Div || !power {
                     unsigned_operand(p, x) && !sum_by_power(x)
                 } else {
                     sign_of(&p.types, x.ty) == Sign::Unsigned
@@ -15080,6 +15083,17 @@ fn unsigned_operand(p: &Program, x: &SExpr) -> bool {
         return true;
     }
     match &x.kind {
+        // A shift of such an operand (PACCT_$CLOCK_TO_COMP 0xE5AA54..0xE5AA64,
+        // `lshft(clock.high mod 4167, 16) + clock.low` divided by 4167 with
+        // `M$DIU$LLW`; AST_$GET_SEG_MAP's `rshft(rel_off mod seg_bytes, 10) div
+        // seg_count`, `M$DIU$LLL` at 0xE06E2A; Reported by ../source).
+        ExprKind::Builtin {
+            builtin: Builtin::Lshft | Builtin::Rshft,
+            args,
+            ..
+        } => args
+            .first()
+            .is_some_and(|a| a.value.is_none() && unsigned_operand(p, a)),
         ExprKind::Binary {
             op: BinOp::Add | BinOp::Mul | BinOp::BitAnd | BinOp::BitOr | BinOp::Div | BinOp::Mod,
             lhs,

@@ -147,7 +147,7 @@ move.w %d3,%d1
 addq.l #1,%d1
 move.l %d1,-(%sp)
 move.l %d0,-(%sp)
-jsr (M$OIS$LLL).l
+jsr (M$OIU$LLL).l
 addq.w #8,%sp
 move.w %d0,%d4
 clr.l %d0
