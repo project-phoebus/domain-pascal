@@ -8668,7 +8668,7 @@ fn stepped_arrays(
 }
 
 /// Whether `f` follows the patterns of compiler Rev 8.89.
-fn rev_8_89(f: &Function) -> bool {
+pub(crate) fn rev_8_89(f: &Function) -> bool {
     f.compiler_revision.as_deref() == Some("8.89")
 }
 

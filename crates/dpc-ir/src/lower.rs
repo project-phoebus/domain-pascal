@@ -234,7 +234,8 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             })
             .collect();
         add_empty_blocks(&functions, &mut data, db);
-        if let Err(d) = set_loads_data_base(&mut functions, &data, db, main, &runtime, &celled) {
+        let passed = passed_routines(program, &data);
+        if let Err(d) = set_loads_data_base(&mut functions, &data, db, main, &runtime, &celled, &passed) {
             errors.extend(d);
         }
     }
@@ -2927,6 +2928,13 @@ fn add_empty_blocks(fs: &[Function], data: &mut Vec<DataArea>, db: &DataBaseOpti
 /// code section with the same data section) does not make it an entry:
 /// SR10.2 /lib/awslib rm's init_rm 0x9C4C, in another code section than
 /// its caller, keeps the inherited A5 (`movea.l (-296,A5),A0` at entry).
+///
+/// `passed` ([`passed_routines`]): a program's routine whose address is
+/// taken may be called from another unit, so it is an entry too (an
+/// `internal` one's cannot be taken, ref 3.13.3, p. 3-50; Reported by
+/// domain-c: cc.m68k's do_lex_for_listings 0x5A380 `pea (A5); lea
+/// 0x1498c4,A5`, passed by address, where the program's other routines
+/// inherit A5; bead domain-pascal-3gz6u).
 fn set_loads_data_base(
     fs: &mut [Function],
     data: &[DataArea],
@@ -2934,6 +2942,7 @@ fn set_loads_data_base(
     main: Option<&str>,
     runtime: &std::collections::HashSet<Span>,
     celled: &std::collections::HashSet<(String, String)>,
+    passed: &std::collections::HashSet<String>,
 ) -> Result<(), Vec<Diagnostic>> {
     let fsr: &[Function] = fs;
     let mut errors = Vec::new();
@@ -3051,6 +3060,7 @@ fn set_loads_data_base(
         .map(|f| {
             f.pic
                 && celled.iter().any(|(sec, sym)| *sym == f.symbol && *sec != f.data_section)
+                || f.nesting.is_none() && passed.contains(&f.symbol)
         })
         .collect();
     for (i, cs) in callees.iter().enumerate() {
@@ -3219,6 +3229,27 @@ fn outside_internal_calls(p: &Program, functions: &[Function]) -> Vec<(String, S
     if !names.is_empty() {
         for f in functions {
             walk(&f.body, &names, &mut out);
+        }
+    }
+    out
+}
+
+/// The routines whose address the unit takes, in a statement or as an
+/// initial value.
+fn passed_routines(p: &Program, data: &[DataArea]) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for r in &p.routines {
+        if let Some(b) = &r.body {
+            walk_body(&b.stmts, &mut |e, _| {
+                if let ExprKind::RoutineAddr(r) = e.kind {
+                    out.insert(p.routine(r).symbol.clone());
+                }
+            });
+        }
+    }
+    for i in data.iter().flat_map(|d| &d.init) {
+        if let crate::InitValue::Address(crate::InitAddr::Symbol { name, .. }) = &i.value {
+            out.insert(name.clone());
         }
     }
     out

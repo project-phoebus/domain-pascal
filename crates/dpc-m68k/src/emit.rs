@@ -1167,6 +1167,45 @@ fn size_branches(
                 }
                 let orig = origin.get(&n).copied().unwrap_or(n);
                 let f = routines[ri].0;
+                // Rev 8.89: the constant again, in the pool before the first
+                // routine that does not reach it, for that one and all
+                // after it (Reported by domain-c, its gap 103: final.pas's
+                // set `[def_lbl, line_no, block_start, block_end]` at
+                // cc.m68k 0x108BE8, read by `lea (d,PC)` up to 0x110010, and
+                // at 0x110CA6, behind peepholer_cleanup, which does not use
+                // it, read from 0x110CE4 on; bead domain-pascal-g2odb).
+                if d < 0
+                    && ri > ci + 1
+                    && !copies.contains_key(&(ri, orig))
+                    && crate::isel::rev_8_89(f)
+                {
+                    let near = cells
+                        .iter()
+                        .filter(|(m, (_, _, at))| {
+                            origin.get(m) == Some(&orig)
+                                && (-0x8000..0x8000).contains(&(*at as i64 - at_ext as i64))
+                        })
+                        .map(|(&m, _)| m)
+                        .min();
+                    let m = if let Some(m) = near {
+                        m
+                    } else {
+                        let Some(w @ (Insn::Words(_) | Insn::AddrCell { .. })) =
+                            routines[ci].1.get(cii + 1).cloned()
+                        else {
+                            unreachable!("a constant cell's words follow its label")
+                        };
+                        let m = *next_cell;
+                        *next_cell += 1;
+                        routines[ri - 1].1.push(Insn::PoolLabel(m));
+                        routines[ri - 1].1.push(w);
+                        copies.insert((ri, orig), m);
+                        origin.insert(m, orig);
+                        m
+                    };
+                    set_pool_ref(&mut routines[ri].1[ii], m);
+                    continue 'layout;
+                }
                 let by_address = matches!(routines[ri].1[ii], Insn::Pea(_) | Insn::Lea { .. });
                 if by_address && a5_ok(f) {
                     if matches!(routines[ri].1[ii], Insn::Lea { .. }) {

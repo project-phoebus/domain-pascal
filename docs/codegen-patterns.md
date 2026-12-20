@@ -3909,6 +3909,10 @@ variables.  Each module's static data is a data segment, addressed off
   `(0x14,A5)`).  Reported: a nested procedure's A5 accesses use the
   enclosing routine's A5 (`reverse-engineer/` notes, "find the lea in the
   caller").
+- **A program's routine whose address is taken** sets A5 like an exported
+  one, its other routines inherit it (Reported by domain-c: cc.m68k
+  do_lex_for_listings 0x5A380 `pea (A5); lea 0x1498c4,A5`; bead
+  domain-pascal-3gz6u).
 - **Other modules' data** is reached with absolute addresses
   (`movea.l 0x00E1EAC8,A0` in PROC1_$TST_LOCK; `move.l 0x00E23C98,D2` in
   PMAP_$PURIFIER_L 0xE13AF6).
@@ -19751,6 +19755,14 @@ followed; execution test `be_u_kinds`.
   `chr` of a sum, 8): the longword quotient (M$ARITH or a
   shift), its low byte read, as an assignment narrows (correct modulo
   256; no site looked at).
+- **Rev 8.89 emits a named constant again out of its reach** (Reported by
+  domain-c, its gap 103, checked at the addresses; implemented; bead
+  domain-pascal-g2odb): final.pas's set `[0, 24, 32, 33]` is at cc.m68k
+  0x108BE8, read with `lea (d16,PC),A0` up to 0x110010, and again at
+  0x110CA6, in the pool behind a routine that does not use it, for the
+  readers from 0x110CE4 on (33024 bytes from the first).  dpc puts the
+  copy in the pool before the first routine that does not reach the one
+  before.  The kernel's compilers keep one copy (next).
 - **A unit longer than a 16-bit displacement reaches** (1.6, 7; bead
   domain-pascal-pxov).  DIR's .TEXT is 0x8FD0 bytes.  A call of a
   routine of the unit out of `bsr.w`'s reach is `jsr abs.l`, as DIR
