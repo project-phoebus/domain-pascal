@@ -505,12 +505,12 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                     // it.
                     let rev_8_89 = crate::isel::rev_8_89(f);
                     if !rev_8_89 {
-                        crate::joinflags::branch_past_tests(&mut i);
+                        crate::joinflags::branch_past_tests(&mut i, rev_8_89);
                         crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     }
                     crate::peephole::run(&mut i, rev_8_89);
                     crate::joinflags::branch_past_known(&mut i, rev_8_89);
-                    crate::joinflags::branch_past_tests(&mut i);
+                    crate::joinflags::branch_past_tests(&mut i, rev_8_89);
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::drop_count_moves(&mut i);
                     isel::copy_repeated_pushes(&mut i);

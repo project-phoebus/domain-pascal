@@ -10893,6 +10893,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     shared tails are merged: an arm that shares one keeps it.  Driver test
     `arms_branch_past_the_joins_test`.  Driver test of the two above
     `known_test_dropped_at_a_join`, exec test `join_flags`.
+  - **Rev 8.89 enters a `while` whose counter was just moved into its
+    register by the opposite branch over the loop**, not by a `bra` to its
+    closing branch (Verified by a scan of loops closed `tst Dn; bcc`;
+    reported by domain-c, its gap 116; bead domain-pascal-s8uke): cc.a88k
+    0x2252E6, 0x225342, 0x2258A6 `move.l D0,D4; ble.s <end>; 1: ..; subq.l
+    #1,D4; tst.l D4; bgt.s 1b`, 12 sites there and 2 in cc.m68k (0xDADE0),
+    none with a `bra`.  After another instruction the `bra` to the test
+    stays (0x2252F8, an `add`).  Golden `control/while_entry_rev889`, exec
+    test `while_entry_rev889`.
 
   **Implemented** (`isel.rs`, `Selector::tst`, `if_`, `branch_flags`):
   `m < 0`/`m >= 0` right after an `addq`/`subq` of `m` in memory, at the
