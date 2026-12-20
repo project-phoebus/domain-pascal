@@ -1442,6 +1442,11 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     "To a `univ` parameter") is rejected: its conversion code is not catalogued (bead
     domain-pascal-4be).  Conformance:
     `tone_enable.pas`.
+    `chr` of a variable to a larger `univ` parameter has no temporary: the
+    address of the variable's own low byte is passed (Reported by domain-c,
+    not the kernel: DOMAIN C 6.9, gen_debug's even_buffer, `pea (11,A6)` at
+    cc.a88k 0x7B1A0 and cc.m68k 0x797C0, the only site of each image; none
+    in the SAU2 or SAU9 kernel).  Golden `calls/chr_by_address`.
 - **Variable of another size by address:** an `integer32` variable for a
   value or `in` `integer` parameter (assignment compatible, ref 5.3.2)
   cannot be passed as its own address (the callee would read its high

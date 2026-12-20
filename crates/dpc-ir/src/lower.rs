@@ -17657,6 +17657,40 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         });
                         continue;
                     }
+                    // `chr` of a variable to a larger `univ` parameter: the
+                    // address of the variable's own low byte (Reported by
+                    // domain-c, its gap 123: gen_debug's even_buffer,
+                    // cc.a88k 0x7B1A0 and cc.m68k 0x797C0 `pea (11,A6)`,
+                    // the one such address in either image; bead
+                    // domain-pascal-pre45).
+                    if univ
+                        && a.expr.value.is_none()
+                        && p.types.size(prm_ty) > p.types.size(a.expr.ty)
+                        && matches!(&a.expr.kind, ExprKind::Builtin { builtin: Builtin::Chr, .. })
+                    {
+                        let v = value_of(p, &a.expr)?;
+                        let whole = match v {
+                            Expr::Convert { value, .. } => *value,
+                            v => v,
+                        };
+                        let low = |ty: Scalar| if big_endian() { ty.bytes() as i32 - 1 } else { 0 };
+                        let byte = match whole {
+                            Expr::Load { addr: Addr::Frame(o), ty } => Some(Addr::Frame(o + low(ty))),
+                            Expr::Load { addr: Addr::Indirect { base, offset }, ty } => {
+                                Some(Addr::Indirect { base, offset: offset + low(ty) })
+                            }
+                            _ => None,
+                        };
+                        if let Some(addr) = byte {
+                            args.push(Arg::Address {
+                                addr,
+                                slot,
+                                writable: false,
+                                held: crate::HeldArg::default(),
+                            });
+                            continue;
+                        }
+                    }
                     // An integer expression to a larger `univ` parameter
                     // of no scalar size: a temporary of the expression's
                     // own size (NETLOG_$SEND_PAGE 0xE71D2E..0xE71D44

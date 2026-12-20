@@ -1,0 +1,1 @@
+tests/exec/chr_by_address.pas -I tests/exec
