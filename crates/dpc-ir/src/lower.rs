@@ -7830,9 +7830,11 @@ fn bool_value(p: &Program, e: &SExpr) -> Res<Expr> {
 /// cmpi.w #7680,D0` for `(nexthop.host[1] & 16#FF00) = 16#1E00`;
 /// ring_$set_hw_mask 0xE767F4 `andi.w #-130,D2; beq`; Reported by
 /// ../source: SR10.2 /lib/swtlib swtu_$print 0xE230 `move.w (A3),D0;
-/// andi.w #-256,D0; bne`; bead domain-pascal-duw5).  Orderings keep the
-/// longword (no site).
-fn word_masked(l: Expr, r: Expr) -> (Expr, Expr) {
+/// andi.w #-256,D0; bne`; bead domain-pascal-duw5).  An unsigned word
+/// with any mask of 0..16#FFFF the same, but not under Rev 8.89 (bead
+/// domain-pascal-0hthz).
+/// Orderings keep the longword (no site).
+fn word_masked(l: Expr, r: Expr, any_unsigned: bool) -> (Expr, Expr) {
     let low = |v: i64| (0..=0xffff).contains(&v);
     let parts = |x: &Expr| -> Option<(Expr, i64)> {
         let Expr::Binary { op: IrBinOp::And, lhs, rhs, ty } = x else {
@@ -7848,7 +7850,18 @@ fn word_masked(l: Expr, r: Expr) -> (Expr, Expr) {
         let Expr::Convert { value, .. } = w else {
             return None;
         };
-        (value.ty().width == Width::Word && !value.ty().pointer && low(c) && c > 0x7fff)
+        // Or an unsigned word with any such mask: IO_$BUILD_DCTE_LIST
+        // `moveq #7,D1; and.w (2,A1),D1; beq` for `(d^.length & 7) <> 0`,
+        // `length` a `0..65535`; FLP_$INT 0xE19FDC; EXCS 0xE3E2CC `moveq
+        // #7,D1; clr.l D2; and.w (A3),D1; cmpi.w #7,D1` (bead
+        // domain-pascal-0hthz).  Not under Rev 8.89: cc.m68k constcheck
+        // 0x110640 `clr.l D0; move.w (10,A2),D0; andi.l #3,D0; bne` for
+        // `(k^.size & 3) = 0`.
+        let vt = value.ty();
+        (vt.width == Width::Word
+            && !vt.pointer
+            && low(c)
+            && (c > 0x7fff || any_unsigned && vt.sign == Sign::Unsigned))
             .then(|| ((**value).clone(), c))
     };
     let k = match &r {
@@ -8386,7 +8399,7 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         (l, r)
     };
     let (l, r) = if matches!(rel, Rel::Eq | Rel::Ne) {
-        word_masked(l, r)
+        word_masked(l, r, !rev_8_89(p))
     } else {
         (l, r)
     };
