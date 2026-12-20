@@ -14207,7 +14207,14 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   #7680,D0`; ring_$set_hw_mask 0xE767F4 `andi.w #-130,D2; beq`; SAU5's
   descriptor-controller win, reported by ../source: win_$check_disk_status
   0xE19708 `move.w (118,A5),D1; andi.w #0xDCFF,D1; cmpi.w #0x0800,D1`,
-  WIN_$INT 0xE1A104 `andi.w #0xDCFF,D3; cmpi.w #0xC800,D3`).
+  WIN_$INT 0xE1A104 `andi.w #0xDCFF,D3; cmpi.w #0xC800,D3`).  So is an
+  unsigned word (`0..65535`, a longword's host) with any mask (Verified,
+  all 3 such sites of SAU2: IO_$BUILD_DCTE_LIST `moveq #7,D1; and.w
+  (2,A1),D1; beq` for `(d^.length & 7) <> 0`, FLP_$INT 0xE19FDC, EXCS
+  0xE3E2CC `moveq #7,D1; clr.l D2; and.w (A3),D1; cmpi.w #7,D1`;
+  implemented, bead domain-pascal-0hthz; golden `expr/word_mask_unsigned`),
+  but not under Rev 8.89 (cc.m68k constcheck 0x110640 `clr.l D0; move.w
+  (10,A2),D0; andi.l #3,D0; bne`).
   On a computed value: `andi` in place (0xE11024 after `lsr.w`).  A
   variable held in a register and masked by itself is masked there, with a
   constant `moveq` holds too (0xE1B5C6 #7, 0xE31E12 #127, 0xE39226 #3,
