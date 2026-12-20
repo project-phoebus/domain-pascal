@@ -148,11 +148,11 @@ tst.b (%a0)
 bpl.s 1f
 move.w #4,-(%sp)
 pea (.Lc7,%pc)
-bra.s 3f
+bra.s 4f
 1:
 move.w #3,-(%sp)
 pea (.Lc8,%pc)
-3:
+4:
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #3,-(%sp)
 jsr (PAS_$WRITE).l
@@ -165,7 +165,6 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-2:
 movea.l (-4,%fp),%a2
 unlk %fp
 rts

@@ -34,7 +34,7 @@ jsr (GET_DESC).l
 addq.w #8,%sp
 move.l %a0,%d0
 tst.l (%a3)
-bne.s 1f
+bne.s 3f
 movea.l (0x10,%fp),%a1
 movea.l %d0,%a0
 tst.b (%a1)
@@ -51,7 +51,6 @@ bset %d2,%d1
 not.l %d1
 and.l %d1,(0x14,%a0)
 3:
-1:
 movem.l (-0x10,%fp),%d2/%a2-%a3
 unlk %fp
 rts

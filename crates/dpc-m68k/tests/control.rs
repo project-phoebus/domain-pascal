@@ -84,14 +84,13 @@ end;
             "tst.l\t(0x14,%a5)",
             "bne.s\t1f",
             "clr.w\t(%a0)",
-            "bra.s\t2f",
+            "bra.s\t3f",
             "1:",
             "move.w\t#0x400,(%a0)",
             "cmpi.w\t#0x400,%d0",
             "bcc.s\t3f",
             "move.w\t#1,(%a0)",
             "3:",
-            "2:",
         ]
     );
 }
@@ -653,7 +652,7 @@ end;
         b,
         [
             "cmpi.w\t#1,(W).l",
-            "bne.s\t1f",
+            "bne.s\t3f",
             "cmpi.w\t#2,(U).l",
             "bne.s\t2f",
             "move.w\t#1,(R).l",
@@ -661,7 +660,6 @@ end;
             "2:",
             "move.w\t#2,(R).l",
             "3:",
-            "1:",
         ]
     );
 }

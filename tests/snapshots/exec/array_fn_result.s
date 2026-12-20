@@ -40,7 +40,6 @@ bra.s 9f
 7:
 move.b (-1,%a0,%d1.w),(-0x11,%fp,%d1.w)
 9:
-6:
 addq.w #1,%d1
 dbf %d0,2b
 lea (-0x10,%fp),%a0

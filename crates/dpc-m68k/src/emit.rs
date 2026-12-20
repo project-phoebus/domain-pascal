@@ -488,7 +488,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             ) {
                 Ok(mut i) => {
                     // Identical tails of the arms reaching a join merged
-                    // (cross-jumping, `crate::crossjump`), on the final
+                    // (cross-jumping, `crate::peephole`), on the final
                     // code and before the branches are sized.
                     if f.pic {
                         let at = module.functions.iter().position(|g| std::ptr::eq(g, f)).unwrap_or(0);
@@ -500,11 +500,15 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                         crate::crossjump::fold_result_copies(&mut i, f);
                     }
                     crate::regs::drop_result_copies(&mut i);
-                    if crate::isel::rev_8_89(f) {
-                        crate::peephole::run(&mut i);
-                    } else {
-                        crate::crossjump::merge_tails(&mut i, f.in_program, f.in_program || f.pic);
+                    // The tests whose outcome is known go before the pass,
+                    // so that it sees the code around them, and again after
+                    // it.
+                    let rev_8_89 = crate::isel::rev_8_89(f);
+                    if !rev_8_89 {
+                        crate::joinflags::branch_past_tests(&mut i);
+                        crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     }
+                    crate::peephole::run(&mut i, rev_8_89);
                     crate::joinflags::branch_past_tests(&mut i);
                     crate::joinflags::drop_known_tests(&mut i, !isel::has_volatile(f));
                     isel::drop_count_moves(&mut i);

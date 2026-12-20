@@ -29,7 +29,6 @@ jsr (CHK).l
 addq.w #4,%sp
 tst.l %d0
 bne.s 2f
-1:
 subq.l #2,%sp
 move.w #4,-(%sp)
 jsr (H).l
@@ -42,7 +41,6 @@ jsr (CHK).l
 addq.w #4,%sp
 tst.l %d0
 bne.s 2f
-3:
 subq.l #2,%sp
 move.w #5,-(%sp)
 jsr (H).l

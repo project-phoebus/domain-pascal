@@ -71,7 +71,6 @@ subq.l #2,%sp
 move.w #0x63,-(%sp)
 9:
 jsr (EXEC_$MARK).l
-8:
 movem.l (-0x14,%fp),%d2-%d4/%a5
 unlk %fp
 rts

@@ -112,7 +112,6 @@ pea (.Lc0,%pc)
 12:
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-11:
 move.l (-0x3c,%fp),%d0
 subq.l #2,%d0
 move.l %d0,(-0x4c,%fp)
@@ -208,7 +207,7 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w (-0x32,%fp)
 tst.w (%a2)
-ble.s 10f
+ble.s 11f
 move.w (%a2),%d0
 move.w %d0,%d6
 subq.w #1,%d6
@@ -245,7 +244,6 @@ dbf %d7,15b
 subq.w #1,(-0x26,%fp)
 dbf %d6,12b
 11:
-10:
 move.w (-0x32,%fp),%d0
 ext.l %d0
 move.l %d0,(-0x44,%fp)
@@ -320,7 +318,6 @@ pea (.Lc3,%pc)
 30:
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-21:
 clr.l (-0x38,%fp)
 moveq #2,%d6
 move.l #0x8234,%d7

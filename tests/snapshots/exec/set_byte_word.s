@@ -27,23 +27,23 @@ jmp (11f,%pc,%d2.w)
 2:
 clr.w %d0
 move.b (1,%a0),%d0
-bra.s 17f
+bra.s 18f
 3:
 clr.w %d0
 move.b (1,%a0),%d0
 andi.w #3,%d0
-17:
+18:
 or.w %d0,(%a1)
 bra.s 16f
 4:
 moveq #3,%d0
 and.b (1,%a1),%d0
 or.b %d0,(1,%a0)
-bra.s 18f
+bra.s 19f
 5:
 moveq #-4,%d0
 and.b %d0,(1,%a0)
-18:
+19:
 clr.w %d0
 move.b (1,%a0),%d0
 move.w %d0,(%a1)
@@ -67,13 +67,13 @@ move.b (1,%a0),%d2
 and.w %d2,%d1
 20:
 bne.s 1f
-bra.s 19f
+bra.s 17f
 9:
 clr.w %d1
 move.b (1,%a0),%d1
 andi.w #0xc,%d1
 beq.s 1f
-19:
+17:
 moveq #1,%d0
 bra.s 1f
 10:

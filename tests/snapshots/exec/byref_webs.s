@@ -197,9 +197,8 @@ move.w (-0x10,%fp),-(%sp)
 17:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-11:
 .balignw 4,0x2048
-12:
+11:
 move.w %d5,(-0xe,%fp)
 pea (-0x10,%fp)
 pea (-0xe,%fp)
@@ -209,7 +208,7 @@ move.b %d0,%d4
 move.w (-0xe,%fp),%d5
 addq.w #1,%d5
 cmpi.w #5,%d5
-ble.s 12b
+ble.s 11b
 subq.l #2,%sp
 move.w %d5,-(%sp)
 jsr (EXEC_$LOGV_W).l
@@ -291,7 +290,7 @@ pea (-4,%fp)
 bsr.w GETP
 addq.w #4,%sp
 movea.l (-4,%fp),%a0
-bra.s 2f
+bra.s 4f
 .balignw 4,0x2048
 1:
 add.l (%a0),%d2
@@ -307,7 +306,6 @@ add.l %d0,%d0
 add.l (4,%a0),%d0
 move.l %d0,%d2
 4:
-2:
 cmpa.w #0,%a0
 bne.s 1b
 move.l %d2,-(%sp)

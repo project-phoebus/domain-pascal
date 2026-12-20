@@ -47,7 +47,7 @@ link.w %fp,#-0xc
 clr.l %d0
 movea.l (8,%fp),%a0
 movea.l (%a0),%a0
-bra.s 2f
+bra.s 6f
 .balignw 4,0x2048
 1:
 add.l (4,%a0),%d0
@@ -55,14 +55,12 @@ movea.l (%a0),%a0
 cmpi.l #0x64,%d0
 ble.s 4f
 movea.l #0x800000,%a0
-bra.s 5f
+bra.s 6f
 4:
 tst.l %d0
 bpl.s 6f
 suba.l %a0,%a0
 6:
-5:
-2:
 cmpa.l #0x800000,%a0
 bne.s 1b
 unlk %fp

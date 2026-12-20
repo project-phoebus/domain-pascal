@@ -53,7 +53,6 @@ clr.w -(%sp)
 11:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 move.w %d2,%d0
 moveq #7,%d1
 subq.w #1,%d0
@@ -87,7 +86,6 @@ clr.w -(%sp)
 12:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-6:
 tst.w %d3
 bpl.s 7f
 move.w %d2,%d0
@@ -136,7 +134,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 13:
 jsr (EXEC_$MARK).l
-10:
 movem.l (-0xc,%fp),%d2-%d4
 unlk %fp
 rts
@@ -206,7 +203,6 @@ clr.w -(%sp)
 7:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 move.l (%a5),%d0
 cmp.l (4,%a5),%d0
 beq.s 5f
@@ -218,7 +214,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 8:
 jsr (EXEC_$MARK).l
-6:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
@@ -260,7 +255,6 @@ clr.w -(%sp)
 9:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 lea (8,%a5),%a0
 lea (0x12,%a5),%a1
 moveq #4,%d0
@@ -277,7 +271,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 10:
 jsr (EXEC_$MARK).l
-8:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts
@@ -310,7 +303,6 @@ clr.w -(%sp)
 9:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 lea (0x1c,%a5),%a0
 lea (0x1e,%a5),%a1
 moveq #0,%d0
@@ -327,7 +319,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 10:
 jsr (EXEC_$MARK).l
-8:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
@@ -365,7 +356,6 @@ clr.w -(%sp)
 9:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-4:
 lea (0x20,%a5),%a0
 lea (0x2c,%a5),%a1
 moveq #2,%d0
@@ -382,7 +372,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 10:
 jsr (EXEC_$MARK).l
-8:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts

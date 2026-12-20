@@ -241,7 +241,6 @@ add.l (0x24,%fp),%d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-1:
 jsr (EXEC_$CLOBBER).l
 move.l %d2,%d0
 add.l %d3,%d0

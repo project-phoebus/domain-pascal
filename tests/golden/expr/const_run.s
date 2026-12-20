@@ -122,7 +122,7 @@ movea.l (0xc,%fp),%a3
 cmp.w (2,%a2),%d0
 bne.s 1f
 cmp.w (2,%a3),%d0
-bne.s 3f
+bne.s 4f
 pea (%a2)
 bra.s 5f
 1:
@@ -132,7 +132,6 @@ pea (%a3)
 5:
 jsr (USE).l
 4:
-3:
 movem.l (-8,%fp),%a2-%a3
 unlk %fp
 rts

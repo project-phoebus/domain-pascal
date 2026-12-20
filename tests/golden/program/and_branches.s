@@ -19,13 +19,12 @@ bne.s 2f
 move.w #2,(2,%a5)
 2:
 cmpi.b #0x7a,%d0
-beq.s 5f
+beq.s 6f
 cmpi.b #0x61,%d0
 beq.s 6f
 cmpi.b #0x65,%d0
 bne.s 4f
 6:
-5:
 move.w #3,(4,%a5)
 4:
 movea.l (-4,%fp),%a5

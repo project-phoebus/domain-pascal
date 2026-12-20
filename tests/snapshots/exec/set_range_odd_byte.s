@@ -76,7 +76,6 @@ clr.w -(%sp)
 5:
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-2:
 btst #0,(5,%a5)
 beq.s 3f
 subq.l #2,%sp
@@ -87,7 +86,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 6:
 jsr (EXEC_$LOGV_W).l
-4:
 movem.l (-0x14,%fp),%d2-%d5/%a5
 unlk %fp
 rts

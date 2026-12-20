@@ -94,7 +94,6 @@ bne.s 3f
 moveq #2,%d0
 move.l %d0,(%a0)
 3:
-2:
 tst.l (%a0)
 4:
 seq %d0
@@ -175,8 +174,6 @@ move.l %d0,(%a0)
 bra.s 5f
 3:
 clr.l (%a0)
-4:
-2:
 tst.l (%a0)
 5:
 seq %d0
@@ -214,7 +211,6 @@ bra.s 6f
 addq.w #1,%d1
 addq.l #2,%a2
 dbf %d0,2b
-1:
 tst.l (%a1)
 bne.s 5f
 6:
@@ -251,7 +247,6 @@ bne.s 3f
 moveq #6,%d0
 move.l %d0,(%a2)
 3:
-2:
 tst.l (%a2)
 5:
 bne.s 4f

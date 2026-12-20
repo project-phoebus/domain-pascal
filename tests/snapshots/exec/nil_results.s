@@ -27,7 +27,7 @@ and.b %d1,%d2
 bpl.s 1f
 addq.w #1,(0x18,%a5)
 movea.l %a0,%a2
-bra.s 2f
+bra.s 4f
 1:
 tst.b %d0
 bmi.s 3f
@@ -38,7 +38,6 @@ subq.l #2,%sp
 move.w #-1,-(%sp)
 jsr (EXEC_$LOGV_W).l
 4:
-2:
 movea.l %a2,%a0
 movem.l (-0x14,%fp),%d2/%a2/%a5
 unlk %fp

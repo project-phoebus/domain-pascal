@@ -43,7 +43,6 @@ moveq #0xd,%d1
 3:
 movea.l %d0,%a0
 move.l %d1,(%a0)
-2:
 move.w #0xc,(4,%a0)
 movem.l (-8,%fp),%d2/%a5
 unlk %fp

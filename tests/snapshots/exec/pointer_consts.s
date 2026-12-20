@@ -105,7 +105,7 @@ lea (.Ldata).l,%a5
 movea.l (8,%fp),%a0
 clr.l %d0
 movea.l (0x18,%a5),%a1
-bra.s 2f
+bra.s 4f
 .balignw 4,0x2048
 1:
 add.l (4,%a1),%d0
@@ -114,7 +114,6 @@ cmp.l (%a0),%d0
 ble.s 4f
 movea.l #-1,%a1
 4:
-2:
 cmpa.l #-1,%a1
 bne.s 1b
 movea.l (-0x10,%fp),%a5
@@ -127,7 +126,7 @@ pea (%a5)
 lea (.Ldata).l,%a5
 clr.l %d0
 movea.l (0x18,%a5),%a0
-bra.s 2f
+bra.s 5f
 .balignw 4,0x2048
 1:
 add.l (4,%a0),%d0
@@ -138,7 +137,6 @@ bra.s 5f
 4:
 movea.l (%a0),%a0
 5:
-2:
 cmpa.w #0,%a0
 bne.s 1b
 movea.l (-0x10,%fp),%a5

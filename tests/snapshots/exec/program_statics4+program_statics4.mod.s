@@ -6,7 +6,7 @@ movea.l (8,%fp),%a0
 cmpi.l #2,(%a0)
 bne.s 1f
 clr.l %d0
-bra.s 2f
+bra.s 4f
 1:
 cmpi.l #0xa,(%a0)
 ble.s 3f
@@ -22,7 +22,6 @@ lsl.l #3,%d1
 5:
 add.l %d1,%d0
 4:
-2:
 unlk %fp
 rts
 .globl PS4_$PUT

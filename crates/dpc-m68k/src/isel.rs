@@ -7460,7 +7460,7 @@ pub(crate) fn drop_count_moves(out: &mut Vec<Insn>) {
 /// volatile object is read for each.  The values pushed for a floating
 /// point call are settled when it is selected ([`Selector::call`]).
 ///
-/// Run by the emitter after cross-jumping (`crate::crossjump`), on the
+/// Run by the emitter after cross-jumping (`crate::peephole`), on the
 /// routine [`select_in_unit`] selected last: the second push of a pair
 /// that another arm branches to is made again (REM_FILE_$SERVER 0xE64114
 /// `move.l (-1068,A6),-(SP)` twice, the second the target of 0xE64134).
@@ -12908,7 +12908,7 @@ impl Selector {
         }
         // Two parts ending in calls with the same argument bytes share
         // the pop at the join (codegen-patterns 1.1): the emitter's
-        // cross-jumping merges the two pops (`crate::crossjump`).
+        // cross-jumping merges the two pops (`crate::peephole`).
         // `if c then return`: one branch to the epilogue on `c` itself, not
         // a branch past a `bra` (codegen-patterns 9).  TERM_$CONTROL
         // 0xE66B3A..0xE66B3C `tst.l (A3); bne.w 0xE66D78` (`if
@@ -15906,7 +15906,7 @@ impl Selector {
         let table = n >= 4 && range <= 4 * (n - 1);
         // Arms ending in calls of the same argument bytes share the pop
         // at the join (codegen-patterns 1.1): the emitter's cross-jumping
-        // merges the pops (`crate::crossjump`).
+        // merges the pops (`crate::peephole`).
         let w = selector.ty().width;
         let size = size_of(w);
         // A `char` selector widened with `clr.w Dn; move.b x,Dn`

@@ -43,7 +43,6 @@ move.w #0x65,-(%sp)
 5:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 clr.w (%a5)
 subq.l #2,%sp
 move.w #1,-(%sp)
@@ -70,7 +69,6 @@ subq.l #2,%sp
 move.w #0xc9,-(%sp)
 6:
 jsr (EXEC_$MARK).l
-4:
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

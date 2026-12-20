@@ -41,7 +41,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 4:
 bsr.s BIT
-3:
 unlk %fp
 rts
 SMALL:
@@ -139,7 +138,6 @@ pea (.Lc1,%pc)
 8:
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-3:
 subq.l #2,%sp
 move.w #0x23,-(%sp)
 bsr.w NEXT_OP
@@ -157,7 +155,6 @@ pea (.Lc1,%pc)
 9:
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
-6:
 subq.l #2,%sp
 move.w #0x1d,-(%sp)
 bsr.w NEXT_OP

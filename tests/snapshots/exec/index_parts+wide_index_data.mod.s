@@ -77,7 +77,6 @@ bne.s 16f
 17:
 clr.w %d1
 16:
-14:
 cmpi.l #0x9c40,%d0
 ble.s 13b
 movea.l (-0x20,%fp),%a5

@@ -70,7 +70,6 @@ pea (.Lc1,%pc)
 51:
 bsr.w LOGB
 addq.w #4,%sp
-3:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -86,7 +85,6 @@ pea (.Lc1,%pc)
 52:
 bsr.w LOGB
 addq.w #4,%sp
-6:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -102,7 +100,6 @@ pea (.Lc1,%pc)
 53:
 bsr.w LOGB
 addq.w #4,%sp
-9:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -118,7 +115,6 @@ pea (.Lc1,%pc)
 54:
 bsr.w LOGB
 addq.w #4,%sp
-12:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -141,7 +137,6 @@ pea (.Lc1,%pc)
 55:
 bsr.w LOGB
 addq.w #4,%sp
-16:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -157,7 +152,6 @@ pea (.Lc1,%pc)
 56:
 bsr.w LOGB
 addq.w #4,%sp
-19:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -173,7 +167,6 @@ pea (.Lc1,%pc)
 57:
 bsr.w LOGB
 addq.w #4,%sp
-22:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -189,7 +182,6 @@ pea (.Lc1,%pc)
 58:
 bsr.w LOGB
 addq.w #4,%sp
-25:
 move.b #0xc8,(8,%a5)
 lea (%a5),%a0
 lea (8,%a5),%a1
@@ -206,7 +198,6 @@ pea (.Lc1,%pc)
 59:
 bsr.w LOGB
 addq.w #4,%sp
-28:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -222,7 +213,6 @@ pea (.Lc1,%pc)
 60:
 bsr.w LOGB
 addq.w #4,%sp
-31:
 lea (%a5),%a0
 lea (8,%a5),%a1
 moveq #7,%d0
@@ -274,7 +264,6 @@ pea (.Lc1,%pc)
 61:
 bsr.w LOGB
 addq.w #4,%sp
-42:
 lea (0x10,%a5),%a0
 lea (.Lc3,%pc),%a1
 move.w #0xff,%d0
@@ -290,7 +279,6 @@ pea (.Lc1,%pc)
 62:
 bsr.w LOGB
 addq.w #4,%sp
-46:
 move.b #0x78,(0x40f,%a5)
 lea (0x10,%a5),%a0
 lea (.Lc2,%pc),%a1
@@ -307,7 +295,6 @@ pea (.Lc1,%pc)
 63:
 bsr.w LOGB
 addq.w #4,%sp
-50:
 pea (.Lc4,%pc)
 lea (.Lc5,%pc),%a0
 move.l %a0,(-8,%fp)

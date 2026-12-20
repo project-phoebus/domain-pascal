@@ -33,7 +33,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$MARK).l
-2:
 move.l (-4,%fp),%d2
 unlk %fp
 rts
@@ -55,7 +54,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$MARK).l
-2:
 move.l (-4,%fp),%d2
 unlk %fp
 rts

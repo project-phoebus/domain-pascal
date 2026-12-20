@@ -7,7 +7,7 @@ lea (.Ldata).l,%a5
 clr.b %d2
 clr.w %d3
 clr.w (%a5)
-bra.s 2f
+bra.s 7f
 .balignw 4,0x2048
 1:
 move.w #1,(%a5)
@@ -31,7 +31,6 @@ tst.b %d2
 bpl.s 7f
 moveq #9,%d3
 7:
-2:
 pea (4,%a5)
 pea (%a5)
 jsr (PS_$NEXT).l

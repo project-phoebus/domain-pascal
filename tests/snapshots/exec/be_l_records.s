@@ -24,11 +24,9 @@ move.w (8,%fp),%d0
 move.l (8,%a5),(-4,%fp)
 tst.w %d0
 bmi.s 3f
-1:
 move.l (4,%a5),(-4,%fp)
 3:
 move.l (-4,%fp),%d0
-2:
 movea.l (-8,%fp),%a5
 unlk %fp
 rts

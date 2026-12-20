@@ -72,7 +72,7 @@ link.w %fp,#0
 movem.l %d2/%a2,-(%sp)
 movea.l (8,%fp),%a2
 move.w (0xc,%fp),%d2
-bra.s 7f
+ble.s 8f
 .balignw 4,0x2048
 1:
 pea (%a2)
@@ -86,10 +86,9 @@ bra.s 5f
 subq.l #4,%a2
 5:
 subq.w #1,%d2
-2:
 tst.w %d2
-7:
 bgt.s 1b
+8:
 cmpa.w #0,%a2
 bne.s 6f
 clr.l -(%sp)
@@ -133,7 +132,6 @@ move.w #0x6e00,-(%sp)
 8:
 jsr (EXEC_$LOGV_C).l
 addq.w #4,%sp
-2:
 pea (-4,%fp)
 jsr (EXEC_$ID_L).l
 addq.w #4,%sp
@@ -148,7 +146,6 @@ move.w #0x6c00,-(%sp)
 9:
 jsr (EXEC_$LOGV_C).l
 addq.w #4,%sp
-4:
 pea (-4,%fp)
 jsr (EXEC_$ID_L).l
 addq.w #4,%sp
@@ -163,7 +160,6 @@ move.w #0x4c00,-(%sp)
 10:
 jsr (EXEC_$LOGV_C).l
 addq.w #4,%sp
-6:
 clr.w (0x10,%a5)
 move.w %d2,(0x12,%a5)
 .balignw 4,0x2048

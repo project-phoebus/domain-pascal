@@ -5951,10 +5951,10 @@ end;
     assert_eq!(lines[then + 1], "bra.s\t3f", "{asm}");
     let els = at("pea\t(.Lc2,%pc)");
     assert_eq!(lines[els + 1], "3:", "{asm}");
-    // Not in a kernel (non-pic) module: two arms, each to the head.
+    // The same in a kernel (non-pic) module: one way back to the head.
     let (_, asm, err) = compile_default("loop_head", src, &[]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
-    assert_eq!(asm.lines().filter(|l| l.trim() == "bra.s\t1b").count(), 2, "{asm}");
+    assert_eq!(asm.lines().filter(|l| l.trim() == "bra.s\t1b").count(), 1, "{asm}");
 }
 
 /// An unsigned longword `mod` a power of two used as a word: the mask on
@@ -6364,7 +6364,7 @@ end;
     let t = routine("K_FLUSH");
     assert!(t.contains("link.w\t%fp,#-0xc\n"), "{t}");
     assert!(
-        t.contains("move.l\t%a0,%d0\n\ttst.l\t(%a2)\n\tbne.s\t1f\n\tmovea.l\t%d0,%a2\n"),
+        t.contains("move.l\t%a0,%d0\n\ttst.l\t(%a2)\n\tbne.s\t2f\n\tmovea.l\t%d0,%a2\n"),
         "{t}"
     );
     assert!(t.contains("pea\t(%a2)\n\tjsr\t(FLUSH).l"), "{t}");
@@ -6764,12 +6764,13 @@ end;
     }
 }
 
-// Not across another statement's exit or a call: the arm stays a branch
-// over a `bra` to the copy, as the image keeps it apart there (../source
-// gate 23bf: SCSI_$ABORT_OPERATION sau9 0x3C4A4F74, XPD_$PUT_REGISTERS
-// 0xE5C410; bead domain-pascal-23bf).
+// Across another statement's exit too.  The images' arms that stay apart
+// there differ in a register: XPD_$PUT_REGISTERS 0xE5C412 `movea.l D4,A0`
+// and 0xE5C48E `movea.l D4,A1`, SCSI_$ABORT_OPERATION sau9 0x3C4A4F76
+// `movea.l D2,A2` and 0x3C4A4FB8 `movea.l D2,A4` (beads
+// domain-pascal-23bf, domain-pascal-no7s3).
 #[test]
-fn shared_then_part_not_across_an_exit() {
+fn shared_then_part_across_an_exit() {
     let src = "module sx;
 define p;
 procedure p(in a, b: integer; out s: integer32);
@@ -6791,11 +6792,7 @@ end;
 ";
     let (_, asm, err) = compile_default("sx", src, &["--program-forms"]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
-    let lines: Vec<&str> = asm.lines().map(str::trim).collect();
-    assert!(
-        lines.windows(3).any(|w| w[0].starts_with('b') && w[1].ends_with(':') && w[2].starts_with("bra")),
-        "{asm}"
-    );
+    assert_eq!(asm.matches("move.l\t#7,").count() + asm.matches("moveq\t#7,").count(), 1, "{asm}");
 }
 
 // A shift count adding a constant to a masked byte is added in a longword

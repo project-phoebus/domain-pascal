@@ -11,11 +11,10 @@ movea.l (0x14,%fp),%a2
 tst.w %d0
 ble.s 1f
 move.w %d1,(%a0)
-bra.s 5f
+bra.s 2f
 1:
 move.w %d0,(%a0)
 2:
-5:
 beq.s 3f
 addq.w #1,(%a1)
 3:
@@ -32,7 +31,7 @@ link.w %fp,#-4
 move.l (8,%fp),%d0
 bne.s 1f
 moveq #1,%d0
-bra.s 2f
+bra.s 4f
 1:
 ble.s 3f
 moveq #2,%d0
@@ -40,7 +39,6 @@ bra.s 4f
 3:
 moveq #3,%d0
 4:
-2:
 unlk %fp
 rts
 .globl NEAR
@@ -69,7 +67,6 @@ cmpi.l #3,%d2
 bge.s 4f
 addq.w #1,(%a0)
 4:
-3:
 move.l (-4,%fp),%d2
 unlk %fp
 rts
@@ -87,15 +84,15 @@ neg.w %d2
 bra.s 4f
 1:
 move.w %d0,%d2
-bra.s 8f
+beq.s 9f
 .balignw 4,0x2048
 3:
 subq.w #1,%d2
 addq.w #1,%d1
 4:
 tst.w %d2
-8:
 bne.s 3b
+9:
 move.w %d0,%d2
 ext.l %d2
 move.l %d2,(2,%a0)

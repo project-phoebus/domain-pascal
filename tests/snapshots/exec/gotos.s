@@ -99,7 +99,6 @@ subq.l #2,%sp
 move.w #0x29,-(%sp)
 6:
 jsr (EXEC_$MARK).l
-5:
 movem.l (-0x10,%fp),%d2-%d3/%a5
 unlk %fp
 rts
@@ -135,7 +134,7 @@ move.w #1,-(%sp)
 bra.s 10f
 5:
 tst.b (0xa,%a5)
-bpl.s 9f
+bpl.s 7f
 subq.l #2,%sp
 move.w #2,-(%sp)
 bra.s 10f
@@ -144,7 +143,6 @@ subq.l #2,%sp
 move.w #3,-(%sp)
 bra.s 10f
 7:
-9:
 subq.l #2,%sp
 move.w #4,-(%sp)
 jsr (EXEC_$MARK).l

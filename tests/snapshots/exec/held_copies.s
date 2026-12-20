@@ -8,7 +8,7 @@ move.l (%a1),%d0
 cmpi.l #-1,%d0
 bne.s 1f
 clr.w (%a0)
-bra.s 2f
+bra.s 4f
 1:
 cmpi.l #0xfff5,%d0
 bge.s 3f
@@ -17,7 +17,6 @@ bra.s 4f
 3:
 move.w #-0xb,(%a0)
 4:
-2:
 unlk %fp
 rts
 .globl HELD_$ACROSS
@@ -46,7 +45,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 movem.l (-0xc,%fp),%d2-%d3
 unlk %fp
 rts

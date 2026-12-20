@@ -46,7 +46,7 @@ tst.w (%a0)
 bne.s 1f
 moveq #1,%d0
 move.l %d0,(%a2)
-bra.s 2f
+bra.s 3f
 1:
 pea (%a2)
 pea (-8,%fp)
@@ -58,7 +58,6 @@ pea (%a2)
 pea (-8,%fp)
 jsr (VC_$UID_OP).l
 3:
-2:
 movea.l (-0xc,%fp),%a2
 unlk %fp
 rts

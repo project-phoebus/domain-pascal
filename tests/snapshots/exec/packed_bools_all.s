@@ -74,7 +74,7 @@ sub.b %d5,%d6
 btst %d6,(%a0)
 beq.s 16f
 cmp.w (0x68,%a5),%d3
-beq.s 18f
+beq.s 19f
 bra.s 66f
 16:
 cmp.w (0x68,%a5),%d3
@@ -82,7 +82,6 @@ bne.s 19f
 66:
 addq.w #1,(0x50,%a5)
 19:
-18:
 addq.w #1,%d3
 dbf %d2,14b
 move.w (0x48,%a5),%d2
@@ -173,7 +172,7 @@ sub.b %d5,%d6
 btst %d6,(%a0)
 bne.s 37f
 cmp.w (0x68,%a5),%d3
-beq.s 39f
+beq.s 40f
 bra.s 67f
 37:
 cmp.w (0x68,%a5),%d3
@@ -181,7 +180,6 @@ bne.s 40f
 67:
 addq.w #1,(0x50,%a5)
 40:
-39:
 addq.w #1,%d3
 dbf %d2,35b
 move.w (0x48,%a5),%d2
@@ -249,7 +247,7 @@ sub.b %d5,%d6
 btst %d6,(%a0)
 beq.s 52f
 cmp.w (0x68,%a5),%d3
-ble.s 54f
+ble.s 55f
 bra.s 68f
 52:
 cmp.w (0x68,%a5),%d3
@@ -257,7 +255,6 @@ bgt.s 55f
 68:
 addq.w #1,(0x50,%a5)
 55:
-54:
 addq.w #1,%d3
 dbf %d2,50b
 addq.w #1,%d1
@@ -298,7 +295,7 @@ sub.b %d5,%d6
 btst %d6,(%a0)
 beq.s 62f
 cmp.w (0x68,%a5),%d3
-bgt.s 64f
+bgt.s 65f
 bra.s 69f
 62:
 cmp.w (0x68,%a5),%d3
@@ -306,7 +303,6 @@ ble.s 65f
 69:
 addq.w #1,(0x50,%a5)
 65:
-64:
 addq.w #1,%d3
 dbf %d2,60b
 addq.w #1,%d1

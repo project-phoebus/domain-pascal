@@ -6,12 +6,11 @@ move.w (0xc,%fp),%d0
 move.w (8,%a0),%d1
 btst #5,%d1
 bne.s 2f
-1:
 move.l (0xc,%a0),%d0
 btst #3,%d0
 beq.s 4f
 tst.w (%a5)
-beq.s 3f
+beq.s 6f
 4:
 lsr.b #1,%d0
 bcc.s 5f
@@ -20,7 +19,6 @@ bra.s 6f
 5:
 move.w #2,(%a5)
 6:
-3:
 move.l (0xc,%a0),%d0
 btst #1,%d0
 beq.s 7f

@@ -94,7 +94,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$MARK).l
-2:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
@@ -218,7 +217,6 @@ clr.l -(%sp)
 3:
 bsr.s DPART
 addq.w #4,%sp
-2:
 pea (4,%a5)
 jsr (EXEC_$LOG_W).l
 movea.l (-4,%fp),%a5

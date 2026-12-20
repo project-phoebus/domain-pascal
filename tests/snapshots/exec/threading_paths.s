@@ -297,7 +297,7 @@ moveq #1,%d1
 cmp.w (%a5),%d1
 bne.s 7f
 cmp.w (4,%a5),%d1
-bne.s 4f
+bne.s 5f
 moveq #2,%d0
 bra.s 5f
 .balignw 4,0x2048
@@ -307,7 +307,6 @@ subq.w #1,(6,%a5)
 tst.w (6,%a5)
 bgt.s 6b
 5:
-4:
 movea.l (-8,%fp),%a5
 unlk %fp
 rts
@@ -577,7 +576,7 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.w #2,(2,%a5)
 clr.w (6,%a5)
-bra.s 2f
+bra.s 5f
 .balignw 4,0x2048
 1:
 subq.w #1,(2,%a5)
@@ -592,7 +591,6 @@ addq.w #1,(6,%a5)
 cmpi.w #5,(6,%a5)
 blt.s 6b
 5:
-2:
 tst.w (2,%a5)
 bgt.s 1b
 subq.l #2,%sp

@@ -29,7 +29,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 movem.l (-8,%fp),%d2/%a2
 unlk %fp
 rts
@@ -55,7 +54,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$MARK).l
-2:
 movem.l (-8,%fp),%d2/%a2
 unlk %fp
 rts
@@ -82,7 +80,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 movem.l (-8,%fp),%d2/%a2
 unlk %fp
 rts
@@ -108,7 +105,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$MARK).l
-2:
 move.l (-4,%fp),%d2
 unlk %fp
 rts
@@ -135,7 +131,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 move.l (-4,%fp),%d2
 unlk %fp
 rts
@@ -164,7 +159,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 movem.l (-0xc,%fp),%d2-%d3
 unlk %fp
 rts
@@ -191,7 +185,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 movem.l (-8,%fp),%d2/%a2
 unlk %fp
 rts
@@ -218,7 +211,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 movem.l (-8,%fp),%d2/%a2
 unlk %fp
 rts

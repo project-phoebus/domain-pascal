@@ -16,7 +16,6 @@ move.w #2,-(%sp)
 4:
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-2:
 jsr (EXEC_$NOSAVE).l
 cmpi.w #3,(8,%fp)
 ble.s 3f

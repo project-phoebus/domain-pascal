@@ -12,14 +12,14 @@ clr.w %d0
 move.b %d2,%d0
 add.w %d0,%d0
 move.w #0xff,(2,%a5,%d0.w)
-bra.s 3f
+bra.s 4f
 1:
 clr.w %d0
 move.b %d2,%d0
 add.w %d0,%d0
 clr.w (2,%a5,%d0.w)
 clr.b (%a5)
-3:
+4:
 subq.l #2,%sp
 move.b (%a5),-(%sp)
 jsr (EXEC_$LOGV_C).l
@@ -30,7 +30,6 @@ move.b %d2,%d0
 add.w %d0,%d0
 move.w (2,%a5,%d0.w),-(%sp)
 jsr (EXEC_$LOGV_W).l
-2:
 movem.l (-8,%fp),%d2/%a5
 unlk %fp
 rts

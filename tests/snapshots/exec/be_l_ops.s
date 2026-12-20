@@ -102,7 +102,6 @@ bra.s 3f
 pea (.Lc1,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 move.l (-4,%fp),%d2
 unlk %fp
 rts

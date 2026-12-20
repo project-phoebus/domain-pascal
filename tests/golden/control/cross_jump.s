@@ -15,7 +15,6 @@ pea (.Lc1,%pc)
 jsr (LOG_IT).l
 addq.w #4,%sp
 addq.l #1,(%a5)
-2:
 pea (.Lc2,%pc)
 jsr (LOG_IT).l
 movea.l (-4,%fp),%a5

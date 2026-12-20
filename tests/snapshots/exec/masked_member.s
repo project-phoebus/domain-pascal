@@ -125,7 +125,6 @@ clr.w -(%sp)
 22:
 bsr.w BIT
 addq.w #4,%sp
-21:
 addq.w #1,%d3
 dbf %d2,11b
 bsr.w DONE
@@ -171,7 +170,6 @@ clr.w -(%sp)
 12:
 bsr.w BIT
 addq.w #4,%sp
-6:
 addq.w #1,%d3
 dbf %d2,2b
 bsr.w DONE
@@ -199,7 +197,6 @@ clr.w -(%sp)
 13:
 bsr.w BIT
 addq.w #4,%sp
-11:
 addq.w #1,%d3
 dbf %d2,8b
 bsr.w DONE

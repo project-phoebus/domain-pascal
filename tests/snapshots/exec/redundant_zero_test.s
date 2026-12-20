@@ -15,7 +15,6 @@ subq.l #2,%sp
 move.w #2,-(%sp)
 4:
 jsr (EXEC_$MARK).l
-3:
 unlk %fp
 rts
 .globl REDUNDANT_ZERO_TEST

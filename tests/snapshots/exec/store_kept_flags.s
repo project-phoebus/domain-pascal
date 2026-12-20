@@ -130,7 +130,6 @@ subq.l #2,%sp
 clr.w -(%sp)
 3:
 jsr (EXEC_$LOGV_W).l
-2:
 movea.l (-4,%fp),%a5
 unlk %fp
 rts

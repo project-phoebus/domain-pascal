@@ -13,7 +13,6 @@ bra.s 3f
 pea (.Lc1,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 unlk %fp
 rts
 .balignw 4,0x2048
@@ -34,7 +33,6 @@ bra.s 3f
 pea (.Lc1,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 unlk %fp
 rts
 .globl ELEMENT
@@ -80,7 +78,6 @@ bra.s 3f
 pea (.Lc1,%pc)
 3:
 jsr (EXEC_$LOG_L).l
-2:
 unlk %fp
 rts
 .globl FOLLOW
@@ -91,7 +88,7 @@ lea (.Ldata).l,%a5
 movea.l (8,%fp),%a2
 movea.l (%a2),%a0
 cmpa.l (4,%a2),%a0
-beq.s 1f
+beq.s 2f
 lea (0x10,%a5),%a0
 cmpa.l (%a2),%a0
 bne.s 2f
@@ -99,7 +96,6 @@ movea.l (%a2),%a0
 pea (8,%a0)
 jsr (EXEC_$LOG_L).l
 2:
-1:
 movem.l (-8,%fp),%a2/%a5
 unlk %fp
 rts

@@ -57,14 +57,11 @@ moveq #1,%d5
 lsl.w %d0,%d5
 or.w (-0xe,%fp),%d5
 move.w %d5,(-0xe,%fp)
-6:
 .balignw 4,0x2048
-8:
+6:
 move.w %d1,%d5
 add.w %d3,%d5
 lsr.b #1,%d5
-bcc.w 9f
-9:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 10f
@@ -72,20 +69,19 @@ moveq #1,%d1
 lsl.w %d0,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 11f
+bra.s 12f
 10:
 cmpi.w #1,%d1
 seq %d5
 cmpi.w #1,%d3
 seq %d6
 and.b %d6,%d5
-bmi.s 8b
+bmi.s 6b
 cmpi.w #1,%d4
 bne.s 12f
 cmpi.w #1,(-0xa,%fp)
-beq.s 8b
+beq.s 6b
 12:
-11:
 clr.w %d2
 addq.w #1,%d0
 subq.w #1,(-0x14,%fp)
@@ -152,14 +148,11 @@ moveq #1,%d5
 lsl.w %d0,%d5
 or.w (-0xe,%fp),%d5
 move.w %d5,(-0xe,%fp)
-18:
 .balignw 4,0x2048
-20:
+18:
 move.w %d1,%d5
 add.w %d3,%d5
 lsr.b #1,%d5
-bcc.w 21f
-21:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 22f
@@ -167,7 +160,7 @@ moveq #1,%d1
 lsl.w %d0,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 23f
+bra.s 24f
 22:
 cmpi.w #1,%d1
 seq %d5
@@ -176,11 +169,10 @@ seq %d6
 and.b %d6,%d5
 bpl.s 24f
 cmpi.w #1,%d4
-beq.s 20b
+beq.s 18b
 cmpi.w #1,(-0xa,%fp)
-beq.s 20b
+beq.s 18b
 24:
-23:
 clr.w %d2
 addq.w #1,%d0
 subq.w #1,(-0x14,%fp)
@@ -253,14 +245,11 @@ moveq #1,%d5
 lsl.w %d0,%d5
 or.w (-0xe,%fp),%d5
 move.w %d5,(-0xe,%fp)
-30:
 .balignw 4,0x2048
-32:
+30:
 move.w %d1,%d5
 add.w %d3,%d5
 lsr.b #1,%d5
-bcc.w 33f
-33:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 34f
@@ -268,7 +257,7 @@ moveq #1,%d1
 lsl.w %d0,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 35f
+bra.s 36f
 34:
 cmpi.w #1,%d1
 seq %d5
@@ -278,13 +267,12 @@ and.b %d6,%d5
 cmpi.w #1,%d4
 seq %d6
 or.b %d6,%d5
-bpl.s 32b
+bpl.s 30b
 cmpi.w #1,%d4
 bne.s 36f
 cmpi.w #1,(-0xa,%fp)
-beq.s 32b
+beq.s 30b
 36:
-35:
 clr.w %d2
 addq.w #1,%d0
 subq.w #1,(-0x14,%fp)
@@ -351,14 +339,11 @@ moveq #1,%d5
 lsl.w %d0,%d5
 or.w (-0xe,%fp),%d5
 move.w %d5,(-0xe,%fp)
-42:
 .balignw 4,0x2048
-44:
+42:
 move.w %d1,%d5
 add.w %d3,%d5
 lsr.b #1,%d5
-bcc.w 45f
-45:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 46f
@@ -366,7 +351,7 @@ moveq #1,%d1
 lsl.w %d0,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 47f
+bra.s 48f
 46:
 cmpi.w #1,%d1
 sne %d5
@@ -375,11 +360,10 @@ seq %d6
 or.b %d6,%d5
 bpl.s 48f
 cmpi.w #1,%d4
-bne.s 44b
+bne.s 42b
 cmpi.w #1,(-0xa,%fp)
-beq.s 44b
+beq.s 42b
 48:
-47:
 clr.w %d2
 addq.w #1,%d0
 subq.w #1,(-0x14,%fp)
@@ -423,7 +407,7 @@ cmp.w %d3,%d7
 btst %d3,%d6
 sls %d6
 and.b %d6,%d5
-bmi.s 53f
+bmi.s 54f
 cmpi.w #1,%d4
 bne.s 52f
 move.w (-0xa,%fp),%d5
@@ -434,7 +418,6 @@ moveq #2,%d6
 btst %d5,%d6
 bhi.s 52f
 54:
-53:
 moveq #1,%d5
 lsl.w %d0,%d5
 or.w (-0xc,%fp),%d5
@@ -448,7 +431,7 @@ cmp.w %d3,%d7
 btst %d3,%d6
 sls %d6
 and.b %d6,%d5
-bmi.s 56f
+bmi.s 57f
 cmpi.w #1,%d4
 bne.s 55f
 move.w (-0xa,%fp),%d5
@@ -459,19 +442,15 @@ moveq #2,%d6
 btst %d5,%d6
 bhi.s 55f
 57:
-56:
 moveq #1,%d5
 lsl.w %d0,%d5
 or.w (-0xe,%fp),%d5
 move.w %d5,(-0xe,%fp)
-55:
 .balignw 4,0x2048
-58:
+55:
 move.w %d1,%d5
 add.w %d3,%d5
 lsr.b #1,%d5
-bcc.w 59f
-59:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 60f
@@ -479,7 +458,7 @@ moveq #1,%d1
 lsl.w %d0,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 61f
+bra.s 62f
 60:
 cmpi.w #1,%d1
 seq %d5
@@ -489,18 +468,17 @@ cmp.w %d3,%d7
 btst %d3,%d6
 sls %d6
 and.b %d6,%d5
-bmi.s 58b
+bmi.s 55b
 cmpi.w #1,%d4
 bne.s 62f
 move.w (-0xa,%fp),%d5
 moveq #0x1f,%d6
 cmp.w %d5,%d6
-bcs.s 58b
+bcs.s 55b
 moveq #2,%d6
 btst %d5,%d6
-bls.s 58b
+bls.s 55b
 62:
-61:
 clr.w %d2
 addq.w #1,%d0
 subq.w #1,(-0x14,%fp)
@@ -557,14 +535,11 @@ moveq #1,%d6
 lsl.w %d5,%d6
 or.w (-0xe,%fp),%d6
 move.w %d6,(-0xe,%fp)
-68:
 .balignw 4,0x2048
-69:
+68:
 move.w %d1,%d6
 add.w %d3,%d6
 lsr.b #1,%d6
-bcc.w 70f
-70:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 71f
@@ -572,17 +547,15 @@ moveq #1,%d1
 lsl.w %d5,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 72f
+bra.s 74f
 71:
 cmpi.w #1,%d4
-bne.s 73f
+bne.s 74f
 cmpi.w #1,%d1
 bne.s 74f
 cmpi.w #1,%d3
-beq.s 69b
+beq.s 68b
 74:
-73:
-72:
 clr.w %d2
 addq.w #1,%d5
 dbf %d0,65b
@@ -618,44 +591,37 @@ lsr.l #3,%d6
 andi.l #1,%d6
 move.w %d6,(-0xa,%fp)
 cmpi.w #1,%d6
-beq.s 79f
+beq.s 81f
 cmpi.w #1,%d4
-beq.s 80f
+beq.s 81f
 cmpi.w #1,%d1
 beq.s 81f
 cmpi.w #1,%d3
 bne.s 78f
 81:
-80:
-79:
 moveq #1,%d6
 lsl.w %d5,%d6
 or.w (-0xc,%fp),%d6
 move.w %d6,(-0xc,%fp)
 78:
 cmpi.w #1,(-0xa,%fp)
-beq.s 83f
+beq.s 85f
 cmpi.w #1,%d4
-beq.s 84f
+beq.s 85f
 cmpi.w #1,%d1
 beq.s 85f
 cmpi.w #1,%d3
 bne.s 82f
 85:
-84:
-83:
 moveq #1,%d6
 lsl.w %d5,%d6
 or.w (-0xe,%fp),%d6
 move.w %d6,(-0xe,%fp)
-82:
 .balignw 4,0x2048
-86:
+82:
 move.w %d1,%d6
 add.w %d3,%d6
 lsr.b #1,%d6
-bcc.w 87f
-87:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 88f
@@ -666,13 +632,13 @@ move.w %d1,(-0x10,%fp)
 bra.s 89f
 88:
 cmpi.w #1,(-0xa,%fp)
-beq.s 86b
+beq.s 82b
 cmpi.w #1,%d4
-beq.s 86b
+beq.s 82b
 cmpi.w #1,%d1
-beq.s 86b
+beq.s 82b
 cmpi.w #1,%d3
-beq.s 86b
+beq.s 82b
 89:
 clr.w %d2
 addq.w #1,%d5
@@ -739,14 +705,11 @@ moveq #1,%d6
 lsl.w %d5,%d6
 or.w (-0xe,%fp),%d6
 move.w %d6,(-0xe,%fp)
-95:
 .balignw 4,0x2048
-97:
+95:
 move.w %d1,%d6
 add.w %d3,%d6
 lsr.b #1,%d6
-bcc.w 98f
-98:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 99f
@@ -754,20 +717,19 @@ moveq #1,%d1
 lsl.w %d5,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 100f
+bra.s 101f
 99:
 cmpi.w #1,%d1
 seq %d6
 cmpi.w #1,%d3
 seq %d7
 or.b %d7,%d6
-bmi.s 97b
+bmi.s 95b
 cmpi.w #1,%d4
 bne.s 101f
 cmpi.w #1,(-0xa,%fp)
-beq.s 97b
+beq.s 95b
 101:
-100:
 clr.w %d2
 addq.w #1,%d5
 dbf %d0,91b
@@ -833,14 +795,11 @@ moveq #1,%d6
 lsl.w %d5,%d6
 or.w (-0xe,%fp),%d6
 move.w %d6,(-0xe,%fp)
-107:
 .balignw 4,0x2048
-109:
+107:
 move.w %d1,%d6
 add.w %d3,%d6
 lsr.b #1,%d6
-bcc.w 110f
-110:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 111f
@@ -848,7 +807,7 @@ moveq #1,%d1
 lsl.w %d5,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 112f
+bra.s 113f
 111:
 cmpi.w #1,%d1
 seq %d6
@@ -857,11 +816,10 @@ seq %d7
 or.b %d7,%d6
 bmi.s 113f
 cmpi.w #1,%d4
-bne.s 109b
+bne.s 107b
 cmpi.w #1,(-0xa,%fp)
-bne.s 109b
+bne.s 107b
 113:
-112:
 clr.w %d2
 addq.w #1,%d5
 dbf %d0,103b
@@ -927,14 +885,11 @@ moveq #1,%d6
 lsl.w %d5,%d6
 or.w (-0xe,%fp),%d6
 move.w %d6,(-0xe,%fp)
-119:
 .balignw 4,0x2048
-121:
+119:
 move.w %d1,%d6
 add.w %d3,%d6
 lsr.b #1,%d6
-bcc.w 122f
-122:
 addq.w #1,%d2
 cmpi.w #1,%d2
 ble.s 123f
@@ -942,20 +897,19 @@ moveq #1,%d1
 lsl.w %d5,%d1
 or.w (-0x10,%fp),%d1
 move.w %d1,(-0x10,%fp)
-bra.s 124f
+bra.s 125f
 123:
 cmpi.w #1,%d1
 seq %d6
 cmpi.w #1,%d3
 seq %d7
 and.b %d7,%d6
-bpl.s 121b
+bpl.s 119b
 cmpi.w #1,%d4
 beq.s 125f
 cmpi.w #1,(-0xa,%fp)
-bne.s 121b
+bne.s 119b
 125:
-124:
 clr.w %d2
 addq.w #1,%d5
 dbf %d0,115b

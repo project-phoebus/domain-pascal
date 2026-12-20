@@ -8,7 +8,7 @@ cmp.w (%a0),%d0
 bne.s 1f
 movea.l (-4,%a5),%a0
 move.w #0xb,(%a0)
-bra.s 2f
+bra.s 5f
 1:
 movea.l (-4,%a5),%a0
 move.w (%a0),%d0
@@ -17,7 +17,7 @@ cmp.w (%a0),%d0
 bne.s 3f
 movea.l (-4,%a5),%a0
 move.w #0x16,(%a0)
-bra.s 4f
+bra.s 5f
 3:
 movea.l (-4,%a5),%a0
 move.w (%a0),%d0
@@ -27,8 +27,6 @@ bne.s 5f
 movea.l (-4,%a5),%a0
 move.w #0x21,(%a0)
 5:
-4:
-2:
 unlk %fp
 rts
 .globl PROGRAM_CELLS_ORDER

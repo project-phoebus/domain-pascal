@@ -71,13 +71,12 @@ bgt.s 5f
 cmp.w (2,%a0),%d0
 blt.s 5f
 move.w (%a1),(%a1)
-bra.s 6f
+bra.s 7f
 5:
 tst.w (%a0)
 bpl.s 7f
 subq.w #1,(%a1)
 7:
-6:
 unlk %fp
 rts
 .globl CRX_$REL
@@ -214,13 +213,13 @@ bne.s 2f
 cmp.w (2,%a0),%d0
 bne.s 3f
 move.w #2,(%a1)
-bra.s 6f
+bra.s 8f
 3:
 move.w #1,(%a1)
-bra.s 6f
+bra.s 8f
 2:
 move.w #3,(%a1)
-bra.s 6f
+bra.s 8f
 1:
 cmp.w (%a0),%d0
 beq.s 7f
@@ -229,7 +228,6 @@ bra.s 8f
 7:
 move.w #5,(%a1)
 8:
-6:
 movea.l (-4,%fp),%a2
 unlk %fp
 rts
@@ -267,10 +265,10 @@ bne.s 1f
 cmp.w (2,%a0),%d0
 bne.s 2f
 move.w #1,(%a1)
-bra.s 4f
+bra.s 6f
 2:
 move.w #2,(%a1)
-bra.s 4f
+bra.s 6f
 1:
 cmpi.w #4,(2,%a0)
 bne.s 5f
@@ -279,7 +277,6 @@ bra.s 6f
 5:
 move.w #4,(%a1)
 6:
-4:
 unlk %fp
 rts
 .globl CRX_$BOTH

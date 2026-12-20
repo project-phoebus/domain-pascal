@@ -85,7 +85,7 @@ move.l #0x94,%d2
 7:
 lea (0,%a0,%d2.l),%a2
 cmpi.w #1,(0xf2,%a2)
-bne.s 9f
+bne.s 10f
 tst.w (4,%a0)
 beq.s 10f
 move.w (4,%a0),%d3
@@ -112,7 +112,6 @@ bra.s 5f
 addi.l #0x30,%d4
 dbf %d3,11b
 10:
-9:
 addi.l #0x94,%d2
 dbf %d1,7b
 6:

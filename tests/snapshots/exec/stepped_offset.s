@@ -59,7 +59,6 @@ addq.l #8,%a2
 2:
 cmpi.w #2,(0x18,%a2)
 beq.s 8f
-4:
 cmpi.w #4,(0x18,%a2)
 bne.s 6f
 8:
@@ -71,7 +70,6 @@ bra.s 7f
 6:
 jsr (EXEC_$CLOBBER).l
 7:
-5:
 addq.l #8,%a2
 dbf %d2,2b
 movem.l (-0xc,%fp),%d2/%a2

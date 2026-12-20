@@ -13,10 +13,8 @@ moveq #0x65,%d0
 bra.s 4f
 3:
 moveq #0x66,%d0
-bra.w 4f
 4:
 move.l %d0,(-8,%fp)
-1:
 move.l (-8,%fp),%d0
 unlk %fp
 rts
@@ -26,10 +24,8 @@ move.l (8,%fp),%d0
 cmpi.l #1,%d0
 bne.s 1f
 moveq #0xb,%d0
-bra.w 1f
 1:
 move.l %d0,(-8,%fp)
-2:
 move.l (-8,%fp),%d0
 unlk %fp
 rts
@@ -49,7 +45,6 @@ bra.s 4f
 move.l (8,%fp),(-8,%fp)
 4:
 move.l (-8,%fp),%d0
-2:
 unlk %fp
 rts
 FIELD_AFTER:
