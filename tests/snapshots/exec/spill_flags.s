@@ -1,21 +1,21 @@
 .text
 .globl MIX
 MIX:
-link.w %fp,#-0x20
+link.w %fp,#-0x24
 movem.l %d2-%d7/%a2-%a4,-(%sp)
-move.l (8,%fp),%d0
-move.w #0x7fff,%d2
-move.l (0xc,%fp),%d1
-and.w (0x10,%fp),%d2
-cmpi.w #5,%d2
-seq %d2
-move.b %d2,(-0xa,%fp)
-move.l %d0,(-0x14,%fp)
-move.l %d1,(-0x18,%fp)
-move.w (0x10,%fp),%d0
+move.l (0xc,%fp),%d0
 move.l %d0,(-0x20,%fp)
-subq.w #1,%d0
-movem.l %d0,(-0x20,%fp)
+move.w #0x7fff,%d0
+and.w (0x10,%fp),%d0
+cmpi.w #5,%d0
+seq %d0
+move.b %d0,(-0xa,%fp)
+move.l (8,%fp),(-0x14,%fp)
+move.l (-0x20,%fp),%d0
+move.l %d0,(-0x18,%fp)
+move.w (0x10,%fp),%d0
+move.l %d0,(-0x24,%fp)
+subq.w #1,(-0x22,%fp)
 bmi.w 1f
 move.w #1,(-6,%fp)
 .balignw 4,0x2048
@@ -67,20 +67,34 @@ beq.s 8f
 move.l (-0x18,%fp),%d0
 add.l %d0,(-0x14,%fp)
 8:
+move.w (-8,%fp),%d0
+move.l (-0x20,%fp),%d1
+ext.l %d0
+sub.l %d0,%d1
+movem.l %d1,(-0x20,%fp)
+bpl.s 9f
+addq.l #1,(-0x14,%fp)
+9:
+jsr (EXEC_$NOSAVE).l
+move.l (-0x20,%fp),%d0
+cmpi.l #-9,%d0
+bge.s 10f
+subq.l #1,(-0x18,%fp)
+10:
 addq.w #1,(-6,%fp)
-subq.w #1,(-0x1e,%fp)
+subq.w #1,(-0x22,%fp)
 bcc.w 2b
 1:
 tst.b (-0xa,%fp)
-bpl.s 9f
+bpl.s 11f
 move.l (-0x14,%fp),%d0
 sub.l (-0x18,%fp),%d0
-bra.s 10f
-9:
+bra.s 12f
+11:
 move.l (-0x14,%fp),%d0
 add.l (-0x18,%fp),%d0
-10:
-movem.l (-0x44,%fp),%d2-%d7/%a2-%a4
+12:
+movem.l (-0x48,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .globl SF_$RUN
