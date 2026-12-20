@@ -547,6 +547,15 @@ fn leading_pair(c: &IrCond) -> Option<(Addr, Scalar)> {
     while let IrCond::AndThen(x, _) | IrCond::OrElse(x, _) = second {
         second = x;
     }
+    // `not in_range(x) or else (x > c)`: the compare negated (TTY_$K_SET_
+    // FUNC_CHAR 0xE67500 `move.w (A3),D1; cmpi.w #31,D1; bhi; cmpi.w
+    // #17,D1; bls`; bead domain-pascal-es1u).
+    fn bare(c: &IrCond) -> &IrCond {
+        match c {
+            IrCond::Not(x) => bare(x),
+            c => c,
+        }
+    }
     // The variable, also as `ord` gives it, the same word read signed.
     fn variable(e: &Expr) -> Option<(&Addr, &Scalar)> {
         match e {
@@ -560,7 +569,7 @@ fn leading_pair(c: &IrCond) -> Option<(Addr, Scalar)> {
     let (
         IrCond::Compare { lhs: first, rhs: Expr::Const { value, .. }, .. },
         IrCond::Compare { lhs: again, rhs: Expr::Const { .. } | Expr::Load { .. }, .. },
-    ) = (&**a, second)
+    ) = (bare(a), bare(second))
     else {
         return None;
     };
@@ -3751,16 +3760,6 @@ fn select_body_once(
     // [`crate::cache`]), on the allocated body with its spills, before
     // scheduling: reads rewritten, the loads that left dead removed.
     crate::cache::load_tested(&mut out, exit, &volatile_insns);
-    let mut units = units;
-    for at in crate::cache::load_compared(&mut out, exit, &volatile_insns) {
-        for k in volatile_insns.iter_mut() {
-            *k += usize::from(*k >= at);
-        }
-        for (a, b) in units.iter_mut() {
-            *a += usize::from(*a >= at);
-            *b += usize::from(*b > at);
-        }
-    }
     let dead = crate::cache::store_cache(&mut out, exit, &volatile_insns, &[], f.pic);
     let units: Vec<crate::sched::Unit> = if dead.is_empty() {
         units

@@ -7351,7 +7351,7 @@ procedure p;
 begin
 end;
 ";
-    let (_, asm, err) = compile_default("g1", def, &[]);
+    let (_, asm, err) = compile_default("lbt_g1", def, &[]);
     assert!(asm.is_some(), "{err}");
     let used = "module g1u;
 define p;
@@ -8078,7 +8078,7 @@ fn crowded_locals_at_home() {
     let src = src
         .replace("for j := 1 to n do\n", "j := 1;\n  while j <= n do begin\n")
         .replace("end;\n  r := v;", "end;\n    j := j + 1;\n  end;\n  r := v;");
-    let asm = compile_default("cw.pas", &src, &[]).1.unwrap();
+    let asm = compile_default("crowded_locals", &src, &[]).1.unwrap();
     assert!(asm.contains("\taddq.w\t#1,(-0x"), "{asm}");
     assert!(asm.contains("\tdbf\t%d7,"), "{asm}");
     let src = "module lo;\nprocedure s(in n: integer; out r: real);\nbegin\n  r := n * 0.5;\nend;\n\
@@ -8404,7 +8404,7 @@ fn constant_set_width_by_the_element() {
         consts("s", 18)
     );
     for revision in [&[][..], &["--compiler-revision=8.7"][..]] {
-        let asm = compile_default("cw.pas", &src, revision).1.unwrap();
+        let asm = compile_default("set_width", &src, revision).1.unwrap();
         let sizes: Vec<&str> = asm
             .lines()
             .filter(|l| l.contains("#0x202,"))
@@ -8490,7 +8490,7 @@ fn real_constant_passed_by_address() {
 procedure take(kind: integer; in y: double); options(val_param); extern;
 procedure p; begin take(1, 0.0); take(2, 0.0); take(3, 1.0) end;
 ";
-    let (_, asm, err) = compile_default("m.pas", src, &["--strict"]);
+    let (_, asm, err) = compile_default("real_const_addr", src, &["--strict"]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert_eq!(asm.matches("\tpea\t(.Lc0,%pc)\n").count(), 2, "{asm}");
     assert!(asm.contains(".Lc0:\n\t.short\t0x0000,0x0000,0x0000,0x0000\n"), "{asm}");
@@ -8504,10 +8504,10 @@ procedure p; begin take(1, 0.0); take(2, 0.0); take(3, 1.0) end;
 #[test]
 fn initialized_extern_needs_a_define() {
     let var = "var x: extern integer := 1234;\nprocedure a; begin x := 1 end;\n";
-    let (_, asm, err) = compile_default("m.pas", &format!("module m;\n{var}"), &[]);
+    let (_, asm, err) = compile_default("init_extern", &format!("module m;\n{var}"), &[]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(!asm.contains("0x04,0xd2"), "{asm}");
-    let (_, asm, err) = compile_default("m.pas", &format!("module m;\ndefine x;\n{var}"), &[]);
+    let (_, asm, err) = compile_default("init_extern", &format!("module m;\ndefine x;\n{var}"), &[]);
     let asm = asm.unwrap_or_else(|| panic!("{err}"));
     assert!(asm.contains("X:\n\t.byte\t0x04,0xd2\n"), "{asm}");
 }

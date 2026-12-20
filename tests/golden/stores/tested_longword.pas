@@ -56,12 +56,3 @@ begin
   else if status.all = 16#50008 then
     status.all := 1;
 end;
-
-{ Two compares with constants load it once, NAME_$OLD_DELETE_ENTRYU
-  0xE56B44 `move.w (-200,A6),D0; cmpi.w #1,D0; beq.s; cmpi.w #3,D0; bne.s'
-  (bead domain-pascal-es1u). }
-procedure tl_$either(in k: integer; in out n: integer);
-begin
-  if (k = 1) or else (k = 3) then
-    n := 3;
-end;

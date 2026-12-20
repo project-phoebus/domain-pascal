@@ -10251,16 +10251,6 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `cache.rs` (`load_tested`): D0 or D1, where one is free.  Which of the two
   the image takes (D1 at 0xE4A542) is the allocator's order, not settled.
   Golden `stores/tested_longword`.
-- **A value in memory compared with two constants (Verified by survey;
-  implemented, bead domain-pascal-es1u):** where the first compare's
-  branch falls through to a second compare of the same object, it is
-  loaded once: NAME_$OLD_DELETE_ENTRYU 0xE56B44 `move.w (-200,A6),D0;
-  cmpi.w #1,D0; beq.s; cmpi.w #3,D0; bne.s`, 0xE14336 a chain of three.
-  SAU2: 88 such pairs loaded, 77 of them into D0 or D1, 2 compared in
-  memory (0xE031BC, 0xE6668E; cause unknown).  A label between the
-  compares leaves both in memory (0xE05B14, 0xE408B2).  Implemented in
-  `cache.rs` (`load_compared`), where D0 or D1 is free.  Goldens
-  `stores/tested_longword`, `control/in_range`.
 - **A test right after a store (Verified by survey for the frame;
   implemented there; bead domain-pascal-dgb):** `tools/resultsurvey.py
   storetest` takes every store of a register into memory (`move.<s>
@@ -10382,9 +10372,20 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   /lib/streams sio_set_flag 0x2EA60 (Reported by ../source), where the
   image also keeps the value for the statements after the `if`, which `dpc`
   loads again.  A first `tst` goes both ways (12 held, 17 in memory): not
-  covered.  Not yet: `in_range(x) or else (x > c)` (TTY_$K_SET_FUNC_CHAR
-  0xE674D2), and compares of different statements (FILE_$SET_PROT_INT,
-  REM_FILE_$SEND_REQUEST).  Exec test `compared_twice`.
+  covered.  A negated first term too, `not in_range(x) or else (x > c)`
+  (TTY_$K_SET_FUNC_CHAR 0xE67500 `move.w (A3),D1; cmpi.w #31,D1; bhi.s;
+  cmpi.w #17,D1; bls.s`; bead domain-pascal-es1u; golden
+  `control/in_range`).  Only within one condition, and only where the
+  compares jump (Reported by domain-c, against Apollo's own source): in
+  cc.m68k two compares formed as values stay in memory (0xFEFDA `cmpi.w
+  #143,(2,A0); seq D0; cmpi.w #138,(2,A0); seq D1; or.b D1,D0`, 236 to
+  27), and so do those of two statements (`while u^.kind = 118 do ..; if
+  u^.kind = 132`, 0x4B15A) and a plain `or` that jumps (cc.a88k 0x216A92).
+  A rule on the instructions alone, whatever joined them, put 36 routines
+  of the two further.  The kernel does load once over two statements at
+  times, `if x <> 1 then if x = 3` (NAME_$OLD_DELETE_ENTRYU 0xE56B44;
+  FILE_$SET_PROT_INT, REM_FILE_$SEND_REQUEST): not covered.  Exec test
+  `compared_twice`.
 - **A computed value against 0 (Verified by survey; implemented; bead
   domain-pascal-qlzu):** `tools/cmpsurvey.py opflags` takes every
   conditional branch and `s<cc>` in compiled code (SMD_UTILS
