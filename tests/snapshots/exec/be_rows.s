@@ -46,9 +46,8 @@ add.l %d0,%d5
 bset #15,(4,%a0,%d5.l)
 movea.l #ROWS_$TBL,%a0
 lea (-0x18,%a0,%d4.l),%a1
-move.w (4,%a1,%d5.l),%d0
-btst #15,%d0
-sne %d0
+tst.w (4,%a1,%d5.l)
+smi %d0
 move.b %d0,(-2,%fp)
 pea (-2,%fp)
 jsr (EXEC_$LOG_BOOL).l

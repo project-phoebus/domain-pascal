@@ -5223,8 +5223,8 @@ fn pic_ecb_at_defining_heading() {
 
 /// db's compiler, 8.7(127): `15 in s` on a word set as `tst.w; bpl`, and a
 /// logical right shift of a longword by 16 or more as `clr.w; swap` and the
-/// rest (db run 3, the mmu units); the kernel `move.w; btst #15` and the
-/// same shift (0xE13DAA; bead domain-pascal-4hjby).
+/// rest (db run 3, the mmu units); the kernel the same (0xE3F3FE, bead
+/// domain-pascal-mithq; 0xE13DAA, bead domain-pascal-4hjby).
 #[test]
 fn forms_of_8_7_127() {
     let src = "module m;\ntype s_t = set of 0..15;\nvar s: s_t; w: integer; x, y: integer32;\n\
@@ -5234,7 +5234,7 @@ fn forms_of_8_7_127() {
     assert!(asm.contains("clr.w\t%d0\n\tswap\t%d0\n\tlsr.l\t#6,%d0"), "{asm}");
     let (_, k, e) = compile_default("r127.pas", src, &[]);
     let k = k.unwrap_or_else(|| panic!("{e}"));
-    assert!(k.contains("btst\t#15,") && k.contains("clr.w\t%d0\n\tswap\t%d0\n\tlsr.l\t#6,%d0"), "{k}");
+    assert!(k.contains("tst.w\t(%a5)\n\tbpl.s") && k.contains("clr.w\t%d0\n\tswap\t%d0\n\tlsr.l\t#6,%d0"), "{k}");
 }
 
 /// db run 11 (amap, 8.7(127)): a signed word with a constant part as a

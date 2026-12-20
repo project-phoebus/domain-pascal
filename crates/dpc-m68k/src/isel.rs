@@ -33187,11 +33187,14 @@ impl Selector {
     ///
     /// Member 7 of a set in a register is its byte's sign, `tst.b Dn`
     /// (/lib/gprlib 0x48F80, gap 183; 0xE19106..0xE1910C `move.w (6,A0),D3;
-    /// tst.b D3; bpl`).  Member 15 of a word set or of a longword's low
-    /// word, and 31 of a longword, are best effort: compiled code has no
-    /// `btst #7`, `#15` or `#31` on any operand (916 `btst #k` sites), so
-    /// the original tested such a bit some other way, not catalogued for
-    /// sets.  The whole-value
+    /// tst.b D3; bpl`).  Member 15 of a word set is the word's sign, in
+    /// memory where it is there (PROC2_$ACKNOWLEDGE 0xE3F3FE `tst.w
+    /// (-186,A4); bmi.s`, whose word 0xE3F438 `andi.w #-49,(-186,A4)`
+    /// shows to be a set; XPD_$GET_FP 0xE5C068; as a value MST_$GET_VA_INFO
+    /// 0xE440F6 `tst.w (-6,A6); smi D1`; bead domain-pascal-mithq), as
+    /// are, by the same rule, 15 of a longword's low word and 31 of a
+    /// longword: compiled code has no `btst #7`, `#15` or `#31` on any
+    /// operand (916 `btst #k` sites).  The whole-value
     /// tests of k < 8 in memory that the image also has (0xE013BA `move.w
     /// (190,A2),D0; btst #4,D0`; tty_$i_put_chars 0xE1B0E6) are read as
     /// integer bit tests (`&` of one bit, `odd`), not as `in`
@@ -33258,21 +33261,14 @@ impl Selector {
                 } else {
                     (ea, w)
                 };
-                if k == 15 && lw == Width::Word && !volatile && self.rev_8_7_127 {
-                    // Member 15 of a word set under db's compiler, 8.7(127):
-                    // the word's sign, `tst.w` and `bmi`/`bpl` (Reported by
-                    // ../source: db run 3, the mmu units, `15 in s` as
-                    // `tst.w; bpl`).  The kernel loads the word and tests
-                    // `btst #15` (pmap, ast, proc2, ...).
+                if k + 1 == lw.bytes() * 8 {
+                    // The top member: the sign of the set's word, in place
+                    // (above).
                     self.out.push(Insn::Tst {
-                        size: Size::W,
+                        size: size_of(lw),
                         dst: ea,
                     });
                     return Ok((None, Cond::Mi));
-                }
-                if matches!(k, 15 | 31) {
-                    // Best effort: `btst #k` like any other member.
-                    dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
                 }
                 let d = self.alloc_d()?;
                 self.out.push(Insn::Move {
@@ -33298,22 +33294,26 @@ impl Selector {
                 });
                 return Ok((None, Cond::Mi));
             }
-            Val::Reg(Reg::D(r)) if w != Width::Byte && !matches!(k, 7 | 15 | 31) => {
+            // Member 15 or 31: its word's or longword's, as in memory (not
+            // seen as a value).
+            Val::Reg(Reg::D(r)) if matches!(k, 15 | 31) => {
+                self.out.push(Insn::Tst {
+                    size: if k == 15 { Size::W } else { Size::L },
+                    dst: Ea::Reg(Reg::D(r)),
+                });
+                return Ok((None, Cond::Mi));
+            }
+            Val::Reg(Reg::D(r)) if w != Width::Byte => {
                 self.out.push(Insn::BtstImm {
                     bit: k as u8,
                     dst: Ea::Reg(Reg::D(r)),
                 });
                 return Ok((None, Cond::Ne));
             }
-            // A held one-byte set, or member 15 or 31 of a held set, as
-            // a value: best effort (bead domain-pascal-5kgg), `btst #k` on
-            // the register as above.
+            // A held one-byte set, as a value: best effort (bead
+            // domain-pascal-5kgg), `btst #k` on the register as above.
             Val::Reg(Reg::D(r)) => {
-                if w == Width::Byte {
-                    dpc_syntax::diag::best_effort(Self::byte_set_whole(self.span))?;
-                } else {
-                    dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
-                }
+                dpc_syntax::diag::best_effort(Self::byte_set_whole(self.span))?;
                 self.out.push(Insn::BtstImm {
                     bit: k as u8,
                     dst: Ea::Reg(Reg::D(r)),
@@ -33331,16 +33331,21 @@ impl Selector {
         if w == Width::Byte {
             dpc_syntax::diag::best_effort(Self::byte_set_whole(self.span))?;
         }
-        if k == 7 && w != Width::Byte {
+        if w != Width::Byte && matches!(k, 7 | 15 | 31) {
             // Its byte's sign: gap 183, above; 0xE19106 `move.w (6,A0),D3;
-            // tst.b D3; bpl`, the WIN_ controller's status word.
+            // tst.b D3; bpl`, the WIN_ controller's status word.  Its
+            // word's or longword's for 15 and 31.
             self.out.push(Insn::Tst {
-                size: Size::B,
+                size: match k {
+                    7 => Size::B,
+                    15 => Size::W,
+                    _ => Size::L,
+                },
                 dst: Ea::Reg(Reg::D(r)),
             });
             return Ok((Some(r), Cond::Mi));
         }
-        if matches!(k, 7 | 15 | 31) {
+        if k == 7 {
             dpc_syntax::diag::best_effort(Self::sign_member(self.span))?;
         }
         self.out.push(Insn::BtstImm {
@@ -33361,13 +33366,13 @@ impl Selector {
         )
     }
 
-    /// The refusal of [`Self::set_bit_test`] for bit 15 or 31 of a set
-    /// tested in a register (7 of a one-byte one).
+    /// The refusal of [`Self::set_bit_test`] for bit 7 of a one-byte set
+    /// tested in a register.
     fn sign_member(span: Span) -> Diagnostic {
         unsupported(
             span,
-            "`in` testing member 7, 15 or 31 of a set in a register (no `btst #7`/`#15`/`#31` \
-             exists in compiled code; the original's form for a set is not catalogued) is",
+            "`in` testing member 7 of a one-byte set in a register (no `btst #7` exists in \
+             compiled code; the original's form is not catalogued) is",
         )
     }
 

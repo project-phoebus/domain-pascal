@@ -5,7 +5,6 @@
   set that `moveq' cannot load (the constant a longword, bits 16..31
   clear).
 
-  warns: best effort (not byte-identical): `in` testing member 7, 15 or 31 of a set in a register
   call: BE_SETS_$SIGN w:2 w:-32768
   call: BE_SETS_$SIGN w:2 w:32767
   call: BE_SETS_$HELD w:128

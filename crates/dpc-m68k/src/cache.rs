@@ -222,6 +222,19 @@ impl State {
     }
 }
 
+/// How many bytes after `e` the location `l` is, both rooted at one place.
+fn byte_of(e: &Loc, l: &Loc) -> Option<i32> {
+    match (e, l) {
+        (Loc::Field(v, a), Loc::Field(w, b)) if v == w => Some(b - a),
+        (Loc::Plain(Ea::AbsL(x, _)), Loc::Plain(Ea::AbsL(y, _))) if x != y => None,
+        (Loc::Plain(x), Loc::Plain(y)) => {
+            let ((r, a), (q, b)) = (root(x)?, root(y)?);
+            (r == q).then_some(b - a)
+        }
+        _ => None,
+    }
+}
+
 /// Whether instruction `k` comes right after the store of a live entry,
 /// only loads of address registers between.
 fn right_after_store(out: &[Insn], st: &State, k: usize) -> bool {
@@ -532,6 +545,26 @@ pub fn store_cache(
                         dst: Ea::Reg(r),
                     })
                 }
+                // A member of a set, read in memory as its byte alone
+                // (codegen-patterns 5.1), where a register holds the word or
+                // longword the byte is in: `btst` on the register
+                // (TTY_$I_RCV 0xE1BBC2 `move.w (22,A2),D1; btst #9,D1; bne.w;
+                // btst #3,D1; beq.s; btst #4,D1`, whose other blocks have
+                // `btst #0,(23,A2)`; PROC2_$SET_PGROUP 0xE4115E.  No byte is
+                // tested in memory while a register holds its word: SAU2
+                // and SAU7, `btst` with an immediate; bead
+                // domain-pascal-5x3e4).
+                Insn::BtstImm { bit, dst } => st.loc(dst).and_then(|l| {
+                    st.entries.iter().rev().find_map(|e| {
+                        let Reg::D(d) = e.reg else { return None };
+                        let n = bytes(e.size);
+                        let k = byte_of(&e.loc, &l).filter(|k| (0..n).contains(k) && n > 1)?;
+                        Some(Insn::BtstImm {
+                            bit: bit % 8 + 8 * (n - 1 - k) as u8,
+                            dst: Ea::Reg(Reg::D(d)),
+                        })
+                    })
+                }),
                 Insn::Cmpi { size, imm, dst } => find(dst, *size, true).map(|r| Insn::Cmpi {
                     size: *size,
                     imm: *imm,
