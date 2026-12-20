@@ -7976,6 +7976,18 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
                 ty: ptr_ty(),
             }),
             (Some(v), Some(ty)) => {
+                // An integer32 constant that a word holds: a product of
+                // constants, or a type transfer.  The other operand is
+                // widened (ref 4.3.1, p. 4-5; MEM_$PARITY_LOG SAU7
+                // 0x3C40C75C, SAU8 0x3C0BCF8; bead domain-pascal-v6xl2).
+                let long = p.types.is_integer(x.ty)
+                    && p.types.size(x.ty) == 4
+                    && v.ordinal().is_some_and(|n| i16::try_from(n).is_ok());
+                let ty = if long && ty.width == Width::Word && !ty.pointer {
+                    Scalar::signed(Width::Long)
+                } else {
+                    ty
+                };
                 let c = const_of(v, ty, x.span)?;
                 let Expr::Const { value, .. } = c else {
                     unreachable!()
@@ -12803,14 +12815,19 @@ fn long_host_word(types: &TypeTable, ty: TypeId) -> bool {
 /// moveq #31,D5; sub.w D2,D5; bcs; lsr.w #3,D5; lea (-56,A6),A4; bset
 /// D2,(0,A4,D5.w)` (lir_$reinitialize cc.a88k 0x248780; cc.m68k 0xBC6D8, a
 /// set of 16; 8 sites in cc.m68k, 45 in cc.a88k).  A member within the set
-/// by its type or a mask of at most 16 bits is set in a register (bv_$set
-/// cc.a88k 0x224DCE `y & 31`, y unsigned).  Reported by domain-c, its gap
-/// 105; bead domain-pascal-p7au5.  SR10.2's compiler builds both in a
+/// by its type, or by a mask of a word or of a longword that is never
+/// negative, is set in a register (bv_$set cc.a88k 0x224DCE `y & 31`, y
+/// unsigned; opt_reachdef's `bset` and `bclr`, `i: 0..16#7FFFFFFF`).
+/// Reported by domain-c, its gaps 105 and 110; beads domain-pascal-p7au5,
+/// domain-pascal-h1p3a.  SR10.2's compiler builds both in a
 /// register, with no check.
 fn set_built(p: &Program, x: &SExpr, ty: Scalar) -> Option<Box<Addr>> {
     let top = ty.bytes() as i64 * 8 - 1;
     let within = |r: Option<(i64, i64)>| r.is_some_and(|(lo, hi)| lo >= 0 && hi <= top);
-    let masked = masked(x).is_some_and(|(y, m)| m <= top && p.types.size(y.ty) <= 2);
+    let masked = masked(x).is_some_and(|(y, m)| {
+        let positive = p.types.ordinal_range(y.ty).is_some_and(|(lo, _)| lo >= 0);
+        m <= top && (p.types.size(y.ty) <= 2 || positive)
+    });
     if !rev_8_89(p) || ty.width == Width::Byte || within(p.types.ordinal_range(x.ty)) || masked {
         return None;
     }

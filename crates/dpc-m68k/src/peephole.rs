@@ -764,10 +764,15 @@ impl Pass {
 /// The pass over one routine's code.
 pub fn run(out: &mut Vec<Insn>, rev_8_89: bool) {
     let mut p = Pass::new(std::mem::take(out), rev_8_89);
-    for _ in 0..200 {
+    for n in 0..200 {
         p.changed = false;
         p.pass(false);
-        if !p.changed {
+        // The original's first pass always finds something, as the code
+        // comes to it with the branches from block to block that isel does
+        // not write; what agrees only now ([`rewritten`]) is merged with
+        // passes to follow (get_constant_size, cc.m68k: no `bra` left
+        // behind the `case`'s tests).
+        if !p.changed && n > 0 {
             break;
         }
     }

@@ -8262,6 +8262,11 @@ the bits a shift leaves before the `or`, against 107 shifts with no `andi`
 - **Boolean field, test:** `btst #k,M` and `beq`/`bne` (0xE0088A); bit 7
   as the sign, `tst.b M` and `bpl`/`bmi` (no `btst #7` on memory in
   compiled code: k = 0..6 only, 422 sites).
+  - **Bit 7 of a word that is loaded is the sign of its low byte
+    (Verified, reported by ../source; bead domain-pascal-vekkg):** SAU7
+    PARITY_$CHK 0x3C40C912 `move.w (16,A2),D0; tst.b D0; smi D0`, then bit
+    6 `btst #6,D0`; 0x3C40CA4E `move.w (A0),D2; tst.b D2; bpl`.  Golden
+    `packed/low_byte_sign`, exec test `low_byte_sign`.
   - **The top bit of a byte at an even offset is the sign of the word
     there, `tst.w` (Verified, both images; bead domain-pascal-g9kx).**
     A boolean in bit 15 of a word of the record is tested `tst.w M;
@@ -9799,6 +9804,18 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
 Counts from the survey of compiled code (every non-`_ASM` `I` segment,
 split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
 
+- **A product of constants is compared as a longword (Verified in one
+  routine, two images; Reported by ../source; implemented, bead
+  domain-pascal-v6xl2).**  MEM_$PARITY_LOG compares a word with the limit
+  of one board by `cmpi.w` (SAU7 0x3C40C754, 4) and with each multiple of it
+  by `ext.l D1; cmpi.l` (0x3C40C75C 8, 0x3C40C768 12; SAU8 0x3C0BCF8 with 2
+  to 6).  These are the only places in SAU2, 5, 7, 8 and 9 where a word is
+  extended for a constant that a word holds.  An explicit `integer32(8)`
+  gives the same.  A sum of constants stays a word (SAU2
+  MST_$ALLOC_TABLE_PAGE 0xE43F66 `cmpi.w #12,D0`, `mst_bitmap_last + 1` in
+  ../source).  Ref 3.2.3 (p. 3-5) has constants as 32-bit integers.  Not
+  known: such a product as an argument, and as a named constant (both
+  unchanged).  Golden `expr/const_products`, exec test `const_products`.
 - **Against 0 or `nil`: `tst.<s>`**; there is no `cmpi #0` in compiled
   code.  `=`/`<>` branch with `beq`/`bne`.  For a signed value `<` and
   `>=` use `bmi`/`bpl` (after `tst.w`: `bmi`/`bpl` 144 times, `blt`/`bge`
@@ -11213,6 +11230,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     but the tail leaves `b<cc> next; bra kept` (usewalk 0xE732A);
   - an instruction the pass rewrites (`pea (An)`, `clr`, `st`, `lea
     (n,SP),SP`) differs from one it has not come to yet;
+  - the first pass over the code always changes something, so there is a
+    second, and what it merges is cleaned up after: no `bra` is left
+    behind the tests of a `case` whose first arm is merged (DOMAIN C 6.9's
+    get_constant_size, Reported by domain-c; bead domain-pascal-1sngk,
+    golden `control/merged_arm_rev889`);
   - the label put before shared code ends later comparisons at it and is
     never removed;
   - the pop before the `unlk` goes only after the loop, and counts as an
@@ -17077,14 +17099,14 @@ A pointer held in a data register is dereferenced through a copy,
   anywhere in the routine, is of the address class.  Deciding by the use
   instead (dereferenced, compared with `nil`, weighted by loops) scores
   worse over domain-c's units: mean 0.7366 against 0.7312 to 0.7343.
-  **Not reproduced** (bead domain-pascal-e5akw): that allocator gives a
+  That allocator gives a
   data register to a pointer when no address register is left at some
   statement once its scratch registers are counted, so with A3 and A4
   unused (cc.a88k 0x23BD80 `move.l (12,A6),D2`, 0x26C3E8 `move.l
-  (8,A6),D4`); of the pointer parameters never dereferenced in a
-  callee-saved register 143 are in A and 95 in D there (Reported by
-  domain-c).  Golden `regalloc/pointers_rev889`, exec test
-  `pointers_rev889`.
+  (8,A6),D4`).  Since bead domain-pascal-e5akw the allocator itself
+  (`crates/dpc-m68k/src/ralloc.rs`, docs/register-model.md part C) says
+  which parameters are loaded at entry and in which class.  Golden
+  `regalloc/pointers_rev889`, exec test `pointers_rev889`.
 - *Also used as data: held in a D register (Verified at the sites).*
   The parameters whose pointer value the body also uses as an integer
   (compared with a number, stepped or masked) and dereferences are in D

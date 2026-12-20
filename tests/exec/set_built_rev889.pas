@@ -13,6 +13,7 @@
   call: WORDS w:17 -> l
   call: MASKED l:37 -> l
   call: BOUNDED w:4 -> l
+  call: POSITIVE l:70 -> l
   expect:
     => 40
     => -2147483648
@@ -23,12 +24,14 @@
     => 0
     => 32
     => 16
+    => 64
 }
 module set_built_rev889;
 type
   s32 = set of 0..31;
   s16 = set of 0..15;
   s_t = 0..20;
+  long_t = 0..16#7FFFFFFF;
 
 function both(a, b: integer): integer32; options(val_param);
 var
@@ -70,4 +73,13 @@ var
 begin
   s := [a];
   bounded := integer32(s);
+end;
+
+function positive(a: long_t): integer32; options(val_param);
+var
+  s: s32;
+begin
+  s := [];
+  s := s + [a & 31];
+  positive := integer32(s);
 end;

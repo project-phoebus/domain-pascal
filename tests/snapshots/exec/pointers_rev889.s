@@ -46,6 +46,8 @@ JOIN:
 link.w %fp,#-4
 pea (%a3)
 pea (%a2)
+move.l %d2,-(%sp)
+move.l (0x10,%fp),%d2
 movea.l (0xc,%fp),%a2
 movea.l (8,%fp),%a3
 cmpa.l %a2,%a3
@@ -63,9 +65,10 @@ beq.s 2f
 move.l %a1,(%a3)
 move.l (8,%a3),%d0
 add.l %d0,(8,%a1)
-movea.l (0x10,%fp),%a0
+movea.l %d2,%a0
 move.l (8,%a1),(%a0)
 2:
+move.l (-0x10,%fp),%d2
 movea.l (-0xc,%fp),%a2
 movea.l (-8,%fp),%a3
 unlk %fp

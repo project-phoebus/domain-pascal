@@ -6012,6 +6012,19 @@ impl<'t> Checker<'t> {
             op,
             BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
         ) {
+            // A product of constants is compared as an integer32 whatever
+            // its value (MEM_$PARITY_LOG SAU7 0x3C40C75C `ext.l D1; cmpi.l
+            // #8,D1`, twice the board's 4 megabytes; 0x3C40C754 `cmpi.w
+            // #4,D0` for one board; Reported by ../source, bead
+            // domain-pascal-v6xl2).  Not a sum (SAU2 MST_$ALLOC_TABLE_PAGE
+            // 0xE43F66 `cmpi.w #12,D0`).  Its type elsewhere, as an
+            // argument, is not known: unchanged there.
+            for (x, e) in [(&mut l, lhs), (&mut r, rhs)] {
+                let product = matches!(e.kind, ast::ExprKind::Binary { op: BinOp::Mul, .. });
+                if product && x.ty == bi.integer16 && x.value.is_some() {
+                    x.ty = bi.integer32;
+                }
+            }
             // A character array compared with a shorter string constant:
             // the constant padded with blanks to the array's length, as an
             // assignment pads it (ref p. 4-26).  Reported by ../source:

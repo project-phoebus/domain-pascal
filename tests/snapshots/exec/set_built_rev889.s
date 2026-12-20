@@ -111,6 +111,24 @@ move.l %d1,%d0
 movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
+.globl POSITIVE
+POSITIVE:
+link.w %fp,#-8
+pea (%a5)
+move.l %d2,-(%sp)
+lea (.Ldata).l,%a5
+move.l (8,%fp),%d0
+clr.l %d1
+moveq #0x1f,%d2
+and.w %d0,%d2
+clr.l %d0
+bset %d2,%d0
+or.l %d0,%d1
+move.l %d1,%d0
+move.l (-0x10,%fp),%d2
+movea.l (-0xc,%fp),%a5
+unlk %fp
+rts
 .balignw 4,0x2048
 .section ".bss.moddata.SET_BUILT_REV889","aw",@nobits
 .balign 4

@@ -16818,6 +16818,15 @@ impl Selector {
                         let ea = self.ea_of(addr)?;
                         if field.shift + 1 != 8 * field.unit.bytes() {
                             let dst = self.bit_operand(ea, *field)?;
+                            // Bit 7 of a word or longword loaded: the sign
+                            // of its low byte (SAU7 PARITY_$CHK 0x3C40CA4E
+                            // `move.w (A0),D2; tst.b D2; bpl`).
+                            if field.shift == 7 && matches!(dst, Ea::Reg(Reg::D(_))) {
+                                let cc = if when { Cond::Mi } else { Cond::Pl };
+                                self.out.push(Insn::Tst { size: Size::B, dst });
+                                self.jump(cc, l);
+                                return Ok(());
+                            }
                             self.out.push(Insn::BtstImm {
                                 bit: field.shift as u8,
                                 dst,
@@ -18551,6 +18560,10 @@ impl Selector {
         // One that gave its register up where they run out is read from its
         // slot at each use ([`crate::spill::crowded_local`]).
         DROPPED_DATA.with(|d| params.retain(|(o, _)| !d.borrow().contains(o)));
+        // Rev 8.89: the original's allocator says which parameters are held
+        // and in which class ([`crate::ralloc`]).
+        let model: Option<Vec<crate::ralloc::Range>> =
+            self.rev_8_89.then(|| crate::ralloc::allocate(f));
         for (offset, ty) in params {
             let mine: Vec<ParamUse> = uses
                 .iter()
@@ -18581,7 +18594,14 @@ impl Selector {
                     )?;
                 }
             }
-            if mine.is_empty() || (ty.is_none() && mine.len() < 2) {
+            let given = model.as_ref().map(|m| {
+                let r = m.iter().find(|r| r.offset == offset && r.at_entry);
+                r.and_then(|r| r.reg)
+            });
+            if given == Some(None)
+                || mine.is_empty()
+                || given.is_none() && ty.is_none() && mine.len() < 2
+            {
                 continue;
             }
             // One whose address is taken as a value at one place, in a loop
@@ -18589,7 +18609,12 @@ impl Selector {
             // by ../source: /lib/ftnlib pas_$append 0x15DEA..0x15E1A
             // `movea.l (16,A6),A3` and eight more, `sp := addr(s1)` in the
             // arms of a `case`; bead domain-pascal-k6dj).
-            if ty.is_none() && mine.iter().all(|&u| matches!(u, ParamUse::Data | ParamUse::Stored)) && {
+            if given.is_none()
+                && ty.is_none()
+                && mine
+                    .iter()
+                    .all(|&u| matches!(u, ParamUse::Data | ParamUse::Stored))
+                && {
                 let mut n = 0;
                 walk(&f.body, &mut |x| {
                     n += usize::from(matches!(x, Node::Addr(Addr::Frame(o)) if *o == offset))
@@ -18651,20 +18676,12 @@ impl Selector {
             // A store of the whole pointer is not such a use
             // ([`ParamUse::Stored`]: EC_$INIT 0xE15202 holds its pointer
             // in A0 and stores it from there).
-            // Rev 8.89: a pointer, and anything dereferenced, is of the
-            // address class whatever its other uses (the back end's
-            // register allocator, reg_cost_68k's compute_costs as domain-c
-            // read it from cc.m68k 0x0C5D4A; life_$union_lifetimes,
-            // cc.a88k 0x242002 `movea.l (12,A6),A3; movea.l (8,A6),A2;
-            // cmpa.l A3,A2`).  Not reproduced: one it gives a data register
-            // for want of an address register once the statement's scratch
-            // registers are counted (cc.a88k 0x23BD80 `move.l (12,A6),D2`;
-            // bead domain-pascal-e5akw).
-            let class = if self.rev_8_89
-                && (ty.is_some_and(|t| t.pointer)
-                    || ty.is_none() && mine.contains(&ParamUse::Base))
-            {
-                RegClass::Addr
+            let class = if let Some(Some(r)) = given {
+                if r < 8 {
+                    RegClass::Data
+                } else {
+                    RegClass::Addr
+                }
             } else if mine.contains(&ParamUse::Data) || !mine.contains(&ParamUse::Base) {
                 RegClass::Data
             } else {
@@ -32441,12 +32458,20 @@ impl Selector {
                     });
                     Ea::Reg(Reg::D(d))
                 };
-                self.out.push(Insn::BtstImm {
-                    bit: field.shift as u8,
-                    dst,
+                // Bit 7 of a word loaded: the sign of its low byte (SAU7
+                // PARITY_$CHK 0x3C40C912 `move.w (16,A2),D0; tst.b D0; smi
+                // D0`, then bit 6 `btst #6`; bead domain-pascal-vekkg).
+                let sign = field.shift == 7 && matches!(dst, Ea::Reg(Reg::D(_)));
+                self.out.push(if sign {
+                    Insn::Tst { size: Size::B, dst }
+                } else {
+                    Insn::BtstImm {
+                        bit: field.shift as u8,
+                        dst,
+                    }
                 });
                 self.out.push(Insn::Scc {
-                    cond: Cond::Ne,
+                    cond: if sign { Cond::Mi } else { Cond::Ne },
                     dst: Ea::Reg(Reg::D(d)),
                 });
             }

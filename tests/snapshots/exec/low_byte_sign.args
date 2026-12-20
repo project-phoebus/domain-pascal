@@ -1,0 +1,1 @@
+tests/exec/low_byte_sign.pas -I tests/exec

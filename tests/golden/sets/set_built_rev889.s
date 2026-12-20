@@ -44,22 +44,25 @@ rts
 RUN:
 link.w %fp,#0
 pea (%a5)
+pea (%a3)
 pea (%a2)
 lea (.Ldata).l,%a5
+movea.l (0xc,%fp),%a2
 subq.l #2,%sp
-movea.l (8,%fp),%a2
+movea.l (8,%fp),%a3
 move.w (0x10,%fp),-(%sp)
-pea (%a2)
+pea (%a3)
 bsr.w ADD
 addq.l #6,%sp
 move.w (0x10,%fp),-(%sp)
-move.l (0xc,%fp),-(%sp)
+pea (%a2)
 bsr.s SUB16
 addq.l #6,%sp
 move.w (0x10,%fp),-(%sp)
-pea (8,%a2)
+pea (8,%a3)
 bsr.s WORD_MASK
-movea.l (-8,%fp),%a2
+movea.l (-0xc,%fp),%a2
+movea.l (-8,%fp),%a3
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
