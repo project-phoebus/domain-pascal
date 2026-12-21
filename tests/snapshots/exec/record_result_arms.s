@@ -91,7 +91,7 @@ move.l (-8,%fp),%d0
 unlk %fp
 rts
 SET_IT:
-link.w %fp,#-4
+link.w %fp,#-8
 movea.l (%fp),%a0
 move.l (8,%fp),(-8,%a0)
 unlk %fp

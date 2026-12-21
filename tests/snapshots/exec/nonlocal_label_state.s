@@ -1,6 +1,6 @@
 .text
 INNER:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a2)
 movea.l (%fp),%a2
 moveq #0x4d,%d0
@@ -10,7 +10,7 @@ move.l %d0,(%a5)
 move.l #.Lnlg.RUN.0,-(%sp)
 pea (%a2)
 jsr (PAS_$NLG2).l
-movea.l (-8,%fp),%a2
+movea.l (-0xc,%fp),%a2
 unlk %fp
 rts
 RUN:

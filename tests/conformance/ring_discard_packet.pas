@@ -45,11 +45,10 @@
   parameter (../source/domain_os/netbuf/netbuf.h, pkt/pkt.h; PKT_$DUMP_DATA's
   word is pushed by value).
 
-  The frame: `link #-8', never addressed.  The frame-size model of
-  codegen-patterns 2 ("Frame size") explains 4 bytes, the slot at the top
-  of a routine that is not a global symbol; the other 4 are not
-  explained, as for 0xE00EB0 (ast_page_zero.pas), and are the stand-in
-  local `unexplained'.  The enclosing routine's frame does not matter
+  The frame: `link #-8', never addressed: two slots at the top of the
+  frame, the nested routine's own and the one its enclosing routine, not a
+  global symbol, has (codegen-patterns 6, "Frame"; bead
+  domain-pascal-gvhlo).  The enclosing routine's frame does not matter
   here: the nested routine reaches only its parameter. }
 module ring;
 type
@@ -65,8 +64,6 @@ procedure receive_packet(unit: integer; var hdr_p: ring_$pkt_hdr_ptr_t;
 
   procedure discard_packet(hdr: ring_$pkt_hdr_ptr_t; var data_pa: integer32;
                            len: integer);
-  var
-    unexplained: integer32;   { stand-in: 4 frame bytes the model leaves unexplained }
   begin
     netbuf_$rtn_hdr(hdr);
     pkt_$dump_data(data_pa, data_len);

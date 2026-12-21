@@ -118,7 +118,7 @@ movem.l (-0x20,%fp),%d2/%a5
 unlk %fp
 rts
 FL_$FILL:
-link.w %fp,#-4
+link.w %fp,#-8
 movea.l (%fp),%a0
 move.l (8,%a5),%d0
 addq.l #6,%d0

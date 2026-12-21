@@ -31,10 +31,9 @@
   Reconstructed (not known from the original): every name in the unit;
   `ids' as an array of char in both records (a byte copy is the form of
   one, codegen-patterns 5.2; the bytes are three UIDs); the `with'; dst
-  `out'.  The frame: `link #-8'; the frame-size model of codegen-patterns
-  2 explains 4 bytes (the slot of a routine that is not a global symbol,
-  as for ring_discard_packet.pas), the other 4 are the stand-in local
-  `unexplained' (../source reads them as the `with' temporary). }
+  `out'.  The frame: `link #-8', two slots, as for
+  ring_discard_packet.pas (codegen-patterns 6, "Frame"; bead
+  domain-pascal-gvhlo). }
 module acl;
 type
   uid_$t = record
@@ -66,8 +65,6 @@ procedure prim_create_internal(var e: acl_$cache_entry_t;
 
   procedure pci_copy_entry(in src: acl_$cache_entry_t;
                            out dst: acl_$v4_entry_t);
-  var
-    unexplained: integer32;   { stand-in: 4 frame bytes the model leaves unexplained }
   begin
     with dst do begin
       ids := src.ids;
