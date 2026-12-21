@@ -16,8 +16,10 @@
 //! A run all zero of 12 bytes or more is cleared instead, `lea
 //! (d,An),A1; clr.l (A1)+ ...; clr.l (A1)`, a last word `clr.w (A1)` (bead domain-pascal-01i9j): of
 //! cc.a88k's runs through a pointer 57 of 8 bytes are apart and 23 of 26
-//! of 12 bytes or more cleared so (apart: OBJ_$MAP, STACK_OPERAND,
-//! CLEAR_LITERAL_POOL, 12 bytes each, not explained).
+//! of 12 bytes or more cleared so.  Apart: through a `with` record's
+//! address (OBJ_$MAP, STACK_OPERAND; a run not all zero is a block there
+//! too, INITIALIZE_STMT_NODES), and CLEAR_LITERAL_POOL, which has no
+//! `link`: not Pascal's.
 //!
 //! Not known: stores that are not in ascending order.
 
@@ -134,10 +136,15 @@ fn seq(body: &mut Vec<Stmt>, f: &Function, temps: &mut Vec<i32>) -> bool {
         // bytes of a literal), as has another unit's object
         // (unix_obj_init 0x0A1332, 12 zero bytes).
         let moved = moved_constants(&dst, &f.uplevel_refs, &f.open_statics, temps);
+        // Zeros through a `with` record's address are apart too (all three
+        // sites of cc.a88k: obj_$map 0x08BEFE, stack_operand 0x04B75C,
+        // perfinit; bead domain-pascal-7x6kp).
+        let with = zero && matches!(&base, Addr::Indirect { base, .. }
+            if matches!(&**base, Expr::Load { addr: Addr::Frame(o), .. } if f.with_temps.contains(o)));
         // Ten zero bytes are apart (init_graph 0x0C7424 `clr.l (28,A2);
         // clr.w (32,A2); clr.l (34,A2)`), twelve a block.
         let least = if zero { 12 } else { 10 };
-        if bytes.len() >= least && !moved && start % 2 == 0 {
+        if bytes.len() >= least && !moved && !with && start % 2 == 0 {
             let span = body[i].span;
             let n = bytes.len() as u32;
             out.push(Stmt {
