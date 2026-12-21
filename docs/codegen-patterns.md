@@ -2509,21 +2509,22 @@ module supplies the two run-time routines).
         (76800) at +0x1048 just after the byte class, no temporaries.
       - /com/lst (1988-05-11): avg (40000) at +0x571C just after the
         byte class, but lev_stats (20000) in the first class at +0x50
-        (`zero(A5+0x50, 20000)`).  pst's compiler moves 16400 bytes, lst's
-        keeps 20000: no one threshold fits both.  /com/wbak's backup
-        library (1989-07-13) keeps bkcom, a 16180-byte record, in the
-        first class at +0xCF0, A5-relative.  dpc takes more than 16384
-        bytes as large (16180 kept, 16400 large) for `--compiler-date`
-        from 1988-08-16 on or none, and more than 32767
-        (lst's range, 20000 kept, 40000 large) before, the build change
-        the `for` guards show (7.4) assumed for this too: which build
-        changed it is not known.  A size inside the rule's unsettled
-        range, or between 16400 and 20000 for a date between lst's and
-        pst's, gets a best-effort warning.  Not monotone in date: the
-        v2057 compiler (/com/send_alarm, linked 1989-04-05) moves `lists`,
-        16000 bytes (+0x4E56, through the cell at A5-84), and /com/ctnode
-        (v2057) keeps 5200; under `--compiler-revision=v2057` dpc takes
-        more than 8192 bytes as large (Reported by ../source).
+        (`zero(A5+0x50, 20000)`).  /com/send_alarm (v2057, 1989-04-05)
+        moves `lists`, 16000 bytes (+0x4E56, through the cell at A5-84).
+      - **What decides is the unit's data, not the object's size
+        (Verified in /sys/dm/dm, Reported for the /com programs; bead
+        domain-pascal-boyvy).**  tril's block at 0x4E234, 17508 bytes,
+        has an array of 16896 bytes first and all else on A5 behind it
+        (`(17468,A5)`); paste's at 0x455BC, 28392 bytes, less than 32K,
+        keeps 1324 bytes and has the 27068 at 0x45AE8 absolute.  While
+        the unit's data is over a limit, the largest static is taken
+        out: that gives every unit above whatever its compiler (left on
+        A5: pst 13848 bytes, where proc_lists would make 30248; lst
+        22300; ctnode 13272; send_alarm 20054).  Rev 8.89 keeps 24240
+        bytes together (opt_inline) and not 27476 (c_lex_pp); dpc's
+        limit, 24576, is a choice in that range, and a unit inside it
+        gets a best-effort warning.  (This replaces thresholds on the
+        object's size by compiler date and revision.)
       - A routine's `static` variables go after the unit's classes, in
         declaration (text) order across the unit, each at its own
         alignment, the first on 8 in a module and right after the
@@ -2567,7 +2568,7 @@ module supplies the two run-time routines).
         in this repository's `tmp/`, not ../source's sources): pst's,
         ctnode's, fpat's and lst's large statics and block sizes are the
         images', and every base and displacement above is dpc's.  dpc:
-        `dpc-sema` `check.rs` (`place_static_classes`, `LargeRule`,
+        `dpc-sema` `check.rs` (`place_static_classes`, `take_large_statics`,
         `Program::large_statics`), `dpc-ir` `Function::large_statics_from`
         (and a `with` element's offset kept in its base), `dpc-m68k`
         `isel/large.rs` and `Selector::symbol_bias`; exec test
@@ -3878,7 +3879,10 @@ module supplies the two run-time routines).
     0x2445E (`clr.l D0`, four branches), gdm_$$dn3000_arc 0x247D2,
     gdm_$$dn580_set_draw_buffer, gdm_$$dn580_set_disp_buffer,
     gdm_$$dn580_edg_technique; /com/edacl doworld.
-  - Assigned first: /lib/streams sio_close, no code where it stands.
+  - Assigned first, no code where it stands: /lib/streams sio_close,
+    null_$get (`move.l #...,(A0); clr.l D0`, twice) and the
+    inq_..._flags functions, `clr.l (A0); move.l #n,D0` at 8 sites and the
+    other order at none; /lib/awslib aws_$kbd2_binding.
   - Not with a second assignment or a computed value: a `return` then
     skips it and D0 is what it was (/lib/kslib acl_$add_entry 0x1026A).
   - `nil` is left as it was (no site looked at).
@@ -6694,7 +6698,11 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
     longword (Reported by ../source: SR10.2 /sys/boot_shell
     load_global_managers 0x815F4C..0x815F5A `clr.l D5; move.w (A5),D5;
     add.l D5,D5; move.l D5,D0; add.l D0,D0; add.l D0,D5; lsl.l #6,D0;
-    add.l D0,D5`, ×262; load_vstreams 0x816C34, ×38); its signed words
+    add.l D0,D5`, ×262; load_vstreams 0x816C34, ×38), unless the
+    shifts cost more: `mulu.w #1312` in /sys/dm/dm (287 sites) and
+    `mulu.w #204` in /lib/kslib (58) (what decides is not known; the
+    68000's cycles for the shift form, 50 and 56 against 64 and 70, order
+    them; bead domain-pascal-lpemj, `by_digits_8_7_127`).  Its signed words
     stay `muls.w` (`muls.w #200` twice, `.l`), /com/db's `mulu.w #336`,
     `#552` index `.w`.  Implemented, bead domain-pascal-40h9e; golden
     `data/wide_index_rev8_7_127`.
@@ -15979,10 +15987,19 @@ stored.
   0x1D8CA `st (-78,A6)`, 0x1D8F6 `move.b (-78,A6),D0`; lookup_num and
   lookup_uid the same; bead domain-pascal-wg5u, `lower.rs`
   `results_to_slot`).  The kernel: EC2_$WAIT 0xE42380 `clr.w (-594,A6)`
-  before FIM_$CLEANUP, 0xE4284C `move.w (-594,A6),D0`.  Not in a body
-  with labels, whose locals all stay in the frame: ACL_$LOAD_ACL_IMAGE
-  (module-local 0xE45A60), its result assigned once, last, returns it
-  with one `move.w (-46,A6),D0` (0xE45E7E).  Under `--pic` the
+  before FIM_$CLEANUP, 0xE4284C `move.w (-594,A6),D0`.  Not where a label
+  comes before the end of such a call, whose jumps `dpc` does not follow:
+  every local stays in the frame there.
+  ACL_$LOAD_ACL_IMAGE (module-local 0xE45A60) returns its result with one
+  `move.w (-46,A6),D0` (0xE45E7E).
+  A call in a statement's own condition counts too (`if pfm_$cleanup(r) <>
+  ... then`), and a **program's own variables** are the same as a
+  routine's locals (Verified at four programs; bead domain-pascal-lkmo4;
+  golden `frame/abnormal_condition`): /sys/dm/dm main 0x203DC `clr.l
+  (2264,A5)`, 0x209AC `addq.w #1,(2348,A5)`; /com/login 0x82C0 `clr.b
+  (3080,A5)`, 0x82C4 `clr.b (3078,A5)`; /com/cmf 0x824A `clr.l (76,A5)`,
+  `total`, set before the call, its `count`, first set after it, in D2;
+  /com/siotf's `j`, set after it, in D3.  Under `--pic` the
   call goes through the routine's cell, which `dpc` follows to the
   `abnormal` routine.  The reference (5.5.6, 5.5.9) only says that
   optimisation is suppressed and that the return sequence after a

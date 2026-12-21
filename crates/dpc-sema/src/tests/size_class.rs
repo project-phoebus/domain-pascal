@@ -423,7 +423,7 @@ fn large_from(p: &Program) -> Option<u32> {
         .map(|&(_, o)| o)
 }
 
-/// Large statics (more than 8192 bytes) come after the four size classes,
+/// Large statics come after the four size classes,
 /// at their own alignment (Reported by ../source: /com/fpat's patterns,
 /// 75 x 1024 bytes, at +0x1048 just after its byte class; /com/lst's avg,
 /// 1000 records of 40 bytes, at +0x571C, A5 0x10098: 4 mod 8, just after
@@ -507,116 +507,57 @@ begin end.
     assert_eq!(data_size(&p), 0x12B628);
 }
 
-/// The threshold: 16180 bytes stays in the first class (/com/wbak's
-/// bkcom, 1989-07-13), 16400 is large (/com/pst's proc_lists,
-/// 1989-09-07); between, dpc takes more than 16384 as large, with a
-/// best-effort warning.
+/// Statics leave A5 largest first, only while the unit's data is over
+/// the limit, whatever the compiler's date (Reported by ../source, and read
+/// in the image of /sys/dm/dm): the arrays of each unit, largest first,
+/// and how many are out.
 #[test]
-fn large_static_threshold() {
-    let src = "program p;
-var
-  a16400: array[1..16400] of char;
-  a16385: array[1..16385] of char;
-  a16384: array[1..16384] of char;
-  a16182: array[1..16182] of char;
-  a16180: array[1..16180] of char;
-begin end.
-";
-    let was = dpc_syntax::diag::set_strict(false);
-    let p = compile(src, true);
-    let warned = dpc_syntax::diag::take_best_effort();
-    dpc_syntax::diag::set_strict(was);
-    let sized = |n: u32| {
-        warned
-            .iter()
-            .any(|w| w.message.contains(&format!("a static of {n} bytes")))
-    };
-    assert!(sized(16385) && sized(16384) && sized(16182), "{warned:#?}");
-    assert!(!sized(16180) && !sized(16400), "{warned:#?}");
-    // The first class, 8-aligned, in reverse declaration order.
-    assert_eq!(static_at(&p, "a16180"), 0);
-    assert_eq!(static_at(&p, "a16182"), 16184);
-    assert_eq!(static_at(&p, "a16384"), 32368);
-    // The large ones after it, in reverse declaration order.
-    assert_eq!(static_at(&p, "a16385"), 48752);
-    assert_eq!(static_at(&p, "a16400"), 48752 + 16386);
-    assert_eq!(large_from(&p), Some(48752));
-}
-
-/// The compiler of 1988-05-11 (/com/lst; Reported by ../source) keeps a
-/// 20000-byte static in the first class (lev_stats at +0x50) and places a
-/// 40000-byte one after the classes (avg at +0x571C): `--compiler-date`
-/// before 1988-08-16 takes more than 32767 bytes as large.  Between lst's
-/// and pst's dates, a size between pst's 16400 and lst's 20000 is not
-/// settled (a best-effort warning).
-#[test]
-fn large_static_threshold_before_august_1988() {
-    let src = "program p;
-var
-  avg: array[1..40000] of char;
-  lev_stats: array[1..20000] of char;
-  tot: array[1..40] of char;
-begin end.
-";
-    let opts = |date| crate::Options {
-        size_class_layout: true,
-        compiler_date: Some(date),
-        ..crate::Options::default()
-    };
-    let was = dpc_syntax::diag::set_strict(false);
-    let p = analyze_src_with(src, &M68kAbi, &opts(19880511)).unwrap();
-    let early = dpc_syntax::diag::take_best_effort();
-    let q = analyze_src_with(src, &M68kAbi, &opts(19881011)).unwrap();
-    let between = dpc_syntax::diag::take_best_effort();
-    let r = analyze_src_with(src, &M68kAbi, &opts(19890907)).unwrap();
-    let late = dpc_syntax::diag::take_best_effort();
-    dpc_syntax::diag::set_strict(was);
-    assert!(early.is_empty() && late.is_empty(), "{early:#?} {late:#?}");
-    assert!(
-        between
-            .iter()
-            .any(|w| w.message.contains("a static of 20000 bytes")),
-        "{between:#?}"
-    );
-    assert_eq!(static_at(&p, "tot"), 0);
-    assert_eq!(static_at(&p, "lev_stats"), 40);
-    assert_eq!(static_at(&p, "avg"), 20040);
-    assert_eq!(large_from(&p), Some(20040));
-    // From 1988-08-16 on, pst's rule: both after the classes, in reverse
-    // declaration order.
-    for s in [&q, &r] {
-        assert_eq!(static_at(s, "lev_stats"), 40);
-        assert_eq!(static_at(s, "avg"), 20040);
-        assert_eq!(large_from(s), Some(40));
+fn the_largest_statics_leave_a5_over_the_limit() {
+    for (unit, sizes, out) in [
+        // /sys/dm/dm tril, 0x4E234: 17508 bytes, all on A5.
+        ("tril", &[16896, 612][..], 0),
+        // Its paste, 0x455BC: 28392 bytes, the 27068 at 0x45AE8 absolute.
+        ("paste", &[27068, 1324], 1),
+        // /com/lst: avg out, lev_stats stays.
+        ("lst", &[40000, 20000, 2300], 1),
+        // /com/pst: proc_lists out, upids stays.
+        ("pst", &[1048576, 81920, 65536, 16400, 6144, 7704], 4),
+        // /com/send_alarm: lists out.
+        ("send_alarm", &[16000, 10054, 10000], 1),
+    ] {
+        let vars: String = (sizes.iter().enumerate())
+            .map(|(i, n)| format!("  v{i}: array[1..{n}] of char;\n"))
+            .collect();
+        let p = compile(&format!("program p;\nvar\n{vars}begin end.\n"), true);
+        match large_from(&p) {
+            None => assert_eq!(out, 0, "{unit}"),
+            Some(from) => {
+                for i in 0..sizes.len() {
+                    let at = static_at(&p, &format!("v{i}"));
+                    assert_eq!(at >= from, i < out, "{unit} v{i} at {at}, from {from}");
+                }
+            }
+        }
     }
 }
 
-/// The v2057 compiler (`--compiler-revision=v2057`; Reported by ../source:
-/// /com/send_alarm, linked 1989-04-05) places a 16000-byte static after the
-/// classes, where the date's rule keeps it in the first class; a
-/// 5200-byte one stays (/com/ctnode, v2057).
+/// Between the most data seen on A5 and the least seen split, a best-effort
+/// warning.
 #[test]
-fn large_static_threshold_of_v2057() {
-    let src = "program p;
-var
-  lists: array[1..16000] of char;
-  names: array[1..5200] of char;
-  tot: array[1..40] of char;
-begin end.
-";
-    let opts = |rev: Option<&str>| crate::Options {
-        size_class_layout: true,
-        compiler_date: Some(19890405),
-        compiler_revision: rev.map(String::from),
-        ..crate::Options::default()
+fn an_unsettled_amount_of_data_is_reported() {
+    let warned = |n: u32| {
+        let was = dpc_syntax::diag::set_strict(false);
+        compile(
+            &format!("program p;\nvar a: array[1..{n}] of char;\nbegin end.\n"),
+            true,
+        );
+        let w = dpc_syntax::diag::take_best_effort();
+        dpc_syntax::diag::set_strict(was);
+        w.iter()
+            .any(|w| w.message.contains(&format!("a static of {n} bytes")))
     };
-    let v = analyze_src_with(src, &M68kAbi, &opts(Some("v2057"))).unwrap();
-    let d = analyze_src_with(src, &M68kAbi, &opts(None)).unwrap();
-    // v2057: lists after the classes; names in the first class.
-    assert_eq!(large_from(&v), Some(static_at(&v, "lists")));
-    assert!(static_at(&v, "names") < static_at(&v, "lists"));
-    // The date's rule: both in the first class.
-    assert_eq!(large_from(&d), None);
+    assert!(warned(24400) && warned(25000));
+    assert!(!warned(24240) && !warned(27476));
 }
 
 /// In a frame, a word array of 10 bytes stays in the first class

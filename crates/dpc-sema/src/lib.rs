@@ -63,13 +63,10 @@ pub struct Options {
     /// where the image has them (Reported by ../source: /com/pst's 0x5C
     /// bytes at +0x35BC, /com/ctnode's 0x10 at +0x33C8).  Default 0.
     pub data_temps: u32,
-    /// `--compiler-date=YYYY-MM-DD` as YYYYMMDD (`Program::compiler_date`):
-    /// with `size_class_layout`, which build's rule decides that a static
-    /// is large (`check.rs`, `LargeRule`).  `None`: the latest.
+    /// `--compiler-date=YYYY-MM-DD` as YYYYMMDD (`Program::compiler_date`).
+    /// `None`: the latest.
     pub compiler_date: Option<u32>,
-    /// `--compiler-revision=REV` (`Program::compiler_revision`): with
-    /// `size_class_layout`, the rule of a revision whose threshold differs
-    /// from its date's (`check.rs`, `LargeRule`).
+    /// `--compiler-revision=REV` (`Program::compiler_revision`).
     pub compiler_revision: Option<String>,
 }
 
