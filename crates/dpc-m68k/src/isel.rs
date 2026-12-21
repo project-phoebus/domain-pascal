@@ -1635,7 +1635,9 @@ fn indices_at_home(f: &Function) -> Option<Function> {
 /// "Differences"), and of another operator where it makes more calls
 /// (PACCT_$CLOCK_TO_COMP, its one site); otherwise the left.  A slot is
 /// used again once its value has been read (/lib/gprlib 0x20368..0x2038C,
-/// a sum of three squares in one slot).
+/// a sum of three squares in one slot), by a later statement too (78 of 79
+/// pairs in cc.m68k and cc.a88k, add_pn 0x0A3032; bead
+/// domain-pascal-4kg78).
 fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
     struct Keep {
         cpu: Cpu,
@@ -1686,12 +1688,30 @@ fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
             match e {
                 Expr::Convert { value: x, .. } | Expr::Unary { operand: x, .. } => self.expr(x),
                 Expr::Test(c) => self.cond(c),
-                Expr::Binary { op, lhs, rhs, .. } => {
+                Expr::Binary { .. } | Expr::SetOp { .. } => {
+                    // An intersection loads its right operand first
+                    // ([`Selector::set_op_value`]): the later call's.
+                    let inter = matches!(e, Expr::SetOp { op: SetOp::Inter, .. });
+                    let (takes, sub, lhs, rhs) = match e {
+                        Expr::Binary { op, lhs, rhs, .. } => (
+                            matches!(
+                                op,
+                                BinOp::Add | BinOp::Sub | BinOp::And | BinOp::Or | BinOp::Xor
+                            ),
+                            *op == BinOp::Sub,
+                            lhs,
+                            rhs,
+                        ),
+                        // Two sets' union or intersection too (Reported by
+                        // domain-c, its gap 126: cc.a88k getphase 0x0A1544
+                        // `move.l D0,(-12,A6); ...; or.l (-12,A6),D0`; bead
+                        // domain-pascal-4kg78).  A difference: not seen.
+                        Expr::SetOp { op, lhs, rhs, .. } => {
+                            (*op != SetOp::Diff, false, lhs, rhs)
+                        }
+                        _ => unreachable!("matched above"),
+                    };
                     let (l, r) = (self.calls(lhs), self.calls(rhs));
-                    let takes = matches!(
-                        op,
-                        BinOp::Add | BinOp::Sub | BinOp::And | BinOp::Or | BinOp::Xor
-                    );
                     if l == 0 || r == 0 {
                         let mut s = self.expr(lhs);
                         s.extend(self.expr(rhs));
@@ -1700,7 +1720,7 @@ fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
                     if !takes {
                         return Vec::new();
                     }
-                    if *op != BinOp::Sub && r <= l {
+                    if !sub && r <= l {
                         std::mem::swap(lhs, rhs);
                     }
                     let read = self.expr(rhs);
@@ -1715,6 +1735,9 @@ fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
                     **rhs = load;
                     let mut s = self.expr(lhs);
                     s.push(slot);
+                    if inter {
+                        std::mem::swap(lhs, rhs);
+                    }
                     s
                 }
                 _ => Vec::new(),
@@ -1765,14 +1788,15 @@ fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
                     | StmtKind::StoreBits { value: e, .. }
                         if here =>
                     {
-                        self.expr(e);
+                        let read = self.expr(e);
+                        self.free.extend(read);
                     }
                     StmtKind::If { cond, then_, else_ } => {
                         if here {
-                            self.cond(cond);
+                            let read = self.cond(cond);
+                            self.free.extend(read);
                         }
                         let mut own = std::mem::take(&mut self.out);
-                        self.free.clear();
                         self.body(then_, spans, any);
                         self.body(else_, spans, any);
                         self.out.append(&mut own);
@@ -1797,7 +1821,6 @@ fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
                 let span = st.span;
                 body.extend(self.out.drain(..).map(|kind| Stmt { kind, span }));
                 body.push(st);
-                self.free.clear();
             }
         }
     }
