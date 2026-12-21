@@ -223,7 +223,15 @@ COMPUTER INC.").
   - The slot is below the locals: 4-aligned for a longword (40 of 40), a
     word for a byte.  It is used again once read: /lib/gprlib
     0x20368..0x2038C, `add.l (-1060,A6),D0; move.l D0,(-1060,A6)`, a sum
-    of three squares.
+    of three squares.  A later statement's result of the same size takes
+    it again too: of two such operators in one routine, the same slot 78
+    times and another once in cc.m68k and cc.a88k, 13 and 3 in
+    /lib/gprlib (`tmp` script, not kept; bead domain-pascal-4kg78).
+  - Two **sets'** union or intersection the same (Reported by domain-c, its
+    gap 126: cc.a88k getphase 0x0A1544, add_pn 0x0A3032 `move.l
+    D0,(-24,A6); ...; or.l (-24,A6),D0`; 55 of 59 sites in cc.m68k, 78 of
+    91 in cc.a88k; golden `calls/kept_set_result`).  A difference of two
+    results: no site, best effort in a register.
   - Which is first: the right operand of `-` (section 8, "Differences");
     otherwise the left, but the right where it makes more calls
     (**Uncertain**, one site: PACCT_$CLOCK_TO_COMP, `lshft(h div k, 16) +
