@@ -4134,10 +4134,20 @@ impl<'t> Checker<'t> {
         // at level 2, has `link #-16` with this, and its neighbours move
         // nearer the image.  What the slots below the first hold is not
         // settled: the first is the link's (above).
+        //
+        // A routine nested in an `internal` one has the internal one's slot
+        // too (Reported by domain-c, its gap 125: cc.a88k exception_info's
+        // set_bit 0x068DF4 `link #-8`, no locals; 9 of 9 such routines,
+        // against `link #-4` in public ones; bead domain-pascal-gvhlo).
         let frame = if self.routines[id.0 as usize].global {
             0
         } else {
-            let enclosing = level + u32::from(!self.is_module);
+            let mut top = id;
+            while let Some(up) = self.routines[top.0 as usize].parent {
+                top = up;
+            }
+            let internal = self.is_module && !self.routines[top.0 as usize].global;
+            let enclosing = level + u32::from(!self.is_module || internal);
             self.target.pointer_size() * enclosing.max(1)
         };
         self.ctx.push(RoutineCtx {

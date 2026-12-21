@@ -32887,7 +32887,13 @@ impl Selector {
             }
         }
         let v = self.eval(x)?;
-        if k == 7 && w == Width::Word && self.rev_8_7_127 {
+        // Held in a register, 8.7(127) masks a copy (/lib/gprlib 0x24FAA
+        // `move.w D4,D0; andi.w #128,D0; beq`, 7 sites).  None of a word
+        // just loaded in /lib/gprlib, /lib/pmlib, /com/db or
+        // /sys/boot_shell: `tst.b` of its low byte, as in the kernel
+        // (Reported by ../source: /sys/boot_shell 0x80AB86 `tst.b (1,A1);
+        // bpl`; bead domain-pascal-e9e2g).
+        if k == 7 && w == Width::Word && self.rev_8_7_127 && !matches!(v, Val::Mem(_)) {
             let d = self.in_tmp(v, w)?;
             self.out.push(Insn::AluImm {
                 op: AluOp::And,
@@ -34074,13 +34080,21 @@ impl Selector {
                 ..
             }
         );
+        // Through a pointer in the enclosing routine's frame (its by-address
+        // parameter): the whole set loaded, bits below 7 too, 4 of 4 sites
+        // (Reported by ../source: /sys/boot_shell print_error 0x80A9C4
+        // `movea.l (24,A2),A0; move.w (A0),D0; btst #6,D0`, 0x809D6E,
+        // 0x80B06A; /lib/pmlib 0x18DC6; a field, TTY_ 0xE1BDCA; bead
+        // domain-pascal-e9e2g).
+        let through_enclosing = matches!(set, Expr::Load { addr: Addr::Indirect { base, .. }, .. }
+            if matches!(&**base, Expr::Load { addr: Addr::Enclosing(_), .. }));
         let v = self.eval(set)?;
         let r = match v {
             Val::Reg(Reg::D(r)) if !value => r,
             Val::Tmp(r) => r,
             Val::Mem(ea) => {
                 let narrow = !volatile && matches!(ea, Ea::Ind(_) | Ea::Disp(..) | Ea::AbsL(..));
-                if narrow && k < 8 {
+                if narrow && k < 8 && (k == 7 || !through_enclosing || w == Width::Byte) {
                     let byte = self.byte_of(ea, w.bytes() - 1)?;
                     if k == 7 {
                         self.out.push(Insn::Tst {

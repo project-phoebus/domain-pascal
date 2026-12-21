@@ -429,10 +429,11 @@ fn frame_objects_do_not_overlap() {
     // The result variable is the lowest object.
     let res = r.result.as_ref().unwrap().var.unwrap();
     assert_eq!(objs[0].0, frame(res));
-    // The nested routine's own frame starts with its static-link slot.
+    // The nested routine's own frame starts with two slots, its own and
+    // the internal enclosing routine's (bead domain-pascal-gvhlo).
     assert_eq!(
         var(&p, "deep").storage,
-        crate::program::Storage::Frame { offset: -6 }
+        crate::program::Storage::Frame { offset: -10 }
     );
 }
 

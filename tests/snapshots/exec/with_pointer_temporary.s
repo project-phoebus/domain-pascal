@@ -76,7 +76,7 @@ movem.l (-0x14,%fp),%d2/%a2
 unlk %fp
 rts
 INNER:
-link.w %fp,#-4
+link.w %fp,#-8
 movea.l (%fp),%a0
 movea.l (-8,%a0),%a1
 move.l (0xa,%a1),(-8,%a0)

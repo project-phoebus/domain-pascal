@@ -4782,6 +4782,16 @@ this pair.
   the set's bits (`20 in s` for a word set would test a bit of the
   register above the loaded word; the value is false, ref 3.9.3, p.
   3-16, but the original's code for it is not catalogued).
+- **A member below 8 of a set reached through the enclosing routine's
+  by-address parameter (Reported by ../source; Verified, 4 of 4;
+  implemented, bead domain-pascal-e9e2g; golden
+  `sets/uplevel_param_member`):** the set loaded whole, `movea.l
+  (24,A2),A0; move.w (A0),D0; btst #6,D0` (/sys/boot_shell print_error
+  0x80A9C4, 0x809D6E, 0x80B06A; /lib/pmlib 0x18DC6; a field through such a
+  pointer, TTY_ 0xE1BDCA), as `odd` of one (7.1).  Through the routine's
+  own parameter the byte is tested in memory (/lib/gprlib 20 of 20 right
+  after the pointer's load, SAU2 3 of 3), but for /sys/boot_shell
+  fu_$tree_copy and fu_$delete_int (0x80AB16, 0x80B28C), not explained.
 - **A member below 8 where a register holds the set (Verified;
   implemented, bead domain-pascal-5x3e4):** `btst #k` on the register an
   earlier member's load left the word or longword in, not on the byte in
@@ -9356,6 +9366,14 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   0xE4F2DA), still 4 or 8 short.  What the extra slots hold is **Uncertain**:
   acl's list_req reaches its enclosing frame with `movea.l (A6),A2` and
   stores nothing there.
+  A routine nested in an `internal` one has the internal one's slot as
+  well (Reported by domain-c, its gap 125; **Verified**; bead
+  domain-pascal-gvhlo; golden `nested/internal_parent_slots`): cc.a88k
+  exception_info's set_bit 0x068DF4 `link #-8`, no locals, 9 of 9 such
+  routines, against `link #-4` in public ones.  In SAU2 the two with no
+  locals have it (0xE45122, 0xE7649E `link #-8`), and none of 26 read
+  addresses `(-8..-5,A6)`; five that seemed to fit one slot have a
+  stand-in local in ../source (`buf_put_delay` 0xE1B00A).
   The same holds for the unnamed (internal) routines that are not
   nested: of 355, one has `link #0` (0xE6B074, a VFMT segment start) and
   one addresses `(-4..-1,A6)` (0xE70396), against 190 `link #0` and 320
@@ -10525,7 +10543,7 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   bit"), then `tst.b Dn` (WIN_ 0xE19106 `move.w (6,A0),D3; tst.b D3;
   bpl`); /lib/gprlib 0x394C0 `tst.b (1,A3)`, read here as such a mask
   until ../source found it a set member's test (its gap 3), is none.  In
-  8.7(127) bit 7 of a word is masked: `move.w D4,D0; andi.w #128,D0; beq`
+  8.7(127) bit 7 of a word held in a register is masked: `move.w D4,D0; andi.w #128,D0; beq`
   (Verified by a scan of SAU2, /lib and /com: 7 of 7 sites in
   /lib/gprlib, file offsets 0x24FAC..0x31430, none elsewhere; bead
   domain-pascal-kgww).  A signed integer's `x < 0`, `x >=
@@ -20938,8 +20956,8 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
 - **Rev 8.89: a run of constant stores as a literal block (Reported by
   domain-c, its gap 80; implemented, bead domain-pascal-2gdjs; golden
   `stores/literal_run_rev889`, exec test `literal_run_rev889`):**
-  consecutive statements storing word and longword constants through one
-  pointer or into the frame, each just above the one before, more than 8
+  consecutive statements storing word and longword constants into one
+  object, each just above the one before, more than 8
   bytes in all and not all zero, are one copy from a literal in the code
   section's pool, `lea (lit,PC),A0; lea (d,An),A1; move.l (A0)+,(A1)+
   ...; move.l (A0),(A1)`, a last word `move.w (A0),(A1)` (cc.m68k
@@ -20947,8 +20965,8 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
   ended by a computed value below and a field not stored above;
   boolean_result 0x04BDF4 through a `with` base; alloc_comp_vars
   0x0C3EE8, 10 bytes; parse_attributes 0x060E96, the frame).  Stored
-  apart: the unit's own data (initialize_legal_specs 0x060DB8 word by
-  word).  A byte ends the run (process_statements stores `ctx`'s 28 bytes
+  apart: the unit's data that is not exported (initialize_legal_specs
+  0x060DB8 word by word).  A byte ends the run (process_statements stores `ctx`'s 28 bytes
   from a literal and `subst := false` apart; COFF_SYM_DMP, cc.a88k
   0x0A96E6, has 8 bytes before two `char`s, all apart).
   **All zero** (bead domain-pascal-01i9j; golden `stores/zero_run_rev889`,
