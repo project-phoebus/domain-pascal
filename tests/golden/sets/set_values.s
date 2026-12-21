@@ -58,8 +58,8 @@ movea.l (0xc,%fp),%a1
 move.w (%a0),%d0
 or.w (%a1),%d0
 move.w %d0,(0x20,%a5)
-move.w (%a0),%d0
-ori.w #8,%d0
+moveq #8,%d0
+or.w (%a0),%d0
 move.w %d0,(0x20,%a5)
 movea.l (-4,%fp),%a5
 unlk %fp

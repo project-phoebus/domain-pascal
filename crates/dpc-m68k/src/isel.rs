@@ -1986,6 +1986,34 @@ impl ForAround {
     }
 }
 
+/// [`Selector::zero_is_moved`], of a routine's `uplevel_refs`,
+/// `open_statics` and the frame temporaries `temps` that hold a `with`
+/// record's address in such a variable.
+fn moved_constants(addr: &Addr, uplevel: &[(i32, u32)], open: &[(i32, u32)], temps: &[i32]) -> bool {
+    let moved = |a: &Addr| moved_constants(a, uplevel, open, temps);
+    let within =
+        |list: &[(i32, u32)], o: i32| list.iter().any(|&(b, n)| (b..b + n as i32).contains(&o));
+    let private = |o: i32| o >= 0 && !within(open, o);
+    match addr {
+        Addr::Volatile { addr, .. } => moved(addr),
+        Addr::Static(o) => private(*o),
+        Addr::Frame(o) => within(uplevel, *o),
+        Addr::Enclosing(_) => true,
+        Addr::Indirect { base, .. } => match &**base {
+            Expr::Load { addr: Addr::Frame(t), .. } => temps.contains(t),
+            Expr::Load { addr: a @ Addr::Index { .. }, .. } => moved(a),
+            _ => false,
+        },
+        Addr::Index { base, .. } => match &**base {
+            Addr::Indirect { base, .. } => {
+                matches!(&**base, Expr::Load { addr: Addr::Static(o), .. } if private(*o))
+            }
+            b => moved(b),
+        },
+        _ => false,
+    }
+}
+
 /// Whether `row` is in the unit's own data, off A5.
 fn in_own_data(row: &Addr) -> bool {
     match row {
@@ -14780,27 +14808,7 @@ impl Selector {
     ///   (0x554D2 `move.w #0,(-26,A6)`; 0x601D0 `move.w #0,(-264,A2)`);
     ///   the routine's other locals are `clr`.
     fn zero_is_moved(&self, addr: &Addr) -> bool {
-        let within =
-            |list: &[(i32, u32)], o: i32| list.iter().any(|&(b, n)| (b..b + n as i32).contains(&o));
-        let private = |o: i32| o >= 0 && !within(&self.open_statics, o);
-        match addr {
-            Addr::Volatile { addr, .. } => self.zero_is_moved(addr),
-            Addr::Static(o) => private(*o),
-            Addr::Frame(o) => within(&self.uplevel, *o),
-            Addr::Enclosing(_) => true,
-            Addr::Indirect { base, .. } => match &**base {
-                Expr::Load { addr: Addr::Frame(t), .. } => self.moved_temps.contains(t),
-                Expr::Load { addr: a @ Addr::Index { .. }, .. } => self.zero_is_moved(a),
-                _ => false,
-            },
-            Addr::Index { base, .. } => match &**base {
-                Addr::Indirect { base, .. } => {
-                    matches!(&**base, Expr::Load { addr: Addr::Static(o), .. } if private(*o))
-                }
-                b => self.zero_is_moved(b),
-            },
-            _ => false,
-        }
+        moved_constants(addr, &self.uplevel, &self.open_statics, &self.moved_temps)
     }
 
     /// The register holding the address an external's cell `o` below the
@@ -19492,6 +19500,11 @@ impl Selector {
     }
 
     fn copy(&mut self, dst: &Addr, src: &Addr, bytes: u32, chars: bool) -> Res<()> {
+        if let Addr::Const(cell) = src {
+            if cell.key == literal::ZERO_KEY {
+                return self.clear_run(dst, bytes);
+            }
+        }
         if let (true, Addr::Const(cell)) = (chars, src) {
             return self.string_store(dst, src, cell, bytes);
         }
@@ -19546,6 +19559,33 @@ impl Selector {
             if !self.volatile_eas.contains(&m) {
                 self.volatile_eas.push(m);
             }
+        }
+        Ok(())
+    }
+
+    /// Rev 8.89: a run of zero stores of 12 bytes or more ([`literal`]),
+    /// cleared through a register of its own: `lea (d,An),A1` (`movea.l`
+    /// for 0), `clr.l (A1)+` but the last longword `clr.l (A1)`, or a
+    /// last word `clr.w (A1)` (Reported by domain-c: cc.m68k dominators
+    /// 0x0E5C72 `lea (56,A0),A1; clr.l (A1)+` ×5, `clr.w (A1)`;
+    /// build_alias_desc 0x0744EC, 12 bytes, the last `clr.l (A0)`; bead domain-pascal-01i9j).
+    fn clear_run(&mut self, dst: &Addr, bytes: u32) -> Res<()> {
+        let a = self.alloc_a()?;
+        self.lea_into(dst, a)?;
+        let longs = bytes / 4;
+        let word = bytes % 4 == 2;
+        for k in 0..longs {
+            let last = k + 1 == longs && !word;
+            self.out.push(Insn::Clr {
+                size: Size::L,
+                dst: if last { Ea::Ind(a) } else { Ea::PostInc(a) },
+            });
+        }
+        if word {
+            self.out.push(Insn::Clr {
+                size: Size::W,
+                dst: Ea::Ind(a),
+            });
         }
         Ok(())
     }
@@ -27136,6 +27176,21 @@ impl Selector {
         // `moveq #32,D4; sub.b D4,(-1,A0,D1.w)` for `name[i] :=
         // chr(ord(name[i]) - 32)`, 0x362 `moveq #32,D2; add.b
         // D2,(-1,A0,D1.w)`).  One unit's two sites: the byte element only.
+        // A step through a pointer in the enclosing routine's frame (an
+        // up-level by-address parameter): loaded, stepped and stored, the
+        // pointer fetched twice, as for a variable above (0xE398AA
+        // `movea.l (20,A2),A3; move.l (A3),D1; addq.l #1,D1; movea.l
+        // (20,A2),A3; move.l D1,(A3)`, 0xE39DEC, 0xE6AA0E, no such step in
+        // place in the SAU2 image; Reported by ../source: /sys/boot_shell
+        // note_failure 0x80B0AC; bead domain-pascal-ylg4s).
+        // Rev 8.89 steps in place (cc.m68k queue_error `addq.w #1,(A1)`).
+        if matches!(alu, AluOp::Add | AluOp::Sub)
+            && !self.rev_8_89
+            && matches!(addr, Addr::Indirect { base, .. }
+                if matches!(&**base, Expr::Load { addr: Addr::Enclosing(_), .. }))
+        {
+            return Ok(false);
+        }
         let c1987 = imm(*c, ty.width);
         if self.compiler_date.is_some_and(|d| d < 19880101)
             && matches!(addr, Addr::Index { .. })
@@ -36443,6 +36498,16 @@ impl Selector {
                     // form); a computed left operand as at 0xE3F85A.
                     return self.binary(BinOp::Or, lhs, rhs, ty);
                 };
+                // A word variable and a constant `moveq` holds: the
+                // constant first, as the integer `!` ([`Self::binary`],
+                // 0xE38CB4 `moveq #1,D1; or.w (-46,A6),D1`; Reported by
+                // ../source: `opts := [k] + opts`, /sys/boot_shell
+                // check_option 0x809CC8 `moveq #7,D0; ...; or.w (A0),D0`,
+                // and with `[7]` 0x809D9C `move.w (A0),D0; ori.w #128,D0`;
+                // bead domain-pascal-60n1r).
+                if w == Width::Word && matches!(x, Expr::Load { .. }) && (-128..128).contains(&imm(c, w)) {
+                    return self.binary(BinOp::Or, lhs, rhs, ty);
+                }
                 // A computed `x` has `ori` in place (0xE14752, 0xE1C8A8);
                 // best effort (not byte-identical) for a variable: loaded,
                 // then `ori` (no site).

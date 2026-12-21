@@ -2,9 +2,8 @@
 //! (Reported by domain-c, its gap 80; bead domain-pascal-2gdjs).
 //!
 //! Consecutive statements of one statement sequence that store word or
-//! longword constants through one pointer or into the frame (not the
-//! unit's own data, not bytes: [`const_store`]), each just above the one
-//! before, more
+//! longword constants into one object (not bytes, [`const_store`]; not a
+//! variable of [`moved_constants`]), each just above the one before, more
 //! than 8 bytes in all and not all zero, are one copy of their bytes from
 //! a literal in the code section's pool: `lea (lit,PC),A0; lea
 //! (d,An),A1; move.l (A0)+,(A1)+ ...; move.l (A0),(A1)`, a last word
@@ -12,27 +11,34 @@
 //! init_graph 0x0C7412, the 20 bytes of `degree` .. `w24` of a
 //! `reg_range_t`, the run ended below by `num`'s computed value and above
 //! by the gap at `w26`; 0x060E96 14 bytes into the frame; 0x0C3EE8 10
-//! bytes).  Up to 8 bytes the stores stay apart; a run of zeros too
-//! (init_graph's `prefer` .. `defs` are `clr`s).
+//! bytes).  Up to 8 bytes the stores stay apart.
 //!
-//! Best effort (not byte-identical) where the image's grouping is not
-//! known: a run of all zeros of 14 bytes or more (`clr.l (A1)+`, reported,
-//! not done here), stores that are not in ascending order.
+//! A run all zero of 12 bytes or more is cleared instead, `lea
+//! (d,An),A1; clr.l (A1)+ ...; clr.l (A1)`, a last word `clr.w (A1)` (bead domain-pascal-01i9j): of
+//! cc.a88k's runs through a pointer 57 of 8 bytes are apart and 23 of 26
+//! of 12 bytes or more cleared so (apart: OBJ_$MAP, STACK_OPERAND,
+//! CLEAR_LITERAL_POOL, 12 bytes each, not explained).
+//!
+//! Not known: stores that are not in ascending order.
 
 use std::borrow::Cow;
 
 use dpc_ir::{Addr, Expr, Function, PoolConst, Stmt, StmtKind};
 
-use super::split_addr;
+use super::{moved_constants, split_addr};
 
 /// The pool key of a literal block: blocks of equal bytes share a cell.
 const LITERAL_KEY: u32 = u32::MAX - 1;
+
+/// The key of a run of zeros: never laid out, cleared in place
+/// (`clr.l (A1)+ ...`; [`super::Selector::copy`]).
+pub(super) const ZERO_KEY: u32 = u32::MAX - 2;
 
 /// `f` with its runs of constant stores (the module doc) copied from
 /// literal blocks (`f` itself when it has none).
 pub(super) fn literal_runs(f: &Function) -> Cow<'_, Function> {
     let mut body = f.body.clone();
-    if !seq(&mut body) {
+    if !seq(&mut body, f, &mut Vec::new()) {
         return Cow::Borrowed(f);
     }
     let mut g = f.clone();
@@ -53,16 +59,10 @@ fn const_store(st: &Stmt) -> Option<(Addr, i32, Vec<u8>)> {
         return None;
     }
     let (base, off) = split_addr(addr)?;
-    // Not the unit's own data or another unit's object: stored apart
-    // (cc.m68k initialize_legal_specs 0x060DB8, `move.w #192,(A5);
-    // move.w #240,(2,A5); ...` word by word).
-    if !matches!(base, Addr::Indirect { .. } | Addr::Frame(_)) {
-        return None;
-    }
     let n = ty.bytes() as usize;
-    // Not a byte: COFF_SYM_DMP (cc.a88k 0x0A96E6..0x0A96FC) stores
-    // `.file`'s value, section, type, class and auxiliary count (10
-    // bytes, the last two `char`s) apart.
+    // A byte ends the run: PROCESS_STATEMENTS stores `ctx`'s 28 bytes from
+    // a literal and its `subst := false` apart; COFF_SYM_DMP (cc.a88k
+    // 0x0A96E6..0x0A96FC) has 8 bytes before two `char`s, all apart.
     if !matches!(n, 2 | 4) {
         return None;
     }
@@ -71,22 +71,29 @@ fn const_store(st: &Stmt) -> Option<(Addr, i32, Vec<u8>)> {
 }
 
 /// Rewrite the runs of `body` and of the sequences nested in it.
-fn seq(body: &mut Vec<Stmt>) -> bool {
+/// `temps`: the frame temporaries so far that hold a `with` record's
+/// address in a variable of [`moved_constants`].
+fn seq(body: &mut Vec<Stmt>, f: &Function, temps: &mut Vec<i32>) -> bool {
     let mut changed = false;
     for st in body.iter_mut() {
+        if let StmtKind::Store { addr: Addr::Frame(o), value: Expr::AddrOf(a) } = &st.kind {
+            if moved_constants(a, &f.uplevel_refs, &f.open_statics, temps) {
+                temps.push(*o);
+            }
+        }
         changed |= match &mut st.kind {
-            StmtKind::If { then_, else_, .. } => seq(then_) | seq(else_),
-            StmtKind::Repeat { body, .. } | StmtKind::While { body, .. } => seq(body),
-            StmtKind::For(l) => seq(&mut l.body),
+            StmtKind::If { then_, else_, .. } => seq(then_, f, temps) | seq(else_, f, temps),
+            StmtKind::Repeat { body, .. } | StmtKind::While { body, .. } => seq(body, f, temps),
+            StmtKind::For(l) => seq(&mut l.body, f, temps),
             StmtKind::Case {
                 arms, otherwise, ..
             } => {
                 let mut c = false;
                 for a in arms {
-                    c |= seq(&mut a.body);
+                    c |= seq(&mut a.body, f, temps);
                 }
                 if let Some(x) = otherwise {
-                    c |= seq(x);
+                    c |= seq(x, f, temps);
                 }
                 c
             }
@@ -112,19 +119,33 @@ fn seq(body: &mut Vec<Stmt>) -> bool {
                 _ => break,
             }
         }
-        if bytes.len() > 8 && bytes.iter().any(|&b| b != 0) && bytes.len() % 2 == 0 && start % 2 == 0 {
+        let zero = bytes.iter().all(|&b| b == 0);
+        let dst = match &body[i].kind {
+            StmtKind::Store { addr, .. } => addr.clone(),
+            _ => unreachable!("a constant store"),
+        };
+        // Not in a variable whose constants go by `move`, a 0 as `move
+        // #0` ([`moved_constants`]): stored apart (initialize_legal_specs
+        // 0x060DB8 `move.w #192,(A5); move.w #240,(2,A5); ...`;
+        // gspace_$open 0x07EEA8, 12 bytes; perfinit 0x0968F0, 36 through a
+        // `with` pointer).  The unit's exported data, whose 0 is `clr`,
+        // has blocks (initialize_module 0x07D914 `lea (312,A5),A1; clr.l
+        // (A1)+; ...`; target_properties$cpu_rev_specific 0x0B9E7A, 12
+        // bytes of a literal), as has another unit's object
+        // (unix_obj_init 0x0A1332, 12 zero bytes).
+        let moved = moved_constants(&dst, &f.uplevel_refs, &f.open_statics, temps);
+        // Ten zero bytes are apart (init_graph 0x0C7424 `clr.l (28,A2);
+        // clr.w (32,A2); clr.l (34,A2)`), twelve a block.
+        let least = if zero { 12 } else { 10 };
+        if bytes.len() >= least && !moved && start % 2 == 0 {
             let span = body[i].span;
-            let dst = match &body[i].kind {
-                StmtKind::Store { addr, .. } => addr.clone(),
-                _ => unreachable!("a constant store"),
-            };
             let n = bytes.len() as u32;
             out.push(Stmt {
                 kind: StmtKind::Copy {
                     dst,
                     src: Addr::Const(PoolConst {
                         bytes,
-                        key: LITERAL_KEY,
+                        key: if zero { ZERO_KEY } else { LITERAL_KEY },
                         symbol: None,
                         text: None,
                     }),
