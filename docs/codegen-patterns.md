@@ -4985,6 +4985,12 @@ model run against the bit model of Figure 3-6).
   bset D0,D3; not.l D3; and.l D3,D5`; in memory loaded and stored back,
   `clr.l D3; clr.l D2; move.w (-112,A6),D3; bset D0,D2; or.l D2,D3;
   move.w D3,(-112,A6)`.
+- **`[k] + s` as a value, a word set in memory and a constant (Reported by
+  ../source: /sys/boot_shell check_option; bead domain-pascal-60n1r):** as
+  the integer `!` (8): the constant first when `moveq` holds it, `moveq
+  #7,D0; ...; or.w (A0),D0` (0x809CC8), else the set, then `ori.w`
+  (0x809D9C `move.w (A0),D0; ori.w #128,D0`).  Golden
+  `sets/const_union_word`.
 - **`[k]`, one run-time member (Verified, 46 sites):** the register
   cleared at the set's size, then `bset Dk,Dn` (mod 32: no range check).
   The element is evaluated first when computed (DBUF_$GET_BLOCK 0xE3A726
@@ -14079,6 +14085,14 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   from the data register holding it) and added into `x` in memory:
   LOG_$ADD 0xE1774A `add.w D2,(2,A0)`; ../source /lib/gprlib
   gsr_edged_triangle 0x35CA6 `move.w (-44,A2),D0; add.w D0,(-42,A2)`.
+  Not through a pointer in the enclosing routine's frame (an up-level
+  by-address parameter), nor a step by a constant there: loaded, changed
+  and stored, the pointer fetched twice (DIR_$DIR_READU_VIA_DO_OP
+  0xE4E2CC; `count := count + 1` 0xE398AA, 0xE39DEC, 0xE6AA0E, none in
+  place in the SAU2 image; Reported by ../source: /sys/boot_shell
+  note_failure 0x80B0AC; bead domain-pascal-ylg4s; golden
+  `nested/uplevel_param_step`).  Rev 8.89 steps in place (cc.m68k
+  queue_error `addq.w #1,(A1)`).
   A local of the routine's own frame held in memory takes it too
   (TIME_$ADJUST_TIME_OF_DAY 0xE169B8 `add.l D2,(-24,A6)`, 0xE169C0;
   ../source /lib/gprlib gdm_dn560_rec `add.w D0,(-172,A6)`, gap 31;
@@ -20934,10 +20948,23 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
   boolean_result 0x04BDF4 through a `with` base; alloc_comp_vars
   0x0C3EE8, 10 bytes; parse_attributes 0x060E96, the frame).  Stored
   apart: the unit's own data (initialize_legal_specs 0x060DB8 word by
-  word) and a run with a byte (COFF_SYM_DMP, cc.a88k 0x0A96E6, 10 bytes
-  ending in two `char`s).  Not done: a run of zeros of 14 bytes or more,
-  reported as `clr.l (A1)+`.  Rev 8.89 only: domain-c measured 40 routines
-  nearer, 2 further by pool layout alone.
+  word).  A byte ends the run (process_statements stores `ctx`'s 28 bytes
+  from a literal and `subst := false` apart; COFF_SYM_DMP, cc.a88k
+  0x0A96E6, has 8 bytes before two `char`s, all apart).
+  **All zero** (bead domain-pascal-01i9j; golden `stores/zero_run_rev889`,
+  exec test `zero_run_rev889`): cleared instead, `lea (d,An),A1; clr.l
+  (A1)+ ...; clr.l (A1)`, a last word `clr.w (A1)` (cc.m68k dominators
+  0x0E5C72, 22 bytes; build_alias_desc 0x0744EC, 12), from 12 bytes on:
+  of cc.a88k's runs through a pointer 57 of 8 bytes are apart
+  (utils_$initialize_lts_hint_pointers 0x2852CE), one of 10
+  (init_graph), and 23 of 26 longer ones blocks (apart, not explained:
+  obj_$map, stack_operand, clear_literal_pool, 12 bytes each).
+  Neither kind of run in a variable whose 0 is `move #0` (the unit's own
+  data that is not exported, what a nested routine names): apart
+  (gspace_$open 0x07EEA8, 12 bytes; perfinit 0x0968F0, 36 through a
+  `with` pointer); the exported data has blocks (initialize_module
+  0x07D914; target_properties$cpu_rev_specific 0x0B9E7A, a literal), as has
+  another unit's object (unix_obj_init 0x0A1332).
 - **Emitter conventions (`dpc-m68k`):** gas syntax as in the hand fixtures
   (`tests/conformance/handasm/`): `%` register names, `%fp` for A6,
   `(d,%an)` operands, absolute operands as `(SYM).l` so gas cannot pick
