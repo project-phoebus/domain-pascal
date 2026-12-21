@@ -4782,6 +4782,16 @@ this pair.
   the set's bits (`20 in s` for a word set would test a bit of the
   register above the loaded word; the value is false, ref 3.9.3, p.
   3-16, but the original's code for it is not catalogued).
+- **A member below 8 of a set reached through the enclosing routine's
+  by-address parameter (Reported by ../source; Verified, 4 of 4;
+  implemented, bead domain-pascal-e9e2g; golden
+  `sets/uplevel_param_member`):** the set loaded whole, `movea.l
+  (24,A2),A0; move.w (A0),D0; btst #6,D0` (/sys/boot_shell print_error
+  0x80A9C4, 0x809D6E, 0x80B06A; /lib/pmlib 0x18DC6; a field through such a
+  pointer, TTY_ 0xE1BDCA), as `odd` of one (7.1).  Through the routine's
+  own parameter the byte is tested in memory (/lib/gprlib 20 of 20 right
+  after the pointer's load, SAU2 3 of 3), but for /sys/boot_shell
+  fu_$tree_copy and fu_$delete_int (0x80AB16, 0x80B28C), not explained.
 - **A member below 8 where a register holds the set (Verified;
   implemented, bead domain-pascal-5x3e4):** `btst #k` on the register an
   earlier member's load left the word or longword in, not on the byte in
@@ -10533,7 +10543,7 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   bit"), then `tst.b Dn` (WIN_ 0xE19106 `move.w (6,A0),D3; tst.b D3;
   bpl`); /lib/gprlib 0x394C0 `tst.b (1,A3)`, read here as such a mask
   until ../source found it a set member's test (its gap 3), is none.  In
-  8.7(127) bit 7 of a word is masked: `move.w D4,D0; andi.w #128,D0; beq`
+  8.7(127) bit 7 of a word held in a register is masked: `move.w D4,D0; andi.w #128,D0; beq`
   (Verified by a scan of SAU2, /lib and /com: 7 of 7 sites in
   /lib/gprlib, file offsets 0x24FAC..0x31430, none elsewhere; bead
   domain-pascal-kgww).  A signed integer's `x < 0`, `x >=
