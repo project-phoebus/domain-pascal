@@ -4609,6 +4609,26 @@ fn thread_branches(
             _ => {}
         }
     }
+    // A dispatch goes where its table's entries go: an entry threaded to an
+    // `exit`'s label must be a way into it for the liveness and the cache
+    // ([`crate::regs::successors`]), or a value read there loses its
+    // register (bead domain-pascal-abw3r).
+    let mut entries: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
+    for i in out.iter() {
+        if let Insn::TableEntry { table, target, .. } = i {
+            let e = entries.entry(*table).or_default();
+            if !e.contains(target) {
+                e.push(*target);
+            }
+        }
+    }
+    for i in out.iter_mut() {
+        if let Insn::TableJump { table, targets, .. } = i {
+            if let Some(e) = entries.remove(table) {
+                *targets = e;
+            }
+        }
+    }
     // The labels still named after threading.
     let used: std::collections::HashSet<u32> = out
         .iter()
