@@ -1,0 +1,1 @@
+tests/exec/constant_at_exit.pas -I tests/exec
