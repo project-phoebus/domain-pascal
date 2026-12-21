@@ -29,6 +29,10 @@ move.w (2,%a5),%d0
 muls.w #0x106,%d0
 lea (0,%a5,%d0.l),%a1
 move.l (%a0),(-0x102,%a1)
+move.w (%a5),%d0
+mulu.w #0x520,%d0
+lea (0,%a5,%d0.l),%a1
+move.l (%a0),(0x7eec,%a1)
 movea.l (-4,%fp),%a5
 unlk %fp
 rts
@@ -36,4 +40,4 @@ rts
 .section ".bss.moddata.WIDE_INDEX_REV8_7_127","aw",@nobits
 .balign 4
 .Ldata:
-.space 33804
+.space 53484

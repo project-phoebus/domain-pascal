@@ -167,18 +167,30 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
                 if res.class == ResultClass::Data {
                     let mut body = f.body.clone();
                     results_to_slot(&mut body, slot);
-                    let keep = live_across_abnormal(&body, &f.data_section, &abnormal, &abnormal_cells);
+                    let keep = live_across_abnormal(&body, &f.data_section, &abnormal, &abnormal_cells, &frame_slot);
                     let n = res.ty.width.bytes() as i32;
-                    // Not for a body with labels (`None`): ACL_$LOAD_ACL_IMAGE
-                    // 0xE45E7E returns its result with one `move.w
-                    // (-46,A6),D0`, assigned once, last.
+                    // Not where the check does not follow a label's jumps
+                    // (`None`).
                     if keep.as_ref().is_some_and(|k| k.iter().any(|&(o, m)| o < slot + n && slot < o + m as i32)) {
                         f.body = body;
                         f.result_in_frame = true;
                     }
                 }
             }
-            let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells);
+            let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells, &frame_slot);
+            // A program's own variables likewise.
+            if !f.body_statics.is_empty() {
+                let own = |a: &Addr| match a {
+                    Addr::Static(o) => Some(*o),
+                    _ => None,
+                };
+                let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells, &own);
+                f.body_statics.retain(|b| {
+                    let crate::Home::Static(o) = b.home else { return true };
+                    let size = b.ty.bytes() as i32;
+                    !keep.as_ref().is_none_or(|k| k.iter().any(|&(s, n)| s < o + size && o < s + n as i32))
+                });
+            }
             let calls_at: Vec<usize> = (0..f.body.len())
                 .filter(|&k| {
                     let one = std::slice::from_ref(&f.body[k]);
@@ -3269,13 +3281,22 @@ fn local_callees(s: &Stmt, out: &mut Vec<String>) {
     }
 }
 
-/// The frame objects (offset, size) that must stay in the frame because a
+/// The frame slot `a` names itself.
+fn frame_slot(a: &Addr) -> Option<i32> {
+    match a {
+        Addr::Frame(o) => Some(*o),
+        _ => None,
+    }
+}
+
+/// The objects (offset, size) among those `pick` selects, frame slots
+/// ([`frame_slot`]) or the unit's statics, that must stay in memory because a
 /// call of an `abnormal` routine may return again, through a cleanup
 /// handler, with the registers it had when called (ref 5.5.6, p. 5-19:
 /// "careful about optimizing around any cleanup handler"): those
 /// mentioned both before and after such a call, a loop around the call
-/// counting as both.  `None`: every local (a label in the body, whose
-/// jumps this does not follow).  A local not mentioned before the call
+/// counting as both.  `None`: every one (a label before the end of such a call,
+/// whose jumps this does not follow).  A local not mentioned before the call
 /// has no value there for the handler path to see.
 ///
 /// The kernel: across a call of FIM_$CLEANUP no register holds a value
@@ -3288,11 +3309,17 @@ fn local_callees(s: &Stmt, out: &mut Vec<String>) {
 /// mbx_openu_package 0xDB9A reads `ch` (-758,A6) and `mbx` (-748,A6)
 /// from the frame at every use, its handler path testing them (0xDC30
 /// `tst.w (-758,A6)`, 0xDC38).
+///
+/// A program's own variables are the same (Reported by ../source: SR10.2
+/// /sys/dm/dm's main body keeps both of its variables that cross
+/// pfm_$cleanup in the data block, 0x203DC `clr.l (2264,A5)`, 0x209AC
+/// `addq.w #1,(2348,A5)`; bead domain-pascal-lkmo4).
 fn live_across_abnormal(
     body: &[Stmt],
     data: &str,
     names: &std::collections::HashSet<String>,
     cells: &std::collections::HashSet<(String, i32)>,
+    pick: &dyn Fn(&Addr) -> Option<i32>,
 ) -> Option<Vec<(i32, u32)>> {
     // Per position: the frame objects mentioned there; the calls'
     // positions, each with the range of positions of its outermost
@@ -3301,66 +3328,75 @@ fn live_across_abnormal(
         data: &'a str,
         names: &'a std::collections::HashSet<String>,
         cells: &'a std::collections::HashSet<(String, i32)>,
+        pick: &'a dyn Fn(&Addr) -> Option<i32>,
         objs: Vec<Vec<(i32, u32)>>,
         calls: Vec<(usize, usize, usize)>,
-        label: bool,
+        /// The first label's position.
+        label: Option<usize>,
     }
     impl W<'_> {
         fn calls(&self, s: &Stmt) -> bool {
             let one = std::slice::from_ref(s);
             crate::constprop::calls_any(one, self.names) || calls_through_cells(one, self.data, self.cells)
         }
-        fn frame(s: &Stmt, own: bool) -> Vec<(i32, u32)> {
-            let pick = |a: &Addr| match a {
-                Addr::Frame(o) => Some(*o),
-                _ => None,
-            };
+        /// The statement's own conditions and addresses, not those of the
+        /// statements nested in it.
+        fn shallow(s: &Stmt) -> Stmt {
+            Stmt {
+                kind: match &s.kind {
+                    StmtKind::If { cond, .. } => StmtKind::If { cond: cond.clone(), then_: vec![], else_: vec![] },
+                    StmtKind::While { cond, .. } => StmtKind::While { cond: cond.clone(), body: vec![] },
+                    StmtKind::Repeat { until, .. } => StmtKind::Repeat { body: vec![], until: until.clone() },
+                    StmtKind::For(l) => StmtKind::For(crate::ForLoop { body: vec![], ..l.clone() }),
+                    StmtKind::Case { selector, .. } => StmtKind::Case {
+                        selector: selector.clone(),
+                        arms: vec![],
+                        otherwise: None,
+                    },
+                    k => k.clone(),
+                },
+                span: s.span,
+            }
+        }
+        fn mentions(&self, s: &Stmt, own: bool) -> Vec<(i32, u32)> {
+            let pick = self.pick;
             let mut out = Vec::new();
             if own {
-                // The statement's own conditions and addresses, not those
-                // of the statements nested in it.
-                let shallow = Stmt {
-                    kind: match &s.kind {
-                        StmtKind::If { cond, .. } => StmtKind::If { cond: cond.clone(), then_: vec![], else_: vec![] },
-                        StmtKind::While { cond, .. } => StmtKind::While { cond: cond.clone(), body: vec![] },
-                        StmtKind::Repeat { until, .. } => StmtKind::Repeat { body: vec![], until: until.clone() },
-                        StmtKind::For(l) => StmtKind::For(crate::ForLoop { body: vec![], ..l.clone() }),
-                        StmtKind::Case { selector, .. } => StmtKind::Case {
-                            selector: selector.clone(),
-                            arms: vec![],
-                            otherwise: None,
-                        },
-                        k => k.clone(),
-                    },
-                    span: s.span,
-                };
-                stmt_objects(&shallow, &mut Sink { pick: &pick, out: &mut out });
+                stmt_objects(&Self::shallow(s), &mut Sink { pick, out: &mut out });
             } else {
-                stmt_objects(s, &mut Sink { pick: &pick, out: &mut out });
+                stmt_objects(s, &mut Sink { pick, out: &mut out });
             }
             out
         }
         fn seq(&mut self, body: &[Stmt], in_loop: bool) {
             for s in body {
                 if matches!(s.kind, StmtKind::Label(_)) {
-                    self.label = true;
+                    self.label = Some(self.label.map_or(self.objs.len(), |l| l.min(self.objs.len())));
                 }
                 let nested = !s.kind.bodies().is_empty();
                 if !self.calls(s) {
-                    self.objs.push(Self::frame(s, false));
+                    let o = self.mentions(s, false);
+                    self.objs.push(o);
                     continue;
                 }
                 let loops = matches!(s.kind, StmtKind::While { .. } | StmtKind::Repeat { .. } | StmtKind::For(_));
                 let start = self.objs.len();
-                self.objs.push(Self::frame(s, nested));
+                let o = self.mentions(s, nested);
+                self.objs.push(o);
                 let first_call = self.calls.len();
                 if nested {
+                    // The call in the statement's own condition or selector
+                    // (`if clean(rec) <> 0 then`).
+                    if self.calls(&Self::shallow(s)) {
+                        self.calls.push((start, start, start));
+                    }
                     for b in s.kind.bodies() {
                         self.seq(b, in_loop || loops);
                     }
                     // A loop's condition is evaluated again after its body.
                     if loops {
-                        self.objs.push(Self::frame(s, true));
+                        let o = self.mentions(s, true);
+                        self.objs.push(o);
                     }
                 } else {
                     self.calls.push((start, start, start));
@@ -3375,9 +3411,12 @@ fn live_across_abnormal(
             }
         }
     }
-    let mut w = W { data, names, cells, objs: Vec::new(), calls: Vec::new(), label: false };
+    let mut w = W { data, names, cells, pick, objs: Vec::new(), calls: Vec::new(), label: None };
     w.seq(body, false);
-    if w.label {
+    // A jump to a label after every such call does not lead back before one
+    // (/com/siotf's `j`, first set after the call and below it an `exit`
+    // out of a `for`: in D3).
+    if w.label.is_some_and(|l| w.calls.iter().any(|&(p, _, hi)| l <= p.max(hi))) {
         return None;
     }
     let mut keep: Vec<(i32, u32)> = Vec::new();

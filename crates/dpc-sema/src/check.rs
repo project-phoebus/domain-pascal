@@ -57,55 +57,29 @@ const FRAME_BIG_ALIGN: u32 = 8;
 /// padding is the compiler's.
 const STATIC_MIN_ALIGN: u32 = 2;
 
-/// `--size-class-layout`: when a unit-level static is large, placed
+/// `--size-class-layout`: the most data a unit keeps on A5.  While its
+/// data is larger, its largest unit-level static is taken out, placed
 /// after the size classes and addressed absolutely
-/// (`Checker::place_static_classes`): of more than `threshold` bytes.
-/// The images settle the threshold only between `kept` (the largest
-/// static seen in the first class) and `seen` (the smallest seen after
-/// the classes), and differently for two compiler builds (Reported by
-/// ../source):
-/// - /com/pst (linked 1989-09-07): upids, 1024 x 6 = 6144 bytes, at
-///   +0xC68 in the first class; proc_lists, 2 x 0x2008 = 16400 bytes,
-///   after the classes at +0x3618;
-/// - /com/lst (linked 1988-05-11): lev_stats, 1000 x 20 = 20000 bytes,
-///   in the first class at +0x50 (`zero(A5+0x50, 20000)`); avg, 1000 x 40
-///   = 40000 bytes, after the classes at +0x571C.
+/// ([`Checker::take_large_statics`]).  Reported by ../source, but the
+/// Display Manager's two, read in its image; bytes left on A5, those of the
+/// next one had it stayed:
+/// - /com/pst (linked 1989-09-07): 13848 left; its proc_lists, 16400
+///   bytes, would make 30248.  upids, 6144 bytes, stays;
+/// - /com/lst (1988-05-11): 22300 left, lev_stats' 20000 bytes among them;
+///   avg, 40000 bytes, is out;
+/// - /com/send_alarm (1989-04-05): 20054 left; lists' 16000 are out;
+/// - /sys/dm/dm (8.7(127)): tril's 17508 bytes at 0x4E234 all on A5, an
+///   array of 16896 bytes first; paste's block at 0x455BC, 28392 bytes,
+///   has 1324 left and the 27068 at 0x45AE8 absolute.
 ///
-/// - /com/wbak's backup library (linked 1989-07-13): bkcom, a 16180-byte
-///   record, in the first class at +0xCF0, A5-relative.
-///
-/// /com/ctnode and /com/fpat (1988-10) fit both (5200 bytes kept, 57200
-/// after; 1024 kept, 76800 after).  [`LARGE_LATE`] is pst's, for
-/// `--compiler-date` from 1988-08-16 on or none; [`LARGE_EARLY`] lst's,
-/// before (the build change the guards of `for` loops show,
-/// codegen-patterns 7.4, assumed for this too: which build changed it is
-/// not known).  The thresholds are choices inside the ranges.
-struct LargeRule {
-    threshold: u32,
-    kept: u32,
-    seen: u32,
-}
-const LARGE_LATE: LargeRule = LargeRule {
-    threshold: 16384,
-    kept: 16180,
-    seen: 16400,
-};
-const LARGE_EARLY: LargeRule = LargeRule {
-    threshold: 32767,
-    kept: 20000,
-    seen: 40000,
-};
-/// The `v2057` compiler's (`--compiler-revision=v2057`; Reported by
-/// ../source): /com/send_alarm (linked 1989-04-05) places `lists`, a
-/// 16000-byte record, after the classes (+0x4E56, through the cell at
-/// A5-84), where the date rule keeps it; /com/ctnode (v2057, 1988-10)
-/// keeps 5200 bytes.  Not monotone in date (lst's v2052 keeps 20000,
-/// wbak's 8.7(10) 16180): keyed on the revision.
-const LARGE_V2057: LargeRule = LargeRule {
-    threshold: 8192,
-    kept: 5200,
-    seen: 16000,
-};
+/// So the limit is from 22300 up to below 28392.  Rev 8.89 (domain-c)
+/// keeps 24240 bytes (opt_inline) and has c_lex_pp's 27476 apart; the
+/// value is a choice inside that range.
+const A5_DATA_LIMIT: u32 = 24576;
+/// The range the images leave open round [`A5_DATA_LIMIT`]: the most data
+/// seen on A5, and the least seen split.
+const A5_DATA_KEPT: u32 = 24240;
+const A5_DATA_SPLIT: u32 = 27476;
 
 /// What a name means.
 #[derive(Clone, Debug)]
@@ -913,7 +887,7 @@ impl<'t> Checker<'t> {
     /// routines' `static` variables, allocated where declared); then the
     /// stand-in for a program's data-block temporaries (`--data-temps`,
     /// [`crate::Options::data_temps`]), 4-aligned in the unit's data
-    /// section; then the large statics ([`Checker::is_large_static`]), in
+    /// section; then the large statics ([`Checker::take_large_statics`]), in
     /// reverse declaration order, each at its own alignment (Reported by
     /// ../source, evidence/com/{pst,ctnode,lst,fpat}: SR10.2 /com/pst's
     /// byte class ends at +0x35BA, its temporaries take +0x35BC..+0x3617
@@ -933,8 +907,9 @@ impl<'t> Checker<'t> {
     fn place_static_classes(&mut self) {
         let vars = std::mem::take(&mut self.deferred_statics);
         let routine = std::mem::take(&mut self.deferred_routine_statics);
+        let large = self.take_large_statics(&vars, &routine);
         let (large, vars): (Vec<VarId>, Vec<VarId>) =
-            vars.into_iter().partition(|v| self.is_large_static(*v));
+            vars.into_iter().partition(|v| large.contains(v));
         for v in self.size_class_order(vars, false) {
             self.place_deferred(v, true);
         }
@@ -1022,49 +997,62 @@ impl<'t> Checker<'t> {
         (section, at)
     }
 
-    /// `--size-class-layout`: whether deferred static `v` is large: placed
-    /// after the size classes and addressed absolutely
-    /// ([`Checker::place_static_classes`]), by the rule of the unit's
-    /// compiler date ([`LargeRule`]).  An object of a size the images do
-    /// not settle gets a best-effort warning: between the rule's `kept`
-    /// and `seen`, or, for a compiler date between lst's and pst's, between
-    /// pst's `seen` and lst's `kept`, where the two builds differ.
-    fn is_large_static(&mut self, v: VarId) -> bool {
-        let var = &self.vars[v.0 as usize];
-        let size = self.types.get(var.ty).size;
-        let early = self.compiler_date.is_some_and(|d| d < 19880816);
-        let v2057 = self.compiler_revision.as_deref() == Some("v2057");
-        let rule = if v2057 {
-            &LARGE_V2057
-        } else if early {
-            &LARGE_EARLY
-        } else {
-            &LARGE_LATE
+    /// `--size-class-layout`: the unit-level statics that do not stay on A5
+    /// ([`A5_DATA_LIMIT`]): of each section, the largest first, until the
+    /// rest (what is allocated already, the routines' statics and
+    /// the temporaries included) is within the limit.  The sizes are added
+    /// up without the padding between them.  A rest in the range the
+    /// images leave open gets a best-effort warning.
+    fn take_large_statics(&mut self, vars: &[VarId], routine: &[VarId]) -> Vec<VarId> {
+        let of = |c: &Self, v: VarId| match &c.vars[v.0 as usize].storage {
+            Storage::Static { section, .. } => {
+                (section.clone(), c.types.get(c.vars[v.0 as usize].ty).size)
+            }
+            _ => unreachable!("a deferred static is static"),
         };
-        let large = size > rule.threshold;
-        let between_builds = !v2057
-            && self
-                .compiler_date
-                .is_some_and(|d| d > 19880511 && d < 19890907)
-            && (LARGE_LATE.seen..=LARGE_EARLY.kept).contains(&size);
-        if (size > rule.kept && size < rule.seen) || between_builds {
-            let span = var.span;
-            let what = if large {
-                "after the size classes, addressed absolutely"
-            } else {
-                "in the first size class"
-            };
-            if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
-                span,
-                format!(
-                    "the place of a static of {size} bytes under --size-class-layout (placed \
-                     {what}; the images settle only up to {} bytes in the first class and from \
-                     {} after the classes for the compiler of 1989-09-07, /com/pst, and up to {} \
-                     and from {} for that of 1988-05-11, /com/lst) is not supported yet",
-                    LARGE_LATE.kept, LARGE_LATE.seen, LARGE_EARLY.kept, LARGE_EARLY.seen
-                ),
-            )) {
-                self.errors.push(d);
+        let mut rest: Vec<(String, u32)> = self.sections.clone();
+        let mut add = |section: String, size: u32| match rest.iter_mut().find(|r| r.0 == section) {
+            Some(r) => r.1 = r.1.saturating_add(size),
+            None => rest.push((section, size)),
+        };
+        for &v in vars.iter().chain(routine) {
+            let (section, size) = of(self, v);
+            add(section, size);
+        }
+        add(self.data_section.clone(), self.data_temps);
+        let mut large = Vec::new();
+        for (section, mut left) in rest {
+            let mut here: Vec<(VarId, u32)> = vars
+                .iter()
+                .map(|&v| (v, of(self, v)))
+                .filter(|(_, (s, _))| *s == section)
+                .map(|(v, (_, size))| (v, size))
+                .collect();
+            here.sort_by_key(|&(_, size)| std::cmp::Reverse(size));
+            for (v, size) in here {
+                if left > A5_DATA_KEPT && left < A5_DATA_SPLIT {
+                    let what = if left > A5_DATA_LIMIT {
+                        "after the size classes, addressed absolutely"
+                    } else {
+                        "on A5"
+                    };
+                    if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
+                        self.vars[v.0 as usize].span,
+                        format!(
+                            "the place of a static of {size} bytes in {left} bytes of data under \
+                             --size-class-layout (placed {what}; the images settle only that \
+                             {A5_DATA_KEPT} bytes stay together and {A5_DATA_SPLIT} do not) is \
+                             not supported yet"
+                        ),
+                    )) {
+                        self.errors.push(d);
+                    }
+                }
+                if left <= A5_DATA_LIMIT {
+                    break;
+                }
+                left -= size;
+                large.push(v);
             }
         }
         large
