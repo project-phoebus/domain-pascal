@@ -198,6 +198,9 @@ thread_local! {
     /// routine being selected that stay in their frame slots, as
     /// [`DROPPED_PTRS`].
     static DROPPED_DATA: std::cell::RefCell<Vec<i32>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The frame slots of the routine being selected that a `for` count
+    /// goes through, by size ([`count_slots`]).
+    static COUNT_SLOTS: std::cell::RefCell<Vec<(Width, i32)>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Dropping every free pointer local did not let the body colour:
     /// none is dropped ([`DROPPED_PTRS`]).
     static NO_DROP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1840,6 +1843,98 @@ fn kept_results(f: &Function, spans: &[Span], cpu: Cpu) -> Option<Function> {
     any.then_some(g)
 }
 
+/// Whether a `for` loop's bound reads static storage: a variable of the
+/// unit's data or an external, an element of a static array, alone or in
+/// an expression; not what a pointer points at, though the pointer be
+/// static (cc.a88k: 0x2A512A, 0x2A5A8C, 0x2AB670, 0x2A415E, 0x2A8F9C, all
+/// in a register).
+fn static_bound(e: &Expr) -> bool {
+    match e {
+        Expr::Load { addr, ty } | Expr::Bits { addr, ty, .. } => {
+            let mut a = addr;
+            loop {
+                match a {
+                    Addr::Static(_) => return true,
+                    // Another unit's: a longword (17 of 18), no word (0x5AD4C,
+                    // 0x8754C, 0x9F384, 0x9F55E, 0xA976C, 0xAD7A8).
+                    Addr::OtherStatic { .. } | Addr::Symbol { .. } => {
+                        return ty.width == Width::Long
+                    }
+                    Addr::Volatile { addr, .. } => a = addr,
+                    Addr::Index { base, .. } => a = base,
+                    _ => return false,
+                }
+            }
+        }
+        Expr::Binary { lhs, rhs, .. } => static_bound(lhs) || static_bound(rhs),
+        Expr::Convert { value, .. } => static_bound(value),
+        Expr::Unary { operand, .. } => static_bound(operand),
+        _ => false,
+    }
+}
+
+/// The width of the frame slot `l`'s count goes through between its guard
+/// and its counter, `subq.w #1,D0; move.w D0,(-10,A6); bmi; move.w
+/// (-10,A6),D3`, if it does: Rev 8.89, a signed count up to a bound in
+/// static storage ([`static_bound`]).  Reported by domain-c, its gap 127
+/// (cc.a88k: 79 of 84 loops up to a variable of the unit's, 17 of 18 up to
+/// another unit's longword, the 9 up to an element of a static array; of
+/// about 500 other loops 18; not in SAU2, 17 loops, nor /com/db, 5; bead
+/// domain-pascal-0hax9).
+///
+/// Not where the source keeps the index in memory ([`ForLoop::home`]:
+/// 0x9AFC2, 0x9B068, 0xA108A; one moved there for want of a register has
+/// the slot, 0x2B2020).  Best effort: `inc_list_ninlib`'s 0xAE746 and
+/// 0xB834A, up to a word of the unit's, are in a register, not explained.
+fn count_slot_width(l: &ForLoop) -> Option<Width> {
+    let kept = match &l.home {
+        Some(Addr::Frame(o)) => !DROPPED_DATA.with(|d| d.borrow().contains(o)),
+        h => h.is_some(),
+    };
+    if kept {
+        return None;
+    }
+    let from = match &l.from {
+        Expr::Const { value, .. } => *value,
+        _ => return None,
+    };
+    let dom = for_domain(l.index.ty, &l.from, &l.to);
+    (!l.down
+        && (1..=8).contains(&from)
+        && dom.is_signed()
+        && dom.width != Width::Byte
+        && !matches!(l.to, Expr::Const { .. })
+        && static_bound(&l.to))
+    .then_some(dom.width)
+}
+
+/// `f` with a frame slot for each size of count that goes through one
+/// ([`count_slot_width`]), below its locals; loops one after the other
+/// share it (cc.a88k, 44 of 44 pairs).  Sets [`COUNT_SLOTS`].
+fn count_slots(f: &Function) -> Option<Function> {
+    let mut slots: Vec<(Width, i32)> = Vec::new();
+    if f.compiler_revision.as_deref() == Some("8.89") {
+        let mut size = f.frame_size;
+        dpc_ir::visit_stmts(&f.body, &mut |st| {
+            if let StmtKind::For(l) = &st.kind {
+                if let Some(w) = count_slot_width(l) {
+                    if !slots.iter().any(|s| s.0 == w) {
+                        size = size.next_multiple_of(w.bytes()) + w.bytes();
+                        slots.push((w, -(size as i32)));
+                    }
+                }
+            }
+        });
+    }
+    let low = slots.iter().map(|s| s.1).min();
+    COUNT_SLOTS.with(|c| *c.borrow_mut() = slots);
+    low.map(|o| {
+        let mut g = f.clone();
+        g.frame_size = o.unsigned_abs();
+        g
+    })
+}
+
 /// [`select_body_scheduled`] for a routine of a unit with overlay sections
 /// `overlays` ([`select_in_unit`]).
 fn select_body_in_unit(
@@ -1866,6 +1961,8 @@ fn select_body_in_unit(
         let f = in_frame.as_ref().unwrap_or(plain);
         let homed = indices_at_home(f);
         let f = homed.as_ref().unwrap_or(f);
+        let counted = count_slots(f);
+        let f = counted.as_ref().unwrap_or(f);
         let err = match select_body_moded(f, sched, overlays, &modes, cpu) {
             // The slots are below the locals' area, as a spill's are
             // ([`wrap`]).
@@ -14159,6 +14256,11 @@ impl Selector {
                             });
                         }
                     }
+                    let slot = if tested || unsigned_to || exact {
+                        None
+                    } else {
+                        self.count_to_slot(l, t)
+                    };
                     if !tested {
                         // An unsigned bound: `bcs`, `to < k` unsigned.
                         self.jump(
@@ -14190,7 +14292,7 @@ impl Selector {
                     }
                     self.out.push(Insn::Move {
                         size: Size::W,
-                        src: Ea::Reg(Reg::D(t)),
+                        src: slot.map_or(Ea::Reg(Reg::D(t)), |s| s.1),
                         dst: Ea::Reg(Reg::D(c)),
                     });
                     c
@@ -14876,6 +14978,29 @@ impl Selector {
         })
     }
 
+    /// The frame slot `l`'s count goes through ([`count_slot_width`]): the
+    /// store of the count in `t`, before the guard's branch.  The reload
+    /// after it is from memory, though `t` still holds the count: the slot
+    /// is marked, or the register cache would copy the register.
+    fn count_to_slot(&mut self, l: &ForLoop, t: RegNo) -> Option<(Size, Ea)> {
+        if !self.rev_8_89 {
+            return None;
+        }
+        let w = count_slot_width(l)?;
+        let at = COUNT_SLOTS.with(|c| c.borrow().iter().find(|s| s.0 == w).map(|s| s.1))?;
+        let ea = Ea::Disp(at, crate::frame::FP);
+        let mark = (ea.clone(), Access { device: false, ..Access::default() });
+        if !self.volatile_eas.contains(&mark) {
+            self.volatile_eas.push(mark);
+        }
+        self.out.push(Insn::Move {
+            size: size_of(w),
+            src: Ea::Reg(Reg::D(t)),
+            dst: ea.clone(),
+        });
+        Some((size_of(w), ea))
+    }
+
     /// The scaled index registers of a `for` loop from `init`, one for each
     /// element size and index width of `scales`: these, the frame offset
     /// standing for the variable it holds (below every frame), the register;
@@ -15295,6 +15420,7 @@ impl Selector {
                 }
                 None => {}
             }
+            let slot = (k.is_some() && dsigned).then(|| s.count_to_slot(l, c)).flatten();
             // From 1, as from 0 or 1 in the word form ([`Self::for_`]):
             // `bmi` (Reported by ../source: SR10.2 /com/lst's zero 0x822A
             // `subq.l #1,D2; bmi.s`, `for i := 1 to n div 2` with an
@@ -15309,6 +15435,9 @@ impl Selector {
                 },
                 exit,
             );
+            if let Some((size, src)) = slot {
+                s.out.push(Insn::Move { size, src, dst: Ea::Reg(Reg::D(c)) });
+            }
         };
         // An index read after the loop, from a constant to a run-time
         // bound: set before the guard, as [`Self::for_`] sets it (best
