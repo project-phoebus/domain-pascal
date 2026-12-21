@@ -9743,6 +9743,21 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
 - **Run-time count:** `subq.w #1,Dn; bmi skip` before entering the `dbf`
   loop (0xE177DC..0xE177F2); the other guards, and when the count is
   copied into a counter of its own: section 7.4.
+- **Rev 8.89: a count that goes through the frame (Reported by domain-c,
+  its gap 127; counted in cc.a88k; bead domain-pascal-0hax9; golden
+  `loops/count_through_frame`).**  `subq.w #1,D0; move.w D0,(-12,A6); bmi;
+  move.w (-12,A6),D0` (0x9C004), `.l` for a longword count (0x239138).
+  - Where the bound is a variable of the unit's data (79 of 84 loops),
+    another unit's **longword** (17 of 18) or an element of a static array
+    (9 of 9).  A count in a register: another unit's word (6 of 6:
+    0x5AD4C, 0x8754C, 0x9F384, 0x9F55E, 0xA976C, 0xAD7A8), a bound through
+    a pointer, a static one too (0x2A512A), a local or a parameter (about
+    480 of 500), and a static index (0x9AFC2, 0x9B068, 0xA108A).
+  - Not explained: 0xAE746 and 0xB834A (words of the unit's, in a
+    register), 0x234760, and 18 loops up to something else in the frame.
+  - One slot for the loops of a routine, one after another (44 of 44
+    pairs).  dpc keeps one for each size, below the locals.
+  - Not in the kernel (17 such loops on SAU2) nor in /com/db (5).
 - **Loop-head alignment.**  Some code pads with the 2-byte no-op
   `movea.l A0,A0` (0x2048) so that a loop head starts on a 4-byte
   boundary.  Other code never does.  The survey tool is
