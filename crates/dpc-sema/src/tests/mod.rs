@@ -30,6 +30,10 @@ use crate::types::{Field, TypeId, TypeKind};
 pub(crate) struct M68kAbi;
 
 impl Target for M68kAbi {
+    fn internal_parent_slot(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "m68k"
     }
@@ -61,6 +65,10 @@ impl Target for M68kAbi {
 pub(crate) struct M68020Abi;
 
 impl Target for M68020Abi {
+    fn internal_parent_slot(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "m68k"
     }

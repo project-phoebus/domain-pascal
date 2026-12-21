@@ -4995,6 +4995,14 @@ model run against the bit model of Figure 3-6).
   bset D0,D3; not.l D3; and.l D3,D5`; in memory loaded and stored back,
   `clr.l D3; clr.l D2; move.w (-112,A6),D3; bset D0,D2; or.l D2,D3;
   move.w D3,(-112,A6)`.
+- **`[i] - c`, `[i] * c`, a run-time integer constructor and a constant
+  whose members fit a longword (Reported by ../source; bead
+  domain-pascal-d172u):** in a longword register, not at the
+  constructor's 1024 elements: /sys/boot_shell 0x817F4C `move.w
+  (-154,A6),D1; clr.l D2; subq.w #1,D1; bset D1,D2; andi.l
+  #-26738689,D2; bne` (`- keep_set <> []`).  A constant of a word's
+  members is taken as a longword too (**Uncertain**, no site).  Golden and
+  exec test `constructor_const_long`.
 - **`[k] + s` as a value, a word set in memory and a constant (Reported by
   ../source: /sys/boot_shell check_option; bead domain-pascal-60n1r):** as
   the integer `!` (8): the constant first when `moveq` holds it, `moveq
@@ -9372,7 +9380,7 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   exception_info's set_bit 0x068DF4 `link #-8`, no locals, 9 of 9 such
   routines, against `link #-4` in public ones.  In SAU2 the two with no
   locals have it (0xE45122, 0xE7649E `link #-8`), and none of 26 read
-  addresses `(-8..-5,A6)`; five that seemed to fit one slot have a
+  addresses `(-8..-5,A6)` (`Target::internal_parent_slot`, m68k only); five that seemed to fit one slot have a
   stand-in local in ../source (`buf_put_delay` 0xE1B00A).
   The same holds for the unnamed (internal) routines that are not
   nested: of 355, one has `link #0` (0xE6B074, a VFMT segment start) and

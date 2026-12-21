@@ -4146,7 +4146,9 @@ impl<'t> Checker<'t> {
             while let Some(up) = self.routines[top.0 as usize].parent {
                 top = up;
             }
-            let internal = self.is_module && !self.routines[top.0 as usize].global;
+            let internal = self.target.internal_parent_slot()
+                && self.is_module
+                && !self.routines[top.0 as usize].global;
             let enclosing = level + u32::from(!self.is_module || internal);
             self.target.pointer_size() * enclosing.max(1)
         };
@@ -6151,6 +6153,31 @@ impl<'t> Checker<'t> {
                     l.ty
                 } else {
                     r.ty
+                };
+                // A run-time constructor of integers with a constant whose
+                // members fit a longword: a longword, not the constructor's
+                // 1024 elements (Reported by ../source: /sys/boot_shell
+                // 0x817F4C `move.w (-154,A6),D1; clr.l D2; subq.w #1,D1;
+                // bset D1,D2; andi.l #-26738689,D2; bne`, `[sig - 1] -
+                // keep_set <> []`; bead domain-pascal-d172u).
+                let members = match (&l.kind, &l.value, &r.kind, &r.value) {
+                    (ExprKind::SetCons(_), None, _, Some(ConstValue::Set(m)))
+                    | (_, Some(ConstValue::Set(m)), ExprKind::SetCons(_), None) => Some(m),
+                    _ => None,
+                };
+                let ty = match (members, self.types.kind(ty)) {
+                    (Some(m), TypeKind::Set { elem })
+                        if self.types.ordinal_base(*elem).is_some_and(|b| self.types.is_integer(b))
+                            && m.iter().all(|k| (0..32).contains(k)) =>
+                    {
+                        let elem = self.new_type(TypeKind::Subrange {
+                            base: self.types.builtins.integer16,
+                            lo: 0,
+                            hi: 31,
+                        });
+                        self.new_type(TypeKind::Set { elem })
+                    }
+                    _ => ty,
                 };
                 (ty, v)
             }

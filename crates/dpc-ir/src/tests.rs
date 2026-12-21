@@ -11,6 +11,10 @@ use crate::*;
 struct M68kAbi;
 
 impl Target for M68kAbi {
+    fn internal_parent_slot(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "m68k"
     }
