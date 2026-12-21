@@ -936,6 +936,55 @@ fn in_place(x: &Expr) -> bool {
             && matches!(**value, Expr::Load { .. }))
 }
 
+/// The digits of `m`, lowest first, each its bit and whether it is
+/// subtracted: three or more ones in a row are one subtraction and one
+/// addition ([`Selector::mul_digits`]).
+fn signed_digits(m: u32) -> Vec<(u32, bool)> {
+    let mut m = u64::from(m);
+    let mut digits = Vec::new();
+    while m != 0 {
+        let at = m.trailing_zeros();
+        if (m >> at).trailing_ones() >= 3 {
+            digits.push((at, true));
+            m += 1 << at;
+        } else {
+            digits.push((at, false));
+            m &= m - 1;
+        }
+    }
+    digits
+}
+
+/// Whether Rev 8.7.127 multiplies a zero-extended word used as a `.l`
+/// index by `c` with shifts and adds ([`Selector::mul_digits`]) and not
+/// `mulu.w`.  The images shift for 38 and 262 (/sys/boot_shell 0x816C34,
+/// 0x815F4C) and multiply by 1312 (/sys/dm/dm, 287 `mulu.w #1312`; Reported
+/// by ../source, bead domain-pascal-lpemj).  What decides is not known;
+/// the 68000's cycles for the shift form order them, 50 and 56 against 64,
+/// and the limit is a choice between.
+fn by_digits_8_7_127(c: u32) -> bool {
+    let shift = |n: u32| match n {
+        0 => 0,
+        1 => 8,
+        _ => 8 * n.div_ceil(8) + 2 * n,
+    };
+    let s = c.trailing_zeros();
+    let digits = signed_digits(c >> s);
+    let mut cycles = shift(s) + 4;
+    let mut prev = 0;
+    for &(k, less) in &digits {
+        // The first digit is the copy (a `neg.l` where subtracted), each
+        // other one a shift of the copy and an `add.l`.
+        cycles += match (k, less) {
+            (0, true) => 6,
+            (0, false) => 0,
+            _ => shift(k - prev) + 8,
+        };
+        prev = k;
+    }
+    cycles < 60
+}
+
 /// The refusal of a multiplication by `c` whose odd part is 13, other
 /// than ×26 ([`by_mul_insn`]).
 fn odd_part_13(span: Span, c: i64) -> Diagnostic {
@@ -30652,20 +30701,7 @@ impl Selector {
         let size = size_of(w);
         let s = c.trailing_zeros();
         self.shift_left(d, s, w);
-        let mut m = u64::from(c >> s);
-        // The digits, lowest first: (bit, whether subtracted).
-        let mut digits: Vec<(u32, bool)> = Vec::new();
-        while m != 0 {
-            let at = m.trailing_zeros();
-            let ones = (m >> at).trailing_ones();
-            if ones >= 3 {
-                digits.push((at, true));
-                m += 1 << at;
-            } else {
-                digits.push((at, false));
-                m &= m - 1;
-            }
-        }
+        let digits = signed_digits(c >> s);
         if digits.len() == 1 {
             return Ok(());
         }
@@ -37638,8 +37674,9 @@ impl Selector {
         // (0x3D30, 0x44C8 in the file `muls.w #200` for `.l` indices), and
         // /com/db's `mulu.w #336`, `#552` are of `.w` indices.  The kernel
         // multiplies (0xE54D76 `mulu.w #150`; 43 `mulu.w #c` feed `.l`
-        // indices).
-        if self.rev_8_7_127 && !signed {
+        // indices), and so does 8.7.127 where the shifts cost more
+        // ([`by_digits_8_7_127`]).
+        if self.rev_8_7_127 && !signed && by_digits_8_7_127(c as u32) {
             let d = self.zero_extend(x)?;
             between(self)?;
             self.mul_digits(d, c as u32, Width::Long)?;
