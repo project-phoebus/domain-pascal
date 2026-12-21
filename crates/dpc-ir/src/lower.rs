@@ -2576,6 +2576,9 @@ fn lower_routine_in_context(
                 }
             }
         };
+    if !hidden {
+        constant_result_at_exit(&mut body, r.span);
+    }
     // The floating point temporaries right below the frame's objects,
     // the calls' temporaries below them ([`real::place_temps`]).
     settle_transfers(&mut body);
@@ -3495,6 +3498,74 @@ fn results_to_slot(body: &mut [Stmt], slot: i32) {
             _ => {}
         }
     }
+}
+
+/// A function whose only assignment of its result is a constant returns it
+/// from its exit, on every path: a `return` before the assignment lands on
+/// it, and an assignment before other statements has no code of its own
+/// (Reported by ../source: /lib/gprlib gdm_$$dn3000_cir, two `return`s to
+/// the `clr.l D0` 0x2445E of `f := 0; end;`, gdm_$$dn3000_arc 0x247D2,
+/// three routines of gdm_dn580, /com/edacl doworld; /lib/streams
+/// sio_close, `f := false` first, its 0 loaded at the end; bead
+/// domain-pascal-fcv5).  The reference only asks for an assignment "at some
+/// point within the action part" (ref 2.2.3.1, p. 2-16); a function with several assignments, or one of a
+/// computed value, leaves it so (/lib/kslib acl_$add_entry 0x1026A).
+fn constant_result_at_exit(body: &mut Vec<Stmt>, end: Span) {
+    let (mut sets, mut constant, mut returns, mut label) = (0, false, false, 0);
+    crate::visit_stmts(body, &mut |s| match &s.kind {
+        StmtKind::SetResult(e) => {
+            sets += 1;
+            constant = matches!(e, Expr::Const { ty, .. } if !ty.pointer);
+        }
+        StmtKind::Return => returns = true,
+        StmtKind::Label(l) | StmtKind::Goto(l) => label = label.max(*l + 1),
+        _ => {}
+    });
+    let last = matches!(body.last(), Some(Stmt { kind: StmtKind::SetResult(_), .. }));
+    if sets != 1 || !constant || last && !returns {
+        return;
+    }
+    // Take the assignment out, and send each `return` to `label`.
+    fn go(body: &mut Vec<Stmt>, label: u32, set: &mut Option<Stmt>) {
+        body.retain(|s| {
+            let is = matches!(s.kind, StmtKind::SetResult(_));
+            if is {
+                *set = Some(s.clone());
+            }
+            !is
+        });
+        for s in body {
+            match &mut s.kind {
+                StmtKind::Return => s.kind = StmtKind::Goto(label),
+                StmtKind::If { then_, else_, .. } => {
+                    go(then_, label, set);
+                    go(else_, label, set);
+                }
+                StmtKind::Repeat { body, .. } | StmtKind::While { body, .. } => go(body, label, set),
+                StmtKind::For(l) => go(&mut l.body, label, set),
+                StmtKind::Case { arms, otherwise, .. } => {
+                    for a in arms {
+                        go(&mut a.body, label, set);
+                    }
+                    if let Some(o) = otherwise {
+                        go(o, label, set);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if matches!(body.last(), Some(Stmt { kind: StmtKind::Return, .. })) {
+        body.pop();
+    }
+    let mut set = None;
+    go(body, label, &mut set);
+    let mut jumps = false;
+    crate::visit_stmts(body, &mut |s| jumps |= matches!(s.kind, StmtKind::Goto(l) if l == label));
+    if jumps {
+        body.push(Stmt { kind: StmtKind::Label(label), span: end });
+    }
+    body.extend(set);
 }
 
 /// Whether `body` calls through one of `cells` of its data section `data`

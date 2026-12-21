@@ -3868,6 +3868,20 @@ module supplies the two run-time routines).
   `moveq` for -128..127 (0xE0B19C `moveq #1,D0`, 0xE0B23A `moveq #-1,D0`,
   word results), `move.<s> #n` otherwise.  **Implemented**
   (`isel.rs`, `load_const`).
+- **A constant result at the exit (Reported by ../source, gprlib gap 6;
+  Verified in gdm_$$dn3000_cir; implemented; bead domain-pascal-fcv5;
+  golden `results/constant_at_exit`).**  Where the function's **only**
+  assignment is a constant, it is loaded once, at the exit, and every
+  `return` branches to the load: the function returns it on every path,
+  whether the path meets the assignment or not.
+  - Assigned last, `return`s before it: /lib/gprlib gdm_$$dn3000_cir
+    0x2445E (`clr.l D0`, four branches), gdm_$$dn3000_arc 0x247D2,
+    gdm_$$dn580_set_draw_buffer, gdm_$$dn580_set_disp_buffer,
+    gdm_$$dn580_edg_technique; /com/edacl doworld.
+  - Assigned first: /lib/streams sio_close, no code where it stands.
+  - Not with a second assignment or a computed value: a `return` then
+    skips it and D0 is what it was (/lib/kslib acl_$add_entry 0x1026A).
+  - `nil` is left as it was (no site looked at).
 - **Comparisons as boolean results (Verified at four sites; the register
   rule is Uncertain):** the compare, then `s<cc>` into the data register
   the compare read last: AUDIT_$IS_PROCESS_AUDITED 0xE70DA8..0xE70DAC
@@ -21006,8 +21020,11 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
   0x0E5C72, 22 bytes; build_alias_desc 0x0744EC, 12), from 12 bytes on:
   of cc.a88k's runs through a pointer 57 of 8 bytes are apart
   (utils_$initialize_lts_hint_pointers 0x2852CE), one of 10
-  (init_graph), and 23 of 26 longer ones blocks (apart, not explained:
-  obj_$map, stack_operand, clear_literal_pool, 12 bytes each).
+  (init_graph), and 23 of 26 longer ones blocks.  Apart: a run
+  through a `with` record's address (bead domain-pascal-7x6kp: obj_$map
+  0x08BEFE, stack_operand 0x04B75C, 12 bytes each, and perfinit; a run
+  that is not all zero is a block there too, initialize_stmt_nodes);
+  clear_literal_pool's 12 bytes are code without a `link`, not Pascal's.
   Neither kind of run in a variable whose 0 is `move #0` (the unit's own
   data that is not exported, what a nested routine names): apart
   (gspace_$open 0x07EEA8, 12 bytes; perfinit 0x0968F0, 36 through a
