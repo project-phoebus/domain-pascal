@@ -105,6 +105,10 @@ impl M68k {
 }
 
 impl Target for M68k {
+    fn internal_parent_slot(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &'static str {
         "m68k"
     }

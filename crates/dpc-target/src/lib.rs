@@ -87,6 +87,14 @@ pub trait Target {
         false
     }
 
+    /// Whether the frame of a routine nested in an `internal` one of a
+    /// module has the internal one's slot as well as its own
+    /// (codegen-patterns 6, "Frame"; bead domain-pascal-gvhlo): Apollo's
+    /// m68k layout, which nothing reads.
+    fn internal_parent_slot(&self) -> bool {
+        false
+    }
+
     /// The size of the slot of an argument that is an address: a pointer's
     /// size in whole slots (aarch64_be-apollo-domainos: a 4-byte pointer in
     /// an 8-byte slot).

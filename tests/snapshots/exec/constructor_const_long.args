@@ -1,0 +1,1 @@
+tests/exec/constructor_const_long.pas -I tests/exec
