@@ -132,6 +132,9 @@ pub struct Program {
     /// `8.6.11`, `8.7.10`, `v2058`, `prism-8.7.226`), for the forms that
     /// split by revision rather than by date; as given, `None` when not.
     pub compiler_revision: Option<String>,
+    /// Rev 8.7(271): a word sum as an index is computed in 32 bits (bead
+    /// domain-pascal-hp2xk).
+    pub wide_word_sums: bool,
     /// The driver's `--program-forms`: a module's routines take the forms
     /// of a program's (`dpc_ir::Function::in_program`), for the module
     /// units of SR10.2 /com programs, which the same compiler built

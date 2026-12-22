@@ -2370,20 +2370,37 @@ fn body_has_temps(body: &[Stmt]) -> bool {
 /// #-16`) and REM_FILE_$GET_SEG_MAP (`link #-392`) are exact with it, and
 /// PBU2_$WIRE, PBU2_$WIRE_MAP and PBU_$WIRE_SPECIAL nearer (Reported by
 /// ../source; bead domain-pascal-uo2zd).
-fn counter_slots(frame: u32, body: &[Stmt]) -> u32 {
+fn counter_slots(frame: u32, body: &[Stmt], words: bool) -> u32 {
     let mut low = frame;
     for s in body {
         let here = match &s.kind {
-            StmtKind::For(l) if l.index.ty.width == Width::Long => frame.div_ceil(4) * 4 + 4,
+            // Both bounds constants: a word counts the passes, as the plain
+            // `dbf` that closes such a loop does (Reported by domain-c:
+            // cc.a88k INIT_SCHED, PFM_CLEANUP_CHECK `link #-16`; Verified:
+            // /lib/pmlib copy_page_nz 0x296D0 `link #-24`, its outer count
+            // 0x296E2 `move.w #255,D0`, the inner, `i to 255`, a longword;
+            // bead domain-pascal-veh9d).  `words`: not in the kernel's
+            // build, where REM_FILE_$GET_SEG_MAP (0..31) is exact without.
+            StmtKind::For(l) if l.index.ty.width == Width::Long && !(words && counted_by_word(l)) => {
+                frame.div_ceil(4) * 4 + 4
+            }
             StmtKind::For(_) | StmtKind::Fill { .. } => frame.div_ceil(2) * 2 + 2,
             _ => frame,
         };
         low = low.max(here);
         for b in s.kind.bodies() {
-            low = low.max(counter_slots(here, b));
+            low = low.max(counter_slots(here, b, words));
         }
     }
     low
+}
+
+/// Whether the bounds of `l` are constants at most 65536 passes apart.
+fn counted_by_word(l: &crate::ForLoop) -> bool {
+    match (&l.from, &l.to) {
+        (Expr::Const { value: a, .. }, Expr::Const { value: b, .. }) => a.abs_diff(*b) <= 0xFFFF,
+        _ => false,
+    }
 }
 
 pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
@@ -2748,7 +2765,11 @@ fn lower_routine_in_context(
         Storage::Frame { offset } => Some(offset.min(0).unsigned_abs()),
         _ => None,
     });
-    let counted = indices.fold(counter_slots(r.frame_size, &body), u32::max);
+    let counted = indices.fold(counter_slots(
+        r.frame_size,
+        &body,
+        p.compiler_revision.is_some(),
+    ), u32::max);
     let with_slot_of = with_slot_of
         .into_iter()
         .map(|(t, k)| (t, -(with_slots(counted, k + 1) as i32)))
@@ -17037,16 +17058,21 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                     ix = convert(ix, Scalar::unsigned(Width::Word));
                 }
             }
-            // Rev 8.7(127): a sum or difference of two signed word values
+            // Rev 8.7(271): a sum or difference of two signed word values
             // as an index is computed in 32 bits, each widened, and used
-            // as a `.l` index: SR10.2 /com/db get_name 0xA224..0xA230
+            // as a `.l` index: /lib/ftnlib 0x12E8E `move.w D1,D3; ext.l D3;
+            // move.w (-756,A2),D4; ext.l D4; add.l D4,D3; lea
+            // (0,A2,D3.l),A1`; not under 8.7(127) (/sys/hardcopy/prsvr
+            // 0x85F4 `add.w`, and 63 routines nearer against 13; bead
+            // domain-pascal-hp2xk).  SR10.2 /com/db get_name 0xA224..0xA230
             // `move.w (102,A5),D3; move.w D2,D4; ext.l D3; ext.l D4; add.l
             // D4,D3; move.b (-0x30,A1,D3.l),D0` for `map[index, name_col +
             // i - 1]`, the `- 1` in the displacement (Reported by
             // ../source; one site, an element size of 1: larger ones are
-            // left to the word rule).
+            // left to the word rule); /com/db names 8.7(127) and a PRISM
+            // compiler.
             let mut widened_127 = false;
-            if p.compiler_revision.as_deref() == Some("8.7.127") && (*elem_size).is_power_of_two() {
+            if p.wide_word_sums && (*elem_size).is_power_of_two() {
                 if let Expr::Binary {
                     op: op @ (IrBinOp::Add | IrBinOp::Sub),
                     lhs,

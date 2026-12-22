@@ -977,7 +977,7 @@ fn compile(
         size_class_frames: args.size_class_frames,
         data_temps: args.data_temps.unwrap_or(0),
         compiler_date: args.compiler_date,
-        compiler_revision: args.compiler_revision.clone(),
+        compiler_revision: forms_of(args.compiler_revision.as_deref()),
     };
     let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
     program.module_extern_cells = args.module_extern_cells || args.pic;
@@ -988,7 +988,8 @@ fn compile(
     program.program_forms = args.program_forms;
     program.redundant_zero_test = args.redundant_zero_test;
     program.with_pointer_slots = args.with_pointer_slots;
-    program.compiler_revision = args.compiler_revision.clone();
+    program.compiler_revision = forms_of(args.compiler_revision.as_deref());
+    program.wide_word_sums = args.compiler_revision.as_deref() == Some("8.7.271");
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
         return Ok(());
@@ -1293,7 +1294,14 @@ fn print_runtime(target: &dyn Target) -> ExitCode {
 
 /// The 8.x compiler revisions whose forms are studied, or whose units
 /// `../source` records.
-const REVISIONS: [&str; 5] = ["8.6.11", "8.6.12", "8.7.10", "8.7.127", "8.89"];
+const REVISIONS: [&str; 6] = ["8.6.11", "8.6.12", "8.7.10", "8.7.127", "8.7.271", "8.89"];
+
+/// The revision whose forms are used for `r`: 8.7(271), /lib/ftnlib's
+/// compiler, has 8.7(127)'s but for word sums as indices
+/// (`Program::wide_word_sums`).
+fn forms_of(r: Option<&str>) -> Option<String> {
+    r.map(|r| if r == "8.7.271" { "8.7.127" } else { r }.to_string())
+}
 
 /// Whether `r` looks like an 8.x revision but is none dpc knows: `8.7.226`
 /// silently lost the 8.7(127) forms (bead domain-pascal-zcb1j).  The names

@@ -15737,6 +15737,13 @@ from evidence/com/db/amap.codegen.md:
   value in a register for both uses (`moveq #1,D4; cmp.w D4,D0; bge.s;
   move.w D4,D0`); dpc gives `cmpi.w #1` and loads it again (bead
   domain-pascal-v78r).
+- **Not 8.7(127) but 8.7(271)** (Verified; bead domain-pascal-hp2xk): a
+  word sum as an index is widened by /lib/ftnlib's compiler, 8.7(271)
+  (0x11EAE, 0x12E8E, 0x12EB6, 0xA144, 0xA5DA), and added as words by
+  8.7(127) (/sys/hardcopy/prsvr 0x85F4, 0x85D4, 0x8628, 0x864C, 0x8540,
+  0x899C); no true two-word widening in the binaries that name 8.7(127)
+  alone.  `--compiler-revision=8.7.271` has 8.7.127's forms and this one.
+  /com/db names two compilers.  The form:
 - A sum or difference of two signed word values as the index of an array
   of 1-byte (power-of-two) elements: each widened, `add.l`, a `.l` index
   (get_name 0xA224..0xA230 `move.w (102,A5),D3; move.w D2,D4; ext.l D3;

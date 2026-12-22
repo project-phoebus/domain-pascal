@@ -1309,6 +1309,7 @@ impl<'t> Checker<'t> {
             rev889_format_words: false,
             compiler_date: None,
             compiler_revision: None,
+            wide_word_sums: false,
             program_forms: false,
             pic: false,
             pic_runtime_calls: Vec::new(),
