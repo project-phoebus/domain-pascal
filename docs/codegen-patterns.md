@@ -8873,6 +8873,11 @@ the bits a shift leaves before the `or`, against 107 shifts with no `andi`
   naturally aligned "Series 10000 Only").  EC2_$INIT 0xE42C72 clears an
   eventcount with `clr.l (A0); clr.w (4,A0)`, EC2_$ADVANCE 0xE42CD0
   increments its `value` with `addq.l #1,(A0)` (`ec2/` in `../source`).
+  **A record or array of byte alignment is copied byte by byte** (Verified:
+  SR10.2 /sys/ns/ns_helper read_rep_list 0x99A6, 0x99B6, 18 bytes `lea;
+  lea; moveq #17,D1; move.b (A3)+,(A4)+; dbf`, and 12 bytes at 0xAE00,
+  0xBCF4; implemented where the address is not known to be even, with
+  volatile parts refused; bead domain-pascal-9f1vc).
   A byte-aligned (`aligned(0)`) object of more than one byte at an
   address not known to be even is refused when referenced (`dpc-ir`,
   `check_even`): the 68010 traps on an odd word or longword access, and

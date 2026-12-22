@@ -5779,12 +5779,20 @@ var x: extern oa;
 procedure p; var k: integer; begin for k := 1 to 4 do x[k] := 0 end;",
     );
     assert!(e[0].contains("byte-aligned object"), "{e:?}");
-    // Nor a block copy (`move.l (A0)+,(A1)+`) from or to one at an odd
-    // address.
-    let e = errs(
+    // A block copy from or to one goes byte by byte (/sys/ns/ns_helper
+    // 0x99A6; bead domain-pascal-9f1vc); a volatile one is refused.
+    let f = lower_src(
         "module m;
 type oa = [aligned(0)] array[1..8] of integer16;
 var x: extern oa; y: oa;
+procedure p; begin x := y end;",
+    )
+    .unwrap();
+    assert!(format!("{f:?}").contains("bytes: 16, chars: true"), "{f:?}");
+    let e = errs(
+        "module m;
+type oa = [aligned(0)] array[1..8] of integer16;
+var x: extern [volatile] oa; y: oa;
 procedure p; begin x := y end;",
     );
     assert!(e[0].contains("byte-aligned object"), "{e:?}");

@@ -11790,12 +11790,24 @@ fn copy(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
         }
         (ByteCopy::No, ByteCopy::No) => false,
     };
-    // A byte-aligned array may lie at an odd address; the block copy
-    // moves words and longwords.  An array of char is moved byte by byte.
-    if !chars {
-        check_even(p, target)?;
-        check_even(p, value)?;
-    }
+    // A byte-aligned record or array may lie at an odd address; the block
+    // copy moves words and longwords.  An array of char is moved byte by
+    // byte, and so is one of these (SR10.2 /sys/ns/ns_helper read_rep_list
+    // 0x99A6 `lea (34,A1),A3; lea (2,A0),A4; moveq #17,D1; move.b
+    // (A3)+,(A4)+; dbf`, 12 bytes at 0xAE00; bead domain-pascal-9f1vc).
+    // One with volatile parts has no site.
+    let chars = chars || {
+        let even = check_even(p, target).and_then(|()| check_even(p, value));
+        let volatile = |e: &SExpr| {
+            volatile_access(p, e).is_some() || p.types.has_volatile_part(e.ty)
+        };
+        if volatile(target) || volatile(value) {
+            even?;
+            false
+        } else {
+            even.is_err()
+        }
+    };
     Ok(Stmt {
         kind: StmtKind::Copy {
             dst: copy_side(p, target)?,
