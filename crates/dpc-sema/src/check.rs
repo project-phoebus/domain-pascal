@@ -6214,7 +6214,8 @@ impl<'t> Checker<'t> {
             // code (bead domain-pascal-338r, gap 7).
             // `**` (ref 4.3, Table 4-2, p. 4-4) with a real operand, as the
             // others (the DOMAIN C compiler's ra.pas, `2.0 ** (depth *
-            // 4.0)`, reported); of two integers it stays unsupported.
+            // 4.0)`, reported); of two integers it is an integer power,
+            // below.
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::RealDiv | BinOp::Pow
                 if (self.is_real(l.ty) || self.is_real(r.ty) || op == BinOp::RealDiv)
                     && self.is_numeric(l.ty)
@@ -6307,6 +6308,31 @@ impl<'t> Checker<'t> {
                     }
                 }
                 (self.int_result(l.ty, r.ty), None)
+            }
+            // The power of two integers (ref 4.3, Table 4-1, p. 4-3:
+            // "Numeric **"): a longword, both operands as longwords
+            // (Reported by ../source: /lib/ftnlib 0xBC94..0xBCA8 `2 ** bits`,
+            // `m$eis$lll`; bead domain-pascal-jpbco).  A zero base is left
+            // to run time, where the routine answers 0 for every exponent.
+            BinOp::Pow if ints => {
+                if let (Some(a), Some(b)) = (li, ri) {
+                    if a != 0 && b >= 0 {
+                        let v = match a {
+                            1 => Some(1),
+                            -1 => Some(if b % 2 == 0 { 1 } else { -1 }),
+                            _ => u32::try_from(b).ok().and_then(|b| a.checked_pow(b)),
+                        };
+                        return match v {
+                            Some(v) => self.int_const(v, span),
+                            None => self.int_const_checked(None, span),
+                        };
+                    }
+                }
+                if self.types.size(l.ty) > 4 || self.types.size(r.ty) > 4 {
+                    self.unsupported(span, "the power of an integer64");
+                    return self.error_expr(span);
+                }
+                (bi.integer32, None)
             }
             BinOp::RealDiv | BinOp::Pow => {
                 self.unsupported(span, "real arithmetic");

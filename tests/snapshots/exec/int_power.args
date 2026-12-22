@@ -1,0 +1,1 @@
+tests/exec/int_power.pas -I tests/exec

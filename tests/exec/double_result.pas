@@ -4,7 +4,10 @@
   0xC3A4, the address at (8,A6), the parameters from (12,A6)); called
   with the result assigned to a double, passed to an `in double'
   parameter, and from a nested routine; set from a variable, an
-  expression and an integer; recursion.  Best effort, no kernel site.
+  expression and an integer; recursion; used in an expression, before and
+  inside a statement, twice in one, and in a condition (bead
+  domain-pascal-jpbco: /lib/syslib lib_$cvfp_io 0x8640, `cvfp_$e61(..) *
+  r').  Best effort, no kernel site.
 
   call: DR_$RUN w:7
   expect:
@@ -13,6 +16,11 @@
     14
     5040
     9
+    84
+    46
+    -15
+    1
+    3
 }
 module dr;
 %include 'exec.ins.pas';
@@ -64,4 +72,12 @@ begin
   show(fact(n));
   y := inner(2);
   show(y);
+  y := 4.0;
+  y := triple(n) * y;
+  show(y);
+  x := triple(n) + half_plus(triple(2), n) + triple(n - 2);
+  show(x + 0.5);
+  exec_$log_w(trunc(triple(n) * half_plus(x, 0) / 4.0 - 136.0));
+  if triple(n) > half_plus(x, n) - 11.0 then exec_$log_w(1) else exec_$log_w(2);
+  exec_$log_w(trunc(half_plus(5.0, 1)));
 end;

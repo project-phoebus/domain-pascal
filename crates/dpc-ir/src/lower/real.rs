@@ -1036,9 +1036,34 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
             s.op(op::D_LOAD_A);
             Ok(())
         }
-        // A double function's result through its hidden address (m68k):
-        // only assigned to a double or passed by address (bead
-        // domain-pascal-ba22).
+        // A double function's result through its hidden address (m68k): in a
+        // statement the call first, then its temporary loaded (Reported by
+        // ../source: SR10.2 /lib/syslib lib_$cvfp_io 0x8640..0x8666 `pea
+        // (-40,A6); movea.l (-100,A5),A0; jsr (A0); lea (12,SP),SP; pea
+        // (-48,A6); pea (-24,A6); pea (-40,A6); jsr fpp_$; dload_a, dmul_a`,
+        // `cvfp_$e61(..) * r`; bead domain-pascal-jpbco).  Where no
+        // statement can come before (a condition, `trunc`), the call is
+        // made as the argument is pushed ([`Arg::Call`]; not seen).
+        ExprKind::Call(c) if super::hidden_call(p, e).is_some() => {
+            let call = super::call(p, c, e.span)?;
+            if s.hoist {
+                let Some(Arg::Address { addr: tmp, .. }) = call.args.first().cloned() else {
+                    unreachable!("`call` passes a hidden-address result's temporary first")
+                };
+                s.pre.push(Stmt {
+                    kind: StmtKind::Call(call),
+                    span: e.span,
+                });
+                s.addr(tmp, false);
+            } else {
+                s.args.push(Arg::Call {
+                    call: Box::new(call),
+                    slot: 4,
+                });
+            }
+            s.op(op::D_LOAD_A);
+            Ok(())
+        }
         ExprKind::Call(_) => Err(unsupported(
             e.span,
             "a function returning double used in an expression (only assigned to a double \

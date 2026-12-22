@@ -18,13 +18,14 @@ build:
 # runtime/m68k/<name>.s into target/runtime/m68k/<name>.o and all archived
 # in libm_arith.a (`dpc --print-runtime' names it): m_arith (M$ARITH, the
 # arithmetic routines dpc calls) and pas_set_build (PAS_$SET_BUILD, which
-# dpc never calls; shipped for ../source's kernel link).  The archive keeps
+# dpc never calls; shipped for ../source's kernel link); and m_eis
+# (M$EIS$LLL, syslib's integer power, not in the kernel).  The archive keeps
 # its first member's name.  Built with `make build' when the m68k-elf tools
 # are present; otherwise skipped with a notice.  The archive is written
 # deterministically (ar D), so the output is reproducible.
 M68K_AS ?= m68k-elf-as
 M68K_AR ?= m68k-elf-ar
-RUNTIME_SRCS := runtime/m68k/m_arith.s runtime/m68k/pas_set_build.s
+RUNTIME_SRCS := runtime/m68k/m_arith.s runtime/m68k/pas_set_build.s runtime/m68k/m_eis.s
 RUNTIME_OUT := target/runtime/m68k
 RUNTIME_OBJS := $(patsubst runtime/m68k/%.s,$(RUNTIME_OUT)/%.o,$(RUNTIME_SRCS))
 RUNTIME_LIB := $(RUNTIME_OUT)/libm_arith.a

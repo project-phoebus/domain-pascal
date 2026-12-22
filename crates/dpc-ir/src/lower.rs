@@ -14585,7 +14585,34 @@ fn binary(p: &Program, e: &SExpr, op: BinOp, lhs: &SExpr, rhs: &SExpr) -> Res<Ex
         | BinOp::OrElse
         | BinOp::And
         | BinOp::Or => return Ok(Expr::Test(Box::new(cond_of(p, e)?))),
-        BinOp::RealDiv | BinOp::Pow => return Err(unsupported(e.span, "this operator is")),
+        // `x ** y` of integers: the run time's m$eis$lll, both operands as
+        // longwords (Reported by ../source: SR10.2 /lib/ftnlib
+        // 0xBC94..0xBCA6 `move.w (-16,A6),D2; ext.l D2; move.l D2,-(SP);
+        // pea (2).w; movea.l (-764,A5),A0; jsr (A0); addq.w #8,SP`, again
+        // 0xBF20; bead domain-pascal-jpbco).  Its kernel module M$ARITH has
+        // no such entry.
+        BinOp::Pow => {
+            let long = Scalar::signed(Width::Long);
+            let arg = |x: &SExpr| -> Res<Arg> {
+                Ok(Arg::Value {
+                    value: convert(value_of(p, x)?, long),
+                    slot: 4,
+                })
+            };
+            return Ok(Expr::Call {
+                call: Call {
+                    callee: runtime_callee(p, "M$EIS$LLL"),
+                    args: vec![arg(lhs)?, arg(rhs)?],
+                    pad: 0,
+                    link: None,
+                    abi: None,
+                    nosave: false,
+                },
+                ty: long,
+                reg: ResultClass::Data,
+            });
+        }
+        BinOp::RealDiv => return Err(unsupported(e.span, "this operator is")),
     };
     if !p.types.is_integer(e.ty) {
         // Set union, intersection and difference (codegen-patterns 5.1:
