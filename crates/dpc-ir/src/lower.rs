@@ -1056,8 +1056,8 @@ pub fn nonlocal_label_symbol(symbol: &str, k: u32) -> String {
     format!(".Lnlg.{symbol}.{k}")
 }
 
-/// Whether label `name` prefixes a statement inside a `for`, `while` or
-/// `repeat` statement of `stmts` (a non-local `goto` into one
+/// Whether label `name` prefixes a statement inside a `for` statement of
+/// `stmts` whose count is not in the frame (a non-local `goto` into one
 /// is refused: its set-up is not done, [`routine_labels`]).
 fn label_in_loop(stmts: &[SStmt], name: &str) -> bool {
     fn find(s: &SStmt, name: &str, inside: bool) -> Option<bool> {
@@ -1085,8 +1085,14 @@ fn label_in_loop(stmts: &[SStmt], name: &str) -> bool {
             // A `for` whose count sema put in the frame keeps everything
             // there (db's disk_$print_dvtbl; [`Cx::memory_for_loop`]).
             SStmtKind::For { body, count: Some(_), .. } => find(body, name, inside),
-            SStmtKind::While { body, .. } | SStmtKind::For { body, .. } => find(body, name, true),
-            SStmtKind::Repeat { body, .. } => body.iter().find_map(|x| find(x, name, true)),
+            SStmtKind::For { body, .. } => find(body, name, true),
+            // These hold nothing of their own, and a label inside a
+            // statement keeps every local in the frame
+            // ([`crate::after_nonlocal_label`]): /usr/apollo/bin/systype
+            // 0x89DA, in its main program's loop, loads A5 again and goes
+            // on to the test at 0x89F8 (bead domain-pascal-99o5m).
+            SStmtKind::While { body, .. } => find(body, name, inside),
+            SStmtKind::Repeat { body, .. } => body.iter().find_map(|x| find(x, name, inside)),
             // Its address is kept in the frame ([`lower_tree`]).
             SStmtKind::With { body, .. } => find(body, name, inside),
             _ => None,
@@ -6463,8 +6469,8 @@ impl Cx<'_> {
     /// the kernel (SR10.2 /lib: dblib's xpstk get_caller 0x10FA0 `pea
     /// (0x11274,PC); pea (A0); jsr pas_$nlg2`, clib's qspace, pmlib's
     /// loadu_int, ftnlib's fio_$open: ../source evidence/lib).  Best
-    /// effort (bead domain-pascal-15kt).  Refused: a label inside a loop
-    /// of its routine.
+    /// effort (bead domain-pascal-15kt).  Refused: a label inside a `for`
+    /// whose count is not in the frame ([`label_in_loop`]).
     fn nonlocal_goto(&self, name: &str, span: Span) -> Res<Stmt> {
         let p = self.p;
         let mut levels = 0u32;
@@ -6478,7 +6484,7 @@ impl Cx<'_> {
                     if label_in_loop(&b.stmts, name) {
                         return Err(unsupported(
                             span,
-                            "a non-local `goto` to a label inside a loop is",
+                            "a non-local `goto` to a label inside a `for` loop of the main program is",
                         ));
                     }
                     best_effort(
@@ -6546,7 +6552,7 @@ impl Cx<'_> {
                 if body.is_some_and(|b| label_in_loop(&b.stmts, name)) {
                     return Err(unsupported(
                         span,
-                        "a non-local `goto` to a label inside a loop is",
+                        "a non-local `goto` to a label inside a `for` loop of the main program is",
                     ));
                 }
                 best_effort(
