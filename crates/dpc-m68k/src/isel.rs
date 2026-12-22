@@ -2011,7 +2011,7 @@ fn count_slot_width(l: &ForLoop) -> Option<Width> {
         Expr::Const { value, .. } => *value,
         _ => return None,
     };
-    let dom = for_domain(l.index.ty, &l.from, &l.to);
+    let dom = for_domain(l);
     (!l.down
         && (1..=8).contains(&from)
         && dom.is_signed()
@@ -8986,7 +8986,7 @@ fn for_wide_loop(l: &ForLoop) -> bool {
         || [&l.from, &l.to]
             .iter()
             .any(|e| !matches!(e, Expr::Const { .. }) && e.ty().bytes() > l.index.ty.bytes())
-        || for_domain(l.index.ty, &l.from, &l.to).width != l.index.ty.width
+        || for_domain(l).width != l.index.ty.width
 }
 
 /// Whether `l` counts an unsigned word up: the original forms both bounds
@@ -9037,9 +9037,15 @@ fn word_sum(e: &Expr) -> Option<Expr> {
 ///
 /// - No run-time bound wider than the index: the index's type, as the
 ///   image guards a `0..65535` index against an `integer` bound unsigned
-///   (PCHIST_$CNTL's nested 0xE5CD1A `tst.w; beq`).  Except an unsigned
-///   longword index (`0..2147483647`, all of whose values a signed
-///   longword holds) with a signed bound: signed.  An `integer` index is
+///   (PCHIST_$CNTL's nested 0xE5CD1A `tst.w; beq`).  An unsigned longword
+///   index (`0..2147483647`) counting up too, whatever the bounds' types:
+///   /sys/dm/dm ins_lines, `top + 1 to p.last`, 0x1ED9E and 0x1EEF4
+///   `cmp.l (40,A1),D0; bhi`, while `top < p.last` is `bge` at 0x1EC02;
+///   PBU2_$WIRE_MAP, `first to slot - 1`, SAU7 0x3C46A6EA `subq.l #1,D0;
+///   cmp.l D3,D0; bcs`, so with both 0 it runs from 0 to 16#FFFFFFFF, as
+///   Apollo's does (reference-clarifications question 47; bead
+///   domain-pascal-cwvja).  Counting down with a signed bound: signed (no
+///   site).  An `integer` index is
 ///   guarded signed, in words, whatever the bounds: NAME_$VALIDATE_LEAF
 ///   0xE54478 `subq.w #2,D1; move.w D1,D0; bmi`, ROUTE_$INCOMING 0xE8796C
 ///   to `pinteger` bounds; ast_$read_area_pages 0xE02C00 `sub.w D1,D0;
@@ -9055,7 +9061,8 @@ fn word_sum(e: &Expr) -> Option<Expr> {
 /// guarded with `bmi`; /lib/gprlib 0x1924C, bead domain-pascal-v14u; cc.m68k
 /// pds's file count, `subq.w #1,D0; bmi.s` at 5 of 5 loops, 0x6D7AE, and
 /// `tst.w; beq` in the same unit, 0x6D40C).
-fn for_domain(index: Scalar, from: &Expr, to: &Expr) -> Scalar {
+fn for_domain(l: &ForLoop) -> Scalar {
+    let (index, from, to) = (l.index.ty, &l.from, &l.to);
     let bounds: Vec<Scalar> = [from, to]
         .into_iter()
         .filter(|e| !matches!(e, Expr::Const { .. }))
@@ -9068,7 +9075,7 @@ fn for_domain(index: Scalar, from: &Expr, to: &Expr) -> Scalar {
         );
     let any_signed = index.is_signed() || bounds.iter().any(|t| t.is_signed());
     if width == index.width {
-        return if width == Width::Long && any_signed {
+        return if width == Width::Long && any_signed && (l.down || index.is_signed()) {
             Scalar::signed(Width::Long)
         } else {
             index
@@ -10479,12 +10486,13 @@ fn refers_to(st: &Stmt, off: i32) -> bool {
 
 /// Whether `stmts` ends in an unconditional jump (`return`, `exit`,
 /// `next`, `goto`), so that no `bra` to a join follows it: the `bra`
-/// would never be reached.
+/// would never be reached.  A non-local `goto` too, although it is a call
+/// (/sys/dm/dm: no `bra` after any of its 79; bead domain-pascal-vl2vg).
 fn ends_in_jump(stmts: &[Stmt]) -> bool {
     matches!(
         stmts.last().map(|s| &s.kind),
         Some(StmtKind::Return | StmtKind::Exit | StmtKind::Next | StmtKind::Goto(_))
-    )
+    ) || stmts.last().is_some_and(dpc_ir::is_nonlocal_goto)
 }
 
 /// Whether `rest`, the statements after an unconditional jump, are
@@ -12969,7 +12977,13 @@ impl Selector {
                     self.varying_copy(dst, src)?;
                     self.wrote(dst, *dst_bytes);
                 }
-                StmtKind::Call(c) => self.call(c, next.clean)?,
+                // A non-local `goto` does not return: its arguments are
+                // never popped (/sys/dm/dm cmd_toggle 0x9D4C; no pop at any
+                // of 96 sites in /sys/dm/dm, /com and /lib; bead
+                // domain-pascal-vl2vg).
+                StmtKind::Call(c) => {
+                    self.call(c, next.clean || dpc_ir::is_nonlocal_goto_call(c))?
+                }
                 StmtKind::Fill {
                     start,
                     count,
@@ -14015,7 +14029,7 @@ impl Selector {
         // A run-time bound wider than the loop's domain ([`for_domain`]: a
         // word index's unsigned longword bound): its low word, narrowed as
         // an assignment narrows (/com/lst `for nest := 0 to max_lev`).
-        let dom = for_domain(l.index.ty, &l.from, &l.to);
+        let dom = for_domain(l);
         let narrow = |e: &Expr| -> Option<Expr> {
             (!matches!(e, Expr::Const { .. }) && e.ty().width.bytes() > dom.width.bytes()).then(|| {
                 Expr::Convert {
@@ -14602,7 +14616,7 @@ impl Selector {
                 });
                 // Unsigned for an unsigned index, or for unsigned bounds
                 // ([`for_domain`]; bead domain-pascal-3iws).
-                let signed = for_domain(l.index.ty, &l.from, &l.to).is_signed();
+                let signed = for_domain(l).is_signed();
                 if signed {
                     // `bmi`: 56 sites of SAU2, no `blt` (0xE010B6, AREA_$RESIZE
                     // 0xE088E4, 0xE08A5A, 0xE08B5A; bead domain-pascal-w28b);
@@ -15466,7 +15480,7 @@ impl Selector {
             && !l.down
             && konst(&l.from) == Some(0);
         // The type the guard and the count are computed in ([`for_domain`]).
-        let dom = for_domain(l.index.ty, &l.from, &l.to);
+        let dom = for_domain(l);
         // A `linteger` count from 1: the bound against 0, `beq`, then the
         // count in a register of its own, `move.l; subq.l #1` (MST_$WIRE_AREA
         // 0xE44BDA..0xE44BE0, MMAP_$TRIM_WSL 0xE0C7AE `tst.l (48,A0); beq.w;
@@ -25313,10 +25327,12 @@ impl Selector {
                 // `pea (d,PC)` in compiled code).  The emitter places the
                 // cell and resolves the label (`emit.rs`, `Pool::place`).
                 Addr::Const(c) => self.out.push(Insn::Pea(Ea::Pool(c.clone()))),
-                // A position-independent unit's non-local `goto` target:
-                // PC relative (db's pbu 0x42758, disk 0x25ECC `pea
-                // (label,PC)`).
-                Addr::Symbol { name, offset: 0 } if self.pic && name.starts_with(".Lnlg.") => {
+                // A non-local `goto`'s target: PC relative, in a
+                // position-independent unit (db's pbu 0x42758, disk 0x25ECC
+                // `pea (label,PC)`) and in any other (/sys/dm/dm cmd_toggle
+                // 0x9D46, /com/siotf 0x8CA2; bead domain-pascal-vl2vg).
+                // One out of the displacement's reach: `emit.rs`.
+                Addr::Symbol { name, offset: 0 } if name.starts_with(".Lnlg.") => {
                     self.out.push(Insn::Pea(Ea::PcSym(name.clone())))
                 }
                 Addr::Symbol { name, offset: 0 } => self.out.push(Insn::Move {

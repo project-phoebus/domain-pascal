@@ -1994,6 +1994,19 @@ impl Addr {
     }
 }
 
+/// Whether `st` is a non-local `goto`: the call of the run time's
+/// `PAS_$NLG2` with a label of an enclosing routine, which does not return.
+pub fn is_nonlocal_goto(st: &Stmt) -> bool {
+    matches!(&st.kind, StmtKind::Call(c) if is_nonlocal_goto_call(c))
+}
+
+/// [`is_nonlocal_goto`] of the call.
+pub fn is_nonlocal_goto_call(c: &Call) -> bool {
+    c.args.iter().any(|a| {
+        matches!(a, Arg::Address { addr: Addr::Symbol { name, .. }, .. } if name.starts_with(".Lnlg."))
+    })
+}
+
 /// Where in `f`'s body the code starts that can run after a label a nested
 /// routine jumps to ([`Function::nonlocal_labels`]), with no register but
 /// the frame pointer holding what it did: the first such label, or an

@@ -93,7 +93,7 @@ muls.w %d5,%d1
 add.l %d1,%d0
 tst.l %d0
 ble.s 1f
-move.l #.Lnlg.ELEMENT.0,-(%sp)
+pea (.Lnlg.ELEMENT.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:
@@ -139,7 +139,7 @@ link.w %fp,#-4
 pea (%a2)
 movea.l (%fp),%a2
 bsr.w BUSY
-move.l #.Lnlg.GIVEN.0,-(%sp)
+pea (.Lnlg.GIVEN.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 movea.l (-8,%fp),%a2
@@ -185,7 +185,7 @@ link.w %fp,#-4
 pea (%a2)
 movea.l (%fp),%a2
 bsr.w BUSY
-move.l #.Lnlg.CALLED.0,-(%sp)
+pea (.Lnlg.CALLED.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 movea.l (-8,%fp),%a2
@@ -256,7 +256,7 @@ muls.w %d5,%d1
 add.l %d1,%d0
 tst.l %d0
 ble.s 1f
-move.l #.Lnlg.AGAIN.1,-(%sp)
+pea (.Lnlg.AGAIN.1,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:
@@ -340,7 +340,7 @@ muls.w %d5,%d1
 add.l %d1,%d0
 tst.l %d0
 ble.s 1f
-move.l #.Lnlg.RESULT.0,-(%sp)
+pea (.Lnlg.RESULT.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:
@@ -407,7 +407,7 @@ muls.w %d5,%d1
 add.l %d1,%d0
 tst.l %d0
 ble.s 1f
-move.l #.Lnlg.MIDDLE.0,-(%sp)
+pea (.Lnlg.MIDDLE.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:

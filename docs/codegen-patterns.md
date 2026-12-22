@@ -13729,8 +13729,13 @@ n = 0 runs no pass (ref p. 4-90, ISO 7185 6.8.3.9; reference-
 clarifications question 47).  A bound of the index's width is compared in
 the index's sign, as PCHIST_$CNTL's nested 0xE5CD1A guards a `0..65535`
 index against an `integer` bound (`tst.w; beq`; the bound's declared type
-is ../source's reconstruction), except a `0..2147483647` index with a
-signed longword bound, compared signed (the type holding both).  Best
+is ../source's reconstruction), and a
+`0..2147483647` index counting up is compared unsigned whatever the
+bounds' types (Verified: PBU2_$WIRE_MAP, `first to slot - 1`, SAU7
+0x3C46A6EA `subq.l #1,D0; cmp.l D3,D0; bcs`, so 0 to 0 - 1 runs to
+16#FFFFFFFF; /sys/dm/dm ins_lines 0x1ED9E `cmp.l (40,A1),D0; bhi`; dpc
+has the sense, not yet the `cmp.l`; bead domain-pascal-cwvja).  Counting
+down with a signed bound it is compared signed (no site).  Best
 effort (not byte-identical): no site looked at for the wider bounds.
 
 **The index's type decides the guard, not the bounds' (Verified; beads
@@ -13960,8 +13965,15 @@ and `tools/loopalign.py`'s `head_rows`, not kept):
   a non-local `goto` is **best effort** (bead domain-pascal-15kt): the
   call of `PAS_$NLG2` with the frame (the static link, or its chain for
   a routine two or more levels out) and the address of the label's
-  local symbol `.Lnlg.<routine>.<n>` (pushed `move.l #label`, not the
-  image's `pea (label,PC)`); the enclosing routine
+  local symbol `.Lnlg.<routine>.<n>`, pushed `pea (label,PC)` in any
+  unit; the call does not return, so neither a pop nor a `bra` to a join
+  follows it (Verified: 96 sites in /sys/dm/dm, /com/db, /com/siotf and
+  eight other binaries, `tmp/w1/nlg2.py`; cmd_toggle 0x9D46..0x9D52; bead
+  domain-pascal-vl2vg).  Out of the displacement's reach its address
+  comes from a header cell below A5, as a far constant's (get_chr 0x8EA8
+  `move.l (-40,A5),-(SP)`; /com/bind FATAL, (-2128,A5) and (-2132,A5));
+  dpc too, where the routine has the data base.
+  The enclosing routine
   (`Function::nonlocal_labels`) keeps A5 in its last frame slot (`move.l
   %a5,(slot,%fp)` after the A5 load), reloads it at the label (written
   as its encoding, so the register cache keeps nothing across it), and

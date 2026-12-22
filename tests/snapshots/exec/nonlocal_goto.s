@@ -10,7 +10,7 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 cmp.w (8,%a2),%d2
 bne.s 1f
-move.l #.Lnlg.NLG_$RUN.0,-(%sp)
+pea (.Lnlg.NLG_$RUN.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:
@@ -74,7 +74,7 @@ subq.l #2,%sp
 move.w (8,%a2),-(%sp)
 jsr (EXEC_$MARK).l
 addq.w #4,%sp
-move.l #.Lnlg.NLG_$DEEP.0,-(%sp)
+pea (.Lnlg.NLG_$DEEP.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:

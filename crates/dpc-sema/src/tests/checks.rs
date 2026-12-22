@@ -1873,6 +1873,32 @@ fn addr_of_routines() {
          procedure p; begin v := addr(q) end;",
         "does not match the routine pointer type",
     );
+    // A typed pointer parameter fits a `univ_ptr` one of the template, in
+    // each mode, assigned or as an initial value (reference-clarifications
+    // question 35; /lib/streams vte_ios_epv, bead domain-pascal-4d00k);
+    // not one of another mode, nor a `univ_ptr` one a typed pointer's, nor
+    // an integer.
+    module(
+        "type hp = ^integer32; t = ^procedure (in h: univ_ptr; out g: univ_ptr);
+              epv = record close: t; end;
+         procedure q (in h: hp; out g: hp); extern;
+         var v: t; e: epv := [close := addr(q)];
+         procedure p; begin v := addr(q) end;",
+    );
+    for (template, routine) in [
+        ("in h: univ_ptr", "out h: hp"),
+        ("in h: hp", "in h: univ_ptr"),
+        ("in h: univ_ptr", "in h: integer32"),
+    ] {
+        assert_err(
+            &format!(
+                "module m; type hp = ^integer32; t = ^procedure ({template});
+                 var v: t; procedure q ({routine}); extern;
+                 procedure p; begin v := addr(q) end;"
+            ),
+            "does not match the routine pointer type",
+        );
+    }
     // Name compatibility of the parameter types (5.3.4.1, p. 5-13).
     assert_err(
         "module m; type pinteger = 0..65535; t = ^procedure (r: pinteger);

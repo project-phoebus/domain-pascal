@@ -7,8 +7,8 @@
   longword count); loops to the type's last value, which must end; a
   run-time bound wider than the index and below its type's range, which
   must run no pass (`0 to n - 1' with n = 0: reference-clarifications
-  question 47; but not for an unsigned word index on the m68k, bead
-  domain-pascal-fjg2l); an unsigned word index to a run-time bound; the
+  question 47; but not for an unsigned word or longword index on the
+  m68k, beads domain-pascal-fjg2l, domain-pascal-cwvja); an unsigned word index to a run-time bound; the
   index passed by address and read after an `exit'.
 
   call: FORWD_$LCONST
@@ -147,7 +147,7 @@
     5
     mark 7
     0
-    0
+    3
     0
     3
     2
@@ -416,7 +416,9 @@ end;
 type
   uword_t = 0..65535;
 
-{ a wider run-time bound below the index type's range: no pass }
+{ a wider run-time bound below the index type's range: no pass, but on
+  the m68k an unsigned longword index counts on from 0 (PBU2_$WIRE_MAP,
+  SAU7 0x3C46A6EA; bead domain-pascal-cwvja): the `exit' ends it }
 procedure forwd_$below(n: integer; k: integer32); options(val_param);
 var
   b: byte_t;
@@ -428,8 +430,10 @@ begin
     cnt := cnt + 1;
   exec_$logv_l(cnt);
   cnt := 0;
-  for i := 0 to k - 1 do
+  for i := 0 to k - 1 do begin
     cnt := cnt + 1;
+    if cnt = 3 then exit;
+  end;
   exec_$logv_l(cnt);
   cnt := 0;
   for u := n downto k + 1 do
