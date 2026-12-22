@@ -2937,6 +2937,12 @@ module supplies the two run-time routines).
     (-4,A6)`, `movea.l (-4,A6),A0` before the epilogue; no kernel site):
     the result slot cleared and reloaded at the end, as below
     (implemented; bead domain-pascal-8bqw; refused before).
+  - *`nil` first, then another value before any path or use* (Verified at
+    one site, /usr/apollo/bin/lbr2ar fsm_$alloc_data_rec; no kernel
+    site): 0x11244 `clr.l (-16,A6)`, 0x11296 `move.l A0,(-16,A6)` after
+    the `lea`, 0x112A4 `movea.l (-16,A6),A0`.  Both stores are made in
+    the result's slot, though A4 is free (implemented as best effort for
+    any value; bead domain-pascal-se6xu; refused before).
   - *The result slot cleared*, 3: NET_$FIND_HANDLER 0xE5A178 `clr.l
     (-0x10,A6)` (both of its `nil`s, the last statements of two paths of
     its final `if`, as one), then `movea.l (-0x10,A6),A0` at the join

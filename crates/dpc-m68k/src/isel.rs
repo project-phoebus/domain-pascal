@@ -2418,23 +2418,20 @@ fn select_body_held(
     // local only when selection sees it in the frame
     // ([`pointer_result_in_slot`]): the body is selected again so.
     let mut slot = SlotMode::Auto;
-    let mut first = select_body_with(f, CsePlan::Probe, sched, &[], overlays, slot, modes, cpu)?;
-    while let Selected::Reslot(mode) = first {
-        slot = mode;
-        first = select_body_with(f, CsePlan::Probe, sched, &[], overlays, slot, modes, cpu)?;
-    }
     // A pointer local that no call follows is found by allocation; the
     // body is selected again with it held in A0 ([`Selector::a0_locals`]).
-    let (body, hits, in_a0) = match first {
-        Selected::Body(b, h) => (b, h, Vec::new()),
-        Selected::InA0(in_a0) => {
-            match select_body_with(f, CsePlan::Probe, sched, &in_a0, overlays, slot, modes, cpu)? {
-                Selected::Body(b, h) => (b, h, in_a0),
-                _ => unreachable!("an A0-held local is not found again"),
+    let mut in_a0: Vec<i32> = Vec::new();
+    let (body, hits) = loop {
+        match select_body_with(f, CsePlan::Probe, sched, &in_a0, overlays, slot, modes, cpu)? {
+            Selected::Body(b, h) => break (b, h),
+            Selected::Reslot(mode) => {
+                slot = mode;
+                in_a0.clear();
             }
+            Selected::InA0(found) if in_a0.is_empty() => in_a0 = found,
+            Selected::InA0(..) => unreachable!("an A0-held local is not found again"),
+            Selected::Predefine(..) => unreachable!("selected again by select_body_with"),
         }
-        Selected::Reslot(..) => unreachable!("selected again until settled"),
-        Selected::Predefine(..) => unreachable!("selected again by select_body_with"),
     };
     let probe = dpc_syntax::diag::take_best_effort();
     let spill = body.spill;
@@ -2641,6 +2638,9 @@ fn pointer_result_in_slot(
     let Some(res) = f.result else {
         return Ok((None, false));
     };
+    if let (SlotMode::NilFirst, Some(slot)) = (mode, f.result_slot) {
+        return Ok((Some(slot), false));
+    }
     // `f := nil` as the only assignment, not the last statement: kept in
     // the slot (Reported by ../source: swtlib aclm_$init 0x1569A `clr.l
     // (-4,A6)`; bead domain-pascal-8bqw).
@@ -2718,6 +2718,12 @@ enum SlotMode {
     /// register-held variable of `main` before bead domain-pascal-yqsm
     /// (best effort).
     Off,
+    /// In the slot, every value stored there: a `nil` that the next
+    /// assignment overwrites (`f := nil; ...; f := addr(...)`), whose store
+    /// the image keeps (/usr/apollo/bin/lbr2ar fsm_$alloc_data_rec 0x11244
+    /// `clr.l (-16,A6)`, 0x11296 `move.l A0,(-16,A6)`, 0x112A4 `movea.l
+    /// (-16,A6),A0`; bead domain-pascal-se6xu).  Best effort: one site.
+    NilFirst,
 }
 
 /// [`select_body_once`], selected again with the register-held locals it
@@ -4249,6 +4255,12 @@ fn select_body_once(
                     break;
                 }
                 if acc.defs.contains(&r) {
+                    if matches!(s.cse_plan, CsePlan::Probe)
+                        && slot != SlotMode::NilFirst
+                        && f.result_slot.is_some() && !rev_8_89(f) {
+                        // Kept in the result's frame slot.
+                        return Ok(Selected::Reslot(SlotMode::NilFirst));
+                    }
                     return Err(unsupported(
                         span,
                         "`nil` as a pointer result overwritten by the next assignment before \
@@ -26362,8 +26374,14 @@ impl Selector {
             // 0xE5A178 `clr.l (-0x10,A6)`); reloaded into A0 at the start of
             // the epilogue ([`select_body_with`]).
             let dst = Ea::Disp(slot, FP);
+            // [`SlotMode::NilFirst`], the only mode with an assignment
+            // that is not last beside others.
+            let nil_first = pos.all > 1 && pos.last != pos.all;
             match e {
                 Expr::Const { .. } => self.out.push(Insn::Clr { size: Size::L, dst }),
+                // Stored like a variable's (`lea ..,A0; move.l
+                // A0,(-16,A6)`).
+                _ if nil_first => return self.store(&Addr::Frame(slot), e),
                 Expr::Load { addr, .. } => {
                     let src = self.operand(addr)?;
                     if matches!(src, Ea::Reg(_)) {
