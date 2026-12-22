@@ -40,9 +40,10 @@ move.w (8,%fp),%d2
 move.w %d2,%d0
 ext.l %d0
 move.l %d0,(%a5)
-move.l %d0,%d1
-neg.l %d1
-move.l %d1,(4,%a5)
+move.w %d2,%d0
+neg.w %d0
+ext.l %d0
+move.l %d0,(4,%a5)
 pea (-8,%fp)
 bsr.s GET_ROOT
 addq.w #4,%sp

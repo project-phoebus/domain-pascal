@@ -15,9 +15,9 @@ move.w %d0,(0xa,%a5)
 clr.l %d0
 move.w (%a5),%d1
 subq.w #1,%d1
-move.w %d1,(-0x16,%fp)
+move.w %d1,(-0x18,%fp)
 bmi.s 1f
-move.w (-0x16,%fp),%d1
+move.w (-0x18,%fp),%d1
 moveq #1,%d2
 .balignw 4,0x2048
 2:
@@ -26,9 +26,9 @@ ext.l %d3
 add.l %d3,%d0
 move.w (%a5),%d3
 subq.w #1,%d3
-move.w %d3,(-0x16,%fp)
+move.w %d3,(-0x18,%fp)
 bmi.s 4f
-move.w (-0x16,%fp),%d3
+move.w (-0x18,%fp),%d3
 .balignw 4,0x2048
 5:
 addi.l #0xa,%d0
@@ -39,9 +39,9 @@ dbf %d1,2b
 1:
 move.w (%a5),%d1
 subq.w #1,%d1
-move.w %d1,(-0x16,%fp)
+move.w %d1,(-0x18,%fp)
 bmi.s 7f
-move.w (-0x16,%fp),%d1
+move.w (-0x18,%fp),%d1
 .balignw 4,0x2048
 8:
 move.w #1,(%a5)
@@ -57,9 +57,9 @@ move.l (-0x1c,%fp),%d1
 11:
 move.w (0xa,%a5),%d2
 subq.w #1,%d2
-move.w %d2,(-0x16,%fp)
+move.w %d2,(-0x18,%fp)
 bmi.s 13f
-move.w (-0x16,%fp),%d2
+move.w (-0x18,%fp),%d2
 .balignw 4,0x2048
 14:
 addi.l #0xa0,%d0

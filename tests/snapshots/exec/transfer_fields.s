@@ -68,8 +68,8 @@ lsl.l #4,%d4
 add.l %d4,%d3
 move.l %d3,(-8,%a0)
 move.w %d1,%d3
+neg.w %d3
 ext.l %d3
-neg.l %d3
 move.l %d3,(-4,%a0)
 addq.w #1,%d1
 addq.l #8,%a0

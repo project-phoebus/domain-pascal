@@ -477,7 +477,7 @@ unlk %fp
 rts
 .globl FORWD_$AFTER
 FORWD_$AFTER:
-link.w %fp,#-8
+link.w %fp,#-0xc
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 moveq #9,%d0
@@ -518,12 +518,12 @@ ext.l %d0
 move.l %d0,(0xc,%a5)
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
-movem.l (-0x14,%fp),%d2-%d3/%a5
+movem.l (-0x18,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .globl FORWD_$NEXT
 FORWD_$NEXT:
-link.w %fp,#-8
+link.w %fp,#-0xc
 pea (%a5)
 lea (.Ldata).l,%a5
 clr.l (%a5)
@@ -558,7 +558,7 @@ move.w (0x14,%a5),%d0
 addq.w #3,%d0
 move.w %d0,-(%sp)
 jsr (EXEC_$MARK).l
-movea.l (-0xc,%fp),%a5
+movea.l (-0x10,%fp),%a5
 unlk %fp
 rts
 .globl FORWD_$BELOW

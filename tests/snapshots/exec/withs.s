@@ -9,8 +9,8 @@ subq.l #2,%sp
 move.w (%a2),-(%sp)
 jsr (EXEC_$MARK).l
 move.w (%a2),%d0
+neg.w %d0
 ext.l %d0
-neg.l %d0
 move.l %d0,(2,%a2)
 clr.w (0x4a,%a5)
 movem.l (-8,%fp),%a2/%a5

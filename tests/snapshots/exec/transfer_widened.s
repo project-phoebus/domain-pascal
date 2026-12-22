@@ -53,8 +53,8 @@ pea (-4,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w %d2,%d0
+neg.w %d0
 ext.l %d0
-neg.l %d0
 move.l %d0,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$LOG_L).l
