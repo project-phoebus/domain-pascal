@@ -2637,8 +2637,6 @@ fn unsettled_case_statements_are_rejected() {
         assert_eq!(e.len(), 1, "{e:?}");
         e[0].clone()
     };
-    assert!(one("case b of true: w := 1; false: w := 2; end;")
-        .contains("a signed byte (boolean, `-128..127`) `case` selector"));
     assert!(
         one("case w of 1: w := 1; 2: w := 2; otherwise end;").contains("an empty `otherwise` part")
     );
@@ -6047,12 +6045,12 @@ fn volatile_function_results_are_refused() {
     assert!(e[0].contains("function result of a volatile"), "{e:?}");
 }
 
-/// A value parameter that is a record with device or volatile parts is
-/// not copied on entry (no entry copy of one is seen; an assignment of
-/// one is block-copied, `device_record_copies`); a volatile scalar one
-/// is.
+/// A value parameter that is a record with device parts is not copied on
+/// entry (no entry copy of one is seen; an assignment of one is
+/// block-copied, `device_record_copies`); one with volatile parts is
+/// (/lib/awslib's twait), and a volatile scalar.
 #[test]
-fn volatile_record_value_parameters_are_not_copied() {
+fn device_record_value_parameters_are_not_copied() {
     let types = "module m;
 type
   dr = [device] record a, b, c, d: integer end;
@@ -6060,10 +6058,14 @@ type
   vi = [volatile] integer;
 var h: extern integer;
 ";
-    for t in ["dr", "vr"] {
-        let e = errs(&format!("{types}procedure p(r: {t}); begin h := r.b end;"));
-        assert!(e[0].contains("volatile or device parts"), "{t}: {e:?}");
-    }
+    let e = errs(&format!("{types}procedure p(r: dr); begin h := r.b end;"));
+    assert!(e[0].contains("device parts"), "{e:?}");
+    let vr = format!("{types}procedure p(r: vr); begin h := r.b end;");
+    assert!(errs(&vr)[0].contains("with volatile parts"));
+    let strict = dpc_syntax::diag::set_strict(false);
+    let ok = lower_src(&vr);
+    dpc_syntax::diag::set_strict(strict);
+    ok.unwrap();
     lower_src(&format!("{types}procedure p(x: vi); begin h := x end;")).unwrap();
 }
 

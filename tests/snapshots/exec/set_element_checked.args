@@ -1,0 +1,1 @@
+tests/exec/set_element_checked.pas -I tests/exec --compiler-revision=8.7.127 --size-class-layout
