@@ -568,7 +568,7 @@ fn data_free(insns: &[Insn], v: Reg, live_out: &[BTreeSet<RegKey>]) -> bool {
         // None across a call of an `options(nosave)` routine, which writes
         // them all (`regs::is_nosave_call`).
         let limit = match i {
-            Insn::Jsr(ea) if crate::regs::is_nosave_call(ea) => 0,
+            Insn::Jsr(ea) if crate::regs::is_nosave_call(ea) || crate::regs::is_abnormal_call(ea) => 0,
             // D6 and D7 across the floating point interpreter, which
             // writes D2-D5 (`regs::fpp_clobbers`).
             Insn::Jsr(ea) if crate::regs::is_fpp_call(ea) => 2,
