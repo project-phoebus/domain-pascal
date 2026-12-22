@@ -418,21 +418,24 @@ MIDDLE:
 link.w %fp,#-8
 movem.l %d2-%d7/%a2-%a4,-(%sp)
 move.l %a5,(-8,%fp)
-movea.l (%fp),%a2
 move.w (8,%fp),%d0
-add.w %d0,(-2,%a2)
-tst.w (-2,%a2)
+movea.l (0,%fp),%a0
+add.w %d0,(-2,%a0)
+movea.l (0,%fp),%a0
+tst.w (-2,%a0)
 ble.s 1f
 bsr.w BAD.6
 1:
-clr.w (-2,%a2)
+movea.l (0,%fp),%a0
+clr.w (-2,%a0)
 .Lnlg.MIDDLE.0:
 .short 0x2a6e,0xfff8
-movea.l (%fp),%a2
 subq.l #2,%sp
-move.w (-2,%a2),-(%sp)
+movea.l (0,%fp),%a0
+move.w (-2,%a0),-(%sp)
 jsr (EXEC_$LOGV_W).l
-addq.w #1,(-2,%a2)
+movea.l (0,%fp),%a0
+addq.w #1,(-2,%a0)
 movem.l (-0x2c,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
