@@ -109,14 +109,14 @@ pea (.Lc5,%pc)
 pea (%a5)
 bsr.w PEEK
 addq.w #8,%sp
-move.w #0x2c,(0x8c,%a5)
+move.w #0x2c,(0x90,%a5)
 pea (.Lc6,%pc)
-pea (0x64,%a5)
+pea (0x68,%a5)
 bsr.w PEEK
 addq.w #8,%sp
-move.b #0x51,(0x97,%a5)
+move.b #0x51,(0xa1,%a5)
 pea (.Lc7,%pc)
-pea (0x8e,%a5)
+pea (0x98,%a5)
 bsr.w PEEK_C
 addq.w #8,%sp
 subq.l #2,%sp
@@ -156,4 +156,4 @@ rts
 .section ".bss.moddata.RULE_1988","aw",@nobits
 .balign 4
 .Ldata:
-.space 168
+.space 176

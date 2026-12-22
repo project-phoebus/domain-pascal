@@ -1,0 +1,1 @@
+tests/exec/tape_forms.pas -I tests/exec --compiler-revision=8.7.127
