@@ -937,10 +937,15 @@ fn lower_tree(
                 // 0x23540, inside its `with`, reads the record's address
                 // from (-1440,A6), stored at 0x22AB0; bead
                 // domain-pascal-7x7ap).
-                let mut read = Vec::new();
-                crate::frame_offsets_mut(&mut f.body[from..], &mut |o| read.push(*o));
-                let temps: Vec<i32> = f.with_temps.iter().copied().filter(|t| read.contains(t)).collect();
-                for t in temps {
+                // One whose `with` is entered after the label is held as
+                // usual (dm's xpaste).
+                let pick = |a: &Addr| match a {
+                    Addr::Frame(o) => Some(*o),
+                    _ => None,
+                };
+                let at = |s: &Stmt| matches!(s.kind, StmtKind::Label(l) if nlg.contains(&l));
+                let temps: Vec<(i32, u32)> = f.with_temps.iter().map(|&t| (t, p.pointer_size)).collect();
+                for (t, _) in read_after_return(&f.body, &pick, &temps, &at, None) {
                     f.frame_size += p.pointer_size;
                     let slot = -(f.frame_size as i32);
                     crate::frame_offsets_mut(&mut f.body, &mut |o| {
