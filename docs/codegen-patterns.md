@@ -8924,6 +8924,13 @@ rule_1988`, `raised`, `stride`, `record_layout`, `layout_fields`,
 `crates/dpc-sema/src/tests/rule_1988.rs`; exec test
 `tests/exec/rule_1988.pas`, m68k and aarch64):
 
+- **In a named section** (`var (name)`), without any date or revision, an
+  `[aligned(1)]` record lies on a word: /lib/awslib's uet_pure_data$ has
+  three `time_$clock_t` behind a uid at +8, +0xE and +0x14, nine copies of
+  the block (file offset 0x10D7E; Reported by ../source, **Verified**; bead
+  domain-pascal-0dwky).  In the unit's own data such a record is on a
+  longword (OS_$SHUTDOWN's `wait_delay`).  No unit of the SAU2, 5, 7 and 9
+  kernels changes.
 - The rule is on only for `--compiler-date` of 1988-10-04 or later
   (`RULE_1988_DATE`).  Without a date, which is how the kernel is built,
   or with an earlier one, nothing changes: all eight kernels compile to
@@ -8937,6 +8944,14 @@ rule_1988`, `raised`, `stride`, `record_layout`, `layout_fields`,
   163 of domain-c's routines move away from the image and 10 nearer
   (flush_externs' field stays at 0x322).  `TypeTable::attr_places`, bead
   domain-pascal-1m05y.
+- **Rev 8.7(127)** (`--compiler-revision=8.7.127`, no date) has that half
+  too (Reported by ../source; **Verified**; bead domain-pascal-pf2t9):
+  `sizeof(name_$canonical_dir_entry_t)`, `[ALIGNED(2)]`, 22 + 256 bytes, is
+  278 in /lib/streams dir_io_$open (0x163B4, the cell at 0x16490), whose
+  dir_io_$shared_t has 70 bytes (0x1640E), 72 by the whole rule; /com/pst
+  has 278 as well, and /sys/boot_shell holds a longword 278 and none of
+  280.  Of 675 of ../source's units only the three that read such an entry
+  change.
 - A raised record's field alignment is 4 (`record_layout`: the record's
   allocation, 3.10.5.6, of 4 or more).  The record's own alignment
   attribute decides instead: `[ALIGNED(2)]` raises it, and
@@ -19156,6 +19171,11 @@ read from it, as an operand 48 / 0, into another data register 35 / 5,
   were not counted).  A pointer at an offset, `(d,An)`, goes either way (SAU2
   40 kept past a branch, 17 loaded again in the same block, 13 past a
   branch).  **Implemented** (`cache::share_loads`).
+  A pointer loaded *through* the kept one takes a fresh register, `movea.l
+  (A2),A0; ..; movea.l (A0),A1` (/sys/mgrs/uds uds_$pre_fork 0x8750): past
+  a branch 27 to 3, directly 239 to 7, in uds, dm, db, streams, gprlib,
+  kslib, pmlib and the SAU2 kernel (Verified by a scan; bead
+  domain-pascal-t08b1).
 - **Rev 8.89 keeps the pointer too (Verified by a scan; reported by
   domain-c; bead domain-pascal-aviui).**  In the 224,000 lines of cc.a88k
   21 loads of a pointer in the unit's data or the frame come where a

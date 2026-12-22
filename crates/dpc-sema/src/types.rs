@@ -446,14 +446,18 @@ pub struct TypeTable {
     /// a date, as the kernel is built.  Target-independent: it applies to
     /// every target given such a date.
     pub rule_1988: bool,
-    /// Pascal Rev 8.89: the half of that rule that is about an alignment
+    /// Pascal Rev 8.89 and 8.7(127): the half of that rule that is about an alignment
     /// attribute, which places a record (as a field, as an array element)
     /// and does not pad its own size.  Reported by domain-c: a 62-byte
     /// record `[aligned(2)]`, 64 apart in its array, is copied as 62 bytes,
     /// five passes of three longwords and a word (swap_top cc.m68k 0x4BD74,
     /// 27 sites).  Its other records are not raised: the fields of 163
     /// routines more lie as the word rules put them (bead
-    /// domain-pascal-1m05y).
+    /// domain-pascal-1m05y).  Rev 8.7(127), reported by ../source:
+    /// /lib/streams dir_io_$open 0x163B4 passes `sizeof` of
+    /// `name_$canonical_dir_entry_t`, `[ALIGNED(2)]`, as 278 (the cell at
+    /// 0x16490), while its dir_io_$shared_t has 70 bytes (0x1640E), 72 by
+    /// the date's whole rule (bead domain-pascal-pf2t9).
     pub attr_places: bool,
 }
 

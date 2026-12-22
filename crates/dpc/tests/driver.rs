@@ -9350,3 +9350,52 @@ fn an_outer_frame_takes_a_link_slot() {
         assert!(t.contains("\tlink.w\t%fp,#-0x10\n"), "{name}: {t}");
     }
 }
+
+/// An alignment attribute places a record and does not pad its own size
+/// under Rev 8.7(127), as under 8.89 (/lib/streams dir_io_$open 0x163B4:
+/// 278 for a 278-byte `[aligned(2)]` record; bead domain-pascal-pf2t9);
+/// without a revision, the kernel's build, it does (ref Figure 3-21).
+#[test]
+fn an_aligned_record_is_not_padded_under_8_7_127() {
+    let src = "module al;\ndefine size, apart;\n\
+               type r = [aligned(2)] record a: array[1..11] of integer; b: array[1..256] of char end;\n\
+               two = array[1..2] of r;\n\
+               var size: integer := sizeof(r); apart: integer := sizeof(two);\n";
+    for (opts, size, apart) in [
+        (&["--compiler-revision=8.7.127"][..], 278_u32, 560_u32),
+        (&["--compiler-revision=8.89"][..], 278, 560),
+        (&[][..], 280, 560),
+    ] {
+        let s = compile_default("al_size", src, opts).1.unwrap();
+        let word = |name: &str| {
+            let i = s.find(&format!("\n{name}:\n")).unwrap_or_else(|| panic!("{s}"));
+            s[i..].lines().nth(2).unwrap().trim().to_string()
+        };
+        for (name, n) in [("SIZE", size), ("APART", apart)] {
+            let bytes = format!(".byte\t0x{:02x},0x{:02x}", n >> 8, n & 255);
+            assert_eq!(word(name), bytes, "{opts:?} {name}");
+        }
+    }
+}
+
+/// An `[aligned(1)]` record in a named section lies where the attribute
+/// puts it, on a word: /lib/awslib's uet_pure_data$ has three 6-byte clocks
+/// behind a uid at +8, +0xE and +0x14 (bead domain-pascal-0dwky).  In the
+/// unit's own data it is on a longword (the kernel's OS_$SHUTDOWN).
+#[test]
+fn an_aligned_1_record_in_a_named_section_is_on_a_word() {
+    let head = "module al_named;\ntype clock = [aligned(1)] packed record high: integer32; low: 0..65535 end;\n";
+    let vars = "uid: array[1..2] of integer32 := [1, 2]; a: clock := [high := 3, low := 4]; \
+                b: clock := [high := 5, low := 6];\n";
+    let bytes = |src: String| {
+        let s = compile_default("al_named", &src, &[]).1.unwrap();
+        let mut out = String::new();
+        for l in s.lines().filter_map(|l| l.trim().strip_prefix(".byte\t")) {
+            out += &l.replace("0x", "").replace(',', "");
+        }
+        out
+    };
+    let packed = "0000000100000002000000030004000000050006";
+    let named = bytes(format!("{head}var (pure) {vars}"));
+    assert!(named.starts_with(packed), "{named}");
+}

@@ -759,8 +759,16 @@ impl<'t> Checker<'t> {
         // word-aligns don't count (the kernel's ct keeps such a record
         // on a word; `TypeTable::has_plain_long_field`).
         // Also a 4-byte one word-aligned by its own `[aligned(1)]`.
+        // Not in an overlay section, where the attribute places it: three
+        // time_$clock_t behind a uid_$t in /lib/awslib's uet_pure_data$ are
+        // at +8, +0xE and +0x14 (the block at file offset 0x10D7E and eight
+        // more; Reported by ../source; bead domain-pascal-0dwky).
+        let placed = !classes && i.align_attr.is_some();
         let attributed4 = i.size == 4 && i.align_attr.is_some();
-        let align = if (i.size > 4 || attributed4) && self.types.has_plain_long_field(ty) {
+        let align = if (i.size > 4 || attributed4)
+            && !placed
+            && self.types.has_plain_long_field(ty)
+        {
             align.max(4)
         } else {
             align
@@ -1377,7 +1385,7 @@ impl<'t> Checker<'t> {
     }
 
     pub(crate) fn set_compiler_revision(&mut self, rev: Option<String>) {
-        self.types.attr_places = rev.as_deref() == Some("8.89");
+        self.types.attr_places = matches!(rev.as_deref(), Some("8.89" | "8.7.127"));
         self.compiler_revision = rev;
     }
 
