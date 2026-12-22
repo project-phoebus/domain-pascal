@@ -2828,10 +2828,12 @@ impl<'t> Checker<'t> {
                     // at its own alignment (/com/db dump `tbl_mario` +0xC,
                     // dbcmds `cmd_table` after a word; /lib/dialoglib topam).
                     // An explicit `static` keeps its own (/sys/dm/dm
-                    // dmlogin; bead domain-pascal-cfhn5), and so do the
+                    // dmlogin; bead domain-pascal-cfhn5), and so do Rev
+                    // 8.89 (cc.m68k c_lex_pp's 16384 bytes at +11092) and the
                     // kernel's modules (bead domain-pascal-k4bhg).
                     let array = matches!(self.types.kind(self.types.canon(ty)), TypeKind::Array { .. });
                     if self.user_mode()
+                        && self.compiler_revision.as_deref() != Some("8.89")
                         && !self.size_class_layout
                         && !overlaid
                         && owner.is_none()

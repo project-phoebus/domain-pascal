@@ -17148,7 +17148,8 @@ best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
   (/sys/mgrs/global/tcp +88, +224; /sys/mgrs/dds +80, +216), an initialised
   **array** at its own alignment (/com/db dump `tbl_mario` +0xC; /com/db
   dbcmds, /lib/dialoglib topam).  An explicit `static` keeps its own
-  (Uncertain: /sys/dm/dm dmlogin only).  The kernel's modules do not.
+  (Uncertain: /sys/dm/dm dmlogin only).  Not in Rev 8.89 (c_lex_pp's 16384
+  bytes at +11092) nor in the kernel's modules.
   Golden `data/stored_order_align`.
 - **Size classes in the SR10.2 /com programs (Reported by ../source;
   checked against /com/siotf and /com/siorf; implemented as
