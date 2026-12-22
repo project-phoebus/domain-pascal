@@ -3,7 +3,9 @@
   frame cell where the argument is pushed, the cell pushed as a longword),
   an integer variable, constant and expression (converted, not their bits),
   a negated, squared and absolute variable, a double, `sqrt`, a function's
-  result; two of them in one call beside a word and an address.
+  result; two of them in one call beside a word and an address; a type
+  transfer, whose bits go unchanged (domain-c: cc.a88k 0x1A0D80
+  `move.l #0x3F000000,-(SP)`).
 
   call: REAL_BY_VALUE_$RUN w:7 l:-2
   expect:
@@ -23,6 +25,8 @@
     4
     -3000
     9
+    500
+    2000
 }
 module real_by_value;
 %include 'exec.ins.pas';
@@ -52,8 +56,10 @@ end;
 procedure real_by_value_$run(a: integer; b: integer32); options(val_param);
 var
   k: integer;
+  l: integer32;
 begin
   k := 9;
+  l := 16#40000000;
   s := -1.5;
   d := 1.25;
   show(a / b);
@@ -69,4 +75,6 @@ begin
   show(half(a));
   show(abs(s));
   two(4, a / 3, k, b + s * 2.0 / 3.0);
+  show(real(16#3F000000));
+  show(real(l));
 end;
