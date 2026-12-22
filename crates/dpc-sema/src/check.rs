@@ -2833,15 +2833,16 @@ impl<'t> Checker<'t> {
                     // kernel's modules (bead domain-pascal-k4bhg).
                     let array = matches!(self.types.kind(self.types.canon(ty)), TypeKind::Array { .. });
                     // Nor the older compilers (/com/em3270, 1986, `params`
-                    // +0x54; /com/lbr, 1987, `lib_name` +628; April 1988:
-                    // /etc/netmain_note `note` +0x3C, /sys/alarm alarm_msg
-                    // `msgs` +0x2FFC; from August 1988 on: lvolfs, console;
-                    // between them Uncertain), nor a table past what A5
-                    // reaches (/com/lst `avg`, 40000 bytes, +0x571C).  An
-                    // alignment attribute on the type stands
-                    // (/sau7/salvol first_pass, whose +0x64 and +0x1476 no
-                    // rule gives).
-                    let dated = self.compiler_date.map_or(true, |d| d >= 19880801);
+                    // +0x54; /com/lbr, 1987, `lib_name` +628; from April
+                    // 1988 on: /etc/netmain get_data `rec_times` +272,
+                    // `offsets` +328, bead domain-pascal-p2wdt; between
+                    // them Uncertain), nor a table past what A5 reaches
+                    // (/com/lst `avg`, 40000 bytes, +0x571C; /sys/alarm
+                    // alarm_msg `msgs`, 61380, +0x2FFC; get_data's 150140
+                    // at +2788).  An alignment attribute on the type
+                    // stands (/sau7/salvol first_pass, whose +0x64 and
+                    // +0x1476 no rule gives).
+                    let dated = self.compiler_date.map_or(true, |d| d >= 19880401);
                     if self.user_mode()
                         && dated
                         && self.compiler_revision.as_deref() != Some("8.89")
@@ -3787,6 +3788,23 @@ impl<'t> Checker<'t> {
                     }
                 }
             }
+        }
+        // `internal` at the body of a routine an earlier heading (often an
+        // insert's `extern`) made global: the earlier options stand.  dpc's
+        // own warning; Appendix B has no message for it (it hid a clash of
+        // names in ../source's /etc/netmain; bead domain-pascal-ozx28).
+        let mut body = RoutineOptions::default();
+        for o in &r.options {
+            self.apply_option(&mut body, o);
+        }
+        if body.internal && !self.routines[id.0 as usize].options.internal {
+            self.warnings.push(Diagnostic::warning(
+                r.name.span,
+                format!(
+                    "`internal` has no effect: `{}` is declared earlier without it, and stays global",
+                    r.name.name
+                ),
+            ));
         }
         let rt = &mut self.routines[id.0 as usize];
         rt.external = false;
