@@ -12959,7 +12959,7 @@ impl Selector {
                     only,
                     guard,
                 } => {
-                    self.store_set_member(set, *bytes, elem, *value, *only, *guard && self.rev_8_89)?;
+                    self.store_set_member(set, *bytes, elem, *value, *only, *guard && (self.rev_8_89 || self.rev_8_7_127))?;
                     self.wrote(set, *bytes);
                 }
                 StmtKind::StoreSetRange {
@@ -17545,11 +17545,11 @@ impl Selector {
                         // constant set's does (cc.m68k 0x0D88CA `bcs.s
                         // 0xD8936`, as the `bls.s` of 0x0D88DE; 27 sites, and
                         // after the `bhi` at 24; constant sets 866).
-                        let checked = !covers && !matches!(set, Addr::Const(_));
+                        let checked = !covers && !self.set_guard_in_n(elem, set);
                         let after = (checked && when).then(|| self.new_label());
                         let miss = checked.then(|| after.unwrap_or(l));
                         self.set_member_at(elem, set, *bytes, *small, *covers, miss)?;
-                        let cc = self.set_member_cc(set, *bytes, *covers);
+                        let cc = self.set_member_cc(elem, set, *bytes, *covers);
                         self.jump(if when { cc } else { cc.negate() }, l);
                         if let Some(after) = after {
                             self.place(after);
@@ -26849,7 +26849,7 @@ impl Selector {
                 )?;
                 let r = self.set_member_at(elem, set, *bytes, *small, *covers, None)?;
                 self.out.push(Insn::Scc {
-                    cond: self.set_member_cc(set, *bytes, *covers),
+                    cond: self.set_member_cc(elem, set, *bytes, *covers),
                     dst: Ea::Reg(Reg::D(r)),
                 });
                 Ok(Val::Tmp(r))
@@ -35153,7 +35153,7 @@ impl Selector {
         // range check (Reported by domain-c: `move.w #239,D0; move.w
         // (2,A0),D1; lea set(PC),A1; sub.w D1,D0; lsr.w #3,D0; btst
         // D1,(0,A1,D0.w)`; bead domain-pascal-jrmql).
-        let checked = matches!(set, Addr::Const(_)) && !covers;
+        let checked = self.set_guard_in_n(elem, set) && !covers;
         if checked {
             // The `ble`/`bgt` after the borrow reads N, which is the borrow
             // only while the subtraction cannot overflow: a one-byte
@@ -35164,13 +35164,7 @@ impl Selector {
             // sub.w D6,D5; bcs.s; lsr.w #3,D5; lea (pc),A0; btst
             // D6,(0,A0,D5.w); bgt.s`, `tools/inset.py`; bead
             // domain-pascal-zcfw).
-            let byte = matches!(
-                elem,
-                Expr::Convert { value, ty, .. }
-                    if *ty == Scalar::unsigned(Width::Word)
-                        && matches!(**value, Expr::Load { ty: Scalar { width: Width::Byte, .. }, .. })
-            );
-            if !byte && !small {
+            if !byte_element(elem) && !small {
                 return self.wide_const_set_member(elem, set, top);
             }
         }
@@ -35253,8 +35247,9 @@ impl Selector {
             self.place(skip);
             return Ok(c);
         }
-        if !covers && !matches!(set, Addr::Const(_)) {
-            // Rev 8.89's check of a set variable: `bcs` past the test, which
+        if !covers && !checked {
+            // Rev 8.89's check of a set variable, 8.7(127)'s of a word
+            // element (/lib/awslib 0xEF4E, 0xF980, /lib/streams 0x19566): `bcs` past the test, which
             // is unsigned: `tst.w` clears the C that the shift leaves, the
             // `btst` sets Z, and `bhi`/`bls` reads both the borrow and the
             // bit (cc.m68k 0x0D88A8..0x0D88C2 `move.w #255,D5; sub.w D0,D5;
@@ -35607,11 +35602,21 @@ impl Selector {
             && self.compiler_date.is_some_and(|d| d < 19880101)
     }
 
-    fn set_member_cc(&self, set: &Addr, bytes: u32, covers: bool) -> Cond {
+    /// Whether the check of an element beyond `set` leaves its answer in N,
+    /// `bcs` to the test's own `ble`/`bgt`: a constant set's, and under
+    /// 8.7(127) a byte element's of a set variable too (/lib/awslib 0xE238
+    /// `clr.w D1; move.b (3,A1),D1; moveq #127,D2; sub.w D1,D2; bcs.s; lsr.w
+    /// #3,D2; lea (-76,A6),A0; btst D1,(0,A0,D2.w); ble.s`, and five more;
+    /// bead domain-pascal-i07xd).
+    fn set_guard_in_n(&self, elem: &Expr, set: &Addr) -> bool {
+        matches!(set, Addr::Const(_)) || (self.rev_8_7_127 && byte_element(elem))
+    }
+
+    fn set_member_cc(&self, elem: &Expr, set: &Addr, bytes: u32, covers: bool) -> Cond {
         if covers || self.unguarded_char_set(set, bytes) {
             return Cond::Ne;
         }
-        if let Addr::Const(_) = set {
+        if self.set_guard_in_n(elem, set) {
             Cond::Gt
         } else {
             Cond::Hi
@@ -35875,6 +35880,7 @@ impl Selector {
     /// `dpc` has no frame temporary for it and works on the set itself,
     /// the same instructions on the set's address (`bclr` for `-`); the
     /// result is the same.  No range check (as the image's), but Rev 8.89's
+    /// and 8.7(127)'s (/lib/awslib, bead domain-pascal-i07xd)
     /// `guard`: `bcs` past the rest for a member beyond the set (cc.m68k
     /// 0x0DE556 `move.w #255,D0; sub.w D3,D0; bcs.s; lsr.w #3,D0; lea
     /// (-128,A6),A0; bset D3,(0,A0,D0.w)`; 59 and 17 sites, none of an
@@ -43914,4 +43920,14 @@ fn elem_indexed(e: &Expr) -> bool {
         Expr::Convert { value, .. } => elem_indexed(value),
         _ => false,
     }
+}
+
+/// A one-byte set element in memory, widened to a word with zeros.
+fn byte_element(elem: &Expr) -> bool {
+    matches!(
+        elem,
+        Expr::Convert { value, ty, .. }
+            if *ty == Scalar::unsigned(Width::Word)
+                && matches!(**value, Expr::Load { ty: Scalar { width: Width::Byte, .. }, .. })
+    )
 }

@@ -200,6 +200,8 @@ Expected values come from the Pascal semantics, never from dpc's output:
 | `unsigned` | `0..65535` compares (`bhi`/`bcs`), zero-extension, bytes |
 | `ulong` | bead domain-pascal-5j9: `0..2147483647` values of 2^31 and above compared unsigned, `div`/`mod` unsigned (M$ARITH, `lsr.l`); against an `integer32` or `integer` signed |
 | `linteger_high_constant` | bead domain-pascal-j4ywi: a `0..2147483647` ordered against constants with the sign bit set (`16#FFFFFFF0`, a named one) unsigned; an `integer32` signed |
+| `case_boolean` | bead domain-pascal-bs69m: a `case` on a boolean (true as -1) and on a packed boolean field; a record with a volatile part passed by value |
+| `set_element_checked` | bead domain-pascal-i07xd: under 8.7(127) an element outside a 48-bit set: `in` false, an update changes nothing beside the set |
 | `word_negated` | bead domain-pascal-y1pv3: `v := -w` of an `integer` into an `integer32` negated as a word (-32768 stays), widened first inside a longword sum |
 | `ulong_ops` | review of bead domain-pascal-5j9: `0..2147483647` decremented in place past 0, wrapped, `*` (M$MIU), mixed with `integer32` (signed), `case`, function result, uplevel, `while`, index |
 | `narrow` | bead domain-pascal-8td: longwords narrowed to words and words to bytes (stored, passed by value, returned; from a register, the frame, the unit's data, a field by address read at the higher address, `rshft` and longword sums computed in 32 bits); words and bytes widened for value parameters; low words 0x5678, 0xFFFF, 0x8000, 0x7FFF, 0 and bytes 0xFF, 0x80, 0; `chr` of a volatile word read whole |

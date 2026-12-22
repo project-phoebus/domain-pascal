@@ -415,10 +415,6 @@ fn unsettled_cases_are_rejected() {
         "an empty `otherwise` part",
     );
     has(
-        "case b of true: x := 1; false: x := 2; end;",
-        "a signed byte",
-    );
-    has(
         "case f of 1: x := 1; 2: x := 2; end;",
         "a function call in a `case` selector",
     );

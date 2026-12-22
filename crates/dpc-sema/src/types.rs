@@ -922,6 +922,17 @@ impl TypeTable {
         }
     }
 
+    /// Whether a type is `device` or has a `device` part.
+    pub fn has_device_part(&self, id: TypeId) -> bool {
+        let info = self.get(id);
+        info.attrs.device.is_some()
+            || match &info.kind {
+                TypeKind::Record(r) => r.all_fields().iter().any(|f| self.has_device_part(f.ty)),
+                TypeKind::Array { elem, .. } => self.has_device_part(*elem),
+                _ => false,
+            }
+    }
+
     /// Whether a record has a scalar field of 4 bytes at a multiple of 4
     /// from its start, in any variant.
     /// [`Self::has_long_field`] counting only longwords no attribute

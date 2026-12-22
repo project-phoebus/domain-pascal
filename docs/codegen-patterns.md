@@ -5435,6 +5435,17 @@ model run against the bit model of Figure 3-6).
   the bits, after it for a negative one).  The image does not show the
   element's Pascal type, so the form is a best-effort warning, refused
   under `--strict`, unless the element's subrange fits the set.
+  **8.7(127), a set variable (Verified; bead domain-pascal-i07xd):** checked
+  as well, `in` and updates (`moveq #127,D4; sub.w D2,D4; bcs.s; lsr.w
+  #3,D4; lea ..; bset`, /lib/awslib 0xE2E6): 65 sites in eight libraries and
+  programs against 17 unchecked, of which those read test a masked element
+  (/lib/awslib 0xE214 `and.w #127`) or a constant set.  A **byte** element's
+  `bcs` goes to the test's own `ble`/`bgt`, as a constant set's (0xE238,
+  0xE30E, 0xE328); a **word** element has the `tst.w` form of Rev 8.89 below
+  (/lib/awslib 0xEF4E, 0xF980, /lib/streams 0x19566).  Three word sites
+  there have `ble` without `tst` (0xE620, 0xE634, 0xE66A: the element was
+  perhaps loaded as a byte earlier); not explained.  Exec test
+  `set_element_checked`.
   **Rev 8.89, a set variable (Verified; reported by domain-c; bead
   domain-pascal-2nmto):** an element whose type reaches beyond the set is
   checked: `move.w #255,D5; sub.w D0,D5; bcs.s N; lsr.w #3,D5; lea ..;
@@ -19843,6 +19854,9 @@ Forms the image shows (no warning):
   `cmpi.l #-16; bcc`, every ordered relation with a based constant, bead
   domain-pascal-j4ywi;
   Verified);
+- a `case` on a boolean compares its byte, true as -1: `smi D0; cmpi.b
+  #-1,D0; beq.s; tst.b D0; beq.s; bra.s` (/lib/awslib translate 0x12234,
+  Verified; bead domain-pascal-bs69m; exec test `case_boolean`);
 - `v := -w`, a word into a longword: `neg.w; ext.l`, the word negated and
   then extended (/lib/streams 0x305C8 and 0x27034, Reported by ../source;
   /lib/kslib 0xC052, /sys/dm/dm 0x2660A, Verified; bead

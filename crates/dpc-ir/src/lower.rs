@@ -4420,7 +4420,7 @@ fn set_body_statics(p: &Program, functions: &mut [Function]) {
 /// its frame slot (`Param::copy_offset`); the body refers to the copy
 /// ([`var_addr`]).
 ///
-/// A record or array with volatile or device parts is refused: no entry
+/// A record or array with device parts is refused: no entry
 /// copy of one is seen, and [`ParamCopy`] has no volatile marking for
 /// the selector.  (An assignment of one is the ordinary block copy, its
 /// moves marked volatile, [`copy`]; codegen-patterns 5.5.)
@@ -4436,11 +4436,21 @@ fn param_copies(p: &Program, r: &Routine) -> Res<(Vec<ParamCopy>, Vec<Stmt>)> {
                 p.types.kind(prm.ty),
                 TypeKind::Record(_) | TypeKind::Array { .. }
             )
+            && !p.types.has_device_part(prm.ty)
         {
+            // The entry copy reads the argument once, front to back, as an
+            // assignment of the record does (/lib/awslib's twait takes a
+            // mutex_$lock_rec_t by value; bead domain-pascal-bs69m); the
+            // body's uses of the copy are volatile as any variable's.
+            best_effort(
+                p.var(prm.var).span,
+                "copying a value parameter that is a record or array with volatile parts is",
+            )?;
+        } else if p.types.has_device_part(prm.ty) {
             return Err(unsupported(
                 p.var(prm.var).span,
-                "copying a value parameter that is a record or array with volatile or device \
-                 parts (ref 3.15.1-3.15.3) is",
+                "copying a value parameter that is a record or array with device parts (ref \
+                 3.15.1-3.15.3) is",
             ));
         }
         // The copy moves words and longwords from the argument's address
@@ -8024,14 +8034,12 @@ impl Cx<'_> {
                     in_place: false,
                 }
             }
-            (Width::Byte, Sign::Signed) => {
-                return Err(unsupported(
-                    expr.span,
-                    "a signed byte (boolean, `-128..127`) `case` selector is",
-                ))
-            }
+            // A boolean: compared as the byte it is, true as -1
+            // (/lib/awslib translate 0x12236 `cmpi.b #-1,D0; beq.s; tst.b
+            // D0; beq.s; bra.s`; bead domain-pascal-bs69m).
             _ => {}
         }
+        let boolean = p.types.is_boolean(expr.ty);
         let mut out = Vec::new();
         for arm in arms {
             for &l in &arm.labels {
@@ -8045,7 +8053,10 @@ impl Cx<'_> {
                 }
             }
             out.push(CaseArm {
-                labels: arm.labels.clone(),
+                labels: match boolean {
+                    true => arm.labels.iter().map(|&l| -l).collect(),
+                    false => arm.labels.clone(),
+                },
                 body: self.seq(std::slice::from_ref(&arm.stmt))?,
             });
         }
@@ -8334,6 +8345,17 @@ fn word_masked(l: Expr, r: Expr, any_unsigned: bool) -> (Expr, Expr) {
 /// (`--compiler-revision=8.89`).
 fn rev_8_89(p: &Program) -> bool {
     p.compiler_revision.as_deref() == Some("8.89")
+}
+
+/// Whether an element that may lie outside a set *variable* of more than a
+/// longword is checked, `moveq #47,D0; sub.w D1,D0; bcs`: by Rev 8.89 and
+/// by 8.7(127), 65 sites in /lib/awslib, /lib/pmlib, /com/wbak and five
+/// more against 17 unchecked, those read being masked elements and constant
+/// sets (/lib/awslib 0xE214 `and.w #127`); not in the kernel (MSG_$FORK
+/// 0xE73F2E).  Without it an update writes a byte beside the set (bead
+/// domain-pascal-i07xd).
+fn checks_large_sets(p: &Program) -> bool {
+    matches!(p.compiler_revision.as_deref(), Some("8.89" | "8.7.127"))
 }
 
 /// Whether the one-byte integer `v` is compared with the constant `other`
@@ -13581,8 +13603,8 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         // bits reads a byte outside the set, as the original does.  The
         // image does not show the element's Pascal type, so the form stays
         // tracked under `--strict`.
-        // Rev 8.89 checks it (`covers` below).
-        _ if integer && rev_8_89(p) => {}
+        // 8.7(127) and 8.89 check it (`covers` below).
+        _ if integer && checks_large_sets(p) => {}
         _ if integer => best_effort(
             e.span,
             format!(
@@ -13674,7 +13696,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
         set: addr_of(p, rhs)?,
         bytes,
         small: small(p),
-        covers: !(rev_8_89(p) && leaves_set(p, lhs, bits - 1)),
+        covers: !(checks_large_sets(p) && leaves_set(p, lhs, bits - 1)),
     })
 }
 
