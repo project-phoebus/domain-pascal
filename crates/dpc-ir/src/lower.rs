@@ -8318,6 +8318,36 @@ fn word_masked(l: Expr, r: Expr, any_unsigned: bool) -> (Expr, Expr) {
             && (c > 0x7fff || any_unsigned && vt.sign == Sign::Unsigned))
             .then(|| ((**value).clone(), c))
     };
+    // Against an `integer` variable the word, sign and all: /lib/gprlib
+    // 0x55600 `move.w D2,D1; andi.w #$8000,D1; cmp.w D3,D1; bne` and
+    // 0x37F84, `(w & 16#8000) <> first`, equal when both have the bit set
+    // (as longwords 16#8000 and -32768 never would be; Reported by
+    // ../source; bead domain-pascal-n0oda).
+    let signed = Scalar::signed(Width::Word);
+    let variable = |x: &Expr| match x {
+        Expr::Convert { value, ty, .. }
+            if ty.width == Width::Long
+                && value.ty() == signed
+                && matches!(**value, Expr::Load { .. }) =>
+        {
+            Some((**value).clone())
+        }
+        _ => None,
+    };
+    let masked = |x: &Expr| {
+        parts(x).filter(|(w, c)| w.ty() == signed && *c > 0x7fff).map(|(w, c)| Expr::Binary {
+            op: IrBinOp::And,
+            lhs: Box::new(w),
+            rhs: Box::new(Expr::Const { value: c as u16 as i16 as i64, ty: signed }),
+            ty: signed,
+        })
+    };
+    if let (Some(m), Some(v)) = (masked(&l), variable(&r)) {
+        return (m, v);
+    }
+    if let (Some(v), Some(m)) = (variable(&l), masked(&r)) {
+        return (v, m);
+    }
     let k = match &r {
         Expr::Const { value, .. } if low(*value) => *value,
         _ => return (l, r),
@@ -8873,6 +8903,38 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
         word_masked(l, r, !rev_8_89(p))
     } else {
         (l, r)
+    };
+    // The sign of an `integer`'s `lshft` is the shifted word's: /lib/gprlib
+    // gsr_$$wide_arc 0x3833E `lsl.w D1,D3; smi D3` for `lshft(pattern,
+    // pos mod 16) < 0` (Reported by ../source).  Orderings against 0 only:
+    // that is the one compare of a word shift in the images' /lib, /com
+    // and Display Manager; a shift used as a longword is widened first
+    // ([`builtin_value`]; bead domain-pascal-af7rm).
+    let (l, r) = {
+        let word = Scalar::signed(Width::Word);
+        let zero_long = |x: &Expr| matches!(x, Expr::Const { value: 0, ty } if ty.width == Width::Long);
+        let shifted = |x: &Expr| match x {
+            Expr::Binary { op: IrBinOp::Shl, lhs, rhs, ty } if ty.width == Width::Long => match &**lhs {
+                Expr::Convert { value, .. } if value.ty() == word => Some(Expr::Binary {
+                    op: IrBinOp::Shl,
+                    lhs: value.clone(),
+                    rhs: rhs.clone(),
+                    ty: word,
+                }),
+                _ => None,
+            },
+            _ => None,
+        };
+        let zero_word = Expr::Const { value: 0, ty: word };
+        if matches!(rel, Rel::Eq | Rel::Ne) {
+            (l, r)
+        } else if let (Some(x), true) = (shifted(&l), zero_long(&r)) {
+            (x, zero_word)
+        } else if let (true, Some(x)) = (zero_long(&l), shifted(&r)) {
+            (zero_word, x)
+        } else {
+            (l, r)
+        }
     };
     // `abs(x) > 0` (`<=`, and with the 0 on the left): unsigned, so the
     // same as `abs(x) <> 0` (`=`), which is how it is compared; best
