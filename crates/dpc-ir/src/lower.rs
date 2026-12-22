@@ -230,8 +230,10 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             // /lib/streams dfile1_$seek 0x1D6D0 `move.l (A0),(-116,A6)`,
             // 0x1D6F6 `movea.l (-116,A6),A0; pea (26,A0)`; bead
             // domain-pascal-5jq9h).
+            // Not on aarch64, whose handlers restore the registers and whose
+            // pointers of 8 bytes the 4-byte slot would not hold.
             for (t, slot) in std::mem::take(&mut f.with_slot_of) {
-                if keep.as_ref().is_some_and(|k| k.iter().any(|&(o, _)| o == t)) {
+                if !program.fp_args && keep.as_ref().is_some_and(|k| k.iter().any(|&(o, _)| o == t)) {
                     crate::frame_offsets_mut(&mut f.body, &mut |o| {
                         if *o == t {
                             *o = slot;
