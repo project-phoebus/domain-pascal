@@ -160,7 +160,8 @@
 //! record: `8.6.11`, `8.7.10`, `8.7.127`, `v2058`, `prism-8.7.226`, ...),
 //! kept as given, for forms that split by revision rather than by date
 //! (../source tabulates it per /com unit, beside `--compiler-date`): the
-//! 8.7(10) word sums, the 8.7(127) scaled indices.
+//! 8.7(10) word sums, the 8.7(127) scaled indices.  An 8.x name that dpc
+//! knows no form of gives a warning.
 //!
 //! `--redundant-zero-test` (a per-unit build setting; 2026-11-27): the
 //! load of a chain of comparisons of one variable is tested with a `tst`
@@ -1286,6 +1287,17 @@ fn print_runtime(target: &dyn Target) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// The 8.x compiler revisions whose forms are studied, or whose units
+/// `../source` records.
+const REVISIONS: [&str; 5] = ["8.6.11", "8.6.12", "8.7.10", "8.7.127", "8.89"];
+
+/// Whether `r` looks like an 8.x revision but is none dpc knows: `8.7.226`
+/// silently lost the 8.7(127) forms (bead domain-pascal-zcb1j).  The names
+/// of other compilers (`v2058`, `prism`) are kept as given.
+fn unknown_revision(r: &str) -> bool {
+    r.starts_with("8.") && !REVISIONS.contains(&r)
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     if let Some(t) = argv.first().and_then(|a| print_runtime_target(a)) {
@@ -1327,6 +1339,13 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let Some(r) = args.compiler_revision.as_deref().filter(|r| unknown_revision(r)) {
+        eprintln!(
+            "{PROG}: warning: --compiler-revision={r}: no form is known of this revision; it \
+             gives those common to all of 8.x (known: {})",
+            REVISIONS.join(", ")
+        );
+    }
     // The passes recurse over the program's nesting; they run on a thread
     // whose stack `MAX_DEPTH` (dpc_syntax::parser) is sized for (bead
     // domain-pascal-9gb).  The backstop runs on that thread too: the
@@ -1910,6 +1929,16 @@ mod tests {
         let a = args(&["-g", "m.pas"]).unwrap();
         assert!(a.debug);
         assert!(a.refs.notes[0].starts_with("-g: "), "{:?}", a.refs.notes);
+    }
+
+    #[test]
+    fn unknown_8_x_revisions_are_warned_of() {
+        for r in REVISIONS.iter().chain(&["v2050", "prism", "prism-8.7.226"]) {
+            assert!(!unknown_revision(r), "{r}");
+        }
+        for r in ["8.7.226", "8.7(127)", "8.7"] {
+            assert!(unknown_revision(r), "{r}");
+        }
     }
 
     #[test]
