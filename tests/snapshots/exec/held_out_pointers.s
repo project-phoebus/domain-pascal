@@ -154,10 +154,9 @@ moveq #1,%d1
 .balignw 4,0x2048
 5:
 movea.l (%a2),%a0
-move.w (4,%a0),%d3
-movea.l (%a2),%a0
-add.w %d1,%d3
 clr.w %d4
+move.w (4,%a0),%d3
+add.w %d1,%d3
 move.b (5,%a0,%d3.w),%d4
 addq.w #1,%d1
 ext.l %d4

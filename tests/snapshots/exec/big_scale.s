@@ -14,9 +14,8 @@ clr.w %d0
 lsl.l #2,%d0
 lea (0,%a1,%d0.l),%a0
 move.l %a0,%d0
-movea.l (%a5),%a0
-lea (%a0),%a1
-move.l %a1,%d1
+lea (%a1),%a0
+move.l %a0,%d1
 sub.l %d1,%d0
 movea.l (-0x10,%fp),%a5
 unlk %fp

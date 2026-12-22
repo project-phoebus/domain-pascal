@@ -89,10 +89,9 @@ movea.l (8,%fp),%a2
 movea.l (%a2),%a0
 cmpa.l (4,%a2),%a0
 beq.s 2f
-lea (0x10,%a5),%a0
-cmpa.l (%a2),%a0
+lea (0x10,%a5),%a1
+cmpa.l (%a2),%a1
 bne.s 2f
-movea.l (%a2),%a0
 pea (8,%a0)
 jsr (EXEC_$LOG_L).l
 2:
