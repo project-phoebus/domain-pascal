@@ -488,7 +488,9 @@ pub fn repeated_compares(out: &[Insn]) -> Vec<usize> {
 /// (/sys/mgrs/dds 0x84B2 `movea.l (A2),A0; btst #0,(1,A0); beq.s; pea
 /// (4,A0)`; reported by ../source; bead domain-pascal-5mr5s,
 /// codegen-patterns 12.4 R8).
-pub fn share_loads(out: &mut [Insn], volatile: &[usize], ind: bool) -> Vec<usize> {
+///
+/// Also returns the registers renamed, `(dropped load's, first load's)`.
+pub fn share_loads(out: &mut [Insn], volatile: &[usize], ind: bool) -> (Vec<usize>, Vec<(Reg, Reg)>) {
     let key = |r: Reg| match r {
         Reg::A(a) => (true, a),
         Reg::D(d) => (false, d),
@@ -549,6 +551,7 @@ pub fn share_loads(out: &mut [Insn], volatile: &[usize], ind: bool) -> Vec<usize
     };
     type Held = Vec<(Vec<Insn>, Reg, RegNo)>;
     let mut dropped = Vec::new();
+    let mut renamed = Vec::new();
     let mut held: Held = Vec::new();
     let mut at_label: HashMap<u32, Held> = HashMap::new();
     let mut k = 0;
@@ -570,6 +573,7 @@ pub fn share_loads(out: &mut [Insn], volatile: &[usize], ind: bool) -> Vec<usize
                     *x = Insn::Words(Vec::new());
                 }
                 dropped.extend(k..k + n);
+                renamed.push((j, i));
             } else {
                 held.retain(|h| Reg::A(h.2) != j);
                 held.push((out[k..k + n].to_vec(), j, b));
@@ -604,7 +608,7 @@ pub fn share_loads(out: &mut [Insn], volatile: &[usize], ind: bool) -> Vec<usize
         held.retain(|h| !acc.defs.iter().any(|d| *d == h.1 || *d == Reg::A(h.2)));
         k += 1;
     }
-    dropped
+    (dropped, renamed)
 }
 
 /// Rewrite the reads `out` can take from registers stores left holding

@@ -3595,7 +3595,21 @@ fn select_body_once(
     // value, unless the body then runs out of registers
     // ([`crate::cache::share_loads`]).
     let before = s.out.clone();
-    let mut shared = crate::cache::share_loads(&mut s.out, &volatile_insns, !rev_8_89(f));
+    let (mut shared, renamed) = crate::cache::share_loads(&mut s.out, &volatile_insns, !rev_8_89(f));
+    // What the dropped load's register was kept apart from, the first
+    // one's is: a pointer loaded through it takes a fresh register
+    // (/sys/mgrs/uds uds_$pre_fork 0x8750 `movea.l (A2),A0; movea.l
+    // (A0),A1`; past a branch 27 times to 3 in eight SR10.2 images, without
+    // one 239 to 7; bead domain-pascal-t08b1).
+    let apart_before = apart.clone();
+    if !rev_8_89(f) {
+        for &(from, to) in &renamed {
+            let to_first = |r: Reg| if r == from { to } else { r };
+            for (a, b) in &mut apart {
+                (*a, *b) = (to_first(*a), to_first(*b));
+            }
+        }
+    }
     if !shared.is_empty()
         && allocate_apart(
             &mut s.out.clone(),
@@ -3610,6 +3624,7 @@ fn select_body_once(
         .is_err()
     {
         s.out = before;
+        apart = apart_before;
         shared.clear();
     }
     let pre = s.out.clone();
