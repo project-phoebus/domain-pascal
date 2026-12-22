@@ -342,8 +342,12 @@ pub fn result_reg(
     // not checked here: the DOMAIN C compiler's
     // dmp_$three_char_lr_name_from_lr (cc.a88k 0x232010) returns a
     // `packed array [1..4] of char` with `move.l (-8,A6),D0`.
+    // A 2-byte record: in D0 as a word, through the result's slot too (SR10.2
+    // /lib/tfp purify_mt_status 0x991A `move.w (-6,A6),(-8,A6); move.w
+    // (-8,A6),D0`; bead domain-pascal-jpbco).
     if matches!(types.kind(ty), TypeKind::Record(_) | TypeKind::Array { .. })
-        && types.size(ty) == target.val_param_max_size()
+        && (types.size(ty) == target.val_param_max_size()
+            || (types.size(ty) == 2 && matches!(types.kind(ty), TypeKind::Record(_))))
         && !opts.a0_return
     {
         return Ok(ResultReg::Record);

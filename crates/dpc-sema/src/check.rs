@@ -770,6 +770,13 @@ impl<'t> Checker<'t> {
         off
     }
 
+    /// Whether the unit is not the kernel's: a `--compiler-revision`, or a
+    /// date before the kernel's modules' (as the selector's
+    /// `checks_set_updates`).
+    fn user_mode(&self) -> bool {
+        self.compiler_revision.is_some() || self.compiler_date.is_some_and(|d| d < 19891013)
+    }
+
     /// The alignment of a static object of type `ty`: its freestanding
     /// alignment, at least [`STATIC_MIN_ALIGN`].  Under
     /// `--size-class-layout`, outside overlay sections (`classes`; their
@@ -2809,6 +2816,46 @@ impl<'t> Checker<'t> {
             let static_offset = match (kind, owner) {
                 (Some(ast::AllocKind::Define | ast::AllocKind::Static), _) | (None, None) => {
                     let overlaid = overlay.is_some();
+                    // Where the source states the stored order itself,
+                    // without `--size-class-layout`: a variable of 8 bytes
+                    // or more at a multiple of 8, when it has no initial
+                    // value (Reported by ../source: /sys/dm/dm main `what`
+                    // +80 after 76 bytes, `startup` +1120 for 1114;
+                    // /usr/apollo/bin/crp +0xCF0 after +0xCEA; /com/pst's
+                    // and /com/db eval's stored offsets).  With an initial
+                    // value a record too (/sys/mgrs/global/tcp's entry
+                    // vectors +88, +224; /sys/mgrs/dds +80, +216), an array
+                    // at its own alignment (/com/db dump `tbl_mario` +0xC,
+                    // dbcmds `cmd_table` after a word; /lib/dialoglib topam).
+                    // An explicit `static` keeps its own (/sys/dm/dm
+                    // dmlogin; bead domain-pascal-cfhn5), and so do Rev
+                    // 8.89 (cc.m68k c_lex_pp's 16384 bytes at +11092) and the
+                    // kernel's modules (bead domain-pascal-k4bhg).
+                    let array = matches!(self.types.kind(self.types.canon(ty)), TypeKind::Array { .. });
+                    // Nor the older compilers (/com/em3270, 1986, `params`
+                    // +0x54; /com/lbr, 1987, `lib_name` +628; April 1988:
+                    // /etc/netmain_note `note` +0x3C, /sys/alarm alarm_msg
+                    // `msgs` +0x2FFC; from August 1988 on: lvolfs, console;
+                    // between them Uncertain), nor a table past what A5
+                    // reaches (/com/lst `avg`, 40000 bytes, +0x571C).  An
+                    // alignment attribute on the type stands
+                    // (/sau7/salvol first_pass, whose +0x64 and +0x1476 no
+                    // rule gives).
+                    let dated = self.compiler_date.map_or(true, |d| d >= 19880801);
+                    if self.user_mode()
+                        && dated
+                        && self.compiler_revision.as_deref() != Some("8.89")
+                        && self.types.size(ty) <= A5_DATA_LIMIT
+                        && self.types.get(ty).align_attr.is_none()
+                        && !self.size_class_layout
+                        && !overlaid
+                        && owner.is_none()
+                        && kind != Some(ast::AllocKind::Static)
+                        && (vd.init.is_none() || !array)
+                        && self.types.size(ty) >= FRAME_BIG_SIZE
+                    {
+                        self.alloc_bytes(&section, 0, FRAME_BIG_ALIGN);
+                    }
                     self.static_decl(&section, ty, overlaid, owner, name, &mut defer)
                 }
                 _ => 0,

@@ -14,7 +14,7 @@ ext.l %d1
 muls.w #0x106,%d2
 addi.l #0x3e8,%d1
 lea (0,%a5,%d2.l),%a0
-move.l %d1,(-0x102,%a0)
+move.l %d1,(-0xfe,%a0)
 addq.w #1,(2,%a5)
 dbf %d0,2b
 moveq #0x3b,%d0
@@ -27,7 +27,7 @@ ext.l %d1
 muls.w (2,%a5),%d2
 addi.l #0x7d0,%d1
 lea (0,%a5,%d2.l),%a0
-move.l %d1,(0x80e,%a0)
+move.l %d1,(0x812,%a0)
 addq.w #1,(2,%a5)
 dbf %d0,5b
 move.w #7,(%a5)
@@ -41,7 +41,7 @@ add.l %d1,%d0
 lsl.l #6,%d1
 add.l %d1,%d0
 lea (0,%a5,%d0.l),%a0
-pea (-0x102,%a0)
+pea (-0xfe,%a0)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w #0x35,(%a5)
@@ -54,7 +54,7 @@ add.l %d1,%d0
 lsl.l #3,%d1
 add.l %d1,%d0
 lea (0,%a5,%d0.l),%a0
-pea (0x80e,%a0)
+pea (0x812,%a0)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w #3,(%a5)
@@ -67,7 +67,7 @@ add.l %d1,%d0
 lsl.l #6,%d1
 add.l %d1,%d0
 lea (0,%a5,%d0.l),%a0
-move.b #0x41,(-0xfc,%a0)
+move.b #0x41,(-0xf8,%a0)
 clr.l %d0
 move.w (%a5),%d0
 add.l %d0,%d0
@@ -77,18 +77,18 @@ add.l %d1,%d0
 lsl.l #6,%d1
 add.l %d1,%d0
 lea (0,%a5,%d0.l),%a0
-pea (-0x102,%a0)
+pea (-0xfe,%a0)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w #3,(2,%a5)
-pea (0x834,%a5)
+pea (0x838,%a5)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 move.w (2,%a5),%d0
 muls.w #0x106,%d0
 lea (0,%a5,%d0.l),%a0
 clr.w %d0
-move.b (-0xfc,%a0),%d0
+move.b (-0xf8,%a0),%d0
 move.w %d0,(-4,%fp)
 pea (-4,%fp)
 jsr (EXEC_$LOG_W).l
@@ -99,4 +99,4 @@ rts
 .section ".bss.moddata.WIX","aw",@nobits
 .balign 4
 .Ldata:
-.space 4380
+.space 4384
