@@ -9413,6 +9413,15 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   0xE4F2DA), still 4 or 8 short.  What the extra slots hold is **Uncertain**:
   acl's list_req reaches its enclosing frame with `movea.l (A6),A2` and
   stores nothing there.
+  **One holds the address of a frame two or more levels out** (Verified;
+  reported by ../source; bead domain-pascal-xj3aq): it has no place of its
+  own.  SAU7 FIM_FP's ten nested routines that reach one have no locals and
+  `link #-8` (check_wtk_6_low 0x3C46CB3C .. dp_tiny_result 0x3C46E284); in
+  DIR 0xE4EECA, 0xE4EA9C, 0xE4EF7C and 0xE4F2DA have the image's frame with
+  it.  Where it is stored it takes the first slot, `(-4,A6)`: 0xE4EB50
+  `move.l (-4,A0),(-4,A6)`, 0xE4E00E `move.l (A0),(-4,A6)`.  **Implemented**
+  (`dpc-ir` `outer_frames`): the first slot the routine's own link leaves
+  free.
   A routine nested in an `internal` one has the internal one's slot as
   well (Reported by domain-c, its gap 125; **Verified**; bead
   domain-pascal-gvhlo; golden `nested/internal_parent_slots`): cc.a88k

@@ -1498,10 +1498,23 @@ fn outer_frames(fs: &mut [Function], main: Option<&str>) {
                 _ => hop(chains[j - 1].clone(), link_slot()),
             });
         }
+        let stores_link = matches!(f.body.first(), Some(Stmt { kind: StmtKind::Store {
+            addr: Addr::Frame(o),
+            value: Expr::AddrOf(Addr::Enclosing(0)),
+        }, .. }) if *o == link_slot());
+        let by_frame = nesting.get(&f.symbol).is_some_and(|(_, link)| *link == StaticLink::CallerFrame);
+        let keeps_link = stores_link && !(by_frame && !read.contains(&f.symbol));
+        // The address takes the first of the link slots the frame starts
+        // with, one for each routine around this one, that its own link
+        // leaves (DIR 0xE4EB50 `move.l (-4,A0),(-4,A6); movea.l (-4,A6),A2`,
+        // 0xE4E00E `move.l (A0),(-4,A6)`, and the frames of 0xE4EECA,
+        // 0xE4EA9C, 0xE4EF7C, 0xE4F2DA; reported by ../source; bead
+        // domain-pascal-xj3aq).
+        let mut free = (1 + i32::from(keeps_link)..=around.len() as i32 + 1).map(|k| k * link_slot());
         // The deepest first: a chain holds the shorter ones.
         let mut held: Vec<Option<i32>> = vec![None; around.len()];
         for j in (0..around.len()).rev() {
-            let slot = -((f.frame_size.div_ceil(2) * 2 + link_bytes()) as i32);
+            let slot = free.clone().next().expect("a link slot for each routine around this one");
             let mut used = false;
             crate::exprs_mut(&mut f.body, &mut |e| {
                 if *e == chains[j] {
@@ -1511,7 +1524,11 @@ fn outer_frames(fs: &mut [Function], main: Option<&str>) {
             });
             if used {
                 held[j] = Some(slot);
-                f.frame_size = slot.unsigned_abs();
+                free.next();
+                // A routine nested in this one was counted as reading its
+                // own link there; it goes through the saved frame pointer,
+                // the link not being kept.
+                f.uplevel_refs.retain(|&(o, _)| o != slot);
                 if f.nonlocal_labels.is_empty() {
                     f.scalar_locals.push(ValueParam { offset: slot, ty: ptr_ty() });
                 }
@@ -1542,14 +1559,9 @@ fn outer_frames(fs: &mut [Function], main: Option<&str>) {
                 }
             });
         }
-        let stores_link = matches!(f.body.first(), Some(Stmt { kind: StmtKind::Store {
-            addr: Addr::Frame(o),
-            value: Expr::AddrOf(Addr::Enclosing(0)),
-        }, .. }) if *o == link_slot());
         let start = usize::from(stores_link);
         f.body.splice(start..start, entry);
-        let by_frame = nesting.get(&f.symbol).is_some_and(|(_, link)| *link == StaticLink::CallerFrame);
-        if stores_link && by_frame && !read.contains(&f.symbol) {
+        if stores_link && !keeps_link {
             f.body.remove(0);
         }
     }

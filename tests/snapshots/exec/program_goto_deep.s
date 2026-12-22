@@ -1,8 +1,8 @@
 .text
 INNER:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movea.l (%fp),%a0
-move.l (-4,%a0),(-0xc,%fp)
+move.l (-4,%a0),(-4,%fp)
 subq.l #2,%sp
 move.w #7,-(%sp)
 jsr (EXEC_$MARK).l
@@ -10,7 +10,7 @@ addq.w #4,%sp
 cmpi.w #1,(%a5)
 bne.s 1f
 pea (.Lnlg.PROGRAM_GOTO_DEEP.0,%pc)
-move.l (-0xc,%fp),-(%sp)
+move.l (-4,%fp),-(%sp)
 jsr (PAS_$NLG2).l
 1:
 subq.l #2,%sp

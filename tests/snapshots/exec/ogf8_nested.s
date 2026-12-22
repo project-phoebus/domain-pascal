@@ -1,6 +1,6 @@
 .text
 INNER:
-link.w %fp,#-0x10
+link.w %fp,#-0xc
 move.l %d2,-(%sp)
 move.w (8,%fp),%d1
 movea.l %a1,%a0
@@ -14,11 +14,11 @@ add.l %d2,%d0
 move.w %d1,%d2
 ext.l %d2
 add.l %d2,%d0
-move.l (-0x14,%fp),%d2
+move.l (-0x10,%fp),%d2
 unlk %fp
 rts
 COUNT:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %d2/%a2,-(%sp)
 move.w (8,%fp),%d2
 movea.l %a1,%a2
@@ -37,11 +37,11 @@ move.w %d0,-(%sp)
 movea.l %a2,%a1
 bsr.s COUNT
 1:
-movem.l (-0x14,%fp),%d2/%a2
+movem.l (-0x10,%fp),%d2/%a2
 unlk %fp
 rts
 BOTH:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %a2-%a3,-(%sp)
 movea.l (%fp),%a2
 subq.l #2,%sp
@@ -58,7 +58,7 @@ movea.l (0xa,%a3),%a0
 add.l (%a0),%d0
 movea.l (0xa,%a3),%a0
 move.l %d0,(%a0)
-movem.l (-0x14,%fp),%a2-%a3
+movem.l (-0x10,%fp),%a2-%a3
 unlk %fp
 rts
 MID:
@@ -122,7 +122,7 @@ movem.l (-0x1c,%fp),%d2/%a2
 unlk %fp
 rts
 L3:
-link.w %fp,#-0x14
+link.w %fp,#-0xc
 movem.l %d2/%a2,-(%sp)
 movea.l (%fp),%a0
 moveq #0x64,%d0
@@ -141,11 +141,11 @@ move.w (-0xa,%a0),%d1
 ext.l %d1
 add.l %d1,%d0
 move.l %d0,(-4,%a2)
-movem.l (-0x1c,%fp),%d2/%a2
+movem.l (-0x14,%fp),%d2/%a2
 unlk %fp
 rts
 L2:
-link.w %fp,#-0x10
+link.w %fp,#-0xc
 movea.l (%fp),%a0
 movea.l (%a0),%a0
 move.w (8,%a0),%d0
