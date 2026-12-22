@@ -2304,11 +2304,16 @@ fn body_has_temps(body: &[Stmt]) -> bool {
 /// counter"; OSINFO_$GET_SEG_TABLE `link #-4` with a word of locals and
 /// two loops; in memory VTOC_$FREE_INDIRECT's at -68, DIR_$ALLOC_SPLIT_PAGE
 /// 0xE4ECCC and 0xE4ECD6 the outer loop's at -122, the inner's at -124;
-/// bead domain-pascal-2aso).
+/// bead domain-pascal-2aso).  Over a longword index the counter is a
+/// longword on a multiple of 4: PBU_$UNWIRE_USER_PAGES (locals 10, `link
+/// #-16`) and REM_FILE_$GET_SEG_MAP (`link #-392`) are exact with it, and
+/// PBU2_$WIRE, PBU2_$WIRE_MAP and PBU_$WIRE_SPECIAL nearer (Reported by
+/// ../source; bead domain-pascal-uo2zd).
 fn counter_slots(frame: u32, body: &[Stmt]) -> u32 {
     let mut low = frame;
     for s in body {
         let here = match &s.kind {
+            StmtKind::For(l) if l.index.ty.width == Width::Long => frame.div_ceil(4) * 4 + 4,
             StmtKind::For(_) | StmtKind::Fill { .. } => frame.div_ceil(2) * 2 + 2,
             _ => frame,
         };
@@ -11196,6 +11201,23 @@ fn assign_convert(p: &Program, e: &SExpr, v: Expr, ty: Scalar) -> Option<Expr> {
     if !p.types.is_integer(e.ty) {
         return None;
     }
+    // `v := -w`, w a word: negated as a word, then extended, `neg.w;
+    // ext.l` (/lib/streams 0x305C8, /lib/kslib 0xC052, /sys/dm/dm 0x2660A;
+    // Reported by ../source; bead domain-pascal-y1pv3): -32768 stays
+    // -32768.  Inside a longword sum the word is widened first ([`convert`];
+    // the DM 0x2F86A `ext.l; neg.l`, then the addition).
+    // A negated sum or product keeps its 32 bits (ref 4.3.1, p. 4-5).
+    if matches!(&v, Expr::Unary { op: IrUnOp::Neg, operand, ty: t }
+        if *t == Scalar::signed(Width::Word) && matches!(**operand, Expr::Load { .. }))
+        && matches!(e.kind, ExprKind::Unary { op: UnOp::Neg, .. })
+        && to == 4
+    {
+        return Some(Expr::Convert {
+            value: Box::new(v),
+            ty,
+            in_place: false,
+        });
+    }
     if from < to {
         return Some(widen(p, e, v, ty));
     }
@@ -14034,7 +14056,19 @@ fn transfer(p: &Program, e: &SExpr, x: &SExpr) -> Res<Expr> {
     if v.ty().width != ty.width {
         // Only between integers (dpc-sema checks the sizes otherwise).
         if v.ty().bytes() < ty.bytes() {
-            return Ok(convert(v, ty));
+            // `linteger(x)`, x a word variable of a range from 0 or above:
+            // widened with zeros, `clr.l; move.w` (PMAP_$INIT_WS_SCAN
+            // 0xE1467E, a `0..64`; Reported by ../source at five more
+            // sites; bead domain-pascal-m9nns).  `integer32(x)` keeps
+            // `ext.l`: no site of a range below 32768 tells.
+            let word = Scalar::integer(Width::Word, Sign::Unsigned);
+            let zeros = ty.width == Width::Long
+                && ty.sign == Sign::Unsigned
+                && !ty.pointer
+                && v.ty() == Scalar::signed(Width::Word)
+                && matches!(x.kind, ExprKind::Var { .. })
+                && p.types.ordinal_range(x.ty).is_some_and(|(lo, _)| lo >= 0);
+            return Ok(convert(if zeros { reinterpret(v, word) } else { v }, ty));
         }
         if let Some(n) = narrow(&v, ty) {
             // The low-order part is the value: widened again it is

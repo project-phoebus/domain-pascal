@@ -1,6 +1,6 @@
 .text
 COUNT:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d3,-(%sp)
 movea.l (8,%fp),%a0
 clr.b %d0
@@ -43,7 +43,7 @@ addq.l #1,(0x5c,%a5)
 9:
 addq.l #1,%d2
 dbf %d1,2b
-movem.l (-0x18,%fp),%d2-%d3
+movem.l (-0x1c,%fp),%d2-%d3
 unlk %fp
 rts
 WAYS:

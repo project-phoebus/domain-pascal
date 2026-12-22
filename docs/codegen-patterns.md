@@ -1985,6 +1985,18 @@ module supplies the two run-time routines).
     `acl_clear_super.pas` 4 (no `with` there: EC2_$INIT's record is its
     `out` parameter's, reached through the slot without a temporary in
     `dpc`; ACL_$CLEAR_SUPER's element is a word).
+  - **Over a longword index the counter is a longword on a multiple of 4**
+    (Reported by ../source; Verified by frame sizes; bead
+    domain-pascal-uo2zd): exact with it PBU_$UNWIRE_USER_PAGES (SAU5, SAU7
+    `link #-16`) and REM_FILE_$GET_SEG_MAP (SAU2, 5, 7, 9 `link #-392`);
+    nearer PBU2_$WIRE, PBU2_$WIRE_MAP, PBU_$WIRE_SPECIAL.  SAU7's
+    PBU2_$ASSOC (-44) is 4 too large with it, but its locals are not
+    certain.
+    In 8.7(127)'s libraries and programs (../source's units, their own
+    flags) 15 frames become exact with it (/lib/gprlib gsr_$$mlin -100,
+    /lib/ftnlib pas_$pack -20, ...) and 17 nearer; 3 were exact without it
+    (swt_$unpack -16, kslib serv_get_rec_package -68,
+    xpstk_$get_first_task_frame -532) and 3 move away; not explained.
   - **A loop's counter (Verified; implemented; bead
     domain-pascal-2aso).**  The pass counter of a counted loop (`for`,
     and a loop that clears an array, section 7.4) has a word of the
@@ -19831,6 +19843,14 @@ Forms the image shows (no warning):
   `cmpi.l #-16; bcc`, every ordered relation with a based constant, bead
   domain-pascal-j4ywi;
   Verified);
+- `v := -w`, a word into a longword: `neg.w; ext.l`, the word negated and
+  then extended (/lib/streams 0x305C8 and 0x27034, Reported by ../source;
+  /lib/kslib 0xC052, /sys/dm/dm 0x2660A, Verified; bead
+  domain-pascal-y1pv3); in a longword sum `ext.l; neg.l` (the DM 0x2F86A);
+- `linteger(x)`, x a word variable of a range from 0: `clr.l; move.w`
+  (PMAP_$INIT_WS_SCAN 0xE1467E, `0..64`, Verified; five more sites Reported
+  by ../source; bead domain-pascal-m9nns).  `integer32(x)` keeps `ext.l`:
+  no site tells;
 - a byte constant argument with all bits set, `st -(SP)` (TTY
   0xE1BD1E, `chr(255)`, Verified).
 

@@ -61,8 +61,8 @@ move.w %d1,%d0
 muls.w #0x3e8,%d0
 move.l %d0,(0x20,%a0)
 move.w %d1,%d0
+neg.w %d0
 ext.l %d0
-neg.l %d0
 move.l %d0,(0x54,%a0)
 addq.w #1,%d1
 lea (0x38,%a0),%a0

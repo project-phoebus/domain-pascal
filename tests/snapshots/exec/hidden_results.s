@@ -45,8 +45,8 @@ move.w (%a0),%d0
 ext.l %d0
 move.l %d0,(-8,%fp)
 move.w (%a0),%d0
+neg.w %d0
 ext.l %d0
-neg.l %d0
 move.l %d0,(-4,%fp)
 lea (-8,%fp),%a0
 movea.l (8,%fp),%a1

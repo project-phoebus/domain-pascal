@@ -9399,3 +9399,71 @@ fn an_aligned_1_record_in_a_named_section_is_on_a_word() {
     let named = bytes(format!("{head}var (pure) {vars}"));
     assert!(named.starts_with(packed), "{named}");
 }
+
+/// The pass counter of a `for` over a longword index is a longword of the
+/// frame on a multiple of 4 (PBU_$UNWIRE_USER_PAGES: `link #-16` with 10
+/// bytes of locals; bead domain-pascal-uo2zd), a word's a word.
+#[test]
+fn a_longword_loop_counter_is_a_longword() {
+    for (index, link) in [("integer32", "#-0x14"), ("integer", "#-0xc")] {
+        let src = format!(
+            "module lc;\nprocedure ext(var a: univ integer32; var b: univ integer); extern;\n\
+             procedure p(in n: integer32);\nvar a: array[1..2] of integer32; w: integer; i: {index};\n\
+             begin\n  for i := 1 to 5 do begin ext(a[1], w); ext(a[2], w) end;\nend;\n"
+        );
+        let s = compile_default("long_counter", &src, &[]).1.unwrap();
+        println!("{index}: {link}\n{s}");
+        assert!(s.contains(&format!("link.w\t%fp,{link}")), "{s}");
+    }
+}
+
+/// `linteger(x)` of a word variable of a range from 0 is widened with
+/// zeros (PMAP_$INIT_WS_SCAN 0xE1467E; bead domain-pascal-m9nns), of an
+/// `integer` with its sign, and so is `integer32(x)`.
+#[test]
+fn a_range_as_linteger_is_widened_with_zeros() {
+    for (ty, to, op) in [
+        ("0..64", "lint", "clr.l"),
+        ("1..504", "lint", "clr.l"),
+        ("integer", "lint", "ext.l"),
+        ("0..64", "integer32", "ext.l"),
+    ] {
+        let src = format!(
+            "module rl;\ntype lint = 0..2147483647; r = {ty};\n\
+             function f(x: r): {to}; options(val_param);\nbegin\n  f := {to}(x);\nend;\n"
+        );
+        let s = compile_default("range_lint", &src, &[]).1.unwrap();
+        assert!(s.contains(op), "{ty} {to}: {s}");
+        assert!(!s.contains(if op == "clr.l" { "ext.l" } else { "clr.l" }), "{ty} {to}: {s}");
+    }
+}
+
+/// `-config 'isp_$m68k'`: refused for the m68k (ref 4.7, p. 4-48), accepted
+/// for aarch64 (`_ISP__M68K` too), where the name is false by default and Apollo's inserts
+/// need it for their SR10 record forms (bead domain-pascal-v1dck).
+#[test]
+fn config_sets_isp_m68k_for_aarch64_only() {
+    let src = "module im;\n%if isp_$m68k %then\nprocedure sr10;\n%else\nprocedure sr9;\n%endif\nbegin\nend;\n";
+    let be = "--target=aarch64_be-apollo-domainos";
+    for (name, opts, want) in [
+        ("isp_a", vec![be], "SR9"),
+        ("isp_b", vec![be, "-config", "isp_$m68k"], "SR10"),
+        ("isp_c", vec![be, "-config", "ISP_$M68K"], "SR10"),
+        ("isp_d", vec![], "SR10"),
+    ] {
+        let (_, s, err) = compile_default(name, src, &opts);
+        let s = s.unwrap_or_else(|| panic!("{opts:?}: {err}")).to_uppercase();
+        assert!(s.contains(want), "{opts:?}: {s}");
+    }
+    let gsr = src.replace("isp_$m68k", "_ISP__M68K");
+    let s = compile_default("isp_f", &gsr, &[be, "-config", "_isp__m68k"]).1;
+    assert!(s.unwrap().to_uppercase().contains("SR10"));
+    for opts in [
+        vec!["-config", "isp_$m68k"],
+        vec![be, "-config", "isp_$a88k"],
+        vec!["-config", "_isp__m68k"],
+    ] {
+        let err = compile_default("isp_e", src, &opts).2;
+        assert!(err.contains("cannot be set with -config"), "{opts:?}: {err}");
+    }
+}

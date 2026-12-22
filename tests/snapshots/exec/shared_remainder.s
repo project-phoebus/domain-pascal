@@ -74,7 +74,7 @@ unlk %fp
 rts
 .globl COUNT_NOT
 COUNT_NOT:
-link.w %fp,#-0x10
+link.w %fp,#-0x14
 movem.l %d2-%d6,-(%sp)
 move.l (8,%fp),%d2
 move.l (0xc,%fp),%d0
@@ -93,7 +93,7 @@ jsr (M$OIS$WLW).l
 addq.w #8,%sp
 cmpi.w #1,%d0
 seq %d0
-move.b %d0,(-0xe,%fp)
+move.b %d0,(-0x12,%fp)
 subq.l #2,%sp
 move.w %d1,-(%sp)
 move.l %d4,-(%sp)
@@ -102,7 +102,7 @@ addq.w #8,%sp
 cmpi.w #2,%d0
 seq %d0
 subq.l #2,%sp
-or.b (-0xe,%fp),%d0
+or.b (-0x12,%fp),%d0
 move.w %d1,-(%sp)
 move.b %d0,%d5
 move.l %d4,-(%sp)
@@ -137,7 +137,7 @@ subq.l #1,%d2
 bcc.s 2b
 1:
 move.w %d3,%d0
-movem.l (-0x24,%fp),%d2-%d6
+movem.l (-0x28,%fp),%d2-%d6
 unlk %fp
 rts
 .globl SR_$RUN

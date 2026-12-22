@@ -114,6 +114,17 @@ impl Target for Aarch64 {
         4
     }
 
+    fn settable_cond_vars(&self) -> &'static [&'static str] {
+        // Apollo's /sys/ins files test `isp_$m68k` (gsr_types.ins.pas
+        // `_ISP__M68K`) for "SR10 or later" and
+        // give the pre-SR10 record forms without it (mutex_$lock_rec_t's
+        // lock byte at 0 for 6).  Those records are shared with files, the
+        // kernel and 68k programs, so a user-mode build sets it; false by
+        // default, as this is no 68k (Reported by ../source; bead
+        // domain-pascal-v1dck).
+        &["isp_$m68k", "_ISP__M68K"]
+    }
+
     /// The reference's predeclared names (ref 4.7, p. 4-46), all false:
     /// this is neither an MC680x0 nor an Apollo a88k nor COFF.  And dpc's
     /// own pair for the pointer size (owner, 2026-12-17), exactly one true.

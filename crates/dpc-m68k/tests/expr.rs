@@ -719,8 +719,9 @@ fn elements_through_loaded_pointers() {
     assert!(e.contains("whose value needs a register set up"), "{e}");
 }
 
-/// Ref 4.3.1, p. 4-5: a word sum, difference, product or negation used as
-/// a longword is computed in 32 bits, the operands extended first
+/// Ref 4.3.1, p. 4-5: a word sum, difference or product used as a longword
+/// (a word variable's negation is not: `neg.w; ext.l`, /lib/kslib 0xC052,
+/// bead domain-pascal-y1pv3) is computed in 32 bits, the operands extended first
 /// (0xE0863C..0xE08642 `ext.l D3; subq.l #2,D3; move.l D3,...`;
 /// 0xE07442..0xE0744A `ext.l D6; lsl.l #2,D6; ...`), not computed in 16
 /// bits and extended (which loses the carry: 30000 + 30000).
@@ -751,11 +752,14 @@ fn word_arithmetic_widened_is_done_in_32_bits() {
         body("procedure t; internal;\nbegin\n  l := -w;\nend;\n"),
         [
             "move.w\t(W).l,%d0",
+            "neg.w\t%d0",
             "ext.l\t%d0",
-            "neg.l\t%d0",
             "move.l\t%d0,(L).l",
         ]
     );
+    // ... but of a product in 32 bits.
+    let s = body("procedure t; internal;\nbegin\n  l := -(w * 2);\nend;\n");
+    assert!(s.iter().any(|l| l == "neg.l\t%d0"), "{s:?}");
     // A word times a constant that is not done with shifts: `muls.w`, its
     // 32-bit product (PROC1_$LOADAV_CALLBACK 0xE14C14..0xE14C1C).
     assert_eq!(

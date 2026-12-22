@@ -58,6 +58,9 @@ pub struct Options {
     /// case-insensitive like all conditional variables (p. 4-50).  Empty by
     /// default: then no variable is predeclared.
     pub predeclared: Vec<(String, bool)>,
+    /// Those of [`Options::predeclared`] that `-config` may set to true
+    /// (`dpc_target::Target::settable_cond_vars`), lower case.
+    pub settable: Vec<String>,
     /// The directory that stands for the Aegis root `/` in include names
     /// (driver option `--root`).  With it, a name beginning with a single
     /// `/` (`/sys/ins/base.ins.pas`, the form Apollo's programs use) is
@@ -107,7 +110,10 @@ pub fn preprocess(sm: &mut SourceMap, file: FileId, opts: &Options) -> Output {
     let mut diags = Vec::new();
     for n in opts.config.iter().flatten() {
         let folded = n.to_ascii_lowercase();
-        if vars.contains_key(&folded) {
+        let settable = opts.settable.contains(&folded);
+        if let Some(v) = vars.get_mut(&folded).filter(|_| settable) {
+            v.enabled = true;
+        } else if vars.contains_key(&folded) {
             // p. 4-48: "Since _ISP__M68K and _ISP__A88K are predeclared,
             // you cannot use the %enable directive or the -config option
             // with them."

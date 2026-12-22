@@ -56,7 +56,7 @@ returns 0.
 | function results | ordinals, sets of 1 word or 2, pointers and `integer64` in x0/w0 (`dpc-sema` `result_reg`); a single or a double in s0/d0; a record or array as C returns a struct ("Record results"), whatever the routine options (`Target::native_record_results`) |
 | record arguments | Pascal's own conventions (by address, or by value up to 4 bytes under `val_param`), except under `c_param`, where a record goes as C passes a struct ("Records by value"; `Target::c_param_record`) |
 | real arguments | by value under `val_param` (a single or a double), in v0-v7 apart from x0-x7 (`Target::fp_arg_registers`), the stack past them |
-| predeclared `_ISP__M68K` etc. (ref 4.7, p. 4-46) | all false; dpc's own `_PTR__64` true, `_PTR__32` false (docs/reference-clarifications.md) |
+| predeclared `_ISP__M68K` etc. (ref 4.7, p. 4-46) | all false (`-config` may set `isp_$m68k` and `_ISP__M68K`, each by itself, for the SR10 record forms of Apollo's inserts; bead domain-pascal-v1dck); dpc's own `_PTR__64` true, `_PTR__32` false (docs/reference-clarifications.md) |
 | byte order | little-endian |
 | a main program's external variables | by symbol, not through cells below a data base |
 

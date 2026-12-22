@@ -940,6 +940,11 @@ fn compile(
         config: args.refs.config.clone(),
         cond: args.refs.cond,
         comchk: args.refs.comchk,
+        settable: target
+            .settable_cond_vars()
+            .iter()
+            .map(|n| n.to_ascii_lowercase())
+            .collect(),
         predeclared: target
             .predeclared_cond_vars()
             .iter()
