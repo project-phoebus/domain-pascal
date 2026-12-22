@@ -17007,6 +17007,10 @@ impl Selector {
     ///   0x13380 `bsr; and.b (A0),D0; bpl`;
     /// - a member of an `and then`/`or else` chain but its last: /lib/swtlib
     ///   next_pn_component 0x130C6..0x130E6, three terms `or.b`, `bmi`.
+    ///   The last is jumping code under the other operator (`a and then (b
+    ///   or c)`, /sys/spm/spmlogin 0x905C..0x906C) and a value under its
+    ///   own (`a or else (b or c)`, /sys/sf/sf_helper leading_str
+    ///   0xC572..0xC58A `seq; seq; or.b; bpl`; one site).
     fn branch(&mut self, c: &IrCond, when: bool, l: u32) -> Res<()> {
         if !(self.early && self.rev_8_7_127) {
             return self.branch_in(c, when, l);
@@ -17036,7 +17040,13 @@ impl Selector {
                     match c {
                         IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
                             members(a, false, out);
-                            members(b, last, out);
+                            // Its own operator, written plain, as the last.
+                            let same = matches!(
+                                (c, &**b),
+                                (IrCond::AndThen(..), IrCond::And(..))
+                                    | (IrCond::OrElse(..), IrCond::Or(..))
+                            );
+                            members(b, last && !same, out);
                         }
                         IrCond::And(..) | IrCond::Or(..) if !last => out.push(c.clone()),
                         _ => {}
