@@ -2937,6 +2937,12 @@ module supplies the two run-time routines).
     (-4,A6)`, `movea.l (-4,A6),A0` before the epilogue; no kernel site):
     the result slot cleared and reloaded at the end, as below
     (implemented; bead domain-pascal-8bqw; refused before).
+  - *`nil` first, then another value before any path or use* (Verified at
+    one site, /usr/apollo/bin/lbr2ar fsm_$alloc_data_rec; no kernel
+    site): 0x11244 `clr.l (-16,A6)`, 0x11296 `move.l A0,(-16,A6)` after
+    the `lea`, 0x112A4 `movea.l (-16,A6),A0`.  Both stores are made in
+    the result's slot, though A4 is free (implemented as best effort for
+    any value; bead domain-pascal-se6xu; refused before).
   - *The result slot cleared*, 3: NET_$FIND_HANDLER 0xE5A178 `clr.l
     (-0x10,A6)` (both of its `nil`s, the last statements of two paths of
     its final `if`, as one), then `movea.l (-0x10,A6),A0` at the join
@@ -11940,6 +11946,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   - as a member of an `and then`/`or else` chain, but not the last:
     /lib/swtlib next_pn_component 0x130C6..0x130E6 `(c = '/') or ((c =
     '\') and escapes) or ((c = '~') and escapes) or else ..`.
+    The last member is jumping code: `a and then (b or c)` (/sys/spm/
+    spmlogin 0x905C..0x906C `btst #8; bne; cmp.w; bne`), `a and then (b
+    and c)` (/lib/awslib rm_$change_order 0xC210..0xC21E `tst.b; bpl;
+    btst #4; beq`).  But `a or else (b or c)` ends in a value (/sys/sf/
+    sf_helper leading_str 0xC572..0xC58A `bge; seq; seq; or.b; bpl`;
+    Uncertain, one site).
   A function's integer result compared with a constant is `Scc; tst.b` in
   modules too (/lib/pmlib 16 sites of 18; bead domain-pascal-9cri9).  **The order of a
   `case` arm's labels does not follow the revision:** last first in

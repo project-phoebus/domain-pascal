@@ -1694,18 +1694,24 @@ end;
 ",
         "a test right after `nil` into an address register",
     );
-    // Overwritten before any branch or use: no site.
-    refused(
-        "nil_dead",
-        "function f(k: integer): recp; val_param;
+    // Overwritten before any branch or use: both stores in the result's
+    // slot (/usr/apollo/bin/lbr2ar fsm_$alloc_data_rec 0x11244 `clr.l
+    // (-16,A6)`, 0x11296, 0x112A4; bead domain-pascal-se6xu).
+    let src = format!(
+        "{decls}function f(k: integer): recp; val_param;
 begin
-  ml_$lock(k);
   f := nil;
+  ml_$lock(k);
   f := tab[k];
+  ml_$lock(k);
 end;
-",
-        "overwritten by the next assignment",
+"
     );
+    let s = compile_with("nil_overwritten", &src, &[]).unwrap();
+    let (clear, rest) = s.split_once("clr.l\t(-4,%fp)\n").expect(&s);
+    assert!(!clear.contains("jsr"), "{s}");
+    assert!(rest.contains(",(-4,%fp)\n"), "{s}");
+    assert!(rest.contains("movea.l\t(-4,%fp),%a0\n"), "{s}");
     // No callee-saved address register free: the frame in the image
     // (MST_$REMAP_PRIVI 0xE43A26, BAT_$ALLOC_VTOCE 0xE3AEDA).
     refused(

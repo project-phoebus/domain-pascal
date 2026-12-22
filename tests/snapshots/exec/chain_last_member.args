@@ -1,0 +1,1 @@
+tests/exec/chain_last_member.pas -I tests/exec --compiler-revision=8.7.127
