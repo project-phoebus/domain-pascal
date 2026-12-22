@@ -14,6 +14,9 @@
     false
     true
     -1
+    -5
+    5
+    0
 }
 module double_tests;
 %include 'exec.ins.pas';
@@ -47,4 +50,11 @@ begin
   exec_$log_bool(abs(s) = 2.5);
   if s < 0.0 then
     exec_$log_l(-1);
+  { the negative of a double by `sneg' (/etc/netmain 0x13468, bead
+    domain-pascal-6zibl), and of 0.0 }
+  exec_$log_l(trunc((-a) * 2.0));
+  d := -d;
+  exec_$log_l(trunc(d + a));
+  d := -b;
+  sign(d);
 end;

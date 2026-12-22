@@ -443,8 +443,10 @@ pub(super) fn write(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> R
     Ok(out)
 }
 
-/// `read(...)` or `readln(...)` from the standard input ("Read, Readln",
-/// p. 4-155; owner 2026-11-26, best effort as `write` is, bead
+/// `read(...)` or `readln(...)` from the standard input or a `text`
+/// variable ([`dpc_sema::read_args`]; /etc/netmain help 0x18E92..0x18EB0
+/// `move.w #80,-(SP); pea line; pea f; move.w #3,-(SP); jsr pas_$read; ...
+/// pea f; jsr pas_$readln`) ("Read, Readln", p. 4-155; owner 2026-11-26, best effort as `write` is, bead
 /// domain-pascal-54tf): a call of the run time's PAS_$READ per item, its
 /// heading (../source lib/ftnlib/pasio.pas) `pas_$read(fmt; var f; var v;
 /// max, digits: integer; in names)`, `max` a character array's or a
@@ -456,6 +458,13 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
         st.span,
         "`read`/`readln` (calls of the run time's PAS_$READ and PAS_$READLN; no kernel site) is",
     )?;
+    let (file_expr, args) = dpc_sema::read_args(&p.types, args);
+    let the_file = || -> Res<Arg> {
+        match file_expr {
+            Some(f) => file_var(p, f),
+            None => Ok(file(p, "PAS_$INPUT")),
+        }
+    };
     let mut out = Vec::new();
     for v in args {
         if bit_field(p, v)?.is_some() {
@@ -487,7 +496,7 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
             writable: true,
             held: crate::HeldArg::default(),
         };
-        let c = call(p, "PAS_$READ", f, ty, file(p, "PAS_$INPUT"), item_arg);
+        let c = call(p, "PAS_$READ", f, ty, the_file()?, item_arg);
         out.push(Stmt {
             kind: StmtKind::Call(c),
             span: st.span,
@@ -497,7 +506,7 @@ pub(super) fn read(p: &Program, st: &SStmt, newline: bool, args: &[SExpr]) -> Re
         out.push(Stmt {
             kind: StmtKind::Call(Call {
                 callee: runtime_callee(p, "PAS_$READLN"),
-                args: vec![file(p, "PAS_$INPUT")],
+                args: vec![the_file()?],
                 pad: 0,
                 link: None,
                 abi: None,
@@ -590,7 +599,8 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
         }
         Builtin::Rewrite => ("PAS_$REWRITE", vec![f, size]),
         Builtin::Close => ("PAS_$CLOSE", vec![f]),
-        // Of a `file of T` (audit_daemon 0x9658, 0x968A, 0x8C42).
+        // audit_daemon 0x9658, 0x968A, 0x8C42; a text file's reset:
+        // /etc/netmain help 0x18E82 `pea (-1).w; pea f`.
         Builtin::Reset => ("PAS_$RESET", vec![f, size]),
         Builtin::Get => ("PAS_$GET", vec![f]),
         Builtin::Put => ("PAS_$PUT", vec![f]),

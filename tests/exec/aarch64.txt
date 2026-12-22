@@ -69,3 +69,4 @@ ilp32 skip 4-byte pointers
 array_fn_result expect little-endian memory dumps
 abnormal_registers skip needs a cleanup handler (tools/exectest/stubs.s, m68k)
 record_files skip needs the run time (PAS_$RESET, PAS_$PUT, PAS_$GET, PAS_$EOF)
+text_read skip needs the run time (PAS_$RESET, and a file named in PAS_$OPEN)

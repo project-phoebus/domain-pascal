@@ -46,7 +46,7 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 pea (%a5)
 jsr (FPP_$).l
-.short 0x0074,0x0098,0x0000,0x0000,0x0000,0x0000,0x00d0
+.short 0x0074,0x006c,0x00d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
@@ -90,7 +90,7 @@ jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
 pea (%a5)
 jsr (FPP_$).l
-.short 0x0074,0x0098,0x0000,0x0000,0x0000,0x0000,0x015c,0x00d0
+.short 0x0074,0x006c,0x015c,0x00d0
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp

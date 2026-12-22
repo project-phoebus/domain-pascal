@@ -4984,7 +4984,7 @@ impl<'t> Checker<'t> {
                         );
                         return StmtKind::Empty;
                     }
-                    if text && matches!(b, Builtin::Reset | Builtin::Put | Builtin::Get) {
+                    if text && matches!(b, Builtin::Put | Builtin::Get) {
                         self.unsupported(e.span, &format!("`{}` of a `text` file", id.name));
                         return StmtKind::Empty;
                     }
@@ -5028,8 +5028,9 @@ impl<'t> Checker<'t> {
                     return StmtKind::Builtin { builtin: b, args: out };
                 }
                 // "Read, Readln", p. 4-155: from the standard input (a
-                // first argument `input` is that file; another file is not
-                // supported yet), each item a variable.  Best effort in
+                // first argument `input` is that file) or a `text` variable
+                // named first (SR10.2 /etc/netmain help 0x18E92; bead
+                // domain-pascal-qca0i), each item a variable.  Best effort in
                 // the code (owner 2026-11-26; bead domain-pascal-54tf).
                 Some(Sym::Builtin(b @ (Builtin::Read | Builtin::Readln))) => {
                     let mut items = args;
@@ -5054,6 +5055,16 @@ impl<'t> Checker<'t> {
                         }
                         if i == 0 && self.file_elem(x.ty).is_some() {
                             return self.record_io(b, e.span, x, &items[1..]);
+                        }
+                        if i == 0
+                            && x.is_designator()
+                            && matches!(self.types.kind(self.types.canon(x.ty)), TypeKind::Text)
+                        {
+                            if b == Builtin::Read && items.len() == 1 {
+                                self.error(e.span, "`read` needs a variable to read into");
+                            }
+                            out.push(x);
+                            continue;
                         }
                         if !x.is_designator() {
                             self.error(it.span, "a `read` item must be a variable (ref p. 4-155)");
