@@ -199,6 +199,7 @@ Expected values come from the Pascal semantics, never from dpc's output:
 | `wide_compare` | **xfail**: a word sum compared, 32-bit per ref p. 4-5 and 4-198 |
 | `unsigned` | `0..65535` compares (`bhi`/`bcs`), zero-extension, bytes |
 | `ulong` | bead domain-pascal-5j9: `0..2147483647` values of 2^31 and above compared unsigned, `div`/`mod` unsigned (M$ARITH, `lsr.l`); against an `integer32` or `integer` signed |
+| `linteger_high_constant` | bead domain-pascal-j4ywi: a `0..2147483647` ordered against constants with the sign bit set (`16#FFFFFFF0`, a named one) unsigned; an `integer32` signed |
 | `ulong_ops` | review of bead domain-pascal-5j9: `0..2147483647` decremented in place past 0, wrapped, `*` (M$MIU), mixed with `integer32` (signed), `case`, function result, uplevel, `while`, index |
 | `narrow` | bead domain-pascal-8td: longwords narrowed to words and words to bytes (stored, passed by value, returned; from a register, the frame, the unit's data, a field by address read at the higher address, `rshft` and longword sums computed in 32 bits); words and bytes widened for value parameters; low words 0x5678, 0xFFFF, 0x8000, 0x7FFF, 0 and bytes 0xFF, 0x80, 0; `chr` of a volatile word read whole |
 | `narrow_store` | bead domain-pascal-d59a: assignments narrowing an array element (constant and run-time index), a pointer's target, a `with` record's field, a longword and a word function result, a word element into a byte and a longword value parameter's slot into a byte; low words 0x5678, 0xFFFF, 0x8000 and bytes 0x78, 0xFF, 0x80 |

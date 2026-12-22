@@ -1364,10 +1364,14 @@ fn run(args: &Args) -> ExitCode {
     // warnings: the output is correct but not checked against the image.
     // They speak of Apollo's m68k code, so another target drops them
     // (docs/aarch64.md); `--strict` still refuses those paths.
-    let best_effort = dpc_syntax::diag::take_best_effort();
-    if args.target == TargetName::M68k {
-        warnings.extend(best_effort);
+    // But a compare with a constant its operand's type does not hold is
+    // about the program: its result may not be the one meant, on every
+    // target (bead domain-pascal-j4ywi).
+    let mut best_effort = dpc_syntax::diag::take_best_effort();
+    if args.target != TargetName::M68k {
+        best_effort.retain(|d| d.message.contains("comparing with a constant outside"));
     }
+    warnings.extend(best_effort);
     let mut counts = Counts::default();
     // -nwarn (ref 6.4.30, p. 6-35) suppresses warning messages, "though
     // it does report on the total number of warnings that would have been

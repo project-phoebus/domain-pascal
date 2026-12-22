@@ -689,6 +689,15 @@ marked `TODO(ref-question)` in `crates/dpc-sema/src/check.rs`
     words, relying on dpc-ir's existing treatment of `0..65535` (a
     subrange of `integer32` stored in 2 bytes) as unsigned, not on this
     ruling.*
+    *Constants with the sign bit set (2026-12-21, bead domain-pascal-j4ywi):
+    `t < 16#FFFFFFF0` is unsigned in the image (/lib/awslib 0xCC62 `cmpi.l
+    #-16; bcc`; AST_$UPDATE_ASTE's nested routine 0xE01518 for
+    16#80000000), though 3.4 NOTE, p. 3-10, makes the constant negative and
+    so outside 4.3.3's list.  A constant written negative, `t > -1`, stays
+    signed: p. 9-32 (message 250) has the compiler know that an unsigned
+    variable is not negative.  dpc keeps the two spellings apart, also
+    through a named constant, and warns at both.  Best effort: no site has
+    the second.*
 
 Raised by the front-end corpus test (bead domain-pascal-qia,
 `tools/corpus.py`: `dpc --check-only` over Apollo's SR10.2 inserts and
