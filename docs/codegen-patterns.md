@@ -4185,6 +4185,13 @@ variables.  Each module's static data is a data segment, addressed off
     revision the reading above.  Rev 8.89's
     reuse of the previous call's left-over word as the pad is not
     modelled (held).
+  - **A call out of `bsr.w`'s reach in a position-independent unit**
+    (Verified: /lib/tfp 0x8490 `jsr (-1680,A5)` to `tfp_$close_vol`'s stub,
+    0x118E4 `jsr (-224,A5)` to `match`'s; Reported by ../source: 102 calls
+    through 18 stubs; bead domain-pascal-x46zj): through the callee's own
+    entry stub in the unit's data, not `jsr abs.l`, whose address nothing
+    relocates.  Where the caller does not have the data's address in A5 the
+    absolute call stays, with a warning (no site).
   - **Position-independent programs** (`--pic`, per unit; owner
     2026-11-27; Reported by ../source, evidence/com/extern-survey and the
     prf, send_alarm sidecars; not kernel code).  SR10.2's aqdev, db,

@@ -9330,6 +9330,39 @@ fn nonlocal_goto_to_a_far_label() {
     }
 }
 
+/// A call of a routine of the unit out of `bsr.w`'s reach: `jsr abs.l`, but
+/// in a position-independent unit through the callee's entry stub in the
+/// unit's data (/lib/tfp 0x8490 `jsr (-1680,A5)`, 0x118E4 `jsr (-224,A5)`;
+/// bead domain-pascal-x46zj).
+#[test]
+fn far_call_through_the_entry_stub() {
+    let mut src = String::from(
+        "module farc;\ndefine last;\nvar v: integer;\n\
+         procedure q(i: integer); options(val_param); extern;\n\
+         procedure first(n: integer); options(internal);\nbegin q(n); v := n; end;\n",
+    );
+    for i in 0..70 {
+        src += &format!("procedure f{i}(n: integer);\nbegin\n");
+        for j in 0..50 {
+            src += &format!("q(n + {});\n", 300 + j);
+        }
+        src += "end;\n";
+    }
+    src += "procedure last;\nbegin\nfirst(v);\nf69(v);\nv := 0;\nend;\n";
+    let abs = compile_default("far_call.pas", &src, &[]).1.unwrap();
+    assert!(routine(&abs, "LAST").contains("\tjsr\t(FIRST).l\n"));
+    let pic = compile_default("far_call_pic.pas", &src, &["--pic"]).1.unwrap();
+    let t = routine(&pic, "LAST");
+    assert!(t.contains("\tbsr.") && !t.contains("(FIRST)"), "{t}");
+    let d = t.split("\tjsr\t(-0x").nth(1).unwrap().split(',').next().unwrap();
+    let d = i64::from_str_radix(d, 16).unwrap();
+    // The stub's distance from A5: 16 bytes a stub, 4 a cell.
+    let stub = pic.find("FIRST$ecb:").unwrap();
+    let below = &pic[stub..stub + pic[stub..].find("\n.Ldata").unwrap()];
+    let bytes = 16 * below.matches("$ecb:").count() + 4 * below.matches("| cell").count();
+    assert_eq!(d, bytes as i64, "{below}");
+}
+
 /// The address of a frame two levels out takes one of the link slots a
 /// nested routine's frame starts with: `last`, which reads one, has the
 /// frame of `quiet`, which does not (SAU7 FIM_FP load_kind_0 0x3C46CBA2
