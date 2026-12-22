@@ -27,7 +27,7 @@ move.w (2,%a5),%d0
 ext.l %d0
 lsl.l #3,%d0
 lea (0,%a5,%d0.l),%a0
-movea.l (4,%a0),%a1
+movea.l (8,%a0),%a1
 move.w (%a1),%d0
 cmpi.w #0x50,%d0
 beq.s 2f
@@ -37,7 +37,7 @@ cmpi.w #0x51,%d0
 bne.s 1f
 2:
 moveq #4,%d0
-move.l %d0,(8,%a0)
+move.l %d0,(0xc,%a0)
 1:
 movea.l (-8,%fp),%a5
 unlk %fp
@@ -88,4 +88,4 @@ rts
 .section ".bss.moddata.FEW_MEMBERS_REV889","aw",@nobits
 .balign 4
 .Ldata:
-.space 84
+.space 88

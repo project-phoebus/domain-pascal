@@ -17139,6 +17139,17 @@ best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
   A5, opt_inline's 24216 bytes at +0x18 among them.  Not explained:
   c_lex_pp's 16384 bytes at +11092, absolute though they end at 27476.
   Golden `data/past_32k_rev889`, exec `past_32k_rev889`.
+- **User programs: 8 bytes or more at a multiple of 8, also in the source's
+  own order (Verified by displacement counts; bead domain-pascal-k4bhg).**
+  Without `--size-class-layout`, in a unit with a compiler revision or a
+  date before the kernel's: a static of 8 bytes or more with no initial
+  value starts at a multiple of 8 (/sys/dm/dm main: 172 of 173 A5
+  displacements the image's, 45 before), an initialised **record** too
+  (/sys/mgrs/global/tcp +88, +224; /sys/mgrs/dds +80, +216), an initialised
+  **array** at its own alignment (/com/db dump `tbl_mario` +0xC; /com/db
+  dbcmds, /lib/dialoglib topam).  An explicit `static` keeps its own
+  (Uncertain: /sys/dm/dm dmlogin only).  The kernel's modules do not.
+  Golden `data/stored_order_align`.
 - **Size classes in the SR10.2 /com programs (Reported by ../source;
   checked against /com/siotf and /com/siorf; implemented as
   `--size-class-layout`).**  The /com compiler laid a unit's statics out
