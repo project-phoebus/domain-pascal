@@ -581,6 +581,23 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                         0
                     }
                 },
+                &|f: &dpc_ir::Function, target: &str| {
+                    // The entry stub of `target` in the region of `f`'s
+                    // data section, from A5, where `f` has that in A5.
+                    if !f.pic || !f.has_data_base {
+                        return None;
+                    }
+                    let (_, items) = module.pic_regions.iter().find(|(s, _)| *s == f.data_section)?;
+                    let mut at = 0;
+                    items.iter().find_map(|i| {
+                        at += i.size();
+                        match i {
+                            dpc_ir::RegionItem::Ecb { symbol, .. } if symbol == target => Some(-at),
+                            _ => None,
+                        }
+                    })
+                    .filter(|&at| at >= -32768)
+                },
             ) {
                 errors.push(d);
             } else {
@@ -918,6 +935,9 @@ impl Pool {
 /// code 0xE00800..0xE88834.  The emitter decides, never gas, so the sizes
 /// are explicit (codegen-patterns 13).
 ///
+/// `stub_offset`: a routine's entry stub from A5, for a call out of
+/// `bsr.w`'s reach in a position-independent unit.
+///
 /// `base` is the section's first byte mod 4 (0, or the fragment
 /// origin's: the code's 4-byte alignment is absolute, so a `0x2048`
 /// filler's size depends on the position).  Every call and branch starts
@@ -931,6 +951,7 @@ fn size_branches(
     a5_cells: &mut A5Cells,
     a5_ok: &dyn Fn(&dpc_ir::Function) -> bool,
     extern_cells: &dyn Fn(&str) -> i32,
+    stub_offset: &dyn Fn(&dpc_ir::Function, &str) -> Option<i32>,
 ) -> Result<(), Diagnostic> {
     use std::collections::HashMap;
     enum Target {
@@ -1146,7 +1167,31 @@ fn size_branches(
                         }
                     }
                     Insn::Bsr { target, .. } => {
-                        insns[ii] = Insn::Jsr(crate::insn::Ea::AbsL(target, 0));
+                        // A position-independent unit: through the
+                        // callee's entry stub in the unit's data, since
+                        // nothing relocates an address in the code
+                        // (/lib/tfp 0x8490 `jsr (-1680,A5)`, 0x118E4;
+                        // bead domain-pascal-x46zj).
+                        let f = routines[ri].0;
+                        let stub = stub_offset(f, &target);
+                        let insns = &mut routines[ri].1;
+                        insns[ii] = Insn::Jsr(match stub {
+                            Some(at) => crate::insn::Ea::Disp(at, 5),
+                            None => {
+                                if f.pic {
+                                    dpc_syntax::diag::best_effort(Diagnostic::error(
+                                        f.span,
+                                        format!(
+                                            "a call of {target}, more than 32 KB away, from a \
+                                             routine without the unit's data address or to one \
+                                             without a stub there (an absolute address in \
+                                             position-independent code) is not supported yet"
+                                        ),
+                                    ))?;
+                                }
+                                crate::insn::Ea::AbsL(target, 0)
+                            }
+                        });
                     }
                     Insn::Branch {
                         cond, label, back, ..

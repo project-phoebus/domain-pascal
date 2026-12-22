@@ -7964,17 +7964,18 @@ fn aarch64_be_domainos_elf_module() {
 }
 
 /// --pic: a `for` loop from 0 to a `pinteger` bound is guarded by the
-/// bound's sign whatever the index (a `pinteger` one: gpr_circle_filled
-/// 0x53CF6, bead domain-pascal-hvrx), the bound's load tested by its own flags
+/// bound's sign for an `integer` index and one of 0..7 (gpr_circle_filled
+/// 0x53CF6; not a `pinteger` one, bead domain-pascal-rn9vu), the bound's
+/// load tested by its own flags
 /// (/lib/gprlib gpr_mem_clear 0x1924C `move.w (36,A2),D0; bmi.s; move.w
 /// D0,D3`; gprlib's gap 39, bead domain-pascal-v14u); the kernel's has no
 /// guard from 0 (ASKNODE_ 0xE6533E).
 #[test]
 fn pic_for_to_an_unsigned_bound() {
-    let src = "module fub;\ntype pinteger = 0..65535; r_t = record x: integer; n: pinteger; end;\n\
+    let src = "module fub;\ntype pinteger = 0..65535; plane_t = 0..7; r_t = record x: integer; n: pinteger; end;\n\
                procedure h(in i: INDEX); extern;\n\
                procedure p(in r: r_t);\nvar i: INDEX;\nbegin\n  for i := 0 to r.n do h(i);\nend;\n";
-    for index in ["integer", "pinteger"] {
+    for index in ["integer", "plane_t"] {
         let asm = compile_with("fub.pas", &src.replace("INDEX", index), &["--pic"]).unwrap();
         assert!(asm.contains("move.w\t(2,%a0),%d0\n\tbmi.s\t"), "{asm}");
     }
@@ -8878,6 +8879,28 @@ fn for_guard_by_the_index() {
     }
 }
 
+/// From 0 the index's type decides: an unsigned word has no guard under
+/// any option (/com/db 0x14744, /lib/gprlib 0x1975C), 0..7 and `integer`
+/// are tested by the sign (0x53CF6; bead domain-pascal-rn9vu).
+#[test]
+fn for_from_zero_by_the_index() {
+    for (ty, tested) in [("0..65535", false), ("0..7", true), ("integer", true)] {
+        let src = format!(
+            "module fz;\nvar n: 0..65535; w: integer;\nprocedure a;\nvar i: {ty};\nbegin\n\
+             for i := 0 to n do w := w + 1;\nend;\n"
+        );
+        for opts in [
+            &["--pic"][..],
+            &["--program-forms"],
+            &["--compiler-revision=8.89"],
+            &[],
+        ] {
+            let asm = compile_default("fz.pas", &src, opts).1.unwrap();
+            assert_eq!(asm.contains("\tbmi.s"), tested, "{ty} {opts:?} {asm}");
+        }
+    }
+}
+
 /// Rev 8.89: a row of the unit's own data is formed in the loop, one
 /// through a pointer before it (Reported by domain-c: cc.m68k 0x7976C,
 /// 0x9DBB6), and a symbol's address behind a branch stays there.
@@ -9305,6 +9328,56 @@ fn nonlocal_goto_to_a_far_label() {
         assert!(cell.starts_with(".Lc"), "{cell}");
         assert!(far.contains(&format!("\t.long\t{}\t| header cell", cell.trim_end_matches(':'))));
     }
+}
+
+/// A call of a routine of the unit out of `bsr.w`'s reach: `jsr abs.l`, but
+/// in a position-independent unit through the callee's entry stub in the
+/// unit's data (/lib/tfp 0x8490 `jsr (-1680,A5)`, 0x118E4 `jsr (-224,A5)`;
+/// bead domain-pascal-x46zj).
+#[test]
+fn far_call_through_the_entry_stub() {
+    let mut src = String::from(
+        "module farc;\ndefine last;\nvar v: integer;\n\
+         procedure q(i: integer); options(val_param); extern;\n\
+         procedure first(n: integer); options(internal);\nbegin q(n); v := n; end;\n",
+    );
+    for i in 0..70 {
+        src += &format!("procedure f{i}(n: integer);\nbegin\n");
+        for j in 0..50 {
+            src += &format!("q(n + {});\n", 300 + j);
+        }
+        src += "end;\n";
+    }
+    src += "procedure last;\nbegin\nfirst(v);\nf69(v);\nv := 0;\nend;\n";
+    let abs = compile_default("far_call.pas", &src, &[]).1.unwrap();
+    assert!(routine(&abs, "LAST").contains("\tjsr\t(FIRST).l\n"));
+    let pic = compile_default("far_call_pic.pas", &src, &["--pic"]).1.unwrap();
+    let t = routine(&pic, "LAST");
+    assert!(t.contains("\tbsr.") && !t.contains("(FIRST)"), "{t}");
+    let d = t.split("\tjsr\t(-0x").nth(1).unwrap().split(',').next().unwrap();
+    let d = i64::from_str_radix(d, 16).unwrap();
+    // The stub's distance from A5: 16 bytes a stub, 4 a cell.
+    let stub = pic.find("FIRST$ecb:").unwrap();
+    let below = &pic[stub..stub + pic[stub..].find("\n.Ldata").unwrap()];
+    let bytes = 16 * below.matches("$ecb:").count() + 4 * below.matches("| cell").count();
+    assert_eq!(d, bytes as i64, "{below}");
+}
+
+/// Message 244 for a `univ` parameter without a mode, and dpc's own where
+/// `univ` takes back an explicit `val_param` (Table 5-1; bead
+/// domain-pascal-iqrt4); neither for a larger parameter with a mode.
+#[test]
+fn univ_parameter_warnings() {
+    let src = "module uw;\ntype p_t = ^integer; r_t = array [1..9] of integer;\n\
+               procedure a(m: univ p_t); options(val_param, extern);\n\
+               procedure b(in n: univ p_t); options(val_param, extern);\n\
+               procedure c(in o: univ r_t; in out q: univ p_t); options(val_param, extern);\n\
+               procedure d(in s: univ p_t); options(extern);\n";
+    let err = compile_default("uw.pas", src, &[]).2;
+    assert_eq!(err.matches("should not be passed as a value parameter").count(), 1, "{err}");
+    assert!(err.contains("UNIV parameter m should not"), "{err}");
+    assert_eq!(err.matches("cancels the effect of `val_param`").count(), 2, "{err}");
+    assert!(err.contains("for parameter m:") && err.contains("for parameter n:"), "{err}");
 }
 
 /// The address of a frame two levels out takes one of the link slots a

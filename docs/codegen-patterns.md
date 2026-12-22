@@ -258,6 +258,11 @@ says this:
   Value and `in` parameters of 4 bytes or less, except character arrays,
   are passed **by value**.  Everything else is still passed by address.
 - **`univ`** cancels the effect of `val_param` and `internal` (Table 5-1).
+  An image that pushes such an argument's value has no `univ` there
+  (/sys/mgrs/global/tcp 0x8E96).  `dpc-sema` gives message 244 for a
+  `univ` parameter without a mode, and a warning of its own where `univ`
+  takes back an explicit `val_param` in the unit's own file (bead
+  domain-pascal-iqrt4).
 - **`c_param`** = `val_param` + `d0_return`, and records are also passed
   by value.
 
@@ -4185,6 +4190,13 @@ variables.  Each module's static data is a data segment, addressed off
     revision the reading above.  Rev 8.89's
     reuse of the previous call's left-over word as the pad is not
     modelled (held).
+  - **A call out of `bsr.w`'s reach in a position-independent unit**
+    (Verified: /lib/tfp 0x8490 `jsr (-1680,A5)` to `tfp_$close_vol`'s stub,
+    0x118E4 `jsr (-224,A5)` to `match`'s; Reported by ../source: 102 calls
+    through 18 stubs; bead domain-pascal-x46zj): through the callee's own
+    entry stub in the unit's data, not `jsr abs.l`, whose address nothing
+    relocates.  Where the caller does not have the data's address in A5 the
+    absolute call stays, with a warning (no site).
   - **Position-independent programs** (`--pic`, per unit; owner
     2026-11-27; Reported by ../source, evidence/com/extern-survey and the
     prf, send_alarm sidecars; not kernel code).  SR10.2's aqdev, db,
@@ -13399,11 +13411,14 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     and 0xE53D50), as the bound's sign says (from 1, flp_format_track
     0xE3DC9E `tst.w; beq`), and /lib's and /com's test the bound's sign
     (gpr_mem_clear's bound is a `pinteger` field, Reported by ../source,
-    gprlib gap 39; emt parse_hex 0x8E82), with a `pinteger` index too
-    (gpr_circle_filled 0x53CF6 `move.w (36,A2),D1; bmi.w`, 0x53D90,
-    0x53E54, Reported by ../source): `dpc` does so for a program's
-    routines and under `--pic`; from another `lo` it goes by the index's
-    sign there.  (That the kernel's indices are `integer`
+    gprlib gap 39; emt parse_hex 0x8E82).  **The index's type decides, as
+    from another `lo`** (Reported by ../source after a trial of gprlib,
+    bead domain-pascal-rn9vu): a `pinteger` index has no test, in a
+    program or library either (/com/db mmu_7_ptov 0x14744 and 0x14784,
+    Verified; gprlib data.pas 0x1975C, netman 0xAA4C); an index of 0..7
+    is tested by the sign (gpr_circle_filled 0x53CF6 `move.w (36,A2),D1;
+    bmi.w`, 0x53D90, 0x53E54, once taken for a `pinteger` one).  Exec
+    test `for_zero_unsigned`.  (That the kernel's indices are `integer`
     is ../source's reconstruction: Uncertain.)  A `tst.w`
     guard does not mean `lo = 0`: 2 such loops count from 1 and 4
     (0xE6A9B4, XPD_$PUT_REGISTERS 0xE5C430), their count computed

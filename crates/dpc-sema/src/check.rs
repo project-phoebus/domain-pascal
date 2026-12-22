@@ -4034,6 +4034,9 @@ impl<'t> Checker<'t> {
                             &self.types,
                             self.target,
                         );
+                        if *univ && !self.types.is_error(t) {
+                            self.univ_param_warnings(n, *mode, t, &opts);
+                        }
                         let natural = if c.passing == Passing::ByValue {
                             self.types.size(t).min(8) as i32
                         } else {
@@ -7071,6 +7074,40 @@ impl<'t> Checker<'t> {
                 self.types.display(ty)
             ),
         ));
+    }
+
+    /// A declared `univ` parameter.  Without a mode: "UNIV parameter name
+    /// should not be passed as a value parameter" (Diagnostic Messages, 244,
+    /// a WARNING; ref 5.3.3, NOTE).  Where `univ` takes back an explicit
+    /// `val_param` or `c_param` (Table 5-1, "UNIV: Cancels the effect of
+    /// val_param and internal"), dpc's own: the argument goes by address,
+    /// which a reconstructed declaration may not mean (../source's
+    /// /sys/mgrs/global/tcp, image 0x8E96 `move.l (-132,A6),-(SP)`; bead
+    /// domain-pascal-iqrt4).
+    fn univ_param_warnings(&mut self, n: &ast::Ident, mode: ParamMode, t: TypeId, opts: &RoutineOptions) {
+        if mode == ParamMode::Value {
+            self.warnings.push(Diagnostic::warning(
+                n.span,
+                format!("UNIV parameter {} should not be passed as a value parameter.", n.name),
+            ));
+        }
+        // Not in an included file: Apollo's own inserts declare such
+        // parameters on purpose (dp.ins.pas, pad_ext.ins.pas).
+        if (opts.val_param || opts.c_param)
+            && n.span.file.index() == 0
+            && conv::param_conv(mode, false, t, true, opts.c_param, &self.types, self.target).passing
+                == Passing::ByValue
+        {
+            self.warnings.push(Diagnostic::warning(
+                n.span,
+                format!(
+                    "`univ` cancels the effect of `{}` for parameter {}: it is passed by address \
+                     (ref 5.2, Table 5-1)",
+                    if opts.val_param { "val_param" } else { "c_param" },
+                    n.name
+                ),
+            ));
+        }
     }
 
     /// A name the body of a `with` uses that is one of the with's fields
