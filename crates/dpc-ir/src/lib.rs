@@ -1994,6 +1994,39 @@ impl Addr {
     }
 }
 
+/// Where in `f`'s body the code starts that can run after a label a nested
+/// routine jumps to ([`Function::nonlocal_labels`]), with no register but
+/// the frame pointer holding what it did: the first such label, or an
+/// earlier one a `goto` after it goes back to.  0 where a label lies inside
+/// a statement; `None` without such labels.
+pub fn after_nonlocal_label(f: &Function) -> Option<usize> {
+    if f.nonlocal_labels.is_empty() {
+        return None;
+    }
+    let place = |l: u32| f.body.iter().position(|s| matches!(s.kind, StmtKind::Label(m) if m == l));
+    let mut from = f.nonlocal_labels.iter().map(|&l| place(l).unwrap_or(0)).min()?;
+    loop {
+        let mut back = from;
+        visit_stmts(&f.body[from..], &mut |s| {
+            if let StmtKind::Goto(l) = s.kind {
+                // Within a statement of the part itself: no matter.
+                let inside = |s: &Stmt| {
+                    let mut found = false;
+                    visit_stmts(std::slice::from_ref(s), &mut |x| {
+                        found |= matches!(x.kind, StmtKind::Label(m) if m == l);
+                    });
+                    found
+                };
+                back = back.min(f.body.iter().position(inside).unwrap_or(0));
+            }
+        });
+        if back == from {
+            return Some(from);
+        }
+        from = back;
+    }
+}
+
 /// Visit every frame offset (`Addr::Frame`) of `body`, nested statements
 /// included, mutably: [`stmt_exprs`]'s walk, for rewriting pseudo offsets
 /// once temporaries are placed (`lower.rs` `assign_temps`).

@@ -923,11 +923,15 @@ var bs: extern big; ws2: extern wide; xr: extern array[1..300] of r228;
             "bs[u] := 'a';",
             "a zero-extended `.l` index of another unit's array read from memory",
         ),
-        ("t32 := cr[c].a;", "a byte index"),
     ] {
         let e = t(stmt).unwrap_err();
         assert!(e[0].contains(msg), "{stmt}: {e:?}");
     }
+    // An unsigned byte, widened to a word first (/sys/dm/dm 0x19EBE `clr.w
+    // D1; move.b (213,A5),D1; mulu.w #1312,D1`; bead domain-pascal-b6dxo).
+    let got = t("t32 := cr[c].a;").unwrap();
+    assert!(got.iter().any(|l| l.starts_with("clr.w")), "{got:?}");
+    assert!(got.iter().any(|l| l.starts_with("mulu.w\t#0xc8,")), "{got:?}");
     // A type whose range times the size fits keeps the word.
     let out = t("bs[s] := 'a';").unwrap();
     assert!(out.iter().any(|l| l.ends_with("%d0.w)")), "{out:?}");
