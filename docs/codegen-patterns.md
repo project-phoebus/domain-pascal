@@ -3667,9 +3667,13 @@ module supplies the two run-time routines).
     frame (12.5, the pointer-local divergence).  (`../source`'s Pascal
     returns `integer32` there: `peb_$get_status := st.all` compiles to
     `move.l (-8,A6),D0`, one of the reasons it is MISMATCH.)
+  - **Through a routine pointer (Verified; bead domain-pascal-2vncs)** the
+    same, in D0: /sys/hardcopy/prsvr 0xA014 `jsr (A2); addq.w #8,SP;
+    movea.l (28,A6),A0; move.l D0,(A0)`, a `status_$t` into an `out`
+    parameter.  Exec test `record_result_pointer`.
   - Not seen: records of fewer than 4 bytes, sets, reals (records of
-    more than 4 bytes: next item); a 4-byte record under `a0_return`; a
-    record result through a routine pointer; in the callee, `f :=
+    more than 4 bytes: next item); a 4-byte record under `a0_return`; in
+    the callee, `f :=
     g(x)` and a `return` (where the slot is loaded is not seen) (beads
     domain-pascal-e2ei for other sizes, -jnze for the 4-byte forms).
   - **Assigned in several arms (Reported by ../source, read in the

@@ -746,7 +746,8 @@ end;
     ));
 
     // Refused: other values, other places of the assignment, records of
-    // other sizes, `a0_return`, calls through routine pointers.
+    // other sizes, `a0_return`.  (Through a routine pointer: accepted,
+    // exec test record_result_pointer.)
     let refused = [
         (
             "function g: status_$t; begin g := fim_$cleanup(r); end;",
@@ -769,11 +770,6 @@ end;
             "type two = record a: integer; end;
 function g(var s: two): two; begin g := s; end;",
             "functions returning two are not supported yet",
-        ),
-        (
-            "procedure q; type fp = ^function: status_$t; var f: fp; s: status_$t;
-begin s := f^; end;",
-            "a record result of a call through a routine pointer",
         ),
     ];
     for (src, want) in refused {
@@ -4078,9 +4074,9 @@ end;
     // parameter share one cell.
     assert!(cells.iter().all(|(_, k)| *k == cells[0].1));
 
-    // A real formal: a nonzero integer constant stays refused (converted
-    // or its bits: not settled); 0 is the same bytes either way.
-    let err = lower_src(
+    // A real formal of 4 bytes takes the integer's bits (prsvr 0x9AC6; bead
+    // domain-pascal-lp42h); one of 8 is refused.
+    assert!(lower_src(
         "module m;
 procedure q(in x: univ real); extern;
 procedure p;
@@ -4089,9 +4085,19 @@ begin
 end;
 ",
     )
+    .is_ok());
+    let err = lower_src(
+        "module m;
+procedure q(in x: univ double); extern;
+procedure p;
+begin
+  q(7);
+end;
+",
+    )
     .unwrap_err();
     assert!(
-        err.iter().any(|e| e.contains("real `univ` parameter")),
+        err.iter().any(|e| e.contains("double `univ` parameter")),
         "{err:?}"
     );
     assert!(lower_src(
