@@ -11958,7 +11958,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     sf_helper leading_str 0xC572..0xC58A `bge; seq; seq; or.b; bpl`;
     Uncertain, one site).
   A function's integer result compared with a constant is `Scc; tst.b` in
-  modules too (/lib/pmlib 16 sites of 18; bead domain-pascal-9cri9).  **The order of a
+  modules too (/lib/pmlib 16 sites of 18; bead domain-pascal-9cri9), and
+  so is one compared with a **variable** (/lib/streams 0xD378 `cmp.w
+  (80,A4),D0; sne D2; tst.b D2; bpl`, 0x1FF34, 0x12C84; /etc/audit/
+  audit_daemon 0x8F54) and a **pointer** result compared with `nil`
+  (`cmpa.w #0,A0; sne D2; tst.b D2; bpl`: /lib/awslib 0x2798, 0x425A,
+  0x1048A, 0x10A3A, /lib/pmlib 0x606E, /sys/boot_shell 0xE886; bead
+  domain-pascal-y19y3).  Such a compare that branches at once is of a
+  result stored first, `v := f(..); if v <> 1` (/lib/swtlib has both:
+  0x4280, and 0x2723A, 0x12A5A).  **The order of a
   `case` arm's labels does not follow the revision:** last first in
   programs and with `--program-forms` (/com/db's modules, query 0x1917C),
   written in the libraries (/lib/pmlib unix_sig 0x8D7C, /lib/kslib
@@ -16199,11 +16207,17 @@ stored.
   A2-A4 afterwards, /lib/libc's C apart).  A `with`'s base is in its frame
   slot and loaded again (/lib/streams dfile1_$seek 0x1D6D0 `move.l
   (A0),(-116,A6)`, 0x1D6F6 `movea.l (-116,A6),A0; pea (26,A0)`), the
-  static link too (DIR_$INSERT_ENTRY 0xE4FD58).  `dpc` counts the call as
-  writing every register it allocates (`regs::AbnormalScope`), so a value
-  live across it goes to a slot of the spiller's; the image's own slot for
-  a `with` is not reproduced.  Exec
-  `abnormal_registers`.  The reference (5.5.6, 5.5.9) only says that
+  static link too, from its own slot (DIR_$INSERT_ENTRY 0xE4FD58 `movea.l
+  (-4,A6),A2`) or the caller's frame (cc.a88k REAL_TO_REAL 0x4A772
+  `movea.l (A6),A0`, Reported by domain-c), for every run of uses, before
+  the call too.  `dpc` makes both ordinary longwords of the frame
+  (`lower.rs`, `Function::with_slot_of`, `link_from_frame`; bead
+  domain-pascal-5jq9h), which gives /lib/swtlib rloc_create 0x1A266 its
+  code but for A0 against A1: `move.l (A0),(-100,A6); movea.l (-100,A6),
+  A1; clr.l (16,A1)`, loaded at 0x1A296 and again at 0x1A29E.  It counts the call as writing
+  every register it allocates (`regs::AbnormalScope`), so any other value
+  live across it goes to a slot of the spiller's.  Exec
+  `abnormal_registers`, golden `frame/abnormal_with_link`.  The reference (5.5.6, 5.5.9) only says that
   optimisation is suppressed and that the return sequence after a
   `noreturn` call is dropped (compare CRASH_SYSTEM call sites; the
   AREA_$DEACTIVATE_ASTE quirk in `../source/docs/original-quirks.md`).

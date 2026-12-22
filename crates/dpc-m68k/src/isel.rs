@@ -17122,10 +17122,14 @@ impl Selector {
             // and a branch after a call is two statements, `v := f(..); if
             // v op k`, `crossjump::fold_result_copies`).  Not the floating
             // point interpreter's comparisons (FPP_$ESLV's flags, /com/lst).
+            // A variable in place of the constant too (/etc/audit/audit_daemon
+            // 0x8F54, /lib/streams 0xD378 `cmp.w <mem>,D0`, 0x1FF34; bead
+            // domain-pascal-y19y3), and a pointer result against `nil`.
             IrCond::Compare { lhs, rhs, .. }
                 if self.call_compare_scc
-                    && (int_call(lhs) && matches!(rhs, Expr::Const { .. })
-                        || int_call(rhs) && matches!(lhs, Expr::Const { .. })) =>
+                    && (int_call(lhs) && matches!(rhs, Expr::Const { .. } | Expr::Load { .. })
+                        || int_call(rhs) && matches!(lhs, Expr::Const { .. } | Expr::Load { .. })
+                        || a0_call(lhs).is_some() && matches!(rhs, Expr::Const { value: 0, .. })) =>
             {
                 self.call_compare_test(c, when, l)
             }
@@ -32717,6 +32721,17 @@ impl Selector {
             }
             self.formed_and_tested(op, false, when, l)?;
             return Ok(());
+        }
+        // A pointer function's result against `nil`, A0 itself: `cmpa.w
+        // #0,A0; s<cc>; tst.b` (Reported, Rev 8.7(127): six sites, SR10.2
+        // /lib/awslib 0x2798, /lib/pmlib 0x606E, /sys/boot_shell 0xE886;
+        // bead domain-pascal-y19y3).
+        if let (true, Some(c), Expr::Const { value: 0, .. }) =
+            (self.call_compare_scc, a0_call(call), other)
+        {
+            let a = self.call_a0(c)?;
+            self.out.push(Insn::CmpaZero(a));
+            return self.formed_and_tested(op, false, when, l);
         }
         best_effort(self.span, what)?;
         let ty = call.ty();
