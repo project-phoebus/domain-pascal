@@ -789,6 +789,24 @@ fn define_part_methods() {
         var(&p, "x").init.as_ref().unwrap()[0].value,
         ConstValue::Int(8)
     );
+    // A `define` part makes the variable global whatever its own clause, in
+    // either order (/sys/mgrs/hostent_ascii; bead domain-pascal-d0kod).
+    for clause in ["", "static ", "extern ", "define "] {
+        for src in [
+            format!("define x; var x: {clause}integer := 8;"),
+            format!("var x: {clause}integer := 8; define x;"),
+        ] {
+            if src.starts_with("var x: extern") {
+                continue; // an `extern` variable has no value of its own (7.2.2)
+            }
+            let p = module(&src);
+            assert!(
+                matches!(&var(&p, "x").storage, Storage::Static { global: true, .. }),
+                "{src}: {:?}",
+                var(&p, "x").storage
+            );
+        }
+    }
     // Method 3 (ref 7.2.3 p. 7-6): define first.
     let p = module("define x; var x: extern integer := 8;");
     assert!(matches!(

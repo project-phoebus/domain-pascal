@@ -9418,9 +9418,13 @@ routines (`summary`): 11 take the link in A1, 75 read `(A6)`.
   domain-pascal-gvhlo; golden `nested/internal_parent_slots`): cc.a88k
   exception_info's set_bit 0x068DF4 `link #-8`, no locals, 9 of 9 such
   routines, against `link #-4` in public ones.  In SAU2 the two with no
-  locals have it (0xE45122, 0xE7649E `link #-8`), and none of 26 read
+  locals have it (0xE45122, 0xE76470 `link #-8`), and none of 26 read
   addresses `(-8..-5,A6)` (`Target::internal_parent_slot`, m68k only); five that seemed to fit one slot have a
-  stand-in local in ../source (`buf_put_delay` 0xE1B00A).
+  stand-in local in ../source (`buf_put_delay` 0xE1B00A).  Of the two,
+  only 0xE76470 (ring_$discard_packet) has no `with` either.  **Open**:
+  acl_$pci_rights_mask 0xE45046, `link #-12`, a function that adds up its
+  value in D0, has room for one longword besides the two slots, where its
+  sibling 0xE45154 (`#-16`) has a local and a result.
   The same holds for the unnamed (internal) routines that are not
   nested: of 355, one has `link #0` (0xE6B074, a VFMT segment start) and
   one addresses `(-4..-1,A6)` (0xE70396), against 190 `link #0` and 320

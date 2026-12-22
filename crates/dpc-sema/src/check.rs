@@ -2730,12 +2730,12 @@ impl<'t> Checker<'t> {
             };
             let section = overlay.clone().unwrap_or(data_section);
             let mut kind = kind;
-            if kind == Some(ast::AllocKind::Extern)
-                && owner.is_none()
-                && self.pre_defined.contains(&name.name)
-            {
+            if owner.is_none() && self.pre_defined.contains(&name.name) {
                 // ref 7.2.3 p. 7-6, Method 3: `define x;` then
-                // `x : extern T := v;` defines x here.
+                // `x : extern T := v;` defines x here; so does any other
+                // clause, or none, as a `define` after the declaration
+                // does ([`Self::define_item`]; /sys/mgrs/hostent_ascii,
+                // Reported by ../source, bead domain-pascal-d0kod).
                 kind = Some(ast::AllocKind::Define);
             }
             let static_offset = match (kind, owner) {
