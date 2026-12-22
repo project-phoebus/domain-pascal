@@ -2559,11 +2559,11 @@ fn text_files() {
 fn text_file_refusals() {
     assert_err(
         "module m; var f, g: text; procedure p; begin f := g end;",
-        "assigning or passing a `text` file by value is not supported yet",
+        "assigning or passing a file by value is not supported yet",
     );
     assert_err(
-        "module m; var f: text; procedure p; begin open(f, 'x', 'NEW') end;",
-        "`open` without an error status or with a buffer size (ref p. 4-130) is not supported yet",
+        "module m; var f: text; st: integer32; procedure p; begin open(f, 'x', 'NEW', st, 9) end;",
+        "`open` with a buffer size (ref p. 4-130) is not supported yet",
     );
     assert_err(
         "module m; var f: text; n: array [1..4] of char; st: integer32;
@@ -2576,10 +2576,23 @@ fn text_file_refusals() {
     );
     assert_err(
         "module m; var c: char; procedure p; begin rewrite(c) end;",
-        "`rewrite` takes a file variable (only `text` is supported)",
+        "`rewrite` takes a file variable (ref 3.12)",
     );
     assert_err(
         "module m; var f: text; procedure p; begin close(f, f) end;",
         "`close` takes 1 argument(s)",
+    );
+    assert_err(
+        "module m; var f: text; procedure p; begin reset(f) end;",
+        "`reset` of a `text` file is not supported yet",
+    );
+    assert_err(
+        "module m; var f: file of integer; procedure p; begin close(f) end;",
+        "a file of a type other than a record is not supported yet",
+    );
+    assert_err(
+        "module m; type r = record a: integer end; var f: file of r; x: r;
+         procedure p; begin writeln(f, x) end;",
+        "`writeln` and `readln` take a `text` file",
     );
 }

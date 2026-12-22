@@ -2758,6 +2758,7 @@ fn lower_routine_in_context(
             _ => None,
         })
         .collect();
+    let rev_8_7_127 = p.compiler_revision.as_deref() == Some("8.7.127");
     Ok(Function {
         symbol: r.symbol.clone(),
         global: r.global,
@@ -2818,7 +2819,11 @@ fn lower_routine_in_context(
         compiler_revision: p.compiler_revision.clone(),
         open_statics: open_statics(p, r),
         redundant_zero_test: p.redundant_zero_test,
-        call_compare_scc: p.is_program || p.program_forms,
+        // Rev 8.7.127's modules too (/lib/pmlib 16 sites of 18, /lib/streams
+        // 20 of 21, Reported by ../source; 33 routines nearer and 3 further
+        // of ../source's units; bead domain-pascal-9cri9).
+        call_compare_scc: p.is_program || p.program_forms || rev_8_7_127,
+        case_labels_reversed: p.is_program || p.program_forms,
         pic: p.pic,
         wide_word_sums: (p.is_program || p.program_forms)
             && p.compiler_revision.as_deref() == Some("8.7.10"),
@@ -18181,13 +18186,21 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                         // In the unit's own or a section's data too
                         // (/lib/gprlib process_event row 2248 0x1B55C `pea
                         // (36,A0)`, a pointer in common_static; gap 145).
-                        if matches!(
-                            addr,
-                            Addr::Indirect { .. }
+                        // An element at a run-time index of such an array
+                        // too (/sys/spm/spm 0xA530 `lsl.l #2,D4; lea
+                        // (0,A5,D4.l),A0; pea (2196,A0)`; bead
+                        // domain-pascal-5sdxk).
+                        fn outside(a: &Addr) -> bool {
+                            match a {
+                                Addr::Indirect { .. }
                                 | Addr::Static(_)
                                 | Addr::OtherStatic { .. }
-                                | Addr::Symbol { .. }
-                        ) {
+                                | Addr::Symbol { .. } => true,
+                                Addr::Index { base, .. } => outside(base),
+                                _ => false,
+                            }
+                        }
+                        if outside(&addr) {
                             args.push(Arg::Address {
                                 addr,
                                 slot,

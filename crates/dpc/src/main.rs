@@ -190,7 +190,11 @@
 //! as jumping code, the last arm's tail kept by cross-jumping, a store's
 //! flags, `bclr`, the `for` guards, ...), for the module units of the
 //! SR10.2 /com programs (../source), which the program compiler built;
-//! without it a module's routines take the kernel's forms.
+//! without it a module's routines take the kernel's forms.  Under
+//! `--compiler-revision=8.7.127` the conditions no longer depend on it:
+//! plain `and`/`or` and a call's result compared follow the revision
+//! (codegen-patterns 7.1, bead domain-pascal-tpvnc); the order of a
+//! `case` arm's labels still follows this option.
 //!
 //! `--compiler-date=YYYY-MM-DD` (a per-unit build setting; 2026-11-26):
 //! the date of the Apollo compiler build the unit's code follows, for the
