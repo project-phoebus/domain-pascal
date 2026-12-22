@@ -489,6 +489,11 @@ impl<'t> Checker<'t> {
             ("open", Builtin::Open),
             ("rewrite", Builtin::Rewrite),
             ("close", Builtin::Close),
+            // "Reset" p. 4-164, "Eof" p. 4-73, "Put" and "Get" (ref 8).
+            ("reset", Builtin::Reset),
+            ("eof", Builtin::Eof),
+            ("put", Builtin::Put),
+            ("get", Builtin::Get),
             ("new", Builtin::New),
             ("dispose", Builtin::Dispose),
             ("sqrt", Builtin::Sqrt),
@@ -1773,9 +1778,23 @@ impl<'t> Checker<'t> {
                     }
                 }
             }
-            T::File { .. } => {
-                self.unsupported(t.span, "a file type");
-                err
+            // "The base_type can be any type except a pointer, file, or text
+            // type" (ref 3.12, p. 3-48).  Best effort (owner's rule for
+            // `text`, 2026-12-11; bead domain-pascal-ra1ie): records only,
+            // what SR10.2 /etc/audit/audit_daemon has.
+            T::File { packed, elem } => {
+                let e = self.type_expr(elem);
+                if self.types.is_error(e) {
+                    err
+                } else if *packed {
+                    self.unsupported(t.span, "a packed file type");
+                    err
+                } else if !matches!(self.types.kind(self.types.canon(e)), TypeKind::Record(_)) {
+                    self.unsupported(t.span, "a file of a type other than a record");
+                    err
+                } else {
+                    self.new_type(TypeKind::File { elem: e })
+                }
             }
             T::Varying { max, elem } => {
                 let e = self.type_expr(elem);
@@ -4481,6 +4500,56 @@ impl<'t> Checker<'t> {
         x
     }
 
+    /// The component type of a `file of T`.
+    fn file_elem(&self, ty: TypeId) -> Option<TypeId> {
+        match self.types.kind(self.types.canon(ty)) {
+            TypeKind::File { elem } => Some(*elem),
+            _ => None,
+        }
+    }
+
+    /// `write(f, x, ...)` or `read(f, x, ...)`, `f` a `file of T`: each
+    /// item copied to the buffer variable, the file variable itself, then
+    /// put; or copied from it, then the next one got.  SR10.2
+    /// /etc/audit/audit_daemon 0x8C30..0x8C42 (the copy to (-104,A6), `pea
+    /// (-104,A6); jsr pas_$put`), 0x9678..0x968A (the copy from (-296,A6),
+    /// then pas_$get); bead domain-pascal-ra1ie.
+    fn record_io(&mut self, b: Builtin, span: Span, f: Expr, items: &[ast::Expr]) -> StmtKind {
+        if matches!(b, Builtin::Writeln | Builtin::Readln) {
+            self.error(span, "`writeln` and `readln` take a `text` file (ref 3.12)");
+            return StmtKind::Empty;
+        }
+        if !f.is_designator() || items.is_empty() {
+            self.error(span, "a file variable and an item are needed (ref pp. 4-155, 4-215)");
+            return StmtKind::Empty;
+        }
+        let elem = self.file_elem(f.ty).expect("a file of T");
+        let buffer = Expr { ty: elem, ..f.clone() };
+        let mut stmts = Vec::new();
+        for it in items {
+            let x = self.expr(it);
+            if self.types.is_error(x.ty) {
+                continue;
+            }
+            let (target, value, step) = if b == Builtin::Write {
+                self.check_assignable(elem, &x, it.span);
+                (buffer.clone(), x, Builtin::Put)
+            } else {
+                if !x.is_designator() {
+                    self.error(it.span, "a `read` item must be a variable (ref p. 4-155)");
+                }
+                self.check_assignable(x.ty, &buffer, it.span);
+                (x, buffer.clone(), Builtin::Get)
+            };
+            stmts.push(Stmt { kind: StmtKind::Assign { target, value }, span });
+            stmts.push(Stmt {
+                kind: StmtKind::Builtin { builtin: step, args: vec![f.clone()] },
+                span,
+            });
+        }
+        StmtKind::Compound(Block { stmts })
+    }
+
     fn assign(&mut self, target: &ast::Expr, value: &ast::Expr) -> StmtKind {
         let t = self.assign_target(target);
         let v = self.expr(value);
@@ -4712,6 +4781,9 @@ impl<'t> Checker<'t> {
                         }) => {}
                         Some(a) => {
                             let x = self.expr(a);
+                            if self.file_elem(x.ty).is_some() {
+                                return self.record_io(b, e.span, x, &items[1..]);
+                            }
                             if matches!(self.types.kind(self.types.canon(x.ty)), TypeKind::Text) {
                                 if !x.is_designator() {
                                     self.error(a.span, "a file must be a `text` variable (ref 3.12)");
@@ -4784,16 +4856,27 @@ impl<'t> Checker<'t> {
                 // variable, and the buffer size, are not supported yet.
                 // Best effort, as `write` is (owner 2026-12-11, bead
                 // domain-pascal-6t2v).
-                Some(Sym::Builtin(b @ (Builtin::Open | Builtin::Rewrite | Builtin::Close))) => {
+                Some(Sym::Builtin(
+                    b @ (Builtin::Open
+                    | Builtin::Rewrite
+                    | Builtin::Close
+                    | Builtin::Reset
+                    | Builtin::Put
+                    | Builtin::Get),
+                )) => {
                     let want = if b == Builtin::Open { 4 } else { 1 };
-                    if b == Builtin::Open && (args.len() == 3 || args.len() == 5) {
+                    if b == Builtin::Open && args.len() == 5 {
                         self.unsupported(
                             e.span,
-                            "`open` without an error status or with a buffer size (ref p. 4-130)",
+                            "`open` with a buffer size (ref p. 4-130)",
                         );
                         return StmtKind::Empty;
                     }
-                    if args.len() != want {
+                    // The error status is optional ("Open", p. 4-130):
+                    // SR10.2 /etc/audit/audit_daemon 0x8BFA..0x8C16 passes
+                    // 6 for the number of arguments and no status.
+                    let no_status = b == Builtin::Open && args.len() == 3;
+                    if args.len() != want && !no_status {
                         self.error(e.span, format!("`{}` takes {want} argument(s)", id.name));
                         return StmtKind::Empty;
                     }
@@ -4801,15 +4884,16 @@ impl<'t> Checker<'t> {
                     if self.types.is_error(f.ty) {
                         return StmtKind::Empty;
                     }
-                    if !matches!(self.types.kind(self.types.canon(f.ty)), TypeKind::Text)
-                        || !f.is_designator()
-                    {
-                        let what = if matches!(self.types.kind(self.types.canon(f.ty)), TypeKind::Text) {
-                            "a `text` variable"
-                        } else {
-                            "a file variable (only `text` is supported)"
-                        };
-                        self.error(args[0].span, format!("`{}` takes {what} (ref 3.12)", id.name));
+                    let text = matches!(self.types.kind(self.types.canon(f.ty)), TypeKind::Text);
+                    if !(text || self.file_elem(f.ty).is_some()) || !f.is_designator() {
+                        self.error(
+                            args[0].span,
+                            format!("`{}` takes a file variable (ref 3.12)", id.name),
+                        );
+                        return StmtKind::Empty;
+                    }
+                    if text && matches!(b, Builtin::Reset | Builtin::Put | Builtin::Get) {
+                        self.unsupported(e.span, &format!("`{}` of a `text` file", id.name));
                         return StmtKind::Empty;
                     }
                     let mut out = vec![f];
@@ -4828,6 +4912,9 @@ impl<'t> Checker<'t> {
                                 return StmtKind::Empty;
                             }
                             out.push(x);
+                        }
+                        if no_status {
+                            return StmtKind::Builtin { builtin: b, args: out };
                         }
                         let st = self.expr(&args[3]);
                         if self.types.is_error(st.ty) {
@@ -4868,10 +4955,13 @@ impl<'t> Checker<'t> {
                         return StmtKind::Empty;
                     }
                     let mut out = Vec::new();
-                    for it in items {
+                    for (i, it) in items.iter().enumerate() {
                         let x = self.expr(it);
                         if self.types.is_error(x.ty) {
                             continue;
+                        }
+                        if i == 0 && self.file_elem(x.ty).is_some() {
+                            return self.record_io(b, e.span, x, &items[1..]);
                         }
                         if !x.is_designator() {
                             self.error(it.span, "a `read` item must be a variable (ref p. 4-155)");
@@ -7116,6 +7206,9 @@ impl<'t> Checker<'t> {
             | Builtin::Open
             | Builtin::Rewrite
             | Builtin::Close
+            | Builtin::Reset
+            | Builtin::Put
+            | Builtin::Get
             | Builtin::Read
             | Builtin::Readln
             | Builtin::Append
@@ -7225,6 +7318,14 @@ impl<'t> Checker<'t> {
                     return self.konst(ConstValue::Char(c), bi.char, span);
                 }
                 bi.char
+            }
+            // "Eof", p. 4-73: "The eof function returns a Boolean value."
+            Builtin::Eof => {
+                if self.file_elem(xs[0].ty).is_none() || !xs[0].is_designator() {
+                    self.unsupported(span, "`eof` of anything but a `file of T` variable");
+                    return self.error_expr(span);
+                }
+                bi.boolean
             }
             Builtin::Odd => {
                 if !self.types.is_integer(xs[0].ty) {
@@ -7454,6 +7555,9 @@ impl<'t> Checker<'t> {
             | Builtin::Open
             | Builtin::Rewrite
             | Builtin::Close
+            | Builtin::Reset
+            | Builtin::Put
+            | Builtin::Get
             | Builtin::Read
             | Builtin::Readln
             | Builtin::Append
@@ -7861,10 +7965,11 @@ impl<'t> Checker<'t> {
             }
             return true;
         }
-        if matches!(self.types.kind(self.types.canon(dst)), TypeKind::Text)
-            || matches!(self.types.kind(self.types.canon(src)), TypeKind::Text)
-        {
-            self.unsupported(span, "assigning or passing a `text` file by value");
+        let file = |t: TypeId| {
+            matches!(self.types.kind(self.types.canon(t)), TypeKind::Text | TypeKind::File { .. })
+        };
+        if file(dst) || file(src) {
+            self.unsupported(span, "assigning or passing a file by value");
             return false;
         }
         if self.types.is_error(dst) || self.types.is_error(src) || self.same_type(dst, src) {

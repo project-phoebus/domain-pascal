@@ -373,6 +373,9 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
                 B::Open => (None, Some("PAS_$OPEN"), None),
                 B::Rewrite => (None, Some("PAS_$REWRITE"), None),
                 B::Close => (None, Some("PAS_$CLOSE"), None),
+                B::Reset => (None, Some("PAS_$RESET"), None),
+                B::Put => (None, Some("PAS_$PUT"), None),
+                B::Get => (None, Some("PAS_$GET"), None),
                 B::Read => (Some("PAS_$INPUT"), Some("PAS_$READ"), None),
                 B::Readln => (Some("PAS_$INPUT"), Some("PAS_$READ"), Some("PAS_$READLN")),
                 B::New => (None, Some("PAS_$NEW"), None),
@@ -632,9 +635,12 @@ fn expr(w: &mut Walk, x: &SExpr) {
             }
         }
         ExprKind::Call(c) => call(w, c),
-        ExprKind::Builtin { args, .. } => {
+        ExprKind::Builtin { builtin, args } => {
             for a in args {
                 expr(w, a);
+            }
+            if *builtin == dpc_sema::Builtin::Eof {
+                w.call_of("PAS_$EOF".to_string());
             }
         }
         ExprKind::Transfer(y) => expr(w, y),

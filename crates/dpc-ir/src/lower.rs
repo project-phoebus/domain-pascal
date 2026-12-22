@@ -5518,7 +5518,7 @@ fn var_touched(stmts: &[SStmt], v: VarId, assign: bool) -> bool {
                 .any(|(a, b)| expr(a, v) || b.as_ref().is_some_and(|b| expr(b, v))),
             ExprKind::Call(c) => call(c, v),
             ExprKind::Builtin { builtin, args } => {
-                (*builtin == Builtin::Addr && args.iter().any(|a| root_var(a) == Some(v)))
+                (matches!(builtin, Builtin::Addr | Builtin::Eof) && args.iter().any(|a| root_var(a) == Some(v)))
                     || args.iter().any(|a| expr(a, v))
             }
         }
@@ -5626,7 +5626,7 @@ fn walk_body(stmts: &[SStmt], f: &mut dyn FnMut(&SExpr, Use)) {
             }
             ExprKind::Call(c) => call(c, f),
             ExprKind::Builtin { builtin, args } => {
-                let u = if *builtin == Builtin::Addr {
+                let u = if matches!(builtin, Builtin::Addr | Builtin::Eof) {
                     Use::Addr
                 } else {
                     Use::Read
@@ -6991,7 +6991,13 @@ impl Cx<'_> {
                 } => out.extend(write::write(p, s, *b == Builtin::Writeln, args)?),
                 // "Open", "Rewrite", "Close" ([`write::file_op`]).
                 SStmtKind::Builtin {
-                    builtin: b @ (Builtin::Open | Builtin::Rewrite | Builtin::Close),
+                    builtin:
+                        b @ (Builtin::Open
+                        | Builtin::Rewrite
+                        | Builtin::Close
+                        | Builtin::Reset
+                        | Builtin::Put
+                        | Builtin::Get),
                     args,
                 } => out.extend(write::file_op(p, s, *b, args)?),
                 // "Read, Readln", p. 4-155 ([`write::read`]).
@@ -14013,6 +14019,10 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
             builtin: Builtin::Addr,
             args,
         } => Ok(Expr::AddrOf(addr_of(p, &args[0])?)),
+        ExprKind::Builtin {
+            builtin: Builtin::Eof,
+            args,
+        } => write::eof(p, e, &args[0]),
         ExprKind::Index { .. } => Ok(Expr::Load {
             addr: access_of(p, e, true)?,
             ty: scalar_of(p, e)?,

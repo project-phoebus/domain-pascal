@@ -237,6 +237,10 @@ static struct stub stubs[] = {
     { "PAS_$OPEN" },      /* its OPEN, REWRITE and CLOSE of a text file */
     { "PAS_$REWRITE" },   /* (below) */
     { "PAS_$CLOSE" },
+    { "PAS_$RESET" },     /* the rest of a file of records (below) */
+    { "PAS_$PUT" },
+    { "PAS_$GET" },
+    { "PAS_$EOF" },
     { "PAS_$CTOV" },      /* its varying strings: pas_$ctov, pas_$substr, */
     { "PAS_$SUBSTR" },    /* pas_$append (below) */
     { "PAS_$APPEND" },
@@ -437,8 +441,24 @@ static void pad_out(int n) { while (n-- > 0) putchar(' '); }
    the arguments dpc passes (nargs 7, size -1 for a text file) and keeps
    each open file by its variable's address; WRITE and WRITELN to one
    that was not opened and rewritten fail.  Its lines go to stdout, each
-   begun with `[name] ', so a test sees which file a write reached. */
-static struct tfile { uint32_t f; int rewritten, bol; char name[32]; } tfiles[8];
+   begun with `[name] ', so a test sees which file a write reached.
+
+   A file of T (bead domain-pascal-ra1ie; SR10.2 /etc/audit/audit_daemon
+   0x8BFA..0x8C54, 0x962C..0x96C8): the size is T's, the variable the
+   buffer.  PUT appends the buffer to the file's contents, RESET fills it
+   with the first component and GET with the next, EOF tells whether there
+   was none.  One such file's contents are kept after CLOSE, by its name. */
+static struct tfile { uint32_t f, size; int rewritten, reading, eof, pos, bol; char name[32]; }
+    tfiles[8];
+static struct { char name[32]; unsigned char b[1024]; int n; } rfile;
+
+static void rfile_fill(struct tfile *t)
+{
+    t->eof = t->pos + (int)t->size > rfile.n;
+    if (t->eof) return;
+    for (uint32_t i = 0; i < t->size; i++) wr8(t->f + i, rfile.b[t->pos + i]);
+    t->pos += (int)t->size;
+}
 
 static struct tfile *tfile_of(uint32_t f)
 {
@@ -453,23 +473,41 @@ static void run_pas_file(const char *name)
     if (!strcmp(name, "PAS_$OPEN")) {
         uint32_t nargs = rd16(sp + 4), f = rd32(sp + 6), size = rd32(sp + 10);
         uint32_t nm = rd32(sp + 14), nlen = rd16(sp + 18), st = rd32(sp + 26);
-        if (nargs != 7) fail("PAS_$OPEN: nargs %u, not 7", nargs);
-        if (size != 0xffffffffu) fail("PAS_$OPEN: size 0x%x, not -1 (text)", size);
+        if (nargs != 7 && nargs != 6) fail("PAS_$OPEN: nargs %u, not 6 or 7", nargs);
         if (tfile_of(f)) fail("PAS_$OPEN: 0x%06x is open already", f);
         struct tfile *t = NULL;
         for (int i = 0; i < 8 && !t; i++) if (!tfiles[i].f) t = &tfiles[i];
         if (!t) fail("PAS_$OPEN: too many files");
-        t->f = f; t->rewritten = 0; t->bol = 1;
+        t->f = f; t->size = size; t->rewritten = t->reading = 0; t->bol = 1;
         if (nlen >= sizeof t->name) nlen = sizeof t->name - 1;
         for (uint32_t i = 0; i < nlen; i++) t->name[i] = (char)rd8(nm + i);
         t->name[nlen] = 0;
-        wr32(st, 0);
+        if (nargs == 7) wr32(st, 0);
+        if (size != 0xffffffffu && strcmp(rfile.name, t->name)) {
+            strcpy(rfile.name, t->name);
+            rfile.n = 0;
+        }
     } else if (!strcmp(name, "PAS_$REWRITE")) {
         uint32_t f = rd32(sp + 4), size = rd32(sp + 8);
         struct tfile *t = tfile_of(f);
-        if (size != 0xffffffffu) fail("PAS_$REWRITE: size 0x%x, not -1 (text)", size);
         if (!t) fail("PAS_$REWRITE: 0x%06x is not open", f);
-        t->rewritten = 1;
+        if (size != t->size) fail("PAS_$REWRITE: size 0x%x, not OPEN's 0x%x", size, t->size);
+        t->rewritten = 1; t->reading = 0;
+        if (size != 0xffffffffu) rfile.n = 0;
+    } else if (!strcmp(name, "PAS_$RESET")) {
+        uint32_t f = rd32(sp + 4), size = rd32(sp + 8);
+        struct tfile *t = tfile_of(f);
+        if (!t || size != t->size) fail("PAS_$RESET: 0x%06x, size 0x%x: not open so", f, size);
+        t->rewritten = 0; t->reading = 1; t->pos = 0;
+        rfile_fill(t);
+    } else if (!strcmp(name, "PAS_$PUT")) {
+        struct tfile *t = tfile_of(rd32(sp + 4));
+        if (!t || !t->rewritten || rfile.n + t->size > sizeof rfile.b) fail("PAS_$PUT: not writing");
+        for (uint32_t i = 0; i < t->size; i++) rfile.b[rfile.n++] = (unsigned char)rd8(t->f + i);
+    } else if (!strcmp(name, "PAS_$GET")) {
+        struct tfile *t = tfile_of(rd32(sp + 4));
+        if (!t || !t->reading || t->eof) fail("PAS_$GET: not reading, or at the end");
+        rfile_fill(t);
     } else {
         struct tfile *t = tfile_of(rd32(sp + 4));
         if (!t) fail("PAS_$CLOSE: 0x%06x is not open", rd32(sp + 4));
@@ -685,7 +723,9 @@ static void run_stub(struct stub *s)
         || !strcmp(s->name, "PAS_$CLOSE") || !strcmp(s->name, "PAS_$CTOV")
         || !strcmp(s->name, "PAS_$SUBSTR") || !strcmp(s->name, "PAS_$APPEND")
         || !strcmp(s->name, "PAS_$STR_COMPARE") || !strcmp(s->name, "PAS_$PTOC")
-        || !strcmp(s->name, "PAS_$CTOP")) {
+        || !strcmp(s->name, "PAS_$CTOP") || !strcmp(s->name, "PAS_$RESET")
+        || !strcmp(s->name, "PAS_$PUT") || !strcmp(s->name, "PAS_$GET")
+        || !strcmp(s->name, "PAS_$EOF")) {
         uint32_t sp = reg(M68K_REG_A7);
         uint32_t d0 = garbage();
         if (!strcmp(s->name, "PAS_$WRITE")) run_pas_write();
@@ -696,7 +736,14 @@ static void run_stub(struct stub *s)
             if (tfile_of(f)) tfile_of(f)->bol = 1;
         }
         else if (!strcmp(s->name, "PAS_$OPEN") || !strcmp(s->name, "PAS_$REWRITE")
-                 || !strcmp(s->name, "PAS_$CLOSE")) run_pas_file(s->name);
+                 || !strcmp(s->name, "PAS_$CLOSE") || !strcmp(s->name, "PAS_$RESET")
+                 || !strcmp(s->name, "PAS_$PUT") || !strcmp(s->name, "PAS_$GET"))
+            run_pas_file(s->name);
+        else if (!strcmp(s->name, "PAS_$EOF")) {
+            struct tfile *t = tfile_of(rd32(sp + 4));
+            if (!t) fail("PAS_$EOF: not open");
+            d0 = (d0 & 0xffffff00) | (t->rewritten || t->eof ? 0xff : 0);
+        }
         else if (!strcmp(s->name, "PAS_$READ")) run_pas_read();
         else if (!strcmp(s->name, "PAS_$CTOV") || !strcmp(s->name, "PAS_$SUBSTR")
                  || !strcmp(s->name, "PAS_$APPEND") || !strcmp(s->name, "PAS_$PTOC")

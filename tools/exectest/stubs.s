@@ -36,6 +36,12 @@ PAS_$REWRITE:
 	.globl	PAS_$CLOSE
 PAS_$CLOSE:
 	illegal
+| RESET, PUT, GET and EOF of a file of records.
+	.irp	n,RESET,PUT,GET,EOF
+	.globl	PAS_$\n
+PAS_$\n:
+	illegal
+	.endr
 | Its varying strings (runner.c, run_pas_string).
 	.globl	PAS_$CTOV
 PAS_$CTOV:

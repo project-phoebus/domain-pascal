@@ -314,6 +314,7 @@ def run_test(spec, runner, trace=False):
                                                  'FPP_$ESLC', 'PAS_$WRITE', 'PAS_$WRITELN',
                                                  'PAS_$READ', 'PAS_$READLN', 'PAS_$OPEN',
                                                  'PAS_$REWRITE', 'PAS_$CLOSE', 'PAS_$OUTPUT',
+                                                 'PAS_$RESET', 'PAS_$PUT', 'PAS_$GET', 'PAS_$EOF',
                                                  'PAS_$CTOV', 'PAS_$SUBSTR', 'PAS_$APPEND',
                                                  'PAS_$STR_COMPARE', 'PAS_$PTOC', 'PAS_$CTOP'):
             cmd += ['--stub', '%s=%s' % (name, hex(addr))]

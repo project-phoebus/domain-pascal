@@ -16239,9 +16239,28 @@ A5 offsets aside):
   with `pea f` as the file (siotf say_hello 0x877A `pea (0xC02,A5)`); a
   `var f: text` parameter or `p^` of a `^text` passes the address it
   holds, `move.l f,-(SP)` (bind +0x145B0, +0x14098).
-- Not supported: `file of T`, `reset`, `get`/`put`, `eof`/`eoln`, `page`,
-  `read` from a file, `open` without a status or with a buffer size, a
-  pathname or history in a variable (no site seen).
+- Not supported for `text`: `reset`, `get`/`put`, `eof`/`eoln`, `page`,
+  `read` from a file; for any file `open` with a buffer size, a pathname
+  or history in a variable (no site seen).
+
+**Files of records** (Verified at /etc/audit/audit_daemon, Rev 8.7(10);
+best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
+`lower/write.rs` `file_op`, `eof`).  Not the kernel.
+
+- `var f: file of T` is one `T`, the file's buffer: 36 bytes at (-104,A6).
+- `open(f, name, history)`, no status: as above with `T`'s size, `pea
+  (36).w`, and 6 for the number of arguments (0x8BFA..0x8C16, `lea
+  (24,SP),SP`); with a status 7 (0x9624..0x964E).
+- `rewrite(f)`, `reset(f)`: `pea (36).w; pea f` (0x8C20, 0x9658).
+- `write(f, x)`: `x` copied to `f`, then `pea f; jsr pas_$put` (0x8C30..
+  0x8C42).  `read(f, x)`: `f` copied to `x`, then `pea f; jsr pas_$get`
+  (0x9678..0x968A).
+- `eof(f)`: `pea f; jsr pas_$eof; addq.w #4,SP; tst.b D0` (0x9668).
+- `put(f)` and `get(f)` as statements are the calls alone (no site).
+- Not supported: a component other than a record, `f^`, `seek`-like
+  procedures (`find`, `replace`).  dpc's aarch64 run time has no
+  PAS_$RESET, PAS_$PUT, PAS_$GET or PAS_$EOF: such a program does not link.
+
 ### 10.1 The other predeclared routines (bead domain-pascal-0wc)
 
 - **Folded in `dpc-sema`** (no code; the constant is then stored or used

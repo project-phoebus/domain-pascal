@@ -545,9 +545,15 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
         },
         slot: 2,
     };
-    let text_size = Arg::Value {
+    // A text file's size is -1, a `file of T`'s the bytes of `T` (SR10.2
+    // /etc/audit/audit_daemon 0x8C0A, 0x8C20 `pea (0x24).w`).
+    let size = match p.types.kind(p.types.canon(args[0].ty)) {
+        super::TypeKind::File { elem } => i64::from(p.types.size(*elem)),
+        _ => -1,
+    };
+    let size = Arg::Value {
         value: Expr::Const {
-            value: -1,
+            value: size,
             ty: Scalar::signed(Width::Long),
         },
         slot: 4,
@@ -555,7 +561,9 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
     let f = file_var(p, &args[0])?;
     let (routine, call_args) = match b {
         Builtin::Open => {
-            let mut a = vec![word(7), f, text_size];
+            // The number of arguments: 6 without an error status
+            // (audit_daemon 0x8C12), 7 with it (0x9644).
+            let mut a = vec![word(args.len() as i64 + 3), f, size];
             for x in &args[1..3] {
                 let v = x.value.as_ref().expect("sema: a string constant");
                 let len = match v {
@@ -570,16 +578,22 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
                 });
                 a.push(word(len));
             }
-            a.push(Arg::Address {
-                addr: addr_of(p, &args[3])?,
-                slot: 4,
-                writable: true,
-                held: crate::HeldArg::default(),
-            });
+            if let Some(st) = args.get(3) {
+                a.push(Arg::Address {
+                    addr: addr_of(p, st)?,
+                    slot: 4,
+                    writable: true,
+                    held: crate::HeldArg::default(),
+                });
+            }
             ("PAS_$OPEN", a)
         }
-        Builtin::Rewrite => ("PAS_$REWRITE", vec![f, text_size]),
+        Builtin::Rewrite => ("PAS_$REWRITE", vec![f, size]),
         Builtin::Close => ("PAS_$CLOSE", vec![f]),
+        // Of a `file of T` (audit_daemon 0x9658, 0x968A, 0x8C42).
+        Builtin::Reset => ("PAS_$RESET", vec![f, size]),
+        Builtin::Get => ("PAS_$GET", vec![f]),
+        Builtin::Put => ("PAS_$PUT", vec![f]),
         _ => unreachable!("not a file operation"),
     };
     let bytes: u32 = call_args.iter().map(|a| a.slot()).sum();
@@ -594,4 +608,23 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
         }),
         span: st.span,
     }])
+}
+
+/// `eof(f)` of a `file of T` ("Eof", p. 4-73): `pas_$eof(f)`, a boolean in
+/// D0.b (SR10.2 /etc/audit/audit_daemon 0x9668 `pea (-296,A6); jsr
+/// pas_$eof; addq.w #4,SP; tst.b D0`; bead domain-pascal-ra1ie).
+pub(super) fn eof(p: &Program, e: &SExpr, f: &SExpr) -> Res<Expr> {
+    best_effort(e.span, "`eof` (a call of the run time's PAS_$EOF; no kernel site) is")?;
+    Ok(Expr::Call {
+        call: Call {
+            callee: runtime_callee(p, "PAS_$EOF"),
+            args: vec![file_var(p, f)?],
+            pad: 0,
+            link: None,
+            abi: None,
+            nosave: false,
+        },
+        ty: scalar_of(p, e)?,
+        reg: ResultClass::Data,
+    })
 }
