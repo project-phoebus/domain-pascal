@@ -14,7 +14,7 @@ add.l %d1,%d0
 lsl.l #6,%d1
 add.l %d1,%d0
 lea (0,%a5,%d0.l),%a1
-move.l (%a0),(-0xfe,%a1)
+move.l (%a0),(-0x102,%a1)
 clr.l %d0
 move.w (%a5),%d0
 add.l %d0,%d0
@@ -28,7 +28,7 @@ move.l (%a0),(0x663a,%a1)
 move.w (2,%a5),%d0
 muls.w #0x106,%d0
 lea (0,%a5,%d0.l),%a1
-move.l (%a0),(-0xfe,%a1)
+move.l (%a0),(-0x102,%a1)
 move.w (%a5),%d0
 mulu.w #0x520,%d0
 lea (0,%a5,%d0.l),%a1

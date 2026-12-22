@@ -17149,7 +17149,11 @@ best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
   **array** at its own alignment (/com/db dump `tbl_mario` +0xC; /com/db
   dbcmds, /lib/dialoglib topam).  An explicit `static` keeps its own
   (Uncertain: /sys/dm/dm dmlogin only).  Not in Rev 8.89 (c_lex_pp's 16384
-  bytes at +11092) nor in the kernel's modules.
+  bytes at +11092), in units dated before August 1988 (/com/em3270 +0x54,
+  /com/lbr +628, netmain_note +0x3C, alarm_msg +0x2FFC; the date between
+  April and August is Uncertain), for a table of more than 24 KB (/com/lst
+  `avg` +0x571C) nor in the kernel's modules.  Counterexample not
+  explained: /sau7/salvol first_pass, Rev 8.7(127), +0x64 and +0x1476.
   Golden `data/stored_order_align`.
 - **Size classes in the SR10.2 /com programs (Reported by ../source;
   checked against /com/siotf and /com/siorf; implemented as
