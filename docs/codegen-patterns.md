@@ -14395,6 +14395,11 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   (A4),D0; ori.w #16384,D0`, /lib/streams 0x12AD4 with 128), and
   `ori.l` with a smaller one (0xE45084 with 4, 0xE450C4 with 78, 0xE66D1E
   with 2); gprlib gap 150, bead domain-pascal-psoo.
+  Against an `integer` variable, `(w & 16#8000) <> first`, for `=` and
+  `<>`, the word is masked and compared as a word, so that both with the
+  bit set are equal (Verified: /lib/gprlib 0x55600 `move.w D2,D1; andi.w
+  #$8000,D1; cmp.w D3,D1; bne`, 0x37F84; Reported by ../source;
+  implemented, bead domain-pascal-n0oda; exec test `word_compares`).
   A word's constant of 16#8000..16#FFFF, beyond
   `integer16`, makes the AND a longword's (ref 4.3.1); tested for `=` or
   `<>` against a constant of 0..16#FFFF it is made at the word's width,
@@ -14725,6 +14730,12 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
     lshft(rem, sector_size_code)`).  The `rshft` of an `integer` is
     computed in 32 bits and its low word stored (p. 4-171: `rshft(-9,
     3)` is -2).
+  - The sign of an `integer`'s `lshft`, an ordering against 0, is the
+    shifted word's: /lib/gprlib gsr_$$wide_arc 0x3833E `lsl.w D1,D3; smi
+    D3` (Verified; the only compare of a word shift found in /lib, /com
+    and the Display Manager; Reported by ../source; bead
+    domain-pascal-af7rm).  Uncertain: `=` and `<>` against 0, and other
+    constants, stay longwords (no site).
   - An `integer` used as a longword: `ext.l`, then the 32-bit shift:
     PEB_'s module-local 0xE31DEA `move.w D0w,D1w; ext.l D1; lsr.l #7,D1`
     (`rshft(wcs_addr, 7)`, also 0xE31E68); PROC2_'s module-local
