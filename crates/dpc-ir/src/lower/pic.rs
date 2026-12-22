@@ -551,7 +551,9 @@ fn expr_calls(x: &SExpr) -> bool {
         }
         ExprKind::Index { base, index, .. } => expr_calls(base) || expr_calls(index),
         ExprKind::Unary { operand, .. } => expr_calls(operand),
-        ExprKind::Binary { lhs, rhs, .. } => expr_calls(lhs) || expr_calls(rhs),
+        ExprKind::Binary { op, lhs, rhs } => {
+            *op == dpc_syntax::ast::BinOp::Pow || expr_calls(lhs) || expr_calls(rhs)
+        }
         ExprKind::Builtin { args, .. } => args.iter().any(expr_calls),
         _ => false,
     }
@@ -610,6 +612,10 @@ fn expr(w: &mut Walk, x: &SExpr) {
         ExprKind::Binary { op, lhs, rhs } => {
             expr(w, lhs);
             expr(w, rhs);
+            // The power of two integers: the run time's routine.
+            if *op == dpc_syntax::ast::BinOp::Pow && !is_real(p, lhs) && !is_real(p, rhs) {
+                w.call_of("M$EIS$LLL".to_string());
+            }
             // An M$ARITH call of the selector's, or the floating point
             // interpreter's, after its operands.
             if let Some(k) = pending_helper(w, op, x, lhs, rhs) {

@@ -398,3 +398,19 @@ void PAS_$APPEND(uint16_t nargs, uint16_t maxlen, struct vstring *dst,
     dst->length = (uint16_t)len;
     dst->body[len] = 0;
 }
+
+/* x ** y of integers, as Apollo's m$eis$lll (/lib/syslib 0x8540): a zero
+ * base gives 0 even for y = 0; a negative y gives 0 unless x is 1 or -1;
+ * the product is taken mod 2^32. */
+int32_t M$EIS$LLL(int32_t x, int32_t y)
+{
+    uint32_t r = 1, b = (uint32_t)x, n = (uint32_t)y;
+    if (x == 0)
+        return 0;
+    if (y < 0)
+        return x == 1 ? 1 : x == -1 ? ((y & 1) ? -1 : 1) : 0;
+    for (; n != 0; n >>= 1, b *= b)
+        if (n & 1)
+            r *= b;
+    return (int32_t)r;
+}

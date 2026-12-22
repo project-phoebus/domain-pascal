@@ -28,6 +28,11 @@ pub const MEMBERS: [(&str, &str, u32, u32); 2] = [
     ("pas_set_build.o", "PAS_$SET_BUILD", 0xE11FA8, 0x4C),
 ];
 
+/// The library's other members, after [`MEMBERS`]: (object, section), from
+/// SR10.2 /lib/syslib and not in the kernel.  M$EIS$LLL (0x8540) is the
+/// power of two integers (`dpc-ir`'s `BinOp::Pow`).
+pub const OTHER_MEMBERS: [(&str, &str); 1] = [("m_eis.o", "M$EIS")];
+
 /// Global names of the library that dpc never emits a call to, with their
 /// map addresses: `I E11FA8 PAS_$SET_BUILD size = 4C` has no caller in the
 /// image, so the code a compiler generates for its call is not catalogued
@@ -103,10 +108,15 @@ mod tests {
                 "{obj}: section .text.{seg}"
             );
         }
+        let eis = include_str!("../../../runtime/m68k/m_eis.s");
+        assert!(eis.contains(&format!(".section \".text.{}\"", OTHER_MEMBERS[0].1)));
+        assert_eq!(globals_of(eis), ["M$EIS$LLL"]);
         // the Makefile archives exactly these, in this order
         let srcs: Vec<String> = MEMBERS
             .iter()
-            .map(|(obj, ..)| format!("runtime/m68k/{}.s", obj.trim_end_matches(".o")))
+            .map(|&(obj, ..)| obj)
+            .chain(OTHER_MEMBERS.iter().map(|&(obj, _)| obj))
+            .map(|obj| format!("runtime/m68k/{}.s", obj.trim_end_matches(".o")))
             .collect();
         let line = format!("RUNTIME_SRCS := {}", srcs.join(" "));
         assert!(

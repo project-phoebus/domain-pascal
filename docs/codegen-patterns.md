@@ -3829,8 +3829,11 @@ module supplies the two run-time routines).
   (A0)+,(A1); move.l (A0)+,(4,A1)`), then `rts`.  No caller is seen
   there, so a call takes the record results' caller side: a temporary's
   address pushed last, then a copy into the destination, or the
-  temporary passed on by address.  A call used in an expression is
-  refused.  aarch64 returns a double in d0 instead.  Exec test
+  temporary passed on by address.  In a real expression of a statement
+  the call is made first, then its temporary's address is an argument of
+  the interpreter's (`dload_a`), as /lib/syslib lib_$cvfp_io 0x8640..0x8666
+  does for `cvfp_$e61(..) * r` (bead domain-pascal-jpbco); in a condition
+  or `trunc` it is made among the pushes (no site read).  aarch64 returns a double in d0 instead.  Exec test
   `double_result`; driver test `double_result_through_hidden_address`.
 - **Varying-string results of the run time: `substr` (Reported by
   ../source; best effort; bead domain-pascal-gttw).**  SR10.2
@@ -15683,6 +15686,18 @@ os_cmds1 print_num_int (0x1A782 `subq.l #1,D1; move.l D1,(-164,A6)`) and
 dst (packed fields, products): not settled.  get_sym's `mulu.w` for a
 signed `in` parameter's word held from a comparison (0xB74C) against
 the kernel's `muls.w` (5.2, 20 of 20).
+
+### 8.8c The power of two integers (no kernel site; Reported by ../source; bead domain-pascal-jpbco)
+
+`2 ** bits`, both integers, is the run time's `m$eis$lll`, both operands
+pushed as longwords, the exponent first, the result a longword in D0:
+SR10.2 /lib/ftnlib 0xBC94..0xBCA8 `move.w (-16,A6),D2; ext.l D2; move.l
+D2,-(SP); pea (2).w; movea.l (-764,A5),A0; jsr (A0); addq.w #8,SP; cmp.l
+D1,D0`, again 0xBF20..0xBF34 (read here).  The routine (/lib/syslib 0x8540)
+gives 0 for a zero base whatever the exponent, and for a negative exponent
+unless the base is 1 or -1.  dpc has the same call; it takes D0 where the
+image takes D2 for the exponent, and widens the compared word inside the
+loop, the image before it.  Exec test `int_power`.
 
 ### 8.9 Real arithmetic (no kernel site; single precision from the SR10.2 /com programs, bead domain-pascal-m1i5; the rest best effort, bead domain-pascal-338r)
 

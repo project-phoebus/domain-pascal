@@ -13,6 +13,13 @@ segments of the image, the Domain Pascal compiler's run-time support:
   shipped so that a kernel linked with dpc's runtime (`../source`) gets
   the image's bytes for that segment from it too.
 
+A third member is not in the kernel: **M$EIS$LLL** (`runtime/m68k/m_eis.s`),
+the power of two integers (`x ** y`; bead domain-pascal-jpbco), from
+`../source/lib/syslib/int$arith.s`, SR10.2 /lib/syslib 0x8540.  It has an
+object of its own, so a link without a power does not take it.  The
+aarch64 library has the same routine in C; a link for
+`aarch64_be-apollo-domainos` must supply it.
+
 For aarch64 (docs/aarch64.md) the library is C, `runtime/aarch64/dpcrt.c`,
 built on an arm64 macOS host into `target/runtime/aarch64/libdpcrt.a`
 (`dpc --print-runtime=arm64-apple-darwin`): the Pascal run time's
