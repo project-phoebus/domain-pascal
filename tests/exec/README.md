@@ -202,6 +202,8 @@ Expected values come from the Pascal semantics, never from dpc's output:
 | `linteger_high_constant` | bead domain-pascal-j4ywi: a `0..2147483647` ordered against constants with the sign bit set (`16#FFFFFFF0`, a named one) unsigned; an `integer32` signed |
 | `case_boolean` | bead domain-pascal-bs69m: a `case` on a boolean (true as -1) and on a packed boolean field; a record with a volatile part passed by value |
 | `word_compares` | beads domain-pascal-af7rm, -n0oda: the sign of an `integer`'s `lshft`, and `w & 16#8000` against an `integer` variable, at the word's width; a shift used as a longword widened first |
+| `mul_call_word` | bead domain-pascal-91zm: a function's word times, `div` or `mod` a computed longword, on either side |
+| `in_univ_field` | bead domain-pascal-jpbco: a field of an `in` `univ` parameter assigned, the change read back there and by the caller |
 | `set_element_checked` | bead domain-pascal-i07xd: under 8.7(127) an element outside a 48-bit set: `in` false, an update changes nothing beside the set |
 | `word_negated` | bead domain-pascal-y1pv3: `v := -w` of an `integer` into an `integer32` negated as a word (-32768 stays), widened first inside a longword sum |
 | `ulong_ops` | review of bead domain-pascal-5j9: `0..2147483647` decremented in place past 0, wrapped, `*` (M$MIU), mixed with `integer32` (signed), `case`, function result, uplevel, `while`, index |

@@ -30346,6 +30346,48 @@ impl Selector {
         // (An error ends the routine's selection: the depth need not be
         // restored then.)
         self.marith_depth += 1;
+        // A word that a function returns and a longword computed without a
+        // call: the function first, whichever side it is on, then the
+        // longword, the pad after its first load (/lib/ftnlib
+        // ftn_array_el_size 0x11584..0x1159A, `(hi - lo + 1) * size(..)`:
+        // `bsr; lea (16,SP),SP; move.l (-40,A6),D1; subq.l #2,SP; sub.l
+        // (-80,A6),D1; addq.l #1,D1; move.w D0,-(SP); move.l D1,-(SP)`;
+        // bead domain-pascal-91zm).
+        let call_first = b.ty().width == Width::Word
+            && expr_calls(b)
+            && !expr_calls(a)
+            && matches!(a, Expr::Binary { .. } | Expr::Unary { .. });
+        if call_first {
+            // Best effort: the scheduler pushes the word before the last
+            // `addq`, the image after it.
+            best_effort(
+                self.span,
+                "an M$ARITH call of a function's word and a computed longword (the word's push \
+                 is scheduled) is",
+            )?;
+            let bv = self.eval(b)?;
+            let mid = self.out.len();
+            let av = self.eval(a)?;
+            self.marith_depth -= 1;
+            // A run-time call of `a`'s own would overwrite `b` in D0.
+            let a_calls = self.out[mid..]
+                .iter()
+                .any(|i| matches!(i, Insn::Jsr(_) | Insn::Bsr { .. }));
+            if a_calls && !self.call_mode().save {
+                return Err(unsupported(self.span, TWO_CALLS));
+            }
+            let loads = matches!(self.out.get(mid), Some(Insn::Move { dst: Ea::Reg(Reg::D(_)), .. }));
+            let at = if loads && !a_calls { mid + 1 } else { self.out.len() };
+            self.out.insert(at, Insn::Subq {
+                size: Size::L,
+                value: 2,
+                dst: Ea::Reg(Reg::A(SP)),
+            });
+            let pushes = self.out.len();
+            self.push_val(bv, Width::Word)?;
+            self.push_val(av, Width::Long)?;
+            return self.marith_end(name, start, pushes);
+        }
         let av = self.eval(a)?;
         let mid = self.out.len();
         let bv = self.eval(b)?;
@@ -30516,6 +30558,12 @@ impl Selector {
         } else {
             self.push_val(av, Width::Long)?;
         }
+        self.marith_end(name, start, pushes)
+    }
+
+    /// The end of [`Self::marith`]: the call of `name`, its arguments
+    /// pushed from `pushes` on, the pop and the result.
+    fn marith_end(&mut self, name: &'static str, start: usize, pushes: usize) -> Res<()> {
         self.runtime_jsr(name);
         self.marith_calls.push((start, pushes, self.out.len() - 1));
         self.other_bases.clear();

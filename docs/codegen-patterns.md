@@ -14585,7 +14585,13 @@ isel.rs` (`eval`, `binary`, `mul_const`, `shift`, `convert`,
   variable (an element that is not constant, or whose type reaches
   past the set).  General refusals that `abs` meets: a longword `*`, `div`
   or `mod` with a computed word operand (`abs(i) * j`; 12.4 R9, bead
-  domain-pascal-91zm); `-abs(x) < 0` (a test right after a `neg`, bead
+  domain-pascal-91zm; but a word that a *function returns* and a longword
+  computed without a call are compiled, best effort: the call first, on
+  whichever side it is written, then the longword with the pad after its
+  first load, /lib/ftnlib ftn_array_el_size 0x11584..0x1159A `bsr; lea
+  (16,SP),SP; move.l (-40,A6),D1; subq.l #2,SP; sub.l (-80,A6),D1; addq.l
+  #1,D1; move.w D0,-(SP); move.l D1,-(SP)`, Verified; exec test
+  `mul_call_word`); `-abs(x) < 0` (a test right after a `neg`, bead
   domain-pascal-0q5z); `for i := 1 to abs(n)` (a computed `for` bound,
   bead domain-pascal-fbah); an `abs` of a longword passed by address to
   a word `in` parameter ("passing a 4-byte expression by address to a
