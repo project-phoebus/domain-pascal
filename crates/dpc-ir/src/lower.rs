@@ -313,6 +313,16 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             overlays,
             outside_internal_calls,
             nosave_callees,
+            abnormal_callees: {
+                let mut v: Vec<String> = abnormal.into_iter().collect();
+                v.sort();
+                v
+            },
+            abnormal_cells: {
+                let mut v: Vec<(String, i32)> = abnormal_cells.into_iter().collect();
+                v.sort();
+                v
+            },
             extern_cells,
             extern_cells_section: program.data_section.clone(),
             pic_regions,

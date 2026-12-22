@@ -82,6 +82,33 @@ PAS_$NLG2:
 	movea.l	%a2,%sp
 	jmp	(%a1)
 
+| A cleanup handler, as pfm_$cleanup's (ref 5.5.6, p. 5-19): fault_$catch
+| notes A5, A6, SP and its return address in its record and returns 0;
+| fault_$throw returns 1 from the call that filled the record, every other
+| register overwritten.
+	.globl	FAULT_$CATCH
+FAULT_$CATCH:
+	movea.l	(4,%sp),%a0
+	move.l	%a5,(%a0)+
+	move.l	%fp,(%a0)+
+	move.l	%sp,(%a0)+
+	move.l	(%sp),(%a0)
+	moveq	#0,%d0
+	rts
+	.globl	FAULT_$THROW
+FAULT_$THROW:
+	movea.l	(4,%sp),%a0
+	movea.l	(%a0)+,%a5
+	movea.l	(%a0)+,%fp
+	movea.l	(%a0)+,%sp
+	move.l	(%a0),(%sp)
+	move.l	#0x0BADF00D,%d0
+	.irp	r,d1,d2,d3,d4,d5,d6,d7,a0,a1,a2,a3,a4
+	move.l	%d0,%\r
+	.endr
+	moveq	#1,%d0
+	rts
+
 | A "device register" (runner.c): each word read returns the next value.
 	.section	".data.exec_stubs","aw",@progbits
 	.balign	2

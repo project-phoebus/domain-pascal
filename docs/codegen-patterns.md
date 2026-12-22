@@ -16131,7 +16131,18 @@ stored.
   (-112,A6)`, 0x3A482 `movea.l (-112,A6),A0`; create_normal 0x3BC9C.
   Under `--pic` the
   call goes through the routine's cell, which `dpc` follows to the
-  `abnormal` routine.  The reference (5.5.6, 5.5.9) only says that
+  `abnormal` routine.  **No register holds anything across the call
+  (Verified at the sites given; implemented, bead domain-pascal-ju4vz):**
+  the second return brings back A5, A6 and SP only (Reported by
+  ../source, which read 306 such calls in the images: none needs D2-D7 or
+  A2-A4 afterwards, /lib/libc's C apart).  A `with`'s base is in its frame
+  slot and loaded again (/lib/streams dfile1_$seek 0x1D6D0 `move.l
+  (A0),(-116,A6)`, 0x1D6F6 `movea.l (-116,A6),A0; pea (26,A0)`), the
+  static link too (DIR_$INSERT_ENTRY 0xE4FD58).  `dpc` counts the call as
+  writing every register it allocates (`regs::AbnormalScope`), so a value
+  live across it goes to a slot of the spiller's; the image's own slot for
+  a `with` is not reproduced.  Exec
+  `abnormal_registers`.  The reference (5.5.6, 5.5.9) only says that
   optimisation is suppressed and that the return sequence after a
   `noreturn` call is dropped (compare CRASH_SYSTEM call sites; the
   AREA_$DEACTIVATE_ASTE quirk in `../source/docs/original-quirks.md`).

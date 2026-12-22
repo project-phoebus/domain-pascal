@@ -2778,6 +2778,7 @@ fn select_body_once(
     s.in_program = f.in_program;
     s.counters_below = f.counters_below;
     s.compiler_date = f.compiler_date;
+    s.data_section = f.data_section.clone();
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
     s.rev_8_89 = rev_8_89(f);
@@ -11659,6 +11660,8 @@ pub struct Selector {
     compiler_date: Option<u32>,
     /// [`Function::compiler_revision`] is 8.7(127), db's compiler (link
     /// 1989-10-02; the PRISM 226 build emits the same, ../source).
+    /// [`Function::data_section`].
+    data_section: String,
     rev_8_7_127: bool,
     /// [`Function::compiler_revision`] is an 8.x one (8.7(127), PRISM
     /// 8.7(226)): the /lib libraries' compilers.
@@ -12364,6 +12367,7 @@ impl Selector {
             in_program: false,
             pic_bases: Vec::new(),
             compiler_date: None,
+            data_section: String::new(),
             rev_8_7_127: false,
             rev_8: false,
             rev_8_89: false,
@@ -22968,6 +22972,7 @@ impl Selector {
             last_read_back: _,
             in_program: _,
             compiler_date: _,
+            data_section: _,
             rev_8_7_127: _,
             rev_8: _,
             rev_8_89: _,
@@ -24488,8 +24493,18 @@ impl Selector {
             self.clobbered = self.clobbered.union(crate::regs::nosave_clobbers());
         }
         let through_cell = matches!(&insn, Insn::Jsr(Ea::Ind(_)));
+        // A call of an `abnormal` routine (ref 5.5.6, p. 5-19) through its
+        // cell, or of one of this unit: nothing in a register across it
+        // ([`crate::regs::AbnormalScope`]; bead domain-pascal-ju4vz).
+        let abnormal = match (&insn, c.pointer()) {
+            (Insn::Bsr { target, .. }, _) => crate::regs::is_abnormal(target),
+            (_, Some(Expr::Load { addr: Addr::Static(o), .. })) => {
+                crate::regs::is_abnormal_cell(&self.data_section, *o)
+            }
+            _ => false,
+        };
         self.out.push(insn);
-        if nosave && through_cell {
+        if nosave && through_cell || abnormal {
             self.out.push(Insn::NosaveWrites);
         }
         if let Callee::Fpp { words, .. } = &c.callee {

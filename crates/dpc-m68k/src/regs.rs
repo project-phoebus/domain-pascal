@@ -285,6 +285,61 @@ impl Drop for NosaveScope {
     }
 }
 
+thread_local! {
+    /// The unit's `abnormal` routines and the cells that reach them
+    /// ([`AbnormalScope`]).
+    static ABNORMAL: std::cell::RefCell<(Vec<String>, Vec<(String, i32)>)> =
+        const { std::cell::RefCell::new((Vec::new(), Vec::new())) };
+}
+
+/// While alive, calls of these symbols and through these cells are calls of
+/// `abnormal` routines (ref 5.5.6, p. 5-19; [`is_abnormal_call`]).
+///
+/// Such a call may return a second time, through a cleanup handler, with
+/// only A5, A6 and SP as they were (Reported by ../source, of
+/// pfm_$cleanup and fim_$cleanup; bead domain-pascal-ju4vz).  So it counts
+/// as writing every register the allocator hands out ([`access`]), as an
+/// `options(nosave)` routine's does, and what is live across it is in the
+/// frame whatever put it in a register: a `with`'s base (SR10.2
+/// /lib/streams dfile1_$seek 0x1D6F6 `movea.l (-116,A6),A0; pea
+/// (26,A0)`), the static link (DIR_$INSERT_ENTRY 0xE4FD58, from (-4,A6)),
+/// a `for` loop's index and limit.  None of the 306 calls in the images
+/// needs a register afterwards (Reported by ../source, /lib/libc's C
+/// apart).
+pub struct AbnormalScope {
+    outer: (Vec<String>, Vec<(String, i32)>),
+}
+
+impl AbnormalScope {
+    pub fn enter(symbols: &[String], cells: &[(String, i32)]) -> AbnormalScope {
+        let new = (symbols.to_vec(), cells.to_vec());
+        AbnormalScope { outer: ABNORMAL.with(|n| std::mem::replace(&mut *n.borrow_mut(), new)) }
+    }
+}
+
+impl Drop for AbnormalScope {
+    fn drop(&mut self) {
+        let outer = std::mem::take(&mut self.outer);
+        ABNORMAL.with(|n| *n.borrow_mut() = outer);
+    }
+}
+
+/// Whether a `jsr` to `ea` calls an `abnormal` routine by its symbol
+/// ([`AbnormalScope`]).
+pub fn is_abnormal_call(ea: &Ea) -> bool {
+    matches!(ea, Ea::AbsL(s, _) if is_abnormal(s))
+}
+
+/// Whether `symbol` is an `abnormal` routine's.
+pub fn is_abnormal(symbol: &str) -> bool {
+    ABNORMAL.with(|n| n.borrow().0.iter().any(|x| x == symbol))
+}
+
+/// Whether the cell at `offset` of `section` reaches an `abnormal` routine.
+pub fn is_abnormal_cell(section: &str, offset: i32) -> bool {
+    ABNORMAL.with(|n| n.borrow().1.iter().any(|(s, o)| s == section && *o == offset))
+}
+
 /// Whether a `jsr` to `ea` calls an `options(nosave)` routine (ref 5.5.8,
 /// p. 5-19: it "does not preserve" D2-D7, A2-A4 and FP2-FP7; it preserves
 /// A5 and A6).  Such a call writes every register the allocator hands
@@ -400,7 +455,7 @@ pub fn access(insn: &Insn) -> Access {
                 &[Reg::D(0), Reg::A(0)]
             } else if is_fpp_call(ea) {
                 FPP_WRITES
-            } else if is_nosave_call(ea) {
+            } else if is_nosave_call(ea) || is_abnormal_call(ea) {
                 // ref 5.5.8, p. 5-19: D0-D7 and A0-A4 ([`is_nosave_call`]).
                 all = nosave_writes();
                 &all

@@ -411,6 +411,8 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
     // Calls of the unit's `options(nosave)` routines write every
     // allocatable register (ref 5.5.8, p. 5-19; `regs::is_nosave_call`).
     let _nosave = crate::regs::NosaveScope::enter(&module.nosave_callees);
+    let _abnormal =
+        crate::regs::AbnormalScope::enter(&module.abnormal_callees, &module.abnormal_cells);
     for sec in sections {
         out.push('\n');
         out.push_str(&section_directive(&module.name, sec));

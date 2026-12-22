@@ -1,0 +1,1 @@
+tests/exec/abnormal_registers.pas -I tests/exec

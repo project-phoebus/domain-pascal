@@ -67,3 +67,4 @@ ilp32 skip 4-byte pointers
 # use PtrInt (include/ptrint.ins.pas) otherwise (owner, 2026-11-26).
 
 array_fn_result expect little-endian memory dumps
+abnormal_registers skip needs a cleanup handler (tools/exectest/stubs.s, m68k)

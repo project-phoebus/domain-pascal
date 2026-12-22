@@ -97,6 +97,15 @@ pub struct Module {
     /// as [`Callee::External`], or through its cell in a
     /// position-independent unit ([`Call::nosave`]).
     pub nosave_callees: Vec<String>,
+    /// The symbols of the routines declared `abnormal` (ref 5.5.6,
+    /// p. 5-19).  A call of one may return a second time, through a cleanup
+    /// handler, with only A5, A6 and SP as they were: the m68k backend
+    /// holds no value in a register across it (bead
+    /// domain-pascal-ju4vz).
+    pub abnormal_callees: Vec<String>,
+    /// The cells that reach them in a position-independent unit: the data
+    /// section and the offset.
+    pub abnormal_cells: Vec<(String, i32)>,
     /// The external variables a main program reaches through cells below
     /// its data base (`lower.rs`, `extern_cell`): cell `k` is at `-4(k+1)`
     /// from the base of data section [`Self::extern_cells_section`].

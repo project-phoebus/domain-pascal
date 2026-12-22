@@ -1138,7 +1138,7 @@ impl fmt::Display for Insn {
             }
             // A cell of no bytes (the empty string, DIR_$DO_OP 0xE4C310):
             // its label alone.
-            Insn::NosaveWrites => f.write_str("| options(nosave) callee"),
+            Insn::NosaveWrites => f.write_str("| callee keeps no register"),
             Insn::Words(w) if w.is_empty() => f.write_str("| a cell of no bytes"),
             Insn::AddrCell { symbol, offset: 0 } => write!(f, ".long\t{symbol}"),
             Insn::AddrCell { symbol, offset } => write!(f, ".long\t{symbol}{offset:+}"),
