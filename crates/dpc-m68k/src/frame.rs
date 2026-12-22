@@ -120,7 +120,14 @@ impl Frame {
         let mut out = vec![Insn::Link {
             disp: -(self.link as i32),
         }];
-        if self.big > 0 {
+        if self.big > 0 && self.big < 0x8000 {
+            // /etc/netmain_srvr 0xE2EC `lea (-30028,SP),SP`; 32768 takes the
+            // `suba.l` (/lib/pmlib).
+            out.push(Insn::Lea {
+                src: Ea::Disp(-(self.big as i32), SP),
+                dst: SP,
+            });
+        } else if self.big > 0 {
             out.push(Insn::AluImm {
                 op: crate::insn::AluOp::Sub,
                 size: Size::L,
@@ -146,7 +153,8 @@ impl Frame {
             let off = saved + at;
             if off <= 0x7fff {
                 out.push(Insn::Lea {
-                    src: Ea::Disp(off as i32, SP),
+                    // `lea (SP),A0` with nothing saved (/etc/netmain).
+                    src: if off == 0 { Ea::Ind(SP) } else { Ea::Disp(off as i32, SP) },
                     dst: 0,
                 });
             } else {

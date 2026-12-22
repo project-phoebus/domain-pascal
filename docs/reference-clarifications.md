@@ -442,8 +442,10 @@ marked `TODO(ref-question)` in `crates/dpc-sema/src/check.rs`
     Apollo file, uses `options(val_param)`); `val_param` sets the
     convention; `d0_return` has the call read a pointer result from D0
     (2026-12-20, bead domain-pascal-tm13t: the DOMAIN C compiler's
-    0x72A34, and the insert below); `internal` is message 181; every other
-    option is refused as "not supported yet".*
+    0x72A34, and the insert below); `extern` is accepted with no effect
+    (2026-12-22, bead domain-pascal-5vp90: the insert below, and the
+    example above; a call through a pointer names no symbol); `internal`
+    is message 181; every other option is refused as "not supported yet".*
     *Evidence note (Apollo's SR10.2 customer insert `~/src/domainos-archeology/sr10.2-install/install/ri.apollo.os.v.10.2/sys/ins/prsvr.ins.pas`;
     not an owner ruling):* Apollo's own declarations use the long form,
     after the closing parenthesis (or result type) and a `;`, with

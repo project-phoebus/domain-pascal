@@ -1758,8 +1758,15 @@ module supplies the two run-time routines).
 ## 2. Frame, prologue and epilogue (Verified)
 
 - **Locals beyond `link.w` (best effort; no kernel site; bead
-  domain-pascal-338r, domain-c's gap 40).**  A local of 32 KB or more
-  is kept out of the `link.w` frame (the 68010 has no `link.l`): the
+  domain-pascal-338r, domain-c's gap 40).**  A local that would take the
+  declared locals past a limit is kept out of the `link.w` frame.  The limit
+  is on the total (Verified in some 50 routines; bead domain-pascal-dx7ny):
+  22452 bytes stand in one frame (/com/db disk_$print_ml 0x2727C), but
+  26400 outside beside 416 (/sys/hardcopy/prsvr), 30028 beside 4292
+  (/etc/netmain_srvr 0xE2E8), 18400 beside 9380 (/etc/invol init_lv
+  0xCE74).  dpc takes 24 KB (**Uncertain** within those bounds).  Under 32
+  KB the area is reserved by `lea (-30028,SP),SP`, from there on by
+  `suba.l`.  The
   DOMAIN C compiler's ra_$collapse_conflict_graph (Pascal Rev 8.89;
   reported by domain-c, not checked here: cc.a88k 0x26AE56 `link.w
   A6,#-120; suba.l #0x40000,SP; movem.l D2-D7/A2-A3,-(SP); lea
