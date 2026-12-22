@@ -154,6 +154,48 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
     }
     set_body_statics(program, &mut functions);
     for f in &mut functions {
+        // Nothing is in a register at a label a nested routine jumps to
+        // (`pas_$nlg2` restores none; bead domain-pascal-cxtrp): what may be
+        // read from it on before it is set again is kept in memory, a
+        // function's result in its frame slot as across a call of an
+        // `abnormal` routine (below), and a program's variables.  One set
+        // first is held as usual (/usr/apollo/bin/emt's program: D2 from
+        // 0xBE56 `clr.b D2` to 0xC236 `tst.b D2`, its label before them).
+        if f.nonlocal_labels.is_empty() {
+            continue;
+        }
+        let labels = f.nonlocal_labels.clone();
+        let at = |s: &Stmt| matches!(s.kind, StmtKind::Label(l) if labels.contains(&l));
+        if let (Some(slot), Some(res)) = (f.result_slot, f.result) {
+            if matches!(res.class, ResultClass::Data | ResultClass::Address) {
+                let pick = |a: &Addr| match a {
+                    Addr::Frame(o) => Some(*o),
+                    _ => None,
+                };
+                let whole = (slot, res.ty.width.bytes());
+                let mut body = f.body.clone();
+                results_to_slot(&mut body, slot);
+                if !read_after_return(&body, &pick, &[whole], &at, Some(whole)).is_empty() {
+                    f.body = body;
+                    f.result_in_frame = true;
+                }
+            }
+        }
+        if !f.body_statics.is_empty() {
+            let pick = |a: &Addr| match a {
+                Addr::Static(o) => Some(*o),
+                _ => None,
+            };
+            let own = |b: &crate::BodyStatic| match b.home {
+                crate::Home::Static(o) => Some((o, b.ty.bytes())),
+                _ => None,
+            };
+            let objs: Vec<(i32, u32)> = f.body_statics.iter().filter_map(own).collect();
+            let read = read_after_return(&f.body, &pick, &objs, &at, None);
+            f.body_statics.retain(|b| own(b).is_none_or(|o| !read.contains(&o)));
+        }
+    }
+    for f in &mut functions {
         let calls = crate::constprop::calls_any(&f.body, &abnormal)
             || calls_through_cells(&f.body, &f.data_section, &abnormal_cells);
         f.calls_abnormal |= calls;
@@ -873,24 +915,40 @@ fn lower_tree(
                 // nested routines reach, 81 frame references, its label 9
                 // reading parameters only; bead domain-pascal-jegn).  A
                 // label inside a statement: every local, as before.
-                let at = f.body.iter().position(|st| matches!(st.kind, StmtKind::Label(l) if nlg.contains(&l)));
-                let top = nlg.iter().all(|l| f.body.iter().any(|st| matches!(st.kind, StmtKind::Label(m) if m == *l)));
-                match (at, top) {
-                    (Some(at), true) => {
-                        let pick = |a: &Addr| match a {
-                            Addr::Frame(o) => Some(*o),
-                            _ => None,
-                        };
-                        let mut after = Vec::new();
-                        for st in &f.body[at..] {
-                            stmt_objects(st, &mut Sink { pick: &pick, out: &mut after });
-                        }
-                        f.scalar_locals.retain(|l| {
-                            let n = l.ty.width.bytes() as i32;
-                            !after.iter().any(|&(o, m)| o < l.offset + n && l.offset < o + m as i32)
-                        });
+                let from = crate::after_nonlocal_label(&f).unwrap_or(0);
+                if from > 0 {
+                    let pick = |a: &Addr| match a {
+                        Addr::Frame(o) => Some(*o),
+                        _ => None,
+                    };
+                    let mut after = Vec::new();
+                    for st in &f.body[from..] {
+                        stmt_objects(st, &mut Sink { pick: &pick, out: &mut after });
                     }
-                    _ => f.scalar_locals.clear(),
+                    f.scalar_locals.retain(|l| {
+                        let n = l.ty.width.bytes() as i32;
+                        !after.iter().any(|&(o, m)| o < l.offset + n && l.offset < o + m as i32)
+                    });
+                } else {
+                    f.scalar_locals.clear();
+                }
+                // The `with` temporaries read there the same, each in a frame
+                // slot (Reported by ../source: /sys/dm/dm pad_write's label
+                // 0x23540, inside its `with`, reads the record's address
+                // from (-1440,A6), stored at 0x22AB0; bead
+                // domain-pascal-7x7ap).
+                let mut read = Vec::new();
+                crate::frame_offsets_mut(&mut f.body[from..], &mut |o| read.push(*o));
+                let temps: Vec<i32> = f.with_temps.iter().copied().filter(|t| read.contains(t)).collect();
+                for t in temps {
+                    f.frame_size += p.pointer_size;
+                    let slot = -(f.frame_size as i32);
+                    crate::frame_offsets_mut(&mut f.body, &mut |o| {
+                        if *o == t {
+                            *o = slot;
+                        }
+                    });
+                    f.with_temps.retain(|&x| x != t);
                 }
             }
             if store_link {
@@ -962,10 +1020,10 @@ pub fn nonlocal_label_symbol(symbol: &str, k: u32) -> String {
     format!(".Lnlg.{symbol}.{k}")
 }
 
-/// Whether label `name` prefixes a statement inside a `for`, `while`,
-/// `repeat` or `with` statement of `stmts` (a non-local `goto` into one
+/// Whether label `name` prefixes a statement inside a `for`, `while` or
+/// `repeat` statement of `stmts` (a non-local `goto` into one
 /// is refused: its set-up is not done, [`routine_labels`]).
-fn label_in_loop_or_with(stmts: &[SStmt], name: &str) -> bool {
+fn label_in_loop(stmts: &[SStmt], name: &str) -> bool {
     fn find(s: &SStmt, name: &str, inside: bool) -> Option<bool> {
         match &s.kind {
             SStmtKind::Labeled { label, stmt } => {
@@ -993,7 +1051,8 @@ fn label_in_loop_or_with(stmts: &[SStmt], name: &str) -> bool {
             SStmtKind::For { body, count: Some(_), .. } => find(body, name, inside),
             SStmtKind::While { body, .. } | SStmtKind::For { body, .. } => find(body, name, true),
             SStmtKind::Repeat { body, .. } => body.iter().find_map(|x| find(x, name, true)),
-            SStmtKind::With { body, .. } => find(body, name, true),
+            // Its address is kept in the frame ([`lower_tree`]).
+            SStmtKind::With { body, .. } => find(body, name, inside),
             _ => None,
         }
     }
@@ -3450,8 +3509,25 @@ fn live_across_abnormal(
     Some(keep)
 }
 
+/// Whether `body` may read the variable of `n` bytes at offset `o` of the
+/// unit's data before it sets it ([`read_after_return`] from its start).
+fn read_at_entry(body: &[Stmt], o: i32, n: u32) -> bool {
+    let Some(span) = body.first().map(|s| s.span) else {
+        return false;
+    };
+    let start = Stmt { kind: StmtKind::Label(u32::MAX), span };
+    let body: Vec<Stmt> = std::iter::once(start).chain(body.iter().cloned()).collect();
+    let pick = |a: &Addr| match a {
+        Addr::Static(o) => Some(*o),
+        _ => None,
+    };
+    let entry = |s: &Stmt| matches!(s.kind, StmtKind::Label(u32::MAX));
+    !read_after_return(&body, &pick, &[(o, n)], &entry, None).is_empty()
+}
+
 /// Those of `objs` that may be read after a statement for which `call`
-/// holds (one with a call of an `abnormal` routine) returns, with no store
+/// holds (one with a call of an `abnormal` routine, or a label a nested
+/// routine jumps to) returns, with no store
 /// of the whole object before the read on some path: along the structured
 /// statements, `exit`, `next`, `return` and `goto`.  An address taken, a
 /// block copy and a partial store count as reads; an `out` argument is set
@@ -3610,6 +3686,7 @@ fn read_after_return(
                 StmtKind::Label(x) => {
                     let n = self.label(*x);
                     self.nodes[n].succ.push(follow);
+                    self.nodes[n].call = (self.call)(s);
                     n
                 }
                 StmtKind::Store { addr, value } => {
@@ -4297,6 +4374,14 @@ fn set_body_statics(p: &Program, functions: &mut [Function]) {
             .iter()
             .any(|&(o, size)| o < home + n && home < o + size.max(1) as i32)
         {
+            continue;
+        }
+        // One with an initial value that the body may read before it sets it
+        // is read from the data block, which has the value (/etc/find_orphans'
+        // `no_list` and `list_gone`, tested at 0x8788 and 0x87BE, set only at
+        // 0x8784 and 0x87BA, Reported by ../source; bead domain-pascal-4938g).
+        // One without is held all the same (/com/fst's `unit`).
+        if var.init.is_some() && read_at_entry(&f.body, home, ty.bytes()) {
             continue;
         }
         f.body_statics.push(crate::BodyStatic {
@@ -6224,7 +6309,7 @@ impl Cx<'_> {
     /// (0x11274,PC); pea (A0); jsr pas_$nlg2`, clib's qspace, pmlib's
     /// loadu_int, ftnlib's fio_$open: ../source evidence/lib).  Best
     /// effort (bead domain-pascal-15kt).  Refused: a label inside a loop
-    /// or a `with` of its routine.
+    /// of its routine.
     fn nonlocal_goto(&self, name: &str, span: Span) -> Res<Stmt> {
         let p = self.p;
         let mut levels = 0u32;
@@ -6235,10 +6320,10 @@ impl Cx<'_> {
             if let Some(b) = pr.body.as_ref() {
                 let labels = routine_labels(&b.stmts).unwrap_or_default();
                 if let Some(k) = labels.iter().position(|n| n == name) {
-                    if label_in_loop_or_with(&b.stmts, name) {
+                    if label_in_loop(&b.stmts, name) {
                         return Err(unsupported(
                             span,
-                            "a non-local `goto` to a label inside a loop or a `with` statement is",
+                            "a non-local `goto` to a label inside a loop is",
                         ));
                     }
                     best_effort(
@@ -6303,10 +6388,10 @@ impl Cx<'_> {
                     depth += 1;
                     cur = p.routine(pid).parent;
                 }
-                if body.is_some_and(|b| label_in_loop_or_with(&b.stmts, name)) {
+                if body.is_some_and(|b| label_in_loop(&b.stmts, name)) {
                     return Err(unsupported(
                         span,
-                        "a non-local `goto` to a label inside a loop or a `with` statement is",
+                        "a non-local `goto` to a label inside a loop is",
                     ));
                 }
                 best_effort(
@@ -6412,6 +6497,13 @@ impl Cx<'_> {
                         // (A0)+,(4,A1)`; bead domain-pascal-ba22).
                         let var = self.r.result.as_ref().and_then(|res| res.var).expect("a result variable");
                         out.extend(real::assign_at(p, s, var_addr(p, var, s.span)?, q, value)?);
+                        self.hidden_assigned.set(true);
+                    } else if is_hidden_result(self.r) && hidden_call(p, value).is_some() {
+                        // `f := g(x)`: through a temporary, as to any
+                        // variable (Reported by ../source: /lib/ftnlib
+                        // namelist's next_token, which calls itself so;
+                        // bead domain-pascal-99xwk).
+                        out.extend(self.hidden_call_assignment(s, target, value)?);
                         self.hidden_assigned.set(true);
                     } else if is_hidden_result(self.r) {
                         out.push(hidden_result_assignment(p, self.r, s, value)?);
@@ -10188,8 +10280,9 @@ fn result_temp_index(o: i32) -> Option<usize> {
 /// and A0 as their body left them, so an assignment may come anywhere and
 /// more than once (ACL_$DEFAULT_ACL 0xE4787E assigns on three paths).
 ///
-/// Only a record variable is accepted as the value (all the sites); a
-/// function's result (`f := g(x)`) is not seen.
+/// Only a record variable is accepted as the value (all the sites), or a
+/// string constant; a function's result (`f := g(x)`) is
+/// [`Cx::hidden_call_assignment`]'s.
 fn hidden_result_assignment(p: &Program, r: &Routine, s: &SStmt, value: &SExpr) -> Res<Stmt> {
     let res = r.result.as_ref().expect("a function");
     let var = res
@@ -10229,6 +10322,21 @@ fn hidden_result_assignment(p: &Program, r: &Routine, s: &SStmt, value: &SExpr) 
                 },
                 span: s.span,
             });
+        }
+    }
+    // A shorter one, or a character, with blanks to the array's end, as to
+    // any array (Reported by ../source: /sys/dm/dm line_num_to_asc 0x2E306
+    // fills its 7 characters with blanks through the result's address,
+    // `moveq #6,D2; move.b D0,(A0)+; dbf`; bead domain-pascal-99xwk).
+    let short = match &value.value {
+        Some(ConstValue::Str(text)) => Some(text.clone()),
+        Some(ConstValue::Char(c)) => Some(vec![*c]),
+        _ => None,
+    };
+    if let (Some(text), ByteCopy::Chars) = (short, byte_copy(p, res.ty)) {
+        let bytes = p.types.size(res.ty);
+        if (text.len() as u32) < bytes {
+            return Ok(string_copy(var_addr(p, var, s.span)?, res.ty, &text, bytes, s.span));
         }
     }
     if !value.is_designator() || value.value.is_some() {
@@ -11568,11 +11676,6 @@ fn copy_side(p: &Program, e: &SExpr) -> Res<Addr> {
 /// other 252 longwords of an `array [1..1024] of char` with blanks
 /// (Reported by ../source, evidence/com/dmtvol/dmtvol.codegen.md).
 fn string_assign(p: &Program, s: &SStmt, target: &SExpr, text: &[u8], bytes: u32) -> Res<Stmt> {
-    let mut cell = text.to_vec();
-    let nul = (text.last() == Some(&0)).then_some(text.len() as u32);
-    if cell.len() % 2 == 1 {
-        cell.push(0);
-    }
     let dst = addr_of(p, target)?;
     if bytes <= 4 && !matches!(dst, Addr::Frame(o) | Addr::Static(o) if o % 2 == 0) {
         // Seen in the frame and the data only (`string_store`).
@@ -11582,20 +11685,30 @@ fn string_assign(p: &Program, s: &SStmt, target: &SExpr, text: &[u8], bytes: u32
              this routine's frame or the data, is",
         )?;
     }
-    Ok(Stmt {
+    Ok(string_copy(dst, target.ty, text, bytes, s.span))
+}
+
+/// The copy of [`string_assign`] to the array of type `ty` at `dst`.
+fn string_copy(dst: Addr, ty: TypeId, text: &[u8], bytes: u32, span: Span) -> Stmt {
+    let mut cell = text.to_vec();
+    let nul = (text.last() == Some(&0)).then_some(text.len() as u32);
+    if cell.len() % 2 == 1 {
+        cell.push(0);
+    }
+    Stmt {
         kind: StmtKind::Copy {
             dst,
             src: Addr::Const(PoolConst {
                 bytes: cell,
-                key: target.ty.0,
+                key: ty.0,
                 symbol: None,
                 text: nul,
             }),
             bytes,
             chars: true,
         },
-        span: s.span,
-    })
+        span,
+    }
 }
 
 /// How the original copies an object of a type, as far as its element
@@ -17043,8 +17156,12 @@ fn index_constant_part(index: &SExpr) -> (&SExpr, i64) {
 /// sites into arrays that fit; zero-extended at the one site into an array
 /// that does not, AREA_'s 0xE075CA at 0xE076C6, `areas[id + 1]` next to
 /// `ext.l` for `areas[id]`, in a `for` loop's stepped pointers: a variable
-/// with a constant part, which [`addr_of`] widens itself); a byte index
-/// (no site).
+/// with a constant part, which [`addr_of`] widens itself); a signed byte
+/// index (no site).
+///
+/// An unsigned byte is an unsigned word first (Reported by ../source: /sys/dm/dm
+/// et_case 0x19EBE `clr.w D1; move.b (213,A5),D1; mulu.w #1312,D1`, nine
+/// sites; bead domain-pascal-b6dxo).
 fn wide_index(p: &Program, index: &SExpr, ix: Expr) -> Res<Expr> {
     let refuse = |what: &str| {
         Err(unsupported(
@@ -17055,8 +17172,12 @@ fn wide_index(p: &Program, index: &SExpr, ix: Expr) -> Res<Expr> {
             ),
         ))
     };
+    if p.types.size(index.ty) == 1 && p.types.ordinal_range(index.ty).is_some_and(|(lo, _)| lo >= 0) {
+        let word = convert(ix, Scalar::integer(Width::Word, Sign::Unsigned));
+        return Ok(convert(word, Scalar::integer(Width::Long, Sign::Unsigned)));
+    }
     if p.types.size(index.ty) != 2 {
-        return refuse("a byte index (no site)");
+        return refuse("a signed byte index (no site)");
     }
     // A variable: its value is one load (a packed record's field at a
     // byte boundary too).

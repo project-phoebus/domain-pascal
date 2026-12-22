@@ -900,12 +900,22 @@ end;
     assert_eq!((temp(&c.args[1]), temp(&c.args[0])), (-8, -16));
     assert_eq!(f.frame_size, 16);
 
+    // Assigned to a function's own hidden result (/lib/ftnlib namelist;
+    // bead domain-pascal-99xwk): one call and the copy through the hidden
+    // address.
+    let m = lower_src(&format!(
+        "{UID}function g: uid_$t; extern; function k: uid_$t; begin k := g; end;"
+    ))
+    .unwrap();
+    let f = &m.functions[0];
+    let mut calls = 0;
+    for st in &mut f.body.clone() {
+        crate::stmt_calls_mut(st, &mut |c| calls += usize::from(c.args.len() == 1));
+    }
+    assert_eq!((calls, f.result), (1, None), "{:#?}", f.body);
+
     // Refused: the forms the image does not show.
     let refused = [
-        (
-            "function g: uid_$t; extern; function k: uid_$t; begin k := g; end;",
-            "a record function result assigned other than a record variable",
-        ),
         (
             "function g: uid_$t; extern; procedure p; begin discard(g); end;",
             "a call of a function whose record result goes through a hidden address",

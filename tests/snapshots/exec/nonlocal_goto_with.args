@@ -1,0 +1,1 @@
+tests/exec/nonlocal_goto_with.pas -I tests/exec

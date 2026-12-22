@@ -1149,8 +1149,31 @@ pub fn select_in_unit(
             ),
         ));
     }
+    if let Some(r) = insns.as_ref().ok().and_then(|out| read_after_nonlocal_label(out)) {
+        insns = Err(Diagnostic::error(
+            f.span,
+            format!(
+                "internal error: `{}`: {r:?} is read after a label a nested routine jumps to",
+                f.symbol
+            ),
+        ));
+    }
     dpc_syntax::diag::set_context(outer);
     insns
+}
+
+/// A register `out` reads after a label a nested routine jumps to
+/// ([`Insn::SymLabel`]) before writing it: `pas_$nlg2` restores none.  Not
+/// the data base, which the label's code loads, nor A6 and A7.
+fn read_after_nonlocal_label(out: &[Insn]) -> Option<Reg> {
+    if !out.iter().any(|i| matches!(i, Insn::SymLabel(_))) {
+        return None;
+    }
+    let live = crate::regs::liveness(out, &[], &[]);
+    (out.iter().zip(&live))
+        .filter(|(i, _)| matches!(i, Insn::SymLabel(_)))
+        .flat_map(|(_, l)| l.iter().map(|k| k.0))
+        .find(|r| !matches!(r, Reg::A(5..=7)))
 }
 
 /// The offsets from A6 in `out` that are no frame's: those that stand for
@@ -7142,6 +7165,9 @@ fn held_param_copies(f: &Function) -> Vec<i32> {
         return Vec::new();
     }
     let (idx, uses) = crate::locals::param_copy_uses(f);
+    // One read after a label a nested routine jumps to: no register keeps
+    // its value there (`pas_$nlg2`; bead domain-pascal-cxtrp).
+    let label = dpc_ir::after_nonlocal_label(f).unwrap_or(usize::MAX);
     // Under the 8.x compiler a pointer copy, dereferenced, is held too
     // (Reported by ../source: /lib/gprlib circle_support arcpts 0x54E2E
     // `move.l (A1),D1` once, `movea.l D1,A1` for `with seg^`; linepts,
@@ -7184,7 +7210,8 @@ fn held_param_copies(f: &Function) -> Vec<i32> {
                 && !l.other
                 && !l.for_index
                 && !(only_pushed && !l.loads.is_empty())
-                && l.loads.iter().all(|r| r.at.lp.is_none())
+                && l.loads.iter().all(|r| r.at.lp.is_none() && r.at.top < label)
+                && (label == usize::MAX || !l.deref)
                 && !pointer.contains(&pc.copy)
                 && !f
                     .uplevel_refs
@@ -12496,6 +12523,17 @@ impl Selector {
             words: vec![0x2A6E, slot as i16 as u16],
             text: format!("movea.l ({slot},%fp),%a5"),
         });
+        // The static link too, where the body holds it: the caller's frame
+        // is at `(A6)` (the image reads it there at every use, /sys/dm/dm
+        // do_cmd 0xB350 and 0xB35C `movea.l (A6),A0`; one passed in A1 is
+        // refused, [`Self::load_link`]).
+        if let Some(a) = self.link {
+            self.out.push(Insn::Movea {
+                size: Size::L,
+                src: Ea::Ind(FP),
+                dst: a,
+            });
+        }
     }
 
     fn place_user_label(&mut self, id: u32) {
@@ -12577,6 +12615,13 @@ impl Selector {
         });
         if !needed {
             return Ok(());
+        }
+        if n.link == StaticLink::Passed && !f.nonlocal_labels.is_empty() {
+            return Err(Diagnostic::error(
+                f.span,
+                "a label a nested routine jumps to, in a routine that takes its own link in A1, \
+                 is not supported yet (no frame slot to load the link from again)",
+            ));
         }
         let a = self.alloc_a()?;
         self.out.push(Insn::Movea {
@@ -23166,6 +23211,7 @@ impl Selector {
                     i,
                     Insn::Jsr(_)
                         | Insn::Bsr { .. }
+                        | Insn::SymLabel(_)
                         | Insn::Pea(Ea::Disp(_, FP))
                         | Insn::Lea {
                             src: Ea::Disp(_, FP),
@@ -23229,8 +23275,11 @@ impl Selector {
                 } if *d == o => true,
                 x if matches!(
                     x,
+                    // A label a nested routine jumps to may have no
+                    // predecessor here (bead domain-pascal-cxtrp).
                     Insn::Jsr(_)
                         | Insn::Bsr { .. }
+                        | Insn::SymLabel(_)
                         | Insn::Pea(Ea::Disp(_, FP))
                         | Insn::Lea {
                             src: Ea::Disp(_, FP),

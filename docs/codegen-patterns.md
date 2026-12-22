@@ -13967,9 +13967,20 @@ and `tools/loopalign.py`'s `head_rows`, not kept):
   as its encoding, so the register cache keeps nothing across it), and
   holds no value in a register across such a label: its parameters are
   read from their slots and all of D2-D7/A2-A4 saved, as for a call of an
-  `abnormal` routine, and its locals stay in the frame.  Refused: a label
-  inside a loop or `with` of its routine; on aarch64 (no run time yet).
-  Exec test `nonlocal_goto` (the stubs' reduced pas_$nlg2).  A `goto`
+  `abnormal` routine, and its locals stay in the frame.  Read from the
+  frame too, when the code from the label on (or from an earlier label a
+  `goto` there goes back to, `after_nonlocal_label`) mentions them: a
+  value parameter's copy, a program's variable, a `with`'s record address
+  (Reported by ../source: /sys/dm/dm pad_write's label 0x23540 reads it
+  from `(-1440,A6)`), and a function result set before the label.  A
+  routine that is itself nested loads its link again there; the image
+  holds none (/sys/dm/dm do_cmd 0xB350, 0xB35C `movea.l (A6),A0` at each
+  use).  An internal error where any register but A5-A7 is read behind
+  such a label all the same (bead domain-pascal-cxtrp).  Refused: a label
+  inside a loop of its routine; one in a routine that takes its own link
+  in A1.
+  Exec tests `nonlocal_goto`, `nonlocal_goto_held`, `nonlocal_goto_with`
+  (the stubs' reduced pas_$nlg2).  A `goto`
   from a program's routine to a label of the program body: section 6,
   "A `goto` to the program body" (exec test `program_goto`);
 - selection: `goto` a `bra`; `if c then goto L` and `if c then T else
@@ -20241,6 +20252,11 @@ call while it is live).
   /com/fst's `unit` D2, assigned only for `-u` and read under another test
   of it); `dpc` keeps in memory a variable that no assignment precedes on
   any path to a read (its initial value is not seen loaded).
+  One declared **with an initial value** that some path reads before an
+  assignment stays in memory, which has the value (Reported:
+  /etc/find_orphans' `no_list` and `list_gone`, tested at 0x8788 and
+  0x87BE, set only at 0x8784 and 0x87BA; bead domain-pascal-4938g, exec
+  `program_initial`).
 - *Read back only where read again:* /com/args reads `arg_len` back into
   D2 after `cl_$get_arg` (0x82C6, the loop body reads it) but not after
   `cl_$get_flag` (0x8246), whose value the loop's test overwrites; `dpc`

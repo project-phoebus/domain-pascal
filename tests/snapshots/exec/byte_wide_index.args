@@ -1,0 +1,1 @@
+tests/exec/byte_wide_index.pas -I tests/exec --compiler-revision=8.7.127
