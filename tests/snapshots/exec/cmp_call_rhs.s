@@ -36,7 +36,7 @@ unlk %fp
 rts
 Q:
 link.w %fp,#-8
-move.l %d2,-(%sp)
+movem.l %d2-%d3,-(%sp)
 move.l (8,%fp),%d0
 clr.w (%a5)
 move.l %d0,%d2
@@ -47,14 +47,16 @@ pea (3).w
 bsr.s TWICE
 addq.w #4,%sp
 cmp.l %d2,%d0
-bge.s 4f
+slt %d3
+tst.b %d3
+bpl.s 4f
 addq.w #1,(%a5)
 4:
 subq.l #1,%d2
 tst.l %d2
 bgt.s 1b
 6:
-move.l (-0xc,%fp),%d2
+movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
 rts
 .globl CMP_CALL_RHS

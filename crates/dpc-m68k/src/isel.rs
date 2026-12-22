@@ -2793,6 +2793,7 @@ fn select_body_once(
     s.compiler_date = f.compiler_date;
     s.data_section = f.data_section.clone();
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
+    s.compiler_revision_given = f.compiler_revision.is_some();
     s.early = f.in_program || s.rev_8_7_127;
     s.case_labels_reversed = f.case_labels_reversed;
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
@@ -11714,6 +11715,8 @@ pub struct Selector {
     /// [`Function::data_section`].
     data_section: String,
     rev_8_7_127: bool,
+    /// Whether a `--compiler-revision` was given, whatever its name.
+    compiler_revision_given: bool,
     /// [`Function::compiler_revision`] is an 8.x one (8.7(127), PRISM
     /// 8.7(226)): the /lib libraries' compilers.
     rev_8: bool,
@@ -12424,6 +12427,7 @@ impl Selector {
             compiler_date: None,
             data_section: String::new(),
             rev_8_7_127: false,
+            compiler_revision_given: false,
             rev_8: false,
             rev_8_89: false,
             wide_word_sums: false,
@@ -13018,7 +13022,7 @@ impl Selector {
                     only,
                     guard,
                 } => {
-                    self.store_set_member(set, *bytes, elem, *value, *only, *guard && (self.rev_8_89 || self.rev_8_7_127))?;
+                    self.store_set_member(set, *bytes, elem, *value, *only, *guard && self.checks_set_updates())?;
                     self.wrote(set, *bytes);
                 }
                 StmtKind::StoreSetRange {
@@ -17122,10 +17126,14 @@ impl Selector {
             // and a branch after a call is two statements, `v := f(..); if
             // v op k`, `crossjump::fold_result_copies`).  Not the floating
             // point interpreter's comparisons (FPP_$ESLV's flags, /com/lst).
+            // A variable in place of the constant too (/etc/audit/audit_daemon
+            // 0x8F54, /lib/streams 0xD378 `cmp.w <mem>,D0`, 0x1FF34; bead
+            // domain-pascal-y19y3), and a pointer result against `nil`.
             IrCond::Compare { lhs, rhs, .. }
                 if self.call_compare_scc
-                    && (int_call(lhs) && matches!(rhs, Expr::Const { .. })
-                        || int_call(rhs) && matches!(lhs, Expr::Const { .. })) =>
+                    && (int_call(lhs) && matches!(rhs, Expr::Const { .. } | Expr::Load { .. })
+                        || int_call(rhs) && matches!(lhs, Expr::Const { .. } | Expr::Load { .. })
+                        || a0_call(lhs).is_some() && matches!(rhs, Expr::Const { value: 0, .. })) =>
             {
                 self.call_compare_test(c, when, l)
             }
@@ -23113,6 +23121,7 @@ impl Selector {
             compiler_date: _,
             data_section: _,
             rev_8_7_127: _,
+            compiler_revision_given: _,
             rev_8: _,
             rev_8_89: _,
             pic_bases: _,
@@ -32718,6 +32727,17 @@ impl Selector {
             self.formed_and_tested(op, false, when, l)?;
             return Ok(());
         }
+        // A pointer function's result against `nil`, A0 itself: `cmpa.w
+        // #0,A0; s<cc>; tst.b` (Reported, Rev 8.7(127): six sites, SR10.2
+        // /lib/awslib 0x2798, /lib/pmlib 0x606E, /sys/boot_shell 0xE886;
+        // bead domain-pascal-y19y3).
+        if let (true, Some(c), Expr::Const { value: 0, .. }) =
+            (self.call_compare_scc, a0_call(call), other)
+        {
+            let a = self.call_a0(c)?;
+            self.out.push(Insn::CmpaZero(a));
+            return self.formed_and_tested(op, false, when, l);
+        }
         best_effort(self.span, what)?;
         let ty = call.ty();
         let size = size_of(ty.width);
@@ -36193,6 +36213,19 @@ impl Selector {
         Ok(())
     }
 
+    /// Whether a run-time member that may lie outside a set of more than a
+    /// longword is checked before it is set or cleared: always but in the
+    /// kernel's own build, whose code writes beside the set (MSG_$FORK
+    /// 0xE73F42; no revision given, and no date or the kernel's,
+    /// 1989-10-13).  8.7(10), 8.7(127) and 8.89 test it inline (/etc/rtstat
+    /// 0x1688 `sub.w; bcs`), the compilers of 1988 call pas_$set_build,
+    /// which clamps it (/etc/netmain_srvr 0x9918: `s + [x mod 128]`, x can
+    /// be -1).  For 8.6(12) no site tells; it is checked, for safety
+    /// (**Uncertain**; bead domain-pascal-d1yxi).
+    fn checks_set_updates(&self) -> bool {
+        self.compiler_revision_given || self.compiler_date.is_some_and(|d| d < 19891013)
+    }
+
     /// `s := [lo .. hi]` (`clear`), `s := s + [lo .. hi]` (`value`), `s
     /// := s - [lo .. hi]` (not `value`) for a set of `bytes` bytes in
     /// memory at `set`, `lo` and `hi` run-time members
@@ -39268,6 +39301,7 @@ mod tests {
             hidden_result: None,
             param_copies: Vec::new(),
             with_temps: Vec::new(),
+            with_slot_of: Vec::new(),
             nonlocal_labels: Vec::new(),
             data_base_slot: None,
             result_slot: None,

@@ -81,6 +81,16 @@ const A5_DATA_LIMIT: u32 = 24576;
 const A5_DATA_KEPT: u32 = 24240;
 const A5_DATA_SPLIT: u32 = 27476;
 
+/// The declared locals a frame holds, in bytes; one that would take them
+/// further is put below it and reached through a pointer slot
+/// ([`Storage::OutOfFrame`]).  The images have 22452 in one frame (/com/db
+/// disk_$print_ml 0x2727C) and 26400 outside one of 416
+/// (/sys/hardcopy/prsvr), 30028 beside 4292 (/etc/netmain_srvr 0xE2E8),
+/// 18400 beside 9380 (/etc/invol init_lv 0xCE74): [`A5_DATA_LIMIT`]'s 24
+/// KB lies between, the exact limit is **Uncertain** (bead
+/// domain-pascal-dx7ny).
+const FRAME_LOCALS_MAX: u32 = 24576;
+
 /// What a name means.
 #[derive(Clone, Debug)]
 enum Sym {
@@ -186,6 +196,9 @@ struct RoutineCtx {
     /// and the area's bytes so far ([`Storage::OutOfFrame`]).
     big: Vec<(i32, u32)>,
     big_bytes: u32,
+    /// The bytes of the declared locals in the frame so far, placed or
+    /// deferred ([`FRAME_LOCALS_MAX`]).
+    local_bytes: u32,
     /// `--size-class-layout`: the locals too large for the frame whose
     /// pointer slots are allocated after the size classes, with their
     /// area offsets ([`Checker::place_local_classes`]).
@@ -645,6 +658,20 @@ impl<'t> Checker<'t> {
         self.alloc_frame(ty)
     }
 
+    /// Whether the next declared local, of type `ty`, is kept out of the
+    /// frame: when it would take the declared locals past
+    /// [`FRAME_LOCALS_MAX`].  Otherwise its bytes are counted.
+    fn out_of_frame(&mut self, ty: TypeId) -> bool {
+        let size = self.types.size(ty);
+        let ctx = self.ctx.last_mut().expect("a local outside a routine");
+        let total = ctx.local_bytes.saturating_add(size);
+        if total > FRAME_LOCALS_MAX {
+            return true;
+        }
+        ctx.local_bytes = total;
+        false
+    }
+
     /// The loop depth of `name`, a local of type `ty`, when it only steps
     /// `for` loops of its routine and takes a word: it has no place of its
     /// own ([`Checker::place_counts`]).  Not under `--size-class-layout`
@@ -692,6 +719,15 @@ impl<'t> Checker<'t> {
     /// Allocate `obj`, of type `ty`, in the current routine's frame.
     fn place_object(&mut self, obj: PendingObject, ty: TypeId) {
         let id = self.ctx.last().unwrap().id;
+        // A varying string's copy moves whole longwords: 132 bytes for a
+        // full `varying [128] of char` (/etc/color7_ee_write 0x826A, the
+        // copy at -144, 12 bytes of other objects above it).
+        if matches!(obj, PendingObject::Copy(_))
+            && matches!(self.types.kind(self.types.canon(ty)), TypeKind::Varying { .. })
+        {
+            let pad = self.types.size(ty).next_multiple_of(4) - self.types.size(ty);
+            self.ctx.last_mut().unwrap().frame += pad;
+        }
         let offset = self.alloc_frame(ty);
         match obj {
             PendingObject::Copy(i) => {
@@ -1309,6 +1345,7 @@ impl<'t> Checker<'t> {
             rev889_format_words: false,
             compiler_date: None,
             compiler_revision: None,
+            wide_word_sums: false,
             program_forms: false,
             pic: false,
             pic_runtime_calls: Vec::new(),
@@ -2630,8 +2667,8 @@ impl<'t> Checker<'t> {
     /// pointer result from D0 (ref 5.5.10, p. 5-20; the DOMAIN C compiler's
     /// PDS_$CREATE_SYMBOLS_SECTIONS, cc.a88k 0x72A34 `jsr (A0); addq.w
     /// #4,SP; move.l D0,(1054,A2)`; bead domain-pascal-tm13t).  The other
-    /// options are refused: what `extern` (the p. 4-146 example) or
-    /// `forward` mean on a type is not stated, and no call through a
+    /// options but `extern`, which has no effect, are refused: what
+    /// `forward` means on a type is not stated, and no call through a
     /// pointer shows the effect of `a0_return`, `c_param`, `variable`,
     /// `abnormal`, `nosave` or `noreturn`.
     fn signature_options(&mut self, sig: &ast::RoutineSig) -> RoutineOptions {
@@ -2652,6 +2689,10 @@ impl<'t> Checker<'t> {
             let known = RoutineOptions {
                 val_param: one.val_param,
                 d0_return: one.d0_return,
+                // No effect: Apollo's own /sys/ins/prsvr.ins.pas writes it,
+                // and a call through a pointer names no symbol (Reported by
+                // ../source; bead domain-pascal-5vp90).
+                extern_: one.extern_,
                 ..RoutineOptions::default()
             };
             if one != known {
@@ -2660,8 +2701,8 @@ impl<'t> Checker<'t> {
                 self.unsupported(
                     o.span,
                     &format!(
-                        "the routine option `{}` on a routine pointer type (only `val_param` \
-                         and `d0_return` are)",
+                        "the routine option `{}` on a routine pointer type (only `val_param`, \
+                         `d0_return` and `extern` are)",
                         o.name
                     ),
                 );
@@ -2803,7 +2844,7 @@ impl<'t> Checker<'t> {
                             global: false,
                             section,
                         }
-                    } else if self.types.size(ty) >= 0x8000 {
+                    } else if self.out_of_frame(ty) {
                         // A local beyond `link.w`'s reach: out of the frame,
                         // reached through a pointer slot of its own (the
                         // DOMAIN C compiler's ra_$collapse_conflict_graph,
@@ -2814,8 +2855,8 @@ impl<'t> Checker<'t> {
                         // gap 40; no kernel site).
                         if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
                             name.span,
-                            "a local of 32 KB or more (out of the frame, through a pointer slot; \
-                             no kernel site) is not supported yet",
+                            "a local that takes the frame past 24 KB (out of it, through a pointer \
+                             slot; no kernel site) is not supported yet",
                         )) {
                             self.errors.push(d);
                         }
@@ -4176,6 +4217,7 @@ impl<'t> Checker<'t> {
             big: Vec::new(),
             big_bytes: 0,
             big_deferred: Vec::new(),
+            local_bytes: 0,
             deferred: Vec::new(),
             counts: count_only_indices(body),
             count_vars: Vec::new(),

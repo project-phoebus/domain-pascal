@@ -1,0 +1,1 @@
+tests/exec/byte_aligned_copy.pas -I tests/exec

@@ -1,0 +1,1 @@
+tests/exec/abnormal_with_neighbours_mark.mod.pas -I tests/exec --with-pointer-slots

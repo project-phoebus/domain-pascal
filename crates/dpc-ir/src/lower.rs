@@ -224,6 +224,24 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
                 }
             }
             let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells, &frame_slot, None);
+            // A `with`'s address live there is an ordinary longword of the
+            // frame, stored at the statement's start into the slot it has
+            // and loaded for each run of uses (Verified: SR10.2
+            // /lib/streams dfile1_$seek 0x1D6D0 `move.l (A0),(-116,A6)`,
+            // 0x1D6F6 `movea.l (-116,A6),A0; pea (26,A0)`; bead
+            // domain-pascal-5jq9h).
+            // Not on aarch64, whose handlers restore the registers and whose
+            // pointers of 8 bytes the 4-byte slot would not hold.
+            for (t, slot) in std::mem::take(&mut f.with_slot_of) {
+                if !program.fp_args && keep.as_ref().is_some_and(|k| k.iter().any(|&(o, _)| o == t)) {
+                    crate::frame_offsets_mut(&mut f.body, &mut |o| {
+                        if *o == t {
+                            *o = slot;
+                        }
+                    });
+                    f.with_temps.retain(|&x| x != t);
+                }
+            }
             // A program's own variables likewise.
             if !f.body_statics.is_empty() {
                 let own = |a: &Addr| match a {
@@ -274,6 +292,9 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         if errors.is_empty() && !program.fp_args {
             let main = program.main.map(|m| program.routine(m).symbol.as_str());
             outer_frames(&mut functions, main);
+            for f in &mut functions {
+                link_from_frame(f);
+            }
         }
     }
     if errors.is_empty() {
@@ -1138,6 +1159,38 @@ fn far_calls(p: &Program, id: RoutineId, f: &Function) -> Vec<(String, u32)> {
 /// slot right below the frame pointer (`dpc-sema` reserves it).
 fn link_slot() -> i32 {
     -(link_bytes() as i32)
+}
+
+/// In a routine that calls an `abnormal` one (ref 5.5.6, p. 5-19) no
+/// register keeps the static link: it is loaded for each run of uses from
+/// where the frame has it, its slot when a nested routine of its own needs
+/// that (Verified: DIR_$INSERT_ENTRY 0xE4FC4A, 0xE4FC68, 0xE4FD58 `movea.l
+/// (-4,A6),A2`), else the caller's frame at `(A6)` (Reported by domain-c:
+/// cc.a88k REAL_TO_REAL 0x4A772, 0x4A7A0 `movea.l (A6),A0`, after each
+/// call; bead domain-pascal-5jq9h).  One that is only in A1 is left to the
+/// selector.
+fn link_from_frame(f: &mut Function) {
+    let Some(n) = &f.nesting else { return };
+    if !f.calls_abnormal {
+        return;
+    }
+    let stored = matches!(f.body.first(), Some(Stmt { kind: StmtKind::Store {
+        addr: Addr::Frame(o),
+        value: Expr::AddrOf(Addr::Enclosing(0)),
+    }, .. }) if *o == link_slot());
+    let home = match n.link {
+        _ if stored => link_slot(),
+        StaticLink::CallerFrame => 0,
+        StaticLink::Passed => return,
+    };
+    crate::enclosing_mut(&mut f.body[usize::from(stored)..], &mut |a| {
+        if let Addr::Enclosing(offset) = *a {
+            *a = Addr::Indirect {
+                base: Box::new(Expr::Load { addr: Addr::Frame(home), ty: ptr_ty() }),
+                offset,
+            };
+        }
+    });
 }
 
 /// The size of a static link: a pointer's ([`Program::pointer_size`]).
@@ -2319,20 +2372,37 @@ fn body_has_temps(body: &[Stmt]) -> bool {
 /// #-16`) and REM_FILE_$GET_SEG_MAP (`link #-392`) are exact with it, and
 /// PBU2_$WIRE, PBU2_$WIRE_MAP and PBU_$WIRE_SPECIAL nearer (Reported by
 /// ../source; bead domain-pascal-uo2zd).
-fn counter_slots(frame: u32, body: &[Stmt]) -> u32 {
+fn counter_slots(frame: u32, body: &[Stmt], words: bool) -> u32 {
     let mut low = frame;
     for s in body {
         let here = match &s.kind {
-            StmtKind::For(l) if l.index.ty.width == Width::Long => frame.div_ceil(4) * 4 + 4,
+            // Both bounds constants: a word counts the passes, as the plain
+            // `dbf` that closes such a loop does (Reported by domain-c:
+            // cc.a88k INIT_SCHED, PFM_CLEANUP_CHECK `link #-16`; Verified:
+            // /lib/pmlib copy_page_nz 0x296D0 `link #-24`, its outer count
+            // 0x296E2 `move.w #255,D0`, the inner, `i to 255`, a longword;
+            // bead domain-pascal-veh9d).  `words`: not in the kernel's
+            // build, where REM_FILE_$GET_SEG_MAP (0..31) is exact without.
+            StmtKind::For(l) if l.index.ty.width == Width::Long && !(words && counted_by_word(l)) => {
+                frame.div_ceil(4) * 4 + 4
+            }
             StmtKind::For(_) | StmtKind::Fill { .. } => frame.div_ceil(2) * 2 + 2,
             _ => frame,
         };
         low = low.max(here);
         for b in s.kind.bodies() {
-            low = low.max(counter_slots(here, b));
+            low = low.max(counter_slots(here, b, words));
         }
     }
     low
+}
+
+/// Whether the bounds of `l` are constants at most 65536 passes apart.
+fn counted_by_word(l: &crate::ForLoop) -> bool {
+    match (&l.from, &l.to) {
+        (Expr::Const { value: a, .. }, Expr::Const { value: b, .. }) => a.abs_diff(*b) <= 0xFFFF,
+        _ => false,
+    }
 }
 
 pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
@@ -2671,15 +2741,15 @@ fn lower_routine_in_context(
     };
     // A function whose result type was just reported is not lowered
     // further: its result assignment would only repeat that error.
-    let (mut body, with_temps, elem_temps, result_temps) =
+    let (mut body, with_temps, elem_temps, with_slot_of, result_temps) =
         if r.result.is_some() && result.is_none() && !hidden {
-            (Vec::new(), Vec::new(), 0, Vec::new())
+            (Vec::new(), Vec::new(), 0, Vec::new(), Vec::new())
         } else {
             match lower_body(p, id, r, result, uplevel) {
                 Ok(b) => b,
                 Err(d) => {
                     errors.push(d);
-                    (Vec::new(), Vec::new(), 0, Vec::new())
+                    (Vec::new(), Vec::new(), 0, Vec::new(), Vec::new())
                 }
             }
         };
@@ -2697,7 +2767,15 @@ fn lower_routine_in_context(
         Storage::Frame { offset } => Some(offset.min(0).unsigned_abs()),
         _ => None,
     });
-    let counted = indices.fold(counter_slots(r.frame_size, &body), u32::max);
+    let counted = indices.fold(counter_slots(
+        r.frame_size,
+        &body,
+        p.compiler_revision.is_some(),
+    ), u32::max);
+    let with_slot_of = with_slot_of
+        .into_iter()
+        .map(|(t, k)| (t, -(with_slots(counted, k + 1) as i32)))
+        .collect();
     let frame = real::place_temps(&mut body, with_slots(counted, elem_temps));
     // Before August 1988 (`--compiler-date`) no call reuses another's
     // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16
@@ -2856,6 +2934,7 @@ fn lower_routine_in_context(
             }),
         param_copies,
         with_temps,
+        with_slot_of,
         nonlocal_labels: Vec::new(),
         data_base_slot: None,
         body,
@@ -4521,6 +4600,31 @@ fn param_copies(p: &Program, r: &Routine) -> Res<(Vec<ParamCopy>, Vec<Stmt>)> {
             });
             continue;
         }
+        // A varying string: as many longwords as its length takes, not the
+        // declared size, which a short constant's cell does not have
+        // (/etc/color7_ee_write 0x826A `lea (-144,A6),A2; move.w (A1),D0;
+        // addq.w #2,D0; lsr.w #2,D0; move.l (A1)+,(A2)+; dbf D0`; bead
+        // domain-pascal-v3gw9), as the body's first statement.  Its slot
+        // is whole longwords (`Checker::place_object`).
+        if matches!(p.types.kind(p.types.canon(prm.ty)), TypeKind::Varying { .. }) {
+            let bytes = p.types.size(prm.ty);
+            chars.push(Stmt {
+                kind: StmtKind::VaryingCopy {
+                    dst: Addr::Frame(copy),
+                    src: Addr::Indirect {
+                        base: Box::new(Expr::Load {
+                            addr: Addr::Frame(prm.value_offset),
+                            ty: ptr_scalar(p),
+                        }),
+                        offset: 0,
+                    },
+                    dst_bytes: bytes.next_multiple_of(4),
+                    src_bytes: bytes,
+                },
+                span: p.var(prm.var).span,
+            });
+            continue;
+        }
         if byte_copy(p, prm.ty) != ByteCopy::No {
             return Err(unsupported(
                 p.var(prm.var).span,
@@ -4618,7 +4722,7 @@ fn lower_body(
     r: &Routine,
     result: Option<ResultSpec>,
     uplevel: &[(i32, u32)],
-) -> Res<(Vec<Stmt>, Vec<i32>, usize, Vec<u32>)> {
+) -> Res<(Vec<Stmt>, Vec<i32>, usize, Vec<(i32, usize)>, Vec<u32>)> {
     let block = r.body.as_ref().expect("routine with a body");
     RESULT_TEMPS.with(|t| t.borrow_mut().clear());
     real::reset_temps();
@@ -4632,6 +4736,7 @@ fn lower_body(
         uplevel,
         with_temps: Default::default(),
         with_elem_temps: Default::default(),
+        with_slot_of: Default::default(),
         for_indices: Default::default(),
         hidden_assigned: Default::default(),
     };
@@ -4718,6 +4823,7 @@ fn lower_body(
     }
     let with_temps = cx.with_temps.into_inner();
     let elem_temps = cx.with_elem_temps.get();
+    let with_slot_of = cx.with_slot_of.into_inner();
     let result_temps = RESULT_TEMPS.with(|t| t.take());
     check_uplevel_indices(&out, uplevel)?;
     check_for_indices(&mut out)?;
@@ -4747,7 +4853,7 @@ fn lower_body(
             )?;
         }
     }
-    Ok((out, with_temps, elem_temps, result_temps))
+    Ok((out, with_temps, elem_temps, with_slot_of, result_temps))
 }
 
 /// No `for` loop of `body` has an index that a nested routine reaches
@@ -5376,6 +5482,8 @@ struct Cx<'a> {
     /// How many of [`Self::with_temps`] hold an array element's address
     /// (the ones given a frame slot: [`with_slots`]).
     with_elem_temps: std::cell::Cell<usize>,
+    /// Those that have one: the temporary, and which of the slots.
+    with_slot_of: std::cell::RefCell<Vec<(i32, usize)>>,
     /// The frame offsets of the indices of the `for` loops whose bodies
     /// are being lowered ([`Cx::with_stmt`]).
     for_indices: std::cell::RefCell<Vec<i32>>,
@@ -7306,6 +7414,7 @@ impl Cx<'_> {
             WITH_FIELDS.with(|ws| ws.borrow().len()),
         );
         for (wid, rec) in items {
+            let slots = self.with_elem_temps.get();
             // `with g(...) do` over a call's record result through a hidden
             // address (Reported by ../source: db's asm, `with
             // find_add_symbol(...) do`): the call into its frame temporary,
@@ -7533,6 +7642,9 @@ impl Cx<'_> {
                 let mut temps = self.with_temps.borrow_mut();
                 let tmp = WITH_TEMP_BASE - 8 * temps.len() as i32;
                 temps.push(tmp);
+                if self.with_elem_temps.get() > slots {
+                    self.with_slot_of.borrow_mut().push((tmp, slots));
+                }
                 out.push(Stmt {
                     kind: StmtKind::Store {
                         addr: Addr::Frame(tmp),
@@ -8400,13 +8512,13 @@ fn rev_8_89(p: &Program) -> bool {
 
 /// Whether an element that may lie outside a set *variable* of more than a
 /// longword is checked, `moveq #47,D0; sub.w D1,D0; bcs`: by Rev 8.89 and
-/// by 8.7(127), 65 sites in /lib/awslib, /lib/pmlib, /com/wbak and five
+/// by 8.7(10) (/etc/rtstat 0x1660) and 8.7(127), 65 sites in /lib/awslib, /lib/pmlib, /com/wbak and five
 /// more against 17 unchecked, those read being masked elements and constant
 /// sets (/lib/awslib 0xE214 `and.w #127`); not in the kernel (MSG_$FORK
 /// 0xE73F2E).  Without it an update writes a byte beside the set (bead
 /// domain-pascal-i07xd).
 fn checks_large_sets(p: &Program) -> bool {
-    matches!(p.compiler_revision.as_deref(), Some("8.89" | "8.7.127"))
+    matches!(p.compiler_revision.as_deref(), Some("8.89" | "8.7.127" | "8.7.10"))
 }
 
 /// Whether the one-byte integer `v` is compared with the constant `other`
@@ -11790,12 +11902,24 @@ fn copy(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Stmt> {
         }
         (ByteCopy::No, ByteCopy::No) => false,
     };
-    // A byte-aligned array may lie at an odd address; the block copy
-    // moves words and longwords.  An array of char is moved byte by byte.
-    if !chars {
-        check_even(p, target)?;
-        check_even(p, value)?;
-    }
+    // A byte-aligned record or array may lie at an odd address; the block
+    // copy moves words and longwords.  An array of char is moved byte by
+    // byte, and so is one of these (SR10.2 /sys/ns/ns_helper read_rep_list
+    // 0x99A6 `lea (34,A1),A3; lea (2,A0),A4; moveq #17,D1; move.b
+    // (A3)+,(A4)+; dbf`, 12 bytes at 0xAE00; bead domain-pascal-9f1vc).
+    // One with volatile parts has no site.
+    let chars = chars || {
+        let even = check_even(p, target).and_then(|()| check_even(p, value));
+        let volatile = |e: &SExpr| {
+            volatile_access(p, e).is_some() || p.types.has_volatile_part(e.ty)
+        };
+        if volatile(target) || volatile(value) {
+            even?;
+            false
+        } else {
+            even.is_err()
+        }
+    };
     Ok(Stmt {
         kind: StmtKind::Copy {
             dst: copy_side(p, target)?,
@@ -16961,16 +17085,21 @@ fn addr_of(p: &Program, e: &SExpr) -> Res<Addr> {
                     ix = convert(ix, Scalar::unsigned(Width::Word));
                 }
             }
-            // Rev 8.7(127): a sum or difference of two signed word values
+            // Rev 8.7(271): a sum or difference of two signed word values
             // as an index is computed in 32 bits, each widened, and used
-            // as a `.l` index: SR10.2 /com/db get_name 0xA224..0xA230
+            // as a `.l` index: /lib/ftnlib 0x12E8E `move.w D1,D3; ext.l D3;
+            // move.w (-756,A2),D4; ext.l D4; add.l D4,D3; lea
+            // (0,A2,D3.l),A1`; not under 8.7(127) (/sys/hardcopy/prsvr
+            // 0x85F4 `add.w`, and 63 routines nearer against 13; bead
+            // domain-pascal-hp2xk).  SR10.2 /com/db get_name 0xA224..0xA230
             // `move.w (102,A5),D3; move.w D2,D4; ext.l D3; ext.l D4; add.l
             // D4,D3; move.b (-0x30,A1,D3.l),D0` for `map[index, name_col +
             // i - 1]`, the `- 1` in the displacement (Reported by
             // ../source; one site, an element size of 1: larger ones are
-            // left to the word rule).
+            // left to the word rule); /com/db names 8.7(127) and a PRISM
+            // compiler.
             let mut widened_127 = false;
-            if p.compiler_revision.as_deref() == Some("8.7.127") && (*elem_size).is_power_of_two() {
+            if p.wide_word_sums && (*elem_size).is_power_of_two() {
                 if let Expr::Binary {
                     op: op @ (IrBinOp::Add | IrBinOp::Sub),
                     lhs,

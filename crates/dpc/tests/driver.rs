@@ -5284,7 +5284,7 @@ fn forms_of_8_7_127() {
 
 /// db run 11 (amap, 8.7(127)): a signed word with a constant part as a
 /// `.l` index scaled by 46 through `M$MIU$LLW` (the size argument 1, the
-/// word argument 2); a sum of two words as an index in 32 bits; `max`/`min`
+/// word argument 2); a sum of two words as an index in words; `max`/`min`
 /// of a word difference at the word's width with the constant in a
 /// register; `chr(ord(c) - 32)` in the byte; a char's ordinal used as a
 /// longword `clr.l; move.b`.  The kernel's forms without the revision.
@@ -5304,7 +5304,12 @@ fn amap_forms_of_8_7_127() {
         asm.contains("pea\t(0x2e).w\n\tjsr\t(M$MIU$LLW).l\n\taddq.w\t#8,%sp"),
         "{asm}"
     );
-    assert!(asm.contains("ext.l") && asm.contains("add.l") && asm.contains("%d0.l),(%a2)"), "{asm}");
+    // The sum of two words as an index: in words, in 32 bits by 8.7(271)
+    // (/lib/ftnlib 0x11EAE; bead domain-pascal-hp2xk).
+    assert!(asm.contains("%d0.w),(%a2)") && !asm.contains("%d0.l),(%a2)"), "{asm}");
+    let (_, wide, e) = compile_default("am.pas", src, &["--compiler-revision=8.7.271"]);
+    let wide = wide.unwrap_or_else(|| panic!("{e}"));
+    assert!(wide.contains("add.l") && wide.contains("%d0.l),(%a2)"), "{wide}");
     // amap has `if`s here, in words (codegen-patterns 8.8b); 8.7(127) widens
     // (dialoglib 0x1DC82; `min_max_of_a_word_sum_in_longwords`).
     assert!(asm.contains("subq.l\t#5,") && asm.contains("addq.l\t#5,"), "{asm}");

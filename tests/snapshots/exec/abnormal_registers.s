@@ -60,11 +60,11 @@ movem.l (-0x30,%fp),%d2-%d7/%a2-%a5
 unlk %fp
 rts
 INNER:
-link.w %fp,#-8
+link.w %fp,#-4
 movem.l %d2-%d7/%a2-%a4,-(%sp)
-movea.l (%fp),%a0
-move.l %a0,(-8,%fp)
-move.w (8,%a0),(-2,%a0)
+movea.l (0,%fp),%a0
+movea.l (0,%fp),%a1
+move.w (8,%a0),(-2,%a1)
 pea (0x34,%a5)
 jsr (FAULT_$CATCH).l
 addq.w #4,%sp
@@ -75,19 +75,19 @@ move.w #0xc9,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 subq.l #2,%sp
-movea.l (-8,%fp),%a0
+movea.l (0,%fp),%a0
 move.w (-2,%a0),-(%sp)
 jsr (EXEC_$LOGV_W).l
 bra.s 3f
 1:
-movea.l (-8,%fp),%a0
+movea.l (0,%fp),%a0
 pea (-2,%a0)
 bsr.w WORK
 addq.w #4,%sp
 pea (0x34,%a5)
 jsr (FAULT_$THROW).l
 3:
-movem.l (-0x2c,%fp),%d2-%d7/%a2-%a4
+movem.l (-0x28,%fp),%d2-%d7/%a2-%a4
 unlk %fp
 rts
 .globl OUTER

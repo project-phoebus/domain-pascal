@@ -1852,9 +1852,9 @@ fn routine_pointer_conventions() {
         "INTERNAL option is illegal for PROCEDURE^ or FUNCTION^ types",
     );
     assert_err(
-        "module m; type t = ^procedure (x: integer); extern;",
-        "the routine option `extern` on a routine pointer type (only `val_param` and \
-         `d0_return` are) is not supported yet",
+        "module m; type t = ^procedure (x: integer); forward;",
+        "the routine option `forward` on a routine pointer type (only `val_param`, `d0_return` \
+         and `extern` are) is not supported yet",
     );
     assert_err(
         "module m;

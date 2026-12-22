@@ -1758,8 +1758,15 @@ module supplies the two run-time routines).
 ## 2. Frame, prologue and epilogue (Verified)
 
 - **Locals beyond `link.w` (best effort; no kernel site; bead
-  domain-pascal-338r, domain-c's gap 40).**  A local of 32 KB or more
-  is kept out of the `link.w` frame (the 68010 has no `link.l`): the
+  domain-pascal-338r, domain-c's gap 40).**  A local that would take the
+  declared locals past a limit is kept out of the `link.w` frame.  The limit
+  is on the total (Verified in some 50 routines; bead domain-pascal-dx7ny):
+  22452 bytes stand in one frame (/com/db disk_$print_ml 0x2727C), but
+  26400 outside beside 416 (/sys/hardcopy/prsvr), 30028 beside 4292
+  (/etc/netmain_srvr 0xE2E8), 18400 beside 9380 (/etc/invol init_lv
+  0xCE74).  dpc takes 24 KB (**Uncertain** within those bounds).  Under 32
+  KB the area is reserved by `lea (-30028,SP),SP`, from there on by
+  `suba.l`.  The
   DOMAIN C compiler's ra_$collapse_conflict_graph (Pascal Rev 8.89;
   reported by domain-c, not checked here: cc.a88k 0x26AE56 `link.w
   A6,#-120; suba.l #0x40000,SP; movem.l D2-D7/A2-A3,-(SP); lea
@@ -5455,6 +5462,17 @@ model run against the bit model of Figure 3-6).
   there have `ble` without `tst` (0xE620, 0xE634, 0xE66A: the element was
   perhaps loaded as a byte earlier); not explained.  Exec test
   `set_element_checked`.
+  **Updates in the other compilers (Verified but where stated; bead
+  domain-pascal-d1yxi):** 8.7(10) checks inline as 8.7(127) (/etc/rtstat
+  0x1688, /etc/chuvol 0x3A2E, 0x3ACA), its `in` too (/etc/rtstat 0x1660);
+  the programs of 1988 call `pas_$set_build` with the element twice as a
+  range, which clamps it to the set, and `or` the result in
+  (/etc/netmain_srvr 0x98FE..0x9940; `in` is not checked there).  dpc checks
+  every update but in the kernel's own build, with no `--compiler-revision`
+  and no `--compiler-date` or the kernel's; 8.6(12) is checked for safety
+  (**Uncertain**: five unchecked in /sys/mgrs/debug_tgt_m68k, their elements
+  perhaps in range).  The call's own form is not emitted.  Exec test
+  `set_update_checked_1988`.
   **Rev 8.89, a set variable (Verified; reported by domain-c; bead
   domain-pascal-2nmto):** an element whose type reaches beyond the set is
   checked: `move.w #255,D5; sub.w D0,D5; bcs.s N; lsr.w #3,D5; lea ..;
@@ -8344,6 +8362,12 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   of char`: `lea (416,A5),A0; lea (208,A5),A1; move.w (A0),D0; addq.w
   #2,D0; lsr.w #2,D0; move.l (A0)+,(A1)+; dbf D0`.  Exec test
   `varying_strings`; driver test `varying_copy_same_maximum`.
+- **A varying value parameter (Verified; bead domain-pascal-v3gw9)** is
+  copied at entry by the same loop, by its length: /etc/color7_ee_write
+  0x826A `lea (-144,A6),A2; move.w (A1),D0; addq.w #2,D0; lsr.w #2,D0;
+  move.l (A1)+,(A2)+; dbf D0`.  A string constant passed to it is a cell of
+  its own length (0x8D6C `pea (0x8F3C,PC)`, `0006 '-first' 00`), which the
+  declared size would read past.  Exec test `varying_value_param`.
 - **Varying strings: string constants (best effort; no kernel site;
   bead domain-pascal-338r):** a string or character constant assigned to
   a varying string, or passed by address to a varying parameter, is its
@@ -8873,11 +8897,16 @@ the bits a shift leaves before the `or`, against 107 shifts with no `andi`
   naturally aligned "Series 10000 Only").  EC2_$INIT 0xE42C72 clears an
   eventcount with `clr.l (A0); clr.w (4,A0)`, EC2_$ADVANCE 0xE42CD0
   increments its `value` with `addq.l #1,(A0)` (`ec2/` in `../source`).
+  **A record or array of byte alignment is copied byte by byte** (Verified:
+  SR10.2 /sys/ns/ns_helper read_rep_list 0x99A6, 0x99B6, 18 bytes `lea;
+  lea; moveq #17,D1; move.b (A3)+,(A4)+; dbf`, and 12 bytes at 0xAE00,
+  0xBCF4; implemented where the address is not known to be even, with
+  volatile parts refused; bead domain-pascal-9f1vc).
   A byte-aligned (`aligned(0)`) object of more than one byte at an
   address not known to be even is refused when referenced (`dpc-ir`,
   `check_even`): the 68010 traps on an odd word or longword access, and
   how the original referenced one is not known.  This covers loads,
-  stores, by-value arguments, block copies and `for` fills, and an
+  stores, by-value arguments, volatile block copies and `for` fills, and an
   element or field of a byte-aligned array (whose own type has no
   attribute), and a target reached through a pointer whose base type is
   byte aligned (ref 3.15.6.7 pp. 3-75..3-76); objects passed by address
@@ -11953,7 +11982,15 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     sf_helper leading_str 0xC572..0xC58A `bge; seq; seq; or.b; bpl`;
     Uncertain, one site).
   A function's integer result compared with a constant is `Scc; tst.b` in
-  modules too (/lib/pmlib 16 sites of 18; bead domain-pascal-9cri9).  **The order of a
+  modules too (/lib/pmlib 16 sites of 18; bead domain-pascal-9cri9), and
+  so is one compared with a **variable** (/lib/streams 0xD378 `cmp.w
+  (80,A4),D0; sne D2; tst.b D2; bpl`, 0x1FF34, 0x12C84; /etc/audit/
+  audit_daemon 0x8F54) and a **pointer** result compared with `nil`
+  (`cmpa.w #0,A0; sne D2; tst.b D2; bpl`: /lib/awslib 0x2798, 0x425A,
+  0x1048A, 0x10A3A, /lib/pmlib 0x606E, /sys/boot_shell 0xE886; bead
+  domain-pascal-y19y3).  Such a compare that branches at once is of a
+  result stored first, `v := f(..); if v <> 1` (/lib/swtlib has both:
+  0x4280, and 0x2723A, 0x12A5A).  **The order of a
   `case` arm's labels does not follow the revision:** last first in
   programs and with `--program-forms` (/com/db's modules, query 0x1917C),
   written in the libraries (/lib/pmlib unix_sig 0x8D7C, /lib/kslib
@@ -15713,6 +15750,13 @@ from evidence/com/db/amap.codegen.md:
   value in a register for both uses (`moveq #1,D4; cmp.w D4,D0; bge.s;
   move.w D4,D0`); dpc gives `cmpi.w #1` and loads it again (bead
   domain-pascal-v78r).
+- **Not 8.7(127) but 8.7(271)** (Verified; bead domain-pascal-hp2xk): a
+  word sum as an index is widened by /lib/ftnlib's compiler, 8.7(271)
+  (0x11EAE, 0x12E8E, 0x12EB6, 0xA144, 0xA5DA), and added as words by
+  8.7(127) (/sys/hardcopy/prsvr 0x85F4, 0x85D4, 0x8628, 0x864C, 0x8540,
+  0x899C); no true two-word widening in the binaries that name 8.7(127)
+  alone.  `--compiler-revision=8.7.271` has 8.7.127's forms and this one.
+  /com/db names two compilers.  The form:
 - A sum or difference of two signed word values as the index of an array
   of 1-byte (power-of-two) elements: each widened, `add.l`, a `.l` index
   (get_name 0xA224..0xA230 `move.w (102,A5),D3; move.w D2,D4; ext.l D3;
@@ -16194,11 +16238,17 @@ stored.
   A2-A4 afterwards, /lib/libc's C apart).  A `with`'s base is in its frame
   slot and loaded again (/lib/streams dfile1_$seek 0x1D6D0 `move.l
   (A0),(-116,A6)`, 0x1D6F6 `movea.l (-116,A6),A0; pea (26,A0)`), the
-  static link too (DIR_$INSERT_ENTRY 0xE4FD58).  `dpc` counts the call as
-  writing every register it allocates (`regs::AbnormalScope`), so a value
-  live across it goes to a slot of the spiller's; the image's own slot for
-  a `with` is not reproduced.  Exec
-  `abnormal_registers`.  The reference (5.5.6, 5.5.9) only says that
+  static link too, from its own slot (DIR_$INSERT_ENTRY 0xE4FD58 `movea.l
+  (-4,A6),A2`) or the caller's frame (cc.a88k REAL_TO_REAL 0x4A772
+  `movea.l (A6),A0`, Reported by domain-c), for every run of uses, before
+  the call too.  `dpc` makes both ordinary longwords of the frame
+  (`lower.rs`, `Function::with_slot_of`, `link_from_frame`; bead
+  domain-pascal-5jq9h), which gives /lib/swtlib rloc_create 0x1A266 its
+  code but for A0 against A1: `move.l (A0),(-100,A6); movea.l (-100,A6),
+  A1; clr.l (16,A1)`, loaded at 0x1A296 and again at 0x1A29E.  It counts the call as writing
+  every register it allocates (`regs::AbnormalScope`), so any other value
+  live across it goes to a slot of the spiller's.  Exec
+  `abnormal_registers`, golden `frame/abnormal_with_link`.  The reference (5.5.6, 5.5.9) only says that
   optimisation is suppressed and that the return sequence after a
   `noreturn` call is dropped (compare CRASH_SYSTEM call sites; the
   AREA_$DEACTIVATE_ASTE quirk in `../source/docs/original-quirks.md`).
