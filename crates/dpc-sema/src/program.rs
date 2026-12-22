@@ -89,6 +89,11 @@ pub struct Program {
     /// A5-8 and A5-4).  The kernel's modules use absolute addresses, so it
     /// is off by default.
     pub module_extern_cells: bool,
+    /// The driver's `--extern-cells`: the only external variables reached
+    /// through cells, in a program or a module, the rest absolutely; `$`
+    /// is every name with a `$`.  `None`: by [`Self::module_extern_cells`]
+    /// and the kind of unit.
+    pub extern_cell_names: Option<Vec<String>>,
     /// The driver's `--pic` (owner, 2026-11-27; epic of position-
     /// independent code): the unit is part of a position-independent
     /// program, as SR10.2's /com aqdev, db, ftp, login, prf, send_alarm,

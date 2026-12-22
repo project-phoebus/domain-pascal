@@ -1,0 +1,1 @@
+tests/exec/extern_cells_list.pas -I tests/exec --extern-cells=mec_$a

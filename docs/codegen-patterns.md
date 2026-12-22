@@ -4269,7 +4269,16 @@ variables.  Each module's static data is a data segment, addressed off
       (owner 2026-11-26: a per-unit option, off by default for the
       kernel; Reported: SR10.2 /com/sigp's node_owners module, no data of
       its own, `lea 0x101E4,A5`, its two extern variables at A5-8 and
-      A5-4; exec test `module_extern_cells`).  `.data` has the cells' addresses, and `.long SYM` is dpc's
+      A5-4; exec test `module_extern_cells`).  A binary that uses installed
+      libraries' variables has both forms in one unit (Reported by
+      ../source: /sys/dm/dm, all its units, main 0x203C4 `clr.b 0x4310A`
+      its own variable, `uid_$nil` through A5-4, 0x205A0; cc.m68k the same,
+      below), and nothing in the source tells the two apart: the per-unit
+      `--extern-cells=NAME,...` lists those with a cell, `$` for every
+      name with a `$`, an empty list for none (cc.m68k's program unit,
+      0x1449F4, reported by domain-c), the rest absolute (bead domain-pascal-7wtzf; golden
+      `program/extern_cells_list`, exec test `extern_cells_list`).
+      `.data` has the cells' addresses, and `.long SYM` is dpc's
       form of it: acl's `.data` has no bytes in the file.
     - *Best effort:* an 8-byte copy into such a variable (no image site
       read yet).
@@ -11513,8 +11522,9 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   domain-pascal-8c4h):** `move.l (-4,A5),-(SP)` (cc.m68k 0x58FF6,
   0xDB07C), without `--module-extern-cells`; the compiler's own externals
   keep their absolute addresses.  Other libraries' variables (UID_$NIL,
-  0x8E3E8) go through cells too: not done, nothing in a unit tells them
-  from the compiler's.  A `for` loop holds the cell's address in a
+  0x8E3E8) go through cells too: nothing in a unit tells them from the
+  compiler's, so `--extern-cells=NAME,...` lists them (section 4, "Main
+  programs").  A `for` loop holds the cell's address in a
   register (0x96F6E `movea.l (-4,A5),An`, then `pea (An)`).  Driver test
   `rev_8_89_reaches_output_through_its_cell`.
 - **Rev 8.89's block copies (Verified by survey of cc.m68k and cc.a88k;

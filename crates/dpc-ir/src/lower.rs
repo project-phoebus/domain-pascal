@@ -17004,7 +17004,14 @@ fn extern_addr(p: &Program, symbol: &str) -> Addr {
     // in routines that use both, 0xDB07C; bead domain-pascal-8c4h).
     let standard_file = rev_8_89(p)
         && (symbol.eq_ignore_ascii_case("pas_$output") || symbol.eq_ignore_ascii_case("pas_$input"));
-    if (p.is_program || p.module_extern_cells || standard_file) && own && p.extern_cells {
+    // `--extern-cells`: those it lists.
+    let celled = match &p.extern_cell_names {
+        Some(names) => names
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(symbol) || n == "$" && symbol.contains('$')),
+        None => p.is_program || p.module_extern_cells,
+    };
+    if (celled || standard_file) && own && p.extern_cells {
         return extern_cell(symbol);
     }
     Addr::Symbol {
