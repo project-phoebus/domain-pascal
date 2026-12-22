@@ -22,11 +22,9 @@ addq.w #1,(%a3)
 cmpi.w #1,(%a0)
 bne.s 3f
 cmpi.w #1,(%a1)
-seq %d0
+bne.s 3f
 cmpi.w #1,(%a2)
-seq %d1
-and.b %d1,%d0
-bpl.s 3f
+bne.s 3f
 addq.w #2,(%a3)
 3:
 cmpi.w #1,(%a0)
