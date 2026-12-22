@@ -70,6 +70,13 @@ pub trait Target {
     /// which refuses `%enable` and `-config` of them (p. 4-48).
     fn predeclared_cond_vars(&self) -> &'static [(&'static str, bool)];
 
+    /// The predeclared variables `-config` may set to true all the same:
+    /// none, by the reference (p. 4-48).  aarch64 lets a build ask for the
+    /// SR10 68k record forms of Apollo's inserts (bead domain-pascal-v1dck).
+    fn settable_cond_vars(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// How many integer and pointer arguments travel in registers
     /// (aarch64: x0-x7), the callee giving each a home slot from the first
     /// argument offset up; the others go on the stack, after the homes.
