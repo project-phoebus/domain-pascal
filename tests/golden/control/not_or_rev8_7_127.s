@@ -15,7 +15,6 @@ beq.s 4f
 movea.l (%a0),%a2
 cmpi.b #0x2c,(%a2)
 seq %d0
-movea.l (%a0),%a2
 cmpi.b #0x20,(%a2)
 seq %d1
 or.b %d1,%d0

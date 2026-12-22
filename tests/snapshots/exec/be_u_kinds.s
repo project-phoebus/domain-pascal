@@ -67,7 +67,6 @@ move.l %a0,(6,%a5)
 movea.l (%a5),%a0
 movea.l (6,%a5),%a1
 move.l (0xf4,%a0),%d0
-movea.l (%a5),%a0
 add.l (%a1),%d0
 sub.l (%a0),%d0
 movem.l (-0xc,%fp),%d2/%a5

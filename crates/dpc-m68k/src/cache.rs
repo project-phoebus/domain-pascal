@@ -478,9 +478,17 @@ pub fn repeated_compares(out: &[Insn]) -> Vec<usize> {
 /// then in the `else` part with 5, then stored (domain-c's gap 122, bead
 /// domain-pascal-07mtr; docs/register-model.md F2).  Only registers nothing
 /// else writes, and nothing `volatile`.  A label a non-local `goto` reaches
-/// is followed by an [`Insn::SymLabel`], which keeps nothing.  The kernel's
-/// compiler loads a pointer again.
-pub fn share_loads(out: &mut [Insn], volatile: &[usize]) -> Vec<usize> {
+/// is followed by an [`Insn::SymLabel`], which keeps nothing.
+///
+/// `ind`: before Rev 8.89, only a pointer at `(An)`, `movea.l (An),Am` (a
+/// pointer passed by reference, or one at the start of what `An` points
+/// to), and no label is passed.  In nine SR10.2 images such a pointer is
+/// read from its register 337 times past a branch and never loaded again
+/// while a register holds it; one at an offset, `(d,An)`, goes either way
+/// (/sys/mgrs/dds 0x84B2 `movea.l (A2),A0; btst #0,(1,A0); beq.s; pea
+/// (4,A0)`; reported by ../source; bead domain-pascal-5mr5s,
+/// codegen-patterns 12.4 R8).
+pub fn share_loads(out: &mut [Insn], volatile: &[usize], ind: bool) -> Vec<usize> {
     let key = |r: Reg| match r {
         Reg::A(a) => (true, a),
         Reg::D(d) => (false, d),
@@ -511,6 +519,9 @@ pub fn share_loads(out: &mut [Insn], volatile: &[usize]) -> Vec<usize> {
     // The load starting at `k`: its instructions, the register it leaves
     // the value in and the pointer it goes through.
     let group = |out: &[Insn], k: usize| -> Option<(usize, Reg, RegNo)> {
+        if ind && !matches!(&out[k], Insn::Movea { size: Size::L, src: Ea::Ind(_), .. }) {
+            return None;
+        }
         let (j, mut b) = match &out[k] {
             Insn::Movea { size: Size::L, src, dst } => (Reg::A(*dst), Some(base(src)?)),
             Insn::Move { src: Ea::Imm(_), dst: Ea::Reg(r @ Reg::D(_)), .. } => (*r, None),
@@ -571,7 +582,7 @@ pub fn share_loads(out: &mut [Insn], volatile: &[usize]) -> Vec<usize> {
                 let one = branches.get(l).is_some_and(|b| b.len() == 1);
                 let after = k > 0
                     && matches!(&out[k - 1], Insn::Branch { cond: crate::insn::Cond::T, .. } | Insn::Rts);
-                held = at_label.remove(l).filter(|_| one && after).unwrap_or_default();
+                held = at_label.remove(l).filter(|_| one && after && !ind).unwrap_or_default();
             }
             Insn::Branch { cond, label, .. } => {
                 at_label.insert(*label, held.clone());

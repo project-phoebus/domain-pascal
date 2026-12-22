@@ -19135,6 +19135,18 @@ F2": this holds for a pointer loaded into an address register, 84 loads
 against 6 reads of it, on SAU2; a value loaded into a data register is
 read from it, as an operand 48 / 0, into another data register 35 / 5,
 `crate::cache`).**
+- **A pointer at `(An)` is kept, in every revision (Verified by a scan;
+  reported by ../source; bead domain-pascal-5mr5s).**  One passed by
+  reference, or at the start of what `An` points to: in nine SR10.2 images
+  (SAU2 kernel, /sys/dm/dm, /com/db, /sys/mgrs/dds and uds, /lib/streams,
+  gprlib, kslib, pmlib) `movea.l (An),Am` is followed 337 times by a use of
+  Am past a branch and never by the same load while Am still holds it; the
+  SAU2 kernel 14 and 0.  /sys/mgrs/dds 0x84B2 `movea.l (A2),A0; btst
+  #0,(1,A0); beq.s; pea (4,A0)`;
+  dir_$write_entry_to_page 0xE4F13C, 0xE4F28A.  A store, a call and a label end it (labels
+  were not counted).  A pointer at an offset, `(d,An)`, goes either way (SAU2
+  40 kept past a branch, 17 loaded again in the same block, 13 past a
+  branch).  **Implemented** (`cache::share_loads`).
 - **Rev 8.89 keeps the pointer too (Verified by a scan; reported by
   domain-c; bead domain-pascal-aviui).**  In the 224,000 lines of cc.a88k
   21 loads of a pointer in the unit's data or the frame come where a
