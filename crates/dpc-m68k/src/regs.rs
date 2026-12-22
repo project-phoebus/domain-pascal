@@ -675,38 +675,129 @@ pub(crate) fn successors(insns: &[Insn]) -> Vec<Vec<Option<usize>>> {
 /// `exit` live at the end of the body and each `(i, r)` of `holds` live
 /// out of instruction `i` (a value held through a call, [`allocate`]).
 pub fn liveness(insns: &[Insn], exit: &[Reg], holds: &[(usize, Reg)]) -> Vec<BTreeSet<RegKey>> {
+    let rows = live_rows(insns, exit, holds);
+    (0..insns.len())
+        .map(|i| rows.regs_of(rows.row(i)).collect::<Vec<_>>().into_iter().collect())
+        .collect()
+}
+
+/// [`liveness`] as rows of bits, a bit for each of `regs`.
+struct LiveRows {
+    /// The registers the body names, in order.
+    regs: Vec<RegKey>,
+    /// The words of a row.
+    w: usize,
+    out: Vec<u64>,
+}
+
+impl LiveRows {
+    fn row(&self, i: usize) -> &[u64] {
+        &self.out[i * self.w..(i + 1) * self.w]
+    }
+
+    fn index(&self, r: Reg) -> Option<usize> {
+        self.regs.binary_search(&RegKey(r)).ok()
+    }
+
+    /// Whether `r` is live out of instruction `i`.
+    fn live(&self, i: usize, r: Reg) -> bool {
+        self.index(r)
+            .is_some_and(|k| self.row(i)[k / 64] >> (k % 64) & 1 != 0)
+    }
+
+    /// The registers of a row, in order.
+    fn regs_of<'a>(&'a self, row: &'a [u64]) -> impl Iterator<Item = RegKey> + 'a {
+        row.iter().enumerate().flat_map(move |(k, &word)| {
+            let mut left = word;
+            std::iter::from_fn(move || {
+                let b = (left != 0).then(|| left.trailing_zeros() as usize)?;
+                left &= left - 1;
+                Some(self.regs[k * 64 + b])
+            })
+        })
+    }
+}
+
+fn live_rows(insns: &[Insn], exit: &[Reg], holds: &[(usize, Reg)]) -> LiveRows {
+    let n = insns.len();
     let succ = successors(insns);
     let acc: Vec<Access> = insns.iter().map(access).collect();
-    let exit: BTreeSet<RegKey> = exit.iter().map(|&r| RegKey(r)).collect();
-    let mut live_in: Vec<BTreeSet<RegKey>> = vec![BTreeSet::new(); insns.len()];
-    let mut live_out: Vec<BTreeSet<RegKey>> = vec![BTreeSet::new(); insns.len()];
-    loop {
-        let mut changed = false;
-        for i in (0..insns.len()).rev() {
-            let mut out = BTreeSet::new();
-            for s in &succ[i] {
-                match s {
-                    Some(j) => out.extend(live_in[*j].iter().copied()),
-                    None => out.extend(exit.iter().copied()),
-                }
-            }
-            out.extend(holds.iter().filter(|h| h.0 == i).map(|h| RegKey(h.1)));
-            let mut inn = out.clone();
-            for d in &acc[i].defs {
-                inn.remove(&RegKey(*d));
-            }
-            for u in &acc[i].uses {
-                inn.insert(RegKey(*u));
-            }
-            if out != live_out[i] || inn != live_in[i] {
-                changed = true;
-                live_out[i] = out;
-                live_in[i] = inn;
+    // The registers in order, each a bit: the sets are bit rows of `w`
+    // words, computed backwards to the least fixed point.
+    let mut regs: Vec<RegKey> = acc
+        .iter()
+        .flat_map(|a| a.uses.iter().chain(&a.defs))
+        .chain(exit)
+        .chain(holds.iter().map(|h| &h.1))
+        .map(|&r| RegKey(r))
+        .collect();
+    regs.sort_unstable();
+    regs.dedup();
+    let w = regs.len().div_ceil(64);
+    let bit = |r: Reg| {
+        let k = regs.binary_search(&RegKey(r)).expect("a register of the body");
+        (k / 64, 1u64 << (k % 64))
+    };
+    let mut at_exit = vec![0u64; w];
+    for &r in exit {
+        let (k, b) = bit(r);
+        at_exit[k] |= b;
+    }
+    let (mut live_in, mut live_out) = (vec![0u64; n * w], vec![0u64; n * w]);
+    let (mut uses, mut defs) = (vec![0u64; n * w], vec![0u64; n * w]);
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for i in 0..n {
+        for &r in &acc[i].uses {
+            let (k, b) = bit(r);
+            uses[i * w + k] |= b;
+        }
+        for &r in &acc[i].defs {
+            let (k, b) = bit(r);
+            defs[i * w + k] |= b;
+        }
+        for s in &succ[i] {
+            match s {
+                Some(j) => preds[*j].push(i),
+                None => (0..w).for_each(|k| live_out[i * w + k] |= at_exit[k]),
             }
         }
-        if !changed {
-            return live_out;
+    }
+    for &(i, r) in holds {
+        if i < n {
+            let (k, b) = bit(r);
+            live_out[i * w + k] |= b;
         }
+    }
+    let mut queued = vec![true; n];
+    let mut work: Vec<usize> = (0..n).collect();
+    while let Some(i) = work.pop() {
+        queued[i] = false;
+        let mut grew = false;
+        for k in i * w..(i + 1) * w {
+            let inn = uses[k] | live_out[k] & !defs[k];
+            grew |= inn != live_in[k];
+            live_in[k] = inn;
+        }
+        if !grew {
+            continue;
+        }
+        for &p in &preds[i] {
+            let mut more = false;
+            for k in 0..w {
+                let out = live_out[p * w + k] | live_in[i * w + k];
+                more |= out != live_out[p * w + k];
+                live_out[p * w + k] = out;
+            }
+            if more && !queued[p] {
+                queued[p] = true;
+                work.push(p);
+            }
+        }
+    }
+    LiveRows {
+        regs,
+        w,
+        out: live_out,
     }
 }
 
@@ -1010,7 +1101,8 @@ fn colour(
     preferred: &[(Reg, Reg)],
 ) -> Result<RegSet, (String, Option<Reg>)> {
     let web = first.as_ref().map(|(w, _)| *w);
-    let mut live_out = liveness(insns, exit, holds);
+    let accs: Vec<Access> = insns.iter().map(access).collect();
+    let mut rows = live_rows(insns, exit, holds);
     if let Some(w) = web {
         // The result variable is not live where no assignment reaches: on
         // a path that leaves it unset the result is undefined, whatever
@@ -1020,9 +1112,9 @@ fn colour(
         // returning the check's D0; codegen-patterns 3, "Result
         // variable"; ../source pascal-translation-notes 373).
         let reached = defined_after(insns, w);
-        for (out, r) in live_out.iter_mut().zip(reached) {
-            if !r {
-                out.remove(&RegKey(w));
+        if let Some(k) = rows.index(w) {
+            for (i, _) in reached.iter().enumerate().filter(|(_, r)| !**r) {
+                rows.out[i * rows.w + k / 64] &= !(1 << (k % 64));
             }
         }
     }
@@ -1045,13 +1137,23 @@ fn colour(
             edge(a, b);
         }
     }
+    // What is live after a definition of each register, a row for each.
+    let mut met = vec![0u64; rows.regs.len() * rows.w];
     // Virtual registers in the order of their first definition.
     let mut order: Vec<Reg> = Vec::new();
+    let mut ordered: std::collections::HashSet<Reg> = Default::default();
+    // The registers some instruction both reads and writes.
+    let in_place: std::collections::HashSet<Reg> = accs
+        .iter()
+        .flat_map(|a| a.defs.iter().filter(|d| a.uses.contains(d)))
+        .copied()
+        .collect();
     for (i, insn) in insns.iter().enumerate() {
-        let acc = access(insn);
+        let acc = &accs[i];
         for &d in &acc.defs {
-            for l in &live_out[i] {
-                edge(d, l.0);
+            let k = rows.index(d).expect("a register of the body");
+            for (m, l) in met[k * rows.w..].iter_mut().zip(rows.row(i)) {
+                *m |= l;
             }
             // Not for a move into a physical register (the function
             // result into D0): a value already in D0 is not copied
@@ -1068,7 +1170,7 @@ fn colour(
                 // (0xE01B9C `move.w D0,D1; lsl.w #2,D1`; CAL_$DECODE_TIME
                 // 0xE687E0 `move.l D0,D1; addq.l #1,D1`).
                 let result = result_copy(insn) == Some(d)
-                    && !insns.iter().map(access).any(|a| a.defs.contains(&d) && a.uses.contains(&d))
+                    && !in_place.contains(&d)
                     || JOIN_COPIES.with(|j| j.get()) && pointer_copy(insn);
                 for &u in &acc.reg_operands {
                     let kept = KEPT_COPIES.with(|k| k.borrow().contains(&(d, u)));
@@ -1077,21 +1179,20 @@ fn colour(
                     }
                 }
             }
-            if is_virtual(d) && !order.contains(&d) {
+            if is_virtual(d) && ordered.insert(d) {
                 order.push(d);
             }
         }
         for &u in &acc.uses {
-            if is_virtual(u) && !order.contains(&u) {
+            if is_virtual(u) && ordered.insert(u) {
                 // Read before its first definition in the code but defined
                 // on every path to the read: a loop whose test, laid out
                 // after the body, defines it (a program variable read back
                 // after the `while` test's call, `isel::statics`).  Not
                 // live at entry, so ordered here.
-                let at_entry = insns.first().is_some_and(|i0| {
-                    let a0 = access(i0);
+                let at_entry = accs.first().is_some_and(|a0| {
                     a0.uses.contains(&u)
-                        || (live_out[0].contains(&RegKey(u)) && !a0.defs.contains(&u))
+                        || (rows.live(0, u) && !a0.defs.contains(&u))
                 });
                 if at_entry && !ENTRY_LIVE.with(|e| e.borrow().contains(&u)) {
                     return Err((format!("internal: {u} used before it is defined"), None));
@@ -1100,13 +1201,17 @@ fn colour(
             }
         }
     }
+    for (k, &d) in rows.regs.iter().enumerate() {
+        for l in rows.regs_of(&met[k * rows.w..(k + 1) * rows.w]) {
+            edge(d.0, l.0);
+        }
+    }
     if let Some((web, entry)) = first {
         if order.contains(&web) {
             let near = adj.get(&RegKey(web)).cloned().unwrap_or_default();
             let last_use = |r: Reg| {
-                insns
-                    .iter()
-                    .rposition(|i| access(i).uses.contains(&r))
+                accs.iter()
+                    .rposition(|a| a.uses.contains(&r))
                     .unwrap_or(0)
             };
             let mut loads: Vec<(usize, Reg)> = entry
@@ -1146,7 +1251,7 @@ fn colour(
             soft.entry(b).or_default().insert(a);
         }
     }
-    let def_at = |r: Reg| insns.iter().position(|i| access(i).defs.contains(&r));
+    let def_at = |r: Reg| accs.iter().position(|a| a.defs.contains(&r));
     let mut assigned: HashMap<RegKey, Reg> = HashMap::new();
     for v in order {
         let held = |n: Option<&BTreeSet<RegKey>>| -> Vec<Reg> {
