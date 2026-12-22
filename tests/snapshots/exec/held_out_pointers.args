@@ -1,0 +1,1 @@
+tests/exec/held_out_pointers.pas -I tests/exec

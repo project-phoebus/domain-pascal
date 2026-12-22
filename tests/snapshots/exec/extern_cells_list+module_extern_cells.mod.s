@@ -1,0 +1,9 @@
+.section ".moddata.MEC_DATA","aw",@progbits
+.balign 4
+.Ldata:
+.globl MEC_$A
+MEC_$A:
+.byte 0x00,0x00,0x00,0x07
+.globl MEC_$B
+MEC_$B:
+.byte 0x00,0x00,0x00,0x09

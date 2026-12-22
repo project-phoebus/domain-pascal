@@ -1289,6 +1289,7 @@ impl<'t> Checker<'t> {
             big_endian: self.target.big_endian(),
             extern_cells: self.target.program_extern_cells(),
             module_extern_cells: false,
+            extern_cell_names: None,
             fp_args: self.target.fp_arg_registers() > 0,
             declared_alignment: self.target.declared_alignment(),
             native_record_results: self.target.native_record_results(),

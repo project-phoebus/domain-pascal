@@ -670,6 +670,9 @@ pub struct BodyStatic {
 pub struct HeldArg {
     pub store: Option<i32>,
     pub load: Option<i32>,
+    /// Set by the lowering: the parameter is `out` (ref 5.3.2, p. 5-7), so
+    /// the call sets the object and does not read it.
+    pub out: bool,
 }
 
 /// Where a [`BodyStatic`] lives when it is not in a register.

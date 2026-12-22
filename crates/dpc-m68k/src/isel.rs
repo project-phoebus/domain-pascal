@@ -1136,9 +1136,32 @@ pub fn select_in_unit(
     let f = large::absolute_large_statics(f);
     crate::regs::clear_preferred();
     crate::regs::set_join_copies(rev_8_89(&f));
-    let insns = select_in_context(&f, sched, overlays, merge, cpu);
+    let mut insns = select_in_context(&f, sched, overlays, merge, cpu);
+    // No frame operand may keep a pseudo offset: the assembler for the
+    // MC68020 takes it as a displacement without a word.
+    let stray = insns.as_ref().ok().and_then(|out| pseudo_slots(out).next());
+    if let Some(d) = stray {
+        insns = Err(Diagnostic::error(
+            f.span,
+            format!(
+                "internal error: `{}`: a frame operand has no final offset ({d:#x})",
+                f.symbol
+            ),
+        ));
+    }
     dpc_syntax::diag::set_context(outer);
     insns
+}
+
+/// The offsets from A6 in `out` that are no frame's: those that stand for
+/// a value while a routine is lowered and selected
+/// ([`dpc_ir::BODY_STATIC_BASE`], `dpc-ir`'s `with`, result and other
+/// temporaries, all below -0x3000_0000).
+fn pseudo_slots(out: &[Insn]) -> impl Iterator<Item = i32> + '_ {
+    out.iter().flat_map(|i| i.eas()).filter_map(|ea| match ea {
+        Ea::Disp(d, 6) | Ea::Idx(d, 6, ..) | Ea::Idx2(d, 6, ..) if *d < -0x3000_0000 => Some(*d),
+        _ => None,
+    })
 }
 
 fn select_in_context(
@@ -1266,6 +1289,24 @@ fn select_stepped(
                 dpc_syntax::diag::take_best_effort();
             }
             dpc_syntax::diag::restore_best_effort(saved);
+            // A variable held in no register after all (a pointer the
+            // address-register rules leave out, `with` above) has no slot
+            // of its own either: selected again with it in its home (bead
+            // domain-pascal-y6iri).
+            let lost: Vec<i32> = match &got {
+                Ok(out) => {
+                    let mut l: Vec<i32> = pseudo_slots(out).filter_map(|d| kept.iter().copied().find(|l| (*l..*l + 4).contains(&d))).collect();
+                    l.sort_unstable();
+                    l.dedup();
+                    l
+                }
+                Err(_) => Vec::new(),
+            };
+            if !lost.is_empty() {
+                let more: Vec<i32> = skip.iter().copied().chain(lost).collect();
+                tries.push(more);
+                continue;
+            }
             match got {
                 Ok(_) => return got,
                 Err(e) if e.message.contains(STATICS_PRESSURE) && kept.len() > 1 => {
@@ -3125,11 +3166,19 @@ fn select_body_once(
         // A result variable kept in its frame slot (`dpc-ir`'s
         // `results_to_slot`), read into D0 at the start of the epilogue
         // (Reported by ../source: SR10.2 /lib/swtlib rgyc_cache_$lookup_name
-        // 0x1D8F6 `move.b (-78,A6),D0`).
-        s.out.push(Insn::Move {
-            size: size_of(res.ty.width),
-            src: Ea::Disp(slot, FP),
-            dst: Ea::Reg(Reg::D(0)),
+        // 0x1D8F6 `move.b (-78,A6),D0`), a pointer into A0 (/lib/streams
+        // open_extended 0x3A482 `movea.l (-112,A6),A0`).
+        s.out.push(match res.class {
+            dpc_ir::ResultClass::Address => Insn::Movea {
+                size: Size::L,
+                src: Ea::Disp(slot, FP),
+                dst: 0,
+            },
+            _ => Insn::Move {
+                size: size_of(res.ty.width),
+                src: Ea::Disp(slot, FP),
+                dst: Ea::Reg(Reg::D(0)),
+            },
         });
     }
     if let (Some(web), Some(res)) = (s.web, f.result) {

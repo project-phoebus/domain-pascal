@@ -9,7 +9,7 @@
 //!            [--module-routine=[SECTION:]ROUTINE=0xADDR]...
 //!            [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]...
 //!            [--merge-constant-stores] [--substitute-constants] [--strict]
-//!            [--module-extern-cells] [--rev889-format-words] [--size-class-layout] [--size-class-frames]
+//!            [--module-extern-cells] [--extern-cells=NAME,...] [--rev889-format-words] [--size-class-layout] [--size-class-frames]
 //!            [--data-temps=BYTES]
 //!            [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms]
 //!            [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos] [-g]
@@ -146,12 +146,21 @@
 //! A5-4; domain-c's Rev 8.89 modules too).  The kernel's modules address
 //! them absolutely, which stays the default.
 //!
+//! `--extern-cells=NAME,...` (a per-unit build setting): only the external
+//! variables listed go through such cells, in a program or a module; the
+//! others are addressed absolutely.  An item `$` stands for every name with
+//! a `$` in it; an empty list is none (domain-c: cc.m68k's program unit,
+//! 0x1449F4).  The units of a program that uses variables of installed
+//! libraries are so (codegen-patterns 4, "Main programs"; Reported: SR10.2
+//! /sys/dm/dm, main 0x203C4 `clr.b 0x4310A` its own, `uid_$nil` at A5-4),
+//! and nothing in the source tells the two apart.
+//!
 //! `--compiler-revision=REV` (a per-unit build setting; 2026-11-27): the
 //! Apollo compiler revision the unit's binary records (its .mir maker
 //! record: `8.6.11`, `8.7.10`, `8.7.127`, `v2058`, `prism-8.7.226`, ...),
 //! kept as given, for forms that split by revision rather than by date
 //! (../source tabulates it per /com unit, beside `--compiler-date`): the
-//! 8.7(10) word sums, the v2057 large-static threshold.
+//! 8.7(10) word sums, the 8.7(127) scaled indices.
 //!
 //! `--redundant-zero-test` (a per-unit build setting; 2026-11-27): the
 //! load of a chain of comparisons of one variable is tested with a `tst`
@@ -280,7 +289,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-routine=[SECTION:]ROUTINE=0xADDR]... \
                      [--schedule=off|r11|r11:N] [--data-base=SECTION=SYMBOL]... \
                      [--merge-constant-stores] [--substitute-constants] [--strict] \
-                     [--module-extern-cells] [--rev889-format-words] [--size-class-layout] [--size-class-frames] \
+                     [--module-extern-cells] [--extern-cells=NAME,...] [--rev889-format-words] [--size-class-layout] [--size-class-frames] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
                      [--redundant-zero-test] [--with-pointer-slots] [--pic] \
@@ -327,6 +336,8 @@ struct Args {
     merge_constant_stores: bool,
     /// `--module-extern-cells`: [`dpc_sema::Program::module_extern_cells`].
     module_extern_cells: bool,
+    /// `--extern-cells`: [`dpc_sema::Program::extern_cell_names`].
+    extern_cell_names: Option<Vec<String>>,
     /// `--pic`: [`dpc_sema::Program::pic`].
     pic: bool,
     /// `--rev889-format-words`: [`dpc_sema::Program::rev889_format_words`].
@@ -524,6 +535,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut data_bases: Vec<(String, String)> = Vec::new();
     let mut merge_constant_stores = false;
     let mut module_extern_cells = false;
+    let mut extern_cell_names = None;
     let mut pic = false;
     let mut rev889_format_words = false;
     let mut compiler_date: Option<u32> = None;
@@ -767,6 +779,17 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 size_class_frames = true;
             }
+            s if s.starts_with("--extern-cells=") => {
+                if extern_cell_names.is_some() {
+                    return Err("--extern-cells given more than once".into());
+                }
+                // An empty list: no variable through a cell.
+                let names: Vec<String> = (s["--extern-cells=".len()..].split(','))
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                extern_cell_names = Some(names);
+            }
             "--module-extern-cells" => {
                 if module_extern_cells {
                     return Err("--module-extern-cells given more than once".into());
@@ -852,6 +875,9 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 .into(),
         );
     }
+    if extern_cell_names.is_some() && (module_extern_cells || pic) {
+        return Err("--extern-cells cannot be given with --module-extern-cells or --pic".into());
+    }
     Ok(Args {
         include_dirs,
         refs,
@@ -871,6 +897,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         data_bases,
         merge_constant_stores,
         module_extern_cells,
+        extern_cell_names,
         pic,
         rev889_format_words,
         compiler_date,
@@ -944,6 +971,7 @@ fn compile(
     };
     let mut program = dpc_sema::analyze_with(&unit, target, &sema)?;
     program.module_extern_cells = args.module_extern_cells || args.pic;
+    program.extern_cell_names = args.extern_cell_names.clone();
     program.pic = args.pic;
     program.rev889_format_words = args.rev889_format_words;
     program.compiler_date = args.compiler_date;
