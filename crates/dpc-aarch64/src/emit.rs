@@ -2402,7 +2402,7 @@ impl<'a> FnGen<'a> {
             }
             let w = take(&mut pc, 2) as u16;
             let was_double = double;
-            if !matches!(w, 0xFFD0 | 0x0070) {
+            if !matches!(w, 0xFFD0 | 0x0070 | 0x006C) {
                 double = matches!(w, 0x0074 | 0x0078 | 0x0084..=0x00C4 | 0x00D8 | 0x00E0 | 0x00E8
                     | 0x00F0 | 0x00F8 | 0x0100 | 0x0110 | 0x0148 | 0x014C | 0x015C | 0x0180);
             }
@@ -2536,10 +2536,11 @@ impl<'a> FnGen<'a> {
                 }
                 0x006C | 0x00C8 => {
                     // Negated, a zero kept positive (as the interpreter).
+                    let r = if was_double { "d17" } else { "s16" };
                     let l = self.new_label();
-                    self.e("fcmp\ts16, #0.0");
+                    self.e(format!("fcmp\t{r}, #0.0"));
                     self.e(format!("b.eq\t{l}"));
-                    self.e("fneg\ts16, s16");
+                    self.e(format!("fneg\t{r}, {r}"));
                     self.label(&l);
                 }
                 0x0070 => self.e(if was_double { "fabs\td17, d17" } else { "fabs\ts16, s16" }),

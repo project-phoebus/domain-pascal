@@ -2583,8 +2583,12 @@ fn text_file_refusals() {
         "`close` takes 1 argument(s)",
     );
     assert_err(
-        "module m; var f: text; procedure p; begin reset(f) end;",
-        "`reset` of a `text` file is not supported yet",
+        "module m; var f: text; procedure p; begin get(f) end;",
+        "`get` of a `text` file is not supported yet",
+    );
+    assert_err(
+        "module m; var f: text; procedure p; begin read(f) end;",
+        "`read` needs a variable to read into",
     );
     assert_err(
         "module m; var f: file of integer; procedure p; begin close(f) end;",

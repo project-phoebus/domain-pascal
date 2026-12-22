@@ -102,7 +102,6 @@ pub(super) mod op {
     pub const D_LOAD_I: u16 = 0x0078;
     pub const D_STORE_A: u16 = 0x007C;
     pub const D_STORE_RET: u16 = 0x0080;
-    pub const D_RSUB_I: u16 = 0x0098;
     pub const D_FLT32_V: u16 = 0x00C4;
     pub const D_FIX32: u16 = 0x00D0;
     pub const D_ANINT: u16 = 0x015C;
@@ -961,14 +960,15 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
             op: UnOp::Plus,
             operand,
         } => d_load(p, s, operand),
-        // No double negation in the table: `0 - DA`.
+        // `sneg`, SA and DA being the same registers (/etc/netmain 0x13468
+        // `006C`; the interpreter keeps a zero positive; bead
+        // domain-pascal-6zibl).
         ExprKind::Unary {
             op: UnOp::Neg,
             operand,
         } => {
             d_load(p, s, operand)?;
-            s.op(op::D_RSUB_I);
-            s.imm(Prec::D, 0.0);
+            s.op(op::S_NEG);
             Ok(())
         }
         ExprKind::Binary { op, lhs, rhs } => d_arith(p, s, *op, lhs, rhs),

@@ -667,6 +667,17 @@ pub fn write_args(args: &[Expr]) -> (Option<&Expr>, &[Expr]) {
     }
 }
 
+/// A `read`/`readln` statement's arguments ([`Builtin::Read`]): the `text`
+/// file, when one is named (no item is a file), and the items.
+pub fn read_args<'a>(types: &crate::types::TypeTable, args: &'a [Expr]) -> (Option<&'a Expr>, &'a [Expr]) {
+    match args.split_first() {
+        Some((f, items)) if matches!(types.kind(types.canon(f.ty)), crate::types::TypeKind::Text) => {
+            (Some(f), items)
+        }
+        _ => (None, args),
+    }
+}
+
 /// Predeclared routines implemented so far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {

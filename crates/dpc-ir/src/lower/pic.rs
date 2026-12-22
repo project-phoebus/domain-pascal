@@ -367,6 +367,8 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
                 B::Write | B::Writeln if dpc_sema::write_args(args).0.is_some() => None,
                 _ => Some("PAS_$OUTPUT"),
             };
+            let read = dpc_sema::read_args(&w.p.types, args);
+            let input = read.0.is_none().then_some("PAS_$INPUT");
             let (file, item, line) = match builtin {
                 B::Write => (output, Some("PAS_$WRITE"), None),
                 B::Writeln => (output, Some("PAS_$WRITE"), Some("PAS_$WRITELN")),
@@ -376,8 +378,8 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
                 B::Reset => (None, Some("PAS_$RESET"), None),
                 B::Put => (None, Some("PAS_$PUT"), None),
                 B::Get => (None, Some("PAS_$GET"), None),
-                B::Read => (Some("PAS_$INPUT"), Some("PAS_$READ"), None),
-                B::Readln => (Some("PAS_$INPUT"), Some("PAS_$READ"), Some("PAS_$READLN")),
+                B::Read => (input, Some("PAS_$READ"), None),
+                B::Readln => (input, Some("PAS_$READ"), Some("PAS_$READLN")),
                 B::New => (None, Some("PAS_$NEW"), None),
                 B::Dispose => (None, Some("PAS_$DISPOSE"), None),
                 _ => (None, None, None),
@@ -392,7 +394,7 @@ fn stmt_inner(w: &mut Walk, s: &SStmt) {
             // items one by one.
             let items = match builtin {
                 B::Write | B::Writeln => dpc_sema::write_args(args).1.len() / 3,
-                B::Read | B::Readln => args.len(),
+                B::Read | B::Readln => read.1.len(),
                 _ => 1,
             };
             if let Some(r) = item {

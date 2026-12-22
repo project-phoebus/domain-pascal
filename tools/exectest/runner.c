@@ -315,7 +315,7 @@ static void run_fpp(const char *entry)
         uint32_t w = rd16(pc);
         pc += 2;
         was = dbl;
-        if (w != 0xFFD0 && w != 0x0070)
+        if (w != 0xFFD0 && w != 0x0070 && w != 0x006C)
             dbl = leaves_double(w);
         switch (w) {
         case 0xFF8A: sa = bits_f(rd32(POP())); continue;           /* sload_a */
@@ -342,7 +342,7 @@ static void run_fpp(const char *entry)
         case 0xFF3E: wr32(POP(), f_bits(sa)); break;               /* sstore_a_ret */
         case 0x005C: sa = (float)(int32_t)POP(); continue;         /* sflt32_v */
         case 0x0068: d0 = (uint32_t)fix32(sa); break;              /* sfix32 */
-        case 0x006C: sa = sa == 0 ? 0 : -sa; continue;             /* sneg */
+        case 0x006C: if (was) da = da == 0 ? 0 : -da; else sa = sa == 0 ? 0 : -sa; continue; /* sneg */
         case 0x0070: if (was) da = fabs(da); else sa = fabsf(sa); continue; /* sabs */
         case 0x0154: sa = roundf(sa); continue;                    /* sanint */
         case 0x0004: sa = sa + bits_f(rd32(POP())); continue;      /* sadd_a */
@@ -499,7 +499,7 @@ static void run_pas_file(const char *name)
         struct tfile *t = tfile_of(f);
         if (!t || size != t->size) fail("PAS_$RESET: 0x%06x, size 0x%x: not open so", f, size);
         t->rewritten = 0; t->reading = 1; t->pos = 0;
-        rfile_fill(t);
+        if (size != 0xffffffffu) rfile_fill(t);
     } else if (!strcmp(name, "PAS_$PUT")) {
         struct tfile *t = tfile_of(rd32(sp + 4));
         if (!t || !t->rewritten || rfile.n + t->size > sizeof rfile.b) fail("PAS_$PUT: not writing");
@@ -594,10 +594,19 @@ static void run_pas_write(void)
    word; in names), val_param): a char (a line end reads as a blank), an
    integer of 1, 2 or 4 bytes after blanks and line ends, a character
    array or varying string to the line's end (at most max, the array
-   padded with blanks).  READLN skips past the next line end. */
+   padded with blanks).  READLN skips past the next line end.  A text file
+   that was opened and reset reads the same input; one opened and not
+   reset fails. */
+static void check_reading(uint32_t f)
+{
+    struct tfile *t = tfile_of(f);
+    if (t && !t->reading) fail("read from [%s]: not reset", t->name);
+}
+
 static void run_pas_read(void)
 {
     uint32_t sp = reg(M68K_REG_A7);
+    check_reading(rd32(sp + 6));
     uint32_t fmt = rd16(sp + 4), v = rd32(sp + 10);
     int max = (int16_t)rd16(sp + 14);
     int size = (fmt >> 4) & 3, kind = fmt & 15;

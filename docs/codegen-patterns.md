@@ -15881,6 +15881,11 @@ Not reproduced: the image moves loop-invariant conversions out of loops
 loop, 0x93D0 `max_lev + 1` before the tot loop), an optimisation dpc
 does not do.
 
+**The negative of a double** (Verified: /etc/netmain 0x1346A, the word
+`006C`; no `drsub_i` with 0.0 in swtlib, syslib, syslib.881, ftnlib,
+gprlib, /com/lst or netmain; bead domain-pascal-6zibl): `sneg` on the
+accumulator, as for a single.  The interpreter keeps a zero positive.
+
 **Best effort** (not seen in /com; a warning, refused under
 `--strict`): a constant loaded first (`sload_i`, fpp_$eslc) or as the
 reversed operand of a computed one (`srsub_i`); `**` (`spow_*`);
@@ -16396,6 +16401,11 @@ best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
 - Not supported: a component other than a record, `f^`, `seek`-like
   procedures (`find`, `replace`).  dpc's aarch64 run time has no
   PAS_$RESET, PAS_$PUT, PAS_$GET or PAS_$EOF: such a program does not link.
+- **`reset`, `read` and `readln` of a `text` variable** (Verified:
+  /etc/netmain `help` 0x18E82..0x18EC2; bead domain-pascal-qca0i):
+  `pas_$reset(f, -1)`; per item `pas_$read(fmt, f, item, max)` with the
+  variable's address where the standard input's would be; then
+  `pas_$readln(f)`.  `get` and `put` of one are refused (no site).
 
 ### 10.1 The other predeclared routines (bead domain-pascal-0wc)
 
