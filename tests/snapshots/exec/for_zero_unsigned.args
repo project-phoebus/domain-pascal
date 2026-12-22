@@ -1,0 +1,1 @@
+tests/exec/for_zero_unsigned.pas -I tests/exec --program-forms
