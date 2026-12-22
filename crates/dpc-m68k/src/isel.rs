@@ -4017,6 +4017,12 @@ fn select_body_once(
     // store values of a spilled count, not one register.
     let count_copies: &[(usize, usize, Span)] = if spilled { &[] } else { &s.count_copies };
     for &(b, k, span) in count_copies {
+        // The counter in a frame slot (`move.w D3,(-14,A6)`): no register
+        // of its own to check (/sys/sf/sf_helper's leading_str, bead domain-pascal-e4tac, a second
+        // form of the image's source).
+        if matches!(s.out[k], Insn::Move { dst: Ea::Disp(_, FP), .. }) {
+            continue;
+        }
         count_copy_check(&s.out[b], &s.out[k], span)?;
     }
     for &(lea, second, span) in &s.held_firsts {
