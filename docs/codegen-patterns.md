@@ -11946,9 +11946,10 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   - as a member of an `and then`/`or else` chain, but not the last:
     /lib/swtlib next_pn_component 0x130C6..0x130E6 `(c = '/') or ((c =
     '\') and escapes) or ((c = '~') and escapes) or else ..`.
-    The last member is jumping code under the other operator, `a and
-    then (b or c)` (/sys/spm/spmlogin 0x905C..0x906C `btst #8; bne; cmp.w;
-    bne`), and a value under its own, `a or else (b or c)` (/sys/sf/
+    The last member is jumping code: `a and then (b or c)` (/sys/spm/
+    spmlogin 0x905C..0x906C `btst #8; bne; cmp.w; bne`), `a and then (b
+    and c)` (/lib/awslib rm_$change_order 0xC210..0xC21E `tst.b; bpl;
+    btst #4; beq`).  But `a or else (b or c)` ends in a value (/sys/sf/
     sf_helper leading_str 0xC572..0xC58A `bge; seq; seq; or.b; bpl`;
     Uncertain, one site).
   A function's integer result compared with a constant is `Scc; tst.b` in

@@ -1,0 +1,1 @@
+tests/exec/for_count_in_frame.pas -I tests/exec

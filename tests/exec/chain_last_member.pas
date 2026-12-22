@@ -1,8 +1,9 @@
 { Execution test (codegen-patterns 7.1; bead domain-pascal-tpvnc): the last
   member of an `and then'/`or else' chain under Rev 8.7.127, a plain
-  `and'/`or' in parentheses: a value under the chain's own operator
-  (SR10.2 /sys/sf/sf_helper leading_str 0xC572..0xC58A), jumping code under
-  the other (/sys/spm/spmlogin 0x905C).  For each of the 8 inputs, which of the
+  `and'/`or' in parentheses: an `or' ending an `or else' chain is
+  a value (SR10.2 /sys/sf/sf_helper leading_str 0xC572..0xC58A), the others
+  jumping code (/sys/spm/spmlogin 0x905C, /lib/awslib rm_$change_order
+  0xC210).  For each of the 8 inputs, which of the
   four conditions hold (a sum of 1, 2, 4 and 8) against arithmetic; the
   result counts the inputs that differ.
 
