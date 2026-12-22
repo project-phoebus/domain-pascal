@@ -258,6 +258,11 @@ says this:
   Value and `in` parameters of 4 bytes or less, except character arrays,
   are passed **by value**.  Everything else is still passed by address.
 - **`univ`** cancels the effect of `val_param` and `internal` (Table 5-1).
+  An image that pushes such an argument's value has no `univ` there
+  (/sys/mgrs/global/tcp 0x8E96).  `dpc-sema` gives message 244 for a
+  `univ` parameter without a mode, and a warning of its own where `univ`
+  takes back an explicit `val_param` in the unit's own file (bead
+  domain-pascal-iqrt4).
 - **`c_param`** = `val_param` + `d0_return`, and records are also passed
   by value.
 

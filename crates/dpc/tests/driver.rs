@@ -9363,6 +9363,23 @@ fn far_call_through_the_entry_stub() {
     assert_eq!(d, bytes as i64, "{below}");
 }
 
+/// Message 244 for a `univ` parameter without a mode, and dpc's own where
+/// `univ` takes back an explicit `val_param` (Table 5-1; bead
+/// domain-pascal-iqrt4); neither for a larger parameter with a mode.
+#[test]
+fn univ_parameter_warnings() {
+    let src = "module uw;\ntype p_t = ^integer; r_t = array [1..9] of integer;\n\
+               procedure a(m: univ p_t); options(val_param, extern);\n\
+               procedure b(in n: univ p_t); options(val_param, extern);\n\
+               procedure c(in o: univ r_t; in out q: univ p_t); options(val_param, extern);\n\
+               procedure d(in s: univ p_t); options(extern);\n";
+    let err = compile_default("uw.pas", src, &[]).2;
+    assert_eq!(err.matches("should not be passed as a value parameter").count(), 1, "{err}");
+    assert!(err.contains("UNIV parameter m should not"), "{err}");
+    assert_eq!(err.matches("cancels the effect of `val_param`").count(), 2, "{err}");
+    assert!(err.contains("for parameter m:") && err.contains("for parameter n:"), "{err}");
+}
+
 /// The address of a frame two levels out takes one of the link slots a
 /// nested routine's frame starts with: `last`, which reads one, has the
 /// frame of `quiet`, which does not (SAU7 FIM_FP load_kind_0 0x3C46CBA2
