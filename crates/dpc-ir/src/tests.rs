@@ -883,7 +883,7 @@ end;
         panic!("{:#?}", f.body)
     };
     let temp = |a: &Arg| match a {
-        Arg::Call { call, slot: 4 } => match &call.args[0] {
+        Arg::Call { call, slot: 4, value: None } => match &call.args[0] {
             Arg::Address {
                 addr: Addr::Frame(o),
                 ..

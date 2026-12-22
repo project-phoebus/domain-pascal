@@ -25945,7 +25945,7 @@ impl Selector {
             // 0xE58C3A; addq.w #8,SP; pea (-0x8,A6)`; dir_$old_create_obj
             // 0xE546A0..0xE546AC, the outer call's last argument pushed
             // before it).
-            Arg::Call { call, slot: 4 } => {
+            Arg::Call { call, slot: 4, value } => {
                 // A floating point sequence stores its value last (bead
                 // domain-pascal-338r): the temporary is its last operand.
                 let target = if matches!(call.callee, Callee::Fpp { .. }) {
@@ -25962,7 +25962,16 @@ impl Selector {
                 };
                 let o = *o;
                 self.call(call, false)?;
-                self.out.push(Insn::Pea(Ea::Disp(o, FP)));
+                self.out.push(match value {
+                    // A real by value: its temporary as a longword
+                    // (/etc/nodestat 0xBD34 `move.l (-20,A6),-(SP)`).
+                    Some(_) => Insn::Move {
+                        size: Size::L,
+                        src: Ea::Disp(o, FP),
+                        dst: Ea::PreDec(SP),
+                    },
+                    None => Insn::Pea(Ea::Disp(o, FP)),
+                });
             }
             Arg::Call { .. } => {
                 return Err(unsupported(self.span, "an address slot of this size is"))

@@ -1566,7 +1566,16 @@ pub enum Arg {
     /// 0xE58E9E..0xE58ECA `subq.l #2,SP; pea (A4); pea (A2); pea (A3);
     /// move.l D3,-(SP); pea (-0x8,A6); bsr.w 0xE58C3A; addq.w #8,SP; pea
     /// (-0x8,A6); ...`; dir_$old_create_obj 0xE54698..0xE546B0).
-    Call { call: Box<Call>, slot: u32 },
+    ///
+    /// `value`: the temporary is passed by value instead, as a value of
+    /// this type loaded from it: a real computed for a value parameter
+    /// (/etc/nodestat 0xBD12..0xBD38 `pea (-20,A6)`, the operands, `jsr
+    /// fpp_$; <words>; move.l (-20,A6),-(SP)`; bead domain-pascal-8f8vq).
+    Call {
+        call: Box<Call>,
+        slot: u32,
+        value: Option<Scalar>,
+    },
 }
 
 impl Arg {
