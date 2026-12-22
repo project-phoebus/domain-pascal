@@ -639,9 +639,14 @@ fn result_registers() {
         )),
         Unknown
     );
-    // Smaller records: not known.
+    // A 2-byte one the same, as a word (/lib/tfp 0x991A; bead
+    // domain-pascal-jpbco); an array of 2 bytes: not known.
     assert_eq!(
         result_reg("type r = record a: integer; end; function f: r; extern;"),
+        Record
+    );
+    assert_eq!(
+        result_reg("type r = array[1..2] of char; function f: r; extern;"),
         Unknown
     );
     // Larger ones through a hidden address (codegen-patterns 3, "Record

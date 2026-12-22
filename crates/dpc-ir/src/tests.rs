@@ -605,20 +605,20 @@ end;
 
 #[test]
 fn unknown_result_conventions_are_refused_when_used() {
-    // codegen-patterns 3: how sets, reals and records other than 4-byte
-    // ones are returned is not known.  `dpc-sema` accepts the
+    // codegen-patterns 3: how sets, reals and arrays of 2 bytes are
+    // returned is not known.  `dpc-sema` accepts the
     // declarations (Apollo's inserts have them, bead domain-pascal-qia); a
     // definition and a call are refused here, and an unused extern
     // declaration is not.
-    lower_src("module m; type s = record a: integer; end; function f: s; extern; function g: real; extern;")
+    lower_src("module m; type s = array[1..2] of char; function f: s; extern; function g: real; extern;")
         .unwrap();
     let e = errs(
         "module m;
-type s = record a: integer; end;
+type s = array[1..2] of char;
 function f: s;
 var r: s;
 begin
-  r.a := 1;
+  r[1] := 'a';
   f := r;
 end;
 ",
@@ -629,7 +629,7 @@ end;
     );
     let e = errs(
         "module m;
-type s = record a: integer; end;
+type s = array[1..2] of char;
 function f: s; extern;
 procedure p;
 var x: s;
@@ -645,7 +645,7 @@ end;
     // ... and through a routine pointer.
     let e = errs(
         "module m;
-type s = record a: integer; end;
+type s = array[1..2] of char;
   fp = ^function: s;
 procedure p(q: fp);
 var x: s;
@@ -667,7 +667,7 @@ end;
         ("var q: ^function: s;", "q^"),
     ] {
         let e = errs(&format!(
-            "module m;\ntype s = record a: integer; end;\n{decl}\nprocedure p;\nbegin\n  discard({call});\nend;\n"
+            "module m;\ntype s = array[1..2] of char;\n{decl}\nprocedure p;\nbegin\n  discard({call});\nend;\n"
         ));
         assert_eq!(e.len(), 1, "{decl}: {e:?}");
         assert!(
@@ -767,7 +767,7 @@ end;
              convention unknown)",
         ),
         (
-            "type two = record a: integer; end;
+            "type two = array[1..2] of char;
 function g(var s: two): two; begin g := s; end;",
             "functions returning two are not supported yet",
         ),

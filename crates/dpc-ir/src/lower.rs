@@ -10362,7 +10362,7 @@ fn result_assignment(
     })
 }
 
-/// Whether `r` returns a 4-byte record ([`ResultReg::Record`]).
+/// Whether `r` returns a 4- or 2-byte record ([`ResultReg::Record`]).
 fn is_record_result(r: &Routine) -> bool {
     r.result
         .as_ref()
@@ -13975,7 +13975,7 @@ fn refuse_unknown_result(p: &Program, c: &SCall, span: Span) -> Res<()> {
                 // through pr_$render^; bead domain-pascal-2vncs).
                 let rec = |t: TypeId| {
                     matches!(p.types.kind(t), TypeKind::Record(_))
-                        && p.types.size(t) == 4
+                        && matches!(p.types.size(t), 2 | 4)
                         && !sig.options.a0_return
                 };
                 // A set of one word or one longword: in D0, as from a
@@ -15358,8 +15358,12 @@ fn builtin_value(p: &Program, e: &SExpr, b: Builtin, args: &[SExpr]) -> Res<Expr
                 // shifted there (as before the ruling); used as a longword
                 // the byte's widening to a longword is refused by the
                 // selector (`move.b; andi.l #0xff`, not catalogued).
+                // Rev 8.7(127) widens the byte to a longword first (SR10.2
+                // /lib/tfp senseinfo 0x16F2E `clr.l D1; move.b (5,A1),D1;
+                // lsl.l #8,D1; add.l D1,D0`; bead domain-pascal-jpbco).
                 Width::Byte
                     if op == IrBinOp::Shl
+                        && !p.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8.7"))
                         && matches!(&count, Expr::Const { value, .. } if (0..=8).contains(value)) =>
                 {
                     let word = Scalar {
@@ -18589,6 +18593,18 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                             value.ty().bytes(),
                             width.bytes()
                         );
+                        // A set keeps its own size, the temporary's address
+                        // passed (/lib/tfp set_label_mode 0x956C..0x95A8:
+                        // a packed field's 2-byte set in (-14,A6), `pea
+                        // (-14,A6)` for vfmt_$ws2's 4-byte `univ` a2; bead
+                        // domain-pascal-jpbco).
+                        if matches!(p.types.kind(a.expr.ty), TypeKind::Set { .. })
+                            && value.ty().bytes() < width.bytes()
+                            && !value.ty().pointer
+                        {
+                            args.push(Arg::Temp { value, offset: 0, slot, low: 0 });
+                            continue;
+                        }
                         // Best effort for integers (bead domain-pascal-5kgg):
                         // converted as in an assignment, widened by the
                         // value's sign or narrowed to its low bytes.  To a

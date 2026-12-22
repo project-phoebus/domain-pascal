@@ -3671,7 +3671,10 @@ module supplies the two run-time routines).
     same, in D0: /sys/hardcopy/prsvr 0xA014 `jsr (A2); addq.w #8,SP;
     movea.l (28,A6),A0; move.l D0,(A0)`, a `status_$t` into an `out`
     parameter.  Exec test `record_result_pointer`.
-  - Not seen: records of fewer than 4 bytes, sets, reals (records of
+  - **A 2-byte record (Verified; bead domain-pascal-jpbco)** the same, as
+    a word: /lib/tfp purify_mt_status 0x991A `move.w (-6,A6),(-8,A6);
+    move.w (-8,A6),D0`.  Exec test `tape_forms`.
+  - Not seen: records of 1 or 3 bytes, sets, reals (records of
     more than 4 bytes: next item); a 4-byte record under `a0_return`; in
     the callee, `f :=
     g(x)` and a `return` (where the slot is loaded is not seen) (beads
