@@ -3788,6 +3788,23 @@ impl<'t> Checker<'t> {
                 }
             }
         }
+        // `internal` at the body of a routine an earlier heading (often an
+        // insert's `extern`) made global: the earlier options stand.  dpc's
+        // own warning; Appendix B has no message for it (it hid a clash of
+        // names in ../source's /etc/netmain; bead domain-pascal-ozx28).
+        let mut body = RoutineOptions::default();
+        for o in &r.options {
+            self.apply_option(&mut body, o);
+        }
+        if body.internal && !self.routines[id.0 as usize].options.internal {
+            self.warnings.push(Diagnostic::warning(
+                r.name.span,
+                format!(
+                    "`internal` has no effect: `{}` is declared earlier without it, and stays global",
+                    r.name.name
+                ),
+            ));
+        }
         let rt = &mut self.routines[id.0 as usize];
         rt.external = false;
         rt.span = r.span;

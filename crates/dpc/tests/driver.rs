@@ -9380,6 +9380,25 @@ fn univ_parameter_warnings() {
     assert!(err.contains("for parameter m:") && err.contains("for parameter n:"), "{err}");
 }
 
+/// `internal` at the body of a routine declared `extern` before: it stays
+/// global, with a warning (bead domain-pascal-ozx28).
+#[test]
+fn internal_on_a_routine_declared_extern() {
+    let unit = |first: &str| {
+        format!(
+            "module ie;\ndefine top;\nvar v: integer;\n{first}\
+             procedure helper(in i: integer); options(internal);\nbegin v := i; end;\n\
+             procedure top(in i: integer);\nbegin helper(i); end;\n"
+        )
+    };
+    let (_, asm, err) = compile_default("ie.pas", &unit("procedure helper(in i: integer); extern;\n"), &[]);
+    assert!(err.contains("`internal` has no effect: `helper`"), "{err}");
+    assert!(asm.unwrap().contains(".globl\tHELPER"));
+    let (_, asm, err) = compile_default("ie2.pas", &unit(""), &[]);
+    assert!(!err.contains("has no effect"), "{err}");
+    assert!(!asm.unwrap().contains(".globl\tHELPER"));
+}
+
 /// The address of a frame two levels out takes one of the link slots a
 /// nested routine's frame starts with: `last`, which reads one, has the
 /// frame of `quiet`, which does not (SAU7 FIM_FP load_kind_0 0x3C46CBA2
