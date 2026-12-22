@@ -8882,7 +8882,7 @@ the bits a shift leaves before the `or`, against 107 shifts with no `andi`
   address not known to be even is refused when referenced (`dpc-ir`,
   `check_even`): the 68010 traps on an odd word or longword access, and
   how the original referenced one is not known.  This covers loads,
-  stores, by-value arguments, block copies and `for` fills, and an
+  stores, by-value arguments, volatile block copies and `for` fills, and an
   element or field of a byte-aligned array (whose own type has no
   attribute), and a target reached through a pointer whose base type is
   byte aligned (ref 3.15.6.7 pp. 3-75..3-76); objects passed by address
