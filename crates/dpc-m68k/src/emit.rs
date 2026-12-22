@@ -1873,6 +1873,7 @@ mod tests {
             hidden_result: None,
             param_copies: Vec::new(),
             with_temps: Vec::new(),
+            with_slot_of: Vec::new(),
             nonlocal_labels: Vec::new(),
             data_base_slot: None,
             result_slot: None,

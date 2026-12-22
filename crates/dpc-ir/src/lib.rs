@@ -498,6 +498,9 @@ pub struct Function {
     /// a pointer's gets none (HINT_$ADD_NET 0xE49C76; Uncertain, bead
     /// domain-pascal-njy0) but under `--with-pointer-slots`.
     pub with_temps: Vec<i32>,
+    /// The slots [`Function::frame_size`] reserves for them: temporary,
+    /// frame offset.
+    pub with_slot_of: Vec<(i32, i32)>,
     /// The labels of this routine that a routine nested in it jumps to (a
     /// non-local `goto`, ref "Goto", p. 4-97), and the frame slot where
     /// the routine keeps the unit's data base for them: the original's
@@ -2073,10 +2076,22 @@ pub fn exprs_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut Expr)) {
     });
 }
 
+/// Visit every object of the enclosing routine's frame
+/// ([`Addr::Enclosing`]) `body` names, nested statements included.
+pub(crate) fn enclosing_mut(body: &mut [Stmt], f: &mut dyn FnMut(&mut Addr)) {
+    parts_mut(body, &mut |p| {
+        if let Part::Enclosing(a) = p {
+            f(a)
+        }
+    });
+}
+
 /// What [`parts_mut`] visits.
 enum Part<'a> {
     Offset(&'a mut i32),
     Expr(&'a mut Expr),
+    /// An [`Addr::Enclosing`].
+    Enclosing(&'a mut Addr),
 }
 
 fn parts_mut(body: &mut [Stmt], f: &mut dyn FnMut(Part)) {
@@ -2089,8 +2104,8 @@ fn parts_mut(body: &mut [Stmt], f: &mut dyn FnMut(Part)) {
                 expr(index, f);
             }
             Addr::Volatile { addr: a, .. } => addr(a, f),
-            Addr::Enclosing(_)
-            | Addr::Symbol { .. }
+            Addr::Enclosing(_) => f(Part::Enclosing(a)),
+            Addr::Symbol { .. }
             | Addr::Const(_)
             | Addr::Static(_)
             | Addr::OtherStatic { .. } => {}
