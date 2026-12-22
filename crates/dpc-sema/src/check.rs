@@ -907,9 +907,16 @@ impl<'t> Checker<'t> {
             // Not under the 8.7 compiler, which keeps it in the 4..7 class
             // (Reported by ../source: /lib/gprlib gdm_dn560_cir_fil and
             // gdm_dn560_rec `rcmd` below `cmd6`, decomp0 trap_decomp0's
-            // `seg` at -408; gprlib gap 60, bead domain-pascal-cwls).
+            // `seg` at -408; gprlib gap 60, bead domain-pascal-cwls), nor
+            // under PRISM=>68K 8.7(226) (/usr/apollo/bin/crp's 6-byte
+            // eventcount at +0x15A0, `lea (0x15A0,A5),A0`, between the
+            // longwords at +0x159C and +0x15A8; one site, bead
+            // domain-pascal-6z2v7).
             5..=7
-                if !self.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."))
+                if !self
+                    .compiler_revision
+                    .as_deref()
+                    .is_some_and(|r| r.starts_with("8.") || r.starts_with("prism-8.7"))
                     && matches!(self.types.kind(ty), TypeKind::Record(r) if !r.packed) =>
             {
                 0

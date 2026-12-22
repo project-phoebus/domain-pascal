@@ -2509,7 +2509,9 @@ module supplies the two run-time routines).
       by ../source: /lib/gprlib decomp0 trap_decomp0's `seg` at -408,
       gdm_dn560_cir_fil and gdm_dn560_rec `rcmd` below `cmd6`;
       /lib/streams dmpad clear_frame then matches; gprlib gap 60, bead
-      domain-pascal-cwls).
+      domain-pascal-cwls), nor under PRISM=>68K 8.7(226) (Verified, one
+      site: /usr/apollo/bin/crp's eventcount at +0x15A0 between the
+      longwords at +0x159C and +0x15A8; bead domain-pascal-6z2v7).
     - **Large statics (Reported by ../source, evidence/com/{pst,ctnode,
       lst,fpat}; the bases checked here against the numbers).**  A
       unit-level static above a size threshold is in none of the four
