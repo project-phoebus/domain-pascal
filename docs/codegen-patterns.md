@@ -19807,7 +19807,10 @@ Forms the image shows (no warning):
 - a `0..2147483647` against a constant it does not hold (-1,
   16#80000000): the constant's 32 bits, compared unsigned
   (FILE_$SET_REFCNT 0xE5E410 `cmpi.l #-1`; AST_$UPDATE_ASTE's nested
-  routine 0xE01518 `cmpi.l #-0x80000000; bcs`, Verified);
+  routine 0xE01518 `cmpi.l #-0x80000000; bcs`; /lib/awslib 0xCC62
+  `cmpi.l #-16; bcc`, every ordered relation with a based constant, bead
+  domain-pascal-j4ywi;
+  Verified);
 - a byte constant argument with all bits set, `st -(SP)` (TTY
   0xE1BD1E, `chr(255)`, Verified).
 

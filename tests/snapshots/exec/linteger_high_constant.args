@@ -1,0 +1,1 @@
+tests/exec/linteger_high_constant.pas -I tests/exec

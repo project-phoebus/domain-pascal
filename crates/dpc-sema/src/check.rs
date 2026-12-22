@@ -5288,7 +5288,11 @@ impl<'t> Checker<'t> {
                 if *v > u32::MAX as u64 {
                     return self.int_const(*v as i64, span);
                 }
-                self.int_const(*v as u32 as i32 as i64, span)
+                let mut c = self.int_const(*v as u32 as i32 as i64, span);
+                if *v >= 1 << 31 {
+                    c.ty = self.types.builtins.pattern32;
+                }
+                c
             }
             // A real constant (ref 2.1.2, p. 2-3): a double, as the
             // DOMAIN C compiler's 8-byte inline constants are (reported by

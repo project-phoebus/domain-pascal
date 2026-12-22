@@ -8467,14 +8467,18 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
                     // nested routine at 0xE01518 `cmpi.l #-0x80000000,
                     // (-0x88,A0); bcs.b`, the same type `>= 16#80000000`,
                     // unsigned).
-                    // Any other ordered relation of an unsigned longword
-                    // and a negative constant is signed (ref 4.3.3, pp.
-                    // 4-6..4-7, clarification 32: unsigned only against a
-                    // constant in 0..2147483647): the constant as an
-                    // `integer32`, both operands then read signed
-                    // ([`widen_operands`]), the unsigned values being the
-                    // same signed.  Best effort (not byte-identical): no
-                    // site.
+                    // So is every ordered relation of an unsigned longword
+                    // and a constant written as such a bit pattern:
+                    // /lib/awslib 0xCC62 `cmpi.l #-16,(-24,A6); bcc` for
+                    // `t.high < 16#FFFFFFF0` (bead domain-pascal-j4ywi).
+                    // One written negative, `x > -1`, is signed (ref 4.3.3,
+                    // pp. 4-6..4-7, clarification 32: unsigned only against
+                    // a constant in 0..2147483647; p. 9-32: the compiler
+                    // knows that an unsigned variable is not negative): the
+                    // constant as an `integer32`, both operands then read
+                    // signed ([`widen_operands`]), the unsigned values
+                    // being the same signed.  Best effort (not
+                    // byte-identical): no site.
                     let ordered = !matches!(rel, Rel::Eq | Rel::Ne);
                     // An 8-byte pointer (aarch64) against a negative
                     // constant for `=` or `<>` (`p = univ_ptr(-1)`): its 64
@@ -8489,10 +8493,12 @@ fn compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr) -> Res<Co
                         && value != -(1i64 << 31)
                     {
                         best_effort(x.span, what)?;
-                        return Ok(Expr::Const {
-                            value,
-                            ty: Scalar::signed(Width::Long),
-                        });
+                        if x.ty != p.types.builtins.pattern32 {
+                            return Ok(Expr::Const {
+                                value,
+                                ty: Scalar::signed(Width::Long),
+                            });
+                        }
                     }
                     if ty.width == Width::Long && (-(1i64 << 31)..(1i64 << 32)).contains(&value) {
                         let bits = value & 0xffff_ffff;

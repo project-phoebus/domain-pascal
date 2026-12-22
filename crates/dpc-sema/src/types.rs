@@ -480,6 +480,11 @@ pub struct Builtins {
     pub univ_ptr: TypeId,
     pub nil: TypeId,
     pub text: TypeId,
+    /// `integer32`, of a constant written with a base and its sign bit set
+    /// (`16#FFFFFFF0`): a negative number (ref 3.4 NOTE p. 3-10) that an
+    /// unsigned longword is compared with as a bit pattern, unlike one
+    /// written `-16` (bead domain-pascal-j4ywi).
+    pub pattern32: TypeId,
 }
 
 /// Largest object size the checker accepts: frame offsets are `i32`.
@@ -510,7 +515,7 @@ impl TypeTable {
             rule_1988: false,
             attr_places: false,
         };
-        let b = Builtins {
+        let mut b = Builtins {
             error: t.push_raw(TypeKind::Error, None, 0, 1, 1, 1),
             // ref 3.2.4 p. 3-5: 16-bit integers word aligned, 32-bit
             // integers longword aligned when freestanding; Table 3-2
@@ -544,8 +549,21 @@ impl TypeTable {
                 pointer_size,
             ),
             // ref 3.12 p. 3-48 ([`TypeKind::Text`]): byte aligned.
+            pattern32: TypeId(0),
             text: t.push_raw(TypeKind::Text, Some("text"), 1, 1, 1, 1),
         };
+        b.pattern32 = t.push_raw(
+            TypeKind::Subrange {
+                base: b.integer32,
+                lo: i64::from(i32::MIN),
+                hi: i64::from(i32::MAX),
+            },
+            Some("integer32"),
+            4,
+            4,
+            2,
+            4,
+        );
         t.builtins = b;
         t
     }
