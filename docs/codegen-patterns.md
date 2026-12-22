@@ -5455,6 +5455,17 @@ model run against the bit model of Figure 3-6).
   there have `ble` without `tst` (0xE620, 0xE634, 0xE66A: the element was
   perhaps loaded as a byte earlier); not explained.  Exec test
   `set_element_checked`.
+  **Updates in the other compilers (Verified but where stated; bead
+  domain-pascal-d1yxi):** 8.7(10) checks inline as 8.7(127) (/etc/rtstat
+  0x1688, /etc/chuvol 0x3A2E, 0x3ACA), its `in` too (/etc/rtstat 0x1660);
+  the programs of 1988 call `pas_$set_build` with the element twice as a
+  range, which clamps it to the set, and `or` the result in
+  (/etc/netmain_srvr 0x98FE..0x9940; `in` is not checked there).  dpc checks
+  every update but in the kernel's own build, with no `--compiler-revision`
+  and no `--compiler-date` or the kernel's; 8.6(12) is checked for safety
+  (**Uncertain**: five unchecked in /sys/mgrs/debug_tgt_m68k, their elements
+  perhaps in range).  The call's own form is not emitted.  Exec test
+  `set_update_checked_1988`.
   **Rev 8.89, a set variable (Verified; reported by domain-c; bead
   domain-pascal-2nmto):** an element whose type reaches beyond the set is
   checked: `move.w #255,D5; sub.w D0,D5; bcs.s N; lsr.w #3,D5; lea ..;

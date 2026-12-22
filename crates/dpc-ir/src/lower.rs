@@ -8464,13 +8464,13 @@ fn rev_8_89(p: &Program) -> bool {
 
 /// Whether an element that may lie outside a set *variable* of more than a
 /// longword is checked, `moveq #47,D0; sub.w D1,D0; bcs`: by Rev 8.89 and
-/// by 8.7(127), 65 sites in /lib/awslib, /lib/pmlib, /com/wbak and five
+/// by 8.7(10) (/etc/rtstat 0x1660) and 8.7(127), 65 sites in /lib/awslib, /lib/pmlib, /com/wbak and five
 /// more against 17 unchecked, those read being masked elements and constant
 /// sets (/lib/awslib 0xE214 `and.w #127`); not in the kernel (MSG_$FORK
 /// 0xE73F2E).  Without it an update writes a byte beside the set (bead
 /// domain-pascal-i07xd).
 fn checks_large_sets(p: &Program) -> bool {
-    matches!(p.compiler_revision.as_deref(), Some("8.89" | "8.7.127"))
+    matches!(p.compiler_revision.as_deref(), Some("8.89" | "8.7.127" | "8.7.10"))
 }
 
 /// Whether the one-byte integer `v` is compared with the constant `other`
