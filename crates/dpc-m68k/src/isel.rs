@@ -14321,19 +14321,15 @@ impl Selector {
                 // subq.w #1,D0`, MMAP_$RELEASE_PAGES 0xE0D01A..0xE0D028
                 // (beads domain-pascal-3iws, domain-pascal-e9gw), an
                 // `integer` bound's too (PCHIST_$CNTL's nested 0xE5CD1A
-                // `tst.w; beq`).  From 0 the kernel has no guard for it
-                // (0xE53AE2, 0xE53D50, ASKNODE_ 0xE6533E); a library or
-                // program tests the sign whatever the index: gprlib
+                // `tst.w; beq`).  From 0 there is no guard for it, in the
+                // kernel (0xE53AE2, 0xE53D50, ASKNODE_ 0xE6533E), a library
+                // (/lib/gprlib data.pas 0x1975C) or a program (/com/db
+                // mmu_7_ptov 0x14744, 0x14784): a bound above 16#7FFF runs
+                // its passes (bead domain-pascal-rn9vu).  A range within
+                // 0..16#7FFF is tested as an `integer` is (gprlib
                 // gpr_circle_filled 0x53CF6 `move.w (36,A2),D1; bmi.w`,
-                // 0x53D90, 0x53E54, a `pinteger` index (gap 39's second
-                // form, bead domain-pascal-hvrx).
-                // A computed bound is not tested there either (gprlib
-                // gpr_bw_read_pixels 0x6938E `move.w (-1026,A6),D5; subq.w
-                // #1,D5`; AST_$TOUCH 0xE0340A `move.w D2,D6; subq.w #1,D6`).
-                let from_zero_tested = (self.in_program || self.pic || self.rev_8_89)
-                    && !(unsigned_word_up(l) && !matches!(e, Expr::Load { .. }));
+                // 0x53D90, 0x53E54, an index 0..7).
                 let unsigned_to = from >= 0
-                    && !(from_zero_tested && k == 0)
                     && !l.index.ty.is_signed()
                     && e.ty().width == Width::Word
                     && !e.ty().pointer;

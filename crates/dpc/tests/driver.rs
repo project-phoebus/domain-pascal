@@ -7964,17 +7964,18 @@ fn aarch64_be_domainos_elf_module() {
 }
 
 /// --pic: a `for` loop from 0 to a `pinteger` bound is guarded by the
-/// bound's sign whatever the index (a `pinteger` one: gpr_circle_filled
-/// 0x53CF6, bead domain-pascal-hvrx), the bound's load tested by its own flags
+/// bound's sign for an `integer` index and one of 0..7 (gpr_circle_filled
+/// 0x53CF6; not a `pinteger` one, bead domain-pascal-rn9vu), the bound's
+/// load tested by its own flags
 /// (/lib/gprlib gpr_mem_clear 0x1924C `move.w (36,A2),D0; bmi.s; move.w
 /// D0,D3`; gprlib's gap 39, bead domain-pascal-v14u); the kernel's has no
 /// guard from 0 (ASKNODE_ 0xE6533E).
 #[test]
 fn pic_for_to_an_unsigned_bound() {
-    let src = "module fub;\ntype pinteger = 0..65535; r_t = record x: integer; n: pinteger; end;\n\
+    let src = "module fub;\ntype pinteger = 0..65535; plane_t = 0..7; r_t = record x: integer; n: pinteger; end;\n\
                procedure h(in i: INDEX); extern;\n\
                procedure p(in r: r_t);\nvar i: INDEX;\nbegin\n  for i := 0 to r.n do h(i);\nend;\n";
-    for index in ["integer", "pinteger"] {
+    for index in ["integer", "plane_t"] {
         let asm = compile_with("fub.pas", &src.replace("INDEX", index), &["--pic"]).unwrap();
         assert!(asm.contains("move.w\t(2,%a0),%d0\n\tbmi.s\t"), "{asm}");
     }
@@ -8875,6 +8876,28 @@ fn for_guard_by_the_index() {
         assert!(b.contains("\tbeq.s") && !b.contains("\tbmi.s"), "{asm}");
         assert!(c.contains("\tsub.w") && c.contains("\tbmi.s"), "{asm}");
         assert!(!c.contains("\tsub.l") && !c.contains("\text.l"), "{asm}");
+    }
+}
+
+/// From 0 the index's type decides: an unsigned word has no guard under
+/// any option (/com/db 0x14744, /lib/gprlib 0x1975C), 0..7 and `integer`
+/// are tested by the sign (0x53CF6; bead domain-pascal-rn9vu).
+#[test]
+fn for_from_zero_by_the_index() {
+    for (ty, tested) in [("0..65535", false), ("0..7", true), ("integer", true)] {
+        let src = format!(
+            "module fz;\nvar n: 0..65535; w: integer;\nprocedure a;\nvar i: {ty};\nbegin\n\
+             for i := 0 to n do w := w + 1;\nend;\n"
+        );
+        for opts in [
+            &["--pic"][..],
+            &["--program-forms"],
+            &["--compiler-revision=8.89"],
+            &[],
+        ] {
+            let asm = compile_default("fz.pas", &src, opts).1.unwrap();
+            assert_eq!(asm.contains("\tbmi.s"), tested, "{ty} {opts:?} {asm}");
+        }
     }
 }
 

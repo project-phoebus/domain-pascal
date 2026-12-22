@@ -13399,11 +13399,14 @@ gdm_dn3000_8 0x2369A..0x236A2 with the filler before the head).
     and 0xE53D50), as the bound's sign says (from 1, flp_format_track
     0xE3DC9E `tst.w; beq`), and /lib's and /com's test the bound's sign
     (gpr_mem_clear's bound is a `pinteger` field, Reported by ../source,
-    gprlib gap 39; emt parse_hex 0x8E82), with a `pinteger` index too
-    (gpr_circle_filled 0x53CF6 `move.w (36,A2),D1; bmi.w`, 0x53D90,
-    0x53E54, Reported by ../source): `dpc` does so for a program's
-    routines and under `--pic`; from another `lo` it goes by the index's
-    sign there.  (That the kernel's indices are `integer`
+    gprlib gap 39; emt parse_hex 0x8E82).  **The index's type decides, as
+    from another `lo`** (Reported by ../source after a trial of gprlib,
+    bead domain-pascal-rn9vu): a `pinteger` index has no test, in a
+    program or library either (/com/db mmu_7_ptov 0x14744 and 0x14784,
+    Verified; gprlib data.pas 0x1975C, netman 0xAA4C); an index of 0..7
+    is tested by the sign (gpr_circle_filled 0x53CF6 `move.w (36,A2),D1;
+    bmi.w`, 0x53D90, 0x53E54, once taken for a `pinteger` one).  Exec
+    test `for_zero_unsigned`.  (That the kernel's indices are `integer`
     is ../source's reconstruction: Uncertain.)  A `tst.w`
     guard does not mean `lo = 0`: 2 such loops count from 1 and 4
     (0xE6A9B4, XPD_$PUT_REGISTERS 0xE5C430), their count computed
