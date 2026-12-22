@@ -1497,6 +1497,7 @@ fn both_results_at(body: &[Insn], end: &[Insn]) -> usize {
 /// `movea.l (8,A6),A0; movea.l (72,A0),A0`).
 fn temporaries_apart(out: &[Insn], marks: &[usize], entry: &[Reg]) -> Vec<(Reg, Reg)> {
     use crate::regs::{access, is_virtual, RegKey};
+    let accs: Vec<crate::regs::Access> = out.iter().map(access).collect();
     let mut cuts = vec![0];
     cuts.extend((1..out.len()).filter(|&i| {
         marks.contains(&i)
@@ -1518,10 +1519,10 @@ fn temporaries_apart(out: &[Insn], marks: &[usize], entry: &[Reg]) -> Vec<(Reg, 
     // is given on at its last use (SMD_$UTIL_INIT 0xE6DF14, PROC2_$INFO
     // 0xE407EC `lea (0,A1,D0.l),A1` from `movea.l #..,A1`).
     let base = |r: Reg| {
-        out.iter().filter(|i| access(i).defs.contains(&r)).all(|i| match i {
+        out.iter().zip(&accs).filter(|(_, a)| a.defs.contains(&r)).all(|(i, a)| match i {
             Insn::Movea { src: Ea::Reg(_) | Ea::Disp(..) | Ea::Ind(_), .. } => false,
             Insn::Lea { src: Ea::Disp(..) | Ea::Ind(_), .. } => false,
-            Insn::Movea { .. } | Insn::Lea { .. } => access(i).uses.is_empty(),
+            Insn::Movea { .. } | Insn::Lea { .. } => a.uses.is_empty(),
             _ => false,
         })
     };
@@ -5290,15 +5291,19 @@ fn held_through_calls(
         .any(|i| matches!(i, Insn::Branch { .. } | Insn::Dbf { .. }));
     let live_out = crate::regs::liveness(out, exit, &[]);
     let mut holds = Vec::new();
+    // Where each virtual register is first defined.
+    let mut first_def: std::collections::HashMap<Reg, usize> = Default::default();
+    for (k, i) in out.iter().enumerate() {
+        for d in crate::regs::access(i).defs {
+            if crate::regs::is_virtual(d) {
+                first_def.entry(d).or_insert(k);
+            }
+        }
+    }
     for &(start, call, span) in calls {
-        let defined_before: Vec<Reg> = out[..start]
-            .iter()
-            .flat_map(|i| crate::regs::access(i).defs)
-            .filter(|&r| crate::regs::is_virtual(r))
-            .collect();
         for i in &out[start..call] {
             for r in crate::regs::access(i).uses {
-                if !defined_before.contains(&r)
+                if !first_def.get(&r).is_some_and(|&k| k < start)
                     || blocks.contains(&r)
                     || live_out[call].contains(&crate::regs::RegKey(r))
                     || holds.contains(&(call, r))
@@ -23264,6 +23269,56 @@ impl Selector {
         }
         let uplevel = self.is_uplevel(o);
         let escaped = !self.escaped.is_empty();
+        // What each instruction makes of it; `None`: leaves it as it is.
+        let transfer = |i: &Insn| match i {
+            Insn::Move {
+                size: Size::L,
+                src: Ea::Reg(Reg::A(0)),
+                dst: Ea::Disp(d, FP),
+            } if *d == o => Some(true),
+            Insn::Movea {
+                size: Size::L,
+                src: Ea::Disp(d, FP),
+                dst: 0,
+            } if *d == o => Some(true),
+            x if matches!(
+                x,
+                // A label a nested routine jumps to may have no
+                // predecessor here (bead domain-pascal-cxtrp).
+                Insn::Jsr(_)
+                    | Insn::Bsr { .. }
+                    | Insn::SymLabel(_)
+                    | Insn::Pea(Ea::Disp(_, FP))
+                    | Insn::Lea {
+                        src: Ea::Disp(_, FP),
+                        ..
+                    }
+            ) || crate::regs::access(x).defs.contains(&Reg::A(0))
+                || may_write_frame(x, o, escaped) =>
+            {
+                Some(false)
+            }
+            _ => None,
+        };
+        // In the block that ends here the last instruction that settles it
+        // does.
+        for x in self.out.iter().rev() {
+            if let Some(v) = transfer(x) {
+                return v;
+            }
+            if matches!(
+                x,
+                Insn::Label(_)
+                    | Insn::Branch { .. }
+                    | Insn::Dbf { .. }
+                    | Insn::TableJump { .. }
+                    | Insn::TableEntry { .. }
+                    | Insn::Rts
+                    | Insn::Jmp(_)
+            ) {
+                break;
+            }
+        }
         // The instructions so far and a point after them.
         let mut code = self.out.clone();
         code.push(Insn::Label(u32::MAX));
@@ -23275,38 +23330,7 @@ impl Selector {
                 preds[*j].push(i);
             }
         }
-        let transfer = |i: usize, inn: bool| -> bool {
-            match &code[i] {
-                Insn::Move {
-                    size: Size::L,
-                    src: Ea::Reg(Reg::A(0)),
-                    dst: Ea::Disp(d, FP),
-                } if *d == o => true,
-                Insn::Movea {
-                    size: Size::L,
-                    src: Ea::Disp(d, FP),
-                    dst: 0,
-                } if *d == o => true,
-                x if matches!(
-                    x,
-                    // A label a nested routine jumps to may have no
-                    // predecessor here (bead domain-pascal-cxtrp).
-                    Insn::Jsr(_)
-                        | Insn::Bsr { .. }
-                        | Insn::SymLabel(_)
-                        | Insn::Pea(Ea::Disp(_, FP))
-                        | Insn::Lea {
-                            src: Ea::Disp(_, FP),
-                            ..
-                        }
-                ) || crate::regs::access(x).defs.contains(&Reg::A(0))
-                    || may_write_frame(x, o, escaped) =>
-                {
-                    false
-                }
-                _ => inn,
-            }
-        };
+        let transfer: Vec<Option<bool>> = code.iter().map(transfer).collect();
         // Must-analysis: every path from the entry.
         let mut out = vec![true; n];
         loop {
@@ -23316,7 +23340,7 @@ impl Selector {
                 let cut =
                     i == 0 || uplevel && matches!(code[i], Insn::Label(_)) && preds[i].len() > 1;
                 let inn = !cut && preds[i].iter().all(|&p| out[p]);
-                let v = transfer(i, inn);
+                let v = transfer[i].unwrap_or(inn);
                 if v != out[i] {
                     out[i] = v;
                     changed = true;
@@ -24613,6 +24637,8 @@ impl Selector {
             let u = Reg::D(self.webs[k].1);
             let key = crate::regs::RegKey(u);
             let mut at = 0;
+            // The liveness of the code as it stands.
+            let mut current: Option<Vec<std::collections::BTreeSet<crate::regs::RegKey>>> = None;
             while at < self.out.len() {
                 let start = at;
                 at += 1;
@@ -24620,7 +24646,8 @@ impl Selector {
                 if !back {
                     continue;
                 }
-                let live = crate::regs::liveness(&self.out, exit, &[]);
+                let live =
+                    &*current.get_or_insert_with(|| crate::regs::liveness(&self.out, exit, &[]));
                 // The copy the value dies at, in the same block.
                 let mut end = None;
                 for i in start + 1..self.out.len() {
@@ -24657,6 +24684,7 @@ impl Selector {
                 if busy {
                     continue;
                 }
+                current = None;
                 for i in &mut self.out[start..=end] {
                     crate::regs::rename(i, &|r| if r == u { d } else { r });
                 }
