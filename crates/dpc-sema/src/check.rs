@@ -5125,10 +5125,20 @@ impl<'t> Checker<'t> {
                 }
                 match e.value.as_ref().and_then(|v| v.ordinal()) {
                     Some(o) => {
-                        if !seen.insert(o) {
-                            self.error(l.span, "duplicate case label");
+                        if seen.insert(o) {
+                            labels.push(o);
+                        } else if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
+                            // Apollo's compiler took one: the first arm with
+                            // the label is the one executed, the second's
+                            // code is dead (Reported by ../source: SR10.2
+                            // /lib/dialoglib field, `dp_$realfield_class`
+                            // twice; bead domain-pascal-jpbco).
+                            l.span,
+                            "duplicate case label (the first arm with it is executed) is \
+                             not supported yet",
+                        )) {
+                            self.errors.push(d);
                         }
-                        labels.push(o);
                     }
                     None => {
                         if !self.types.is_error(e.ty) {

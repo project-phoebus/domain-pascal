@@ -33431,6 +33431,18 @@ impl Selector {
                 });
                 d
             }
+            // A pointer held in an address register, seen as an integer:
+            // copied, `btst` takes no An (/lib/tfp tfp_$set_parity 0x1488C
+            // `move.l A0,D0; btst #0,D0`, again 0x1489A, 0x148F4, 0x14902).
+            Val::Reg(Reg::A(a)) => {
+                let d = self.alloc_d()?;
+                self.out.push(Insn::Move {
+                    size: Size::L,
+                    src: Ea::Reg(Reg::A(a)),
+                    dst: Ea::Reg(Reg::D(d)),
+                });
+                d
+            }
             _ => return Err(unsupported(self.span, "testing one bit of this operand is")),
         };
         self.out.push(Insn::BtstImm {
@@ -33797,7 +33809,9 @@ impl Selector {
     }
 
     fn store_bits(&mut self, addr: &Addr, field: BitField, value: &Expr, mask: bool) -> Res<()> {
-        if matches!(addr, Addr::Frame(o) | Addr::Enclosing(o) if *o > 0) {
+        if matches!(addr, Addr::Frame(o) if self.pinned(*o).is_some())
+            || matches!(addr, Addr::Enclosing(o) if *o > 0)
+        {
             return Err(unsupported(self.span, "assigning to a parameter is"));
         }
         // `r.b := not r.b` of a one-bit boolean in its byte: `bchg`
