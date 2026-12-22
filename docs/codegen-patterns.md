@@ -16009,7 +16009,21 @@ stored.
   (2264,A5)`, 0x209AC `addq.w #1,(2348,A5)`; /com/login 0x82C0 `clr.b
   (3080,A5)`, 0x82C4 `clr.b (3078,A5)`; /com/cmf 0x824A `clr.l (76,A5)`,
   `total`, set before the call, its `count`, first set after it, in D2;
-  /com/siotf's `j`, set after it, in D3.  Under `--pic` the
+  /com/siotf's `j`, set after it, in D3.
+  **First set after the call is not enough** for a register: where the
+  handler's path can reach a read without passing a set, usually by a
+  `goto` to a label, the object stays in memory (Reported by ../source:
+  /lib/kslib mbx_open's worker, `no_rchan` and `rch` read at its label,
+  0xDC64 `st (-766,A6)`, 0xDE84 `clr.w (-760,A6)`; bead
+  domain-pascal-255s9; golden `frame/abnormal_fault_path`).  `dpc` keeps
+  what is live at the call's return (`lower.rs` `read_after_return`): an
+  `out` argument is a set, and the routine's end reads the result
+  (Verified at /lib/streams dfile1_$inq_byte_pos 0x1E232 `clr.l
+  (-80,A6)`, `move.l (-80,A6),D0`, and dfile3_$inq_cur_rec_len 0x1E422,
+  results set only after the call).  A pointer result the same, loaded
+  into A0 at the exit: /lib/streams open_extended 0x3A232 `clr.l
+  (-112,A6)`, 0x3A482 `movea.l (-112,A6),A0`; create_normal 0x3BC9C.
+  Under `--pic` the
   call goes through the routine's cell, which `dpc` follows to the
   `abnormal` routine.  The reference (5.5.6, 5.5.9) only says that
   optimisation is suppressed and that the return sequence after a

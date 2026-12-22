@@ -199,6 +199,7 @@ pub(super) fn hold(f: &Function, keep: &[usize], skip: &[i32]) -> Function {
                                     HeldArg {
                                         store: asg.then_some(l),
                                         load: writable.then_some(l),
+                                        ..HeldArg::default()
                                     },
                                 );
                             }
@@ -221,6 +222,7 @@ pub(super) fn hold(f: &Function, keep: &[usize], skip: &[i32]) -> Function {
                 HeldArg {
                     store,
                     load: d.and_then(|d| locals[d]),
+                    ..HeldArg::default()
                 },
             );
         }

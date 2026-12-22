@@ -164,10 +164,14 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             // `st (-78,A6)`, read at 0x1D8F6 `move.b (-78,A6),D0`; the
             // kernel's XNS_ERROR_$SEND keeps a local so, above).
             if let (Some(slot), Some(res)) = (f.result_slot, f.result) {
-                if res.class == ResultClass::Data {
+                // A pointer result the same, read into A0 (Verified at
+                // /lib/streams open_extended 0x3A22A `clr.l (-112,A6)`,
+                // 0x3A482 `movea.l (-112,A6),A0`, and create_normal
+                // 0x3BC9C; bead domain-pascal-255s9).
+                if matches!(res.class, ResultClass::Data | ResultClass::Address) {
                     let mut body = f.body.clone();
                     results_to_slot(&mut body, slot);
-                    let keep = live_across_abnormal(&body, &f.data_section, &abnormal, &abnormal_cells, &frame_slot);
+                    let keep = live_across_abnormal(&body, &f.data_section, &abnormal, &abnormal_cells, &frame_slot, Some((slot, res.ty.width.bytes())));
                     let n = res.ty.width.bytes() as i32;
                     // Not where the check does not follow a label's jumps
                     // (`None`).
@@ -177,14 +181,14 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
                     }
                 }
             }
-            let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells, &frame_slot);
+            let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells, &frame_slot, None);
             // A program's own variables likewise.
             if !f.body_statics.is_empty() {
                 let own = |a: &Addr| match a {
                     Addr::Static(o) => Some(*o),
                     _ => None,
                 };
-                let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells, &own);
+                let keep = live_across_abnormal(&f.body, &f.data_section, &abnormal, &abnormal_cells, &own, None);
                 f.body_statics.retain(|b| {
                     let crate::Home::Static(o) = b.home else { return true };
                     let size = b.ty.bytes() as i32;
@@ -3295,9 +3299,12 @@ fn frame_slot(a: &Addr) -> Option<i32> {
 /// handler, with the registers it had when called (ref 5.5.6, p. 5-19:
 /// "careful about optimizing around any cleanup handler"): those
 /// mentioned both before and after such a call, a loop around the call
-/// counting as both.  `None`: every one (a label before the end of such a call,
-/// whose jumps this does not follow).  A local not mentioned before the call
-/// has no value there for the handler path to see.
+/// counting as both, and those live at its return ([`read_after_return`]).  `None`: every one (a label before the end of such a call,
+/// whose jumps this does not follow).  A local first set after the call
+/// is read on the handler path all the same where that path jumps past the
+/// set: /lib/kslib mbx_open's worker reads `no_rchan` and `rch` at its
+/// label, both in the frame (0xDC64 `st (-766,A6)`, 0xDE84 `clr.w
+/// (-760,A6)`; bead domain-pascal-255s9).
 ///
 /// The kernel: across a call of FIM_$CLEANUP no register holds a value
 /// but its D0 result, in all 23 compiled routines that call it
@@ -3320,6 +3327,7 @@ fn live_across_abnormal(
     names: &std::collections::HashSet<String>,
     cells: &std::collections::HashSet<(String, i32)>,
     pick: &dyn Fn(&Addr) -> Option<i32>,
+    result: Option<(i32, u32)>,
 ) -> Option<Vec<(i32, u32)>> {
     // Per position: the frame objects mentioned there; the calls'
     // positions, each with the range of positions of its outermost
@@ -3419,7 +3427,10 @@ fn live_across_abnormal(
     if w.label.is_some_and(|l| w.calls.iter().any(|&(p, _, hi)| l <= p.max(hi))) {
         return None;
     }
-    let mut keep: Vec<(i32, u32)> = Vec::new();
+    let mut objs: Vec<(i32, u32)> = w.objs.iter().flatten().copied().collect();
+    objs.sort_unstable();
+    objs.dedup();
+    let mut keep = read_after_return(body, pick, &objs, &|s| w.calls(s), result);
     for &(p, lo, hi) in &w.calls {
         let before: Vec<(i32, u32)> = w.objs[..=hi].iter().enumerate()
             .filter(|&(k, _)| k <= p || (lo..=hi).contains(&k))
@@ -3437,6 +3448,214 @@ fn live_across_abnormal(
         }
     }
     Some(keep)
+}
+
+/// Those of `objs` that may be read after a statement for which `call`
+/// holds (one with a call of an `abnormal` routine) returns, with no store
+/// of the whole object before the read on some path: along the structured
+/// statements, `exit`, `next`, `return` and `goto`.  An address taken, a
+/// block copy and a partial store count as reads; an `out` argument is set
+/// by its call.  The routine's end reads its `result`: /lib/streams
+/// dfile1_$inq_byte_pos (0x1E232) sets it only after the call and keeps it
+/// in the frame, `clr.l (-80,A6)`, `move.l (-80,A6),D0` at the exit.
+fn read_after_return(
+    body: &[Stmt],
+    pick: &dyn Fn(&Addr) -> Option<i32>,
+    objs: &[(i32, u32)],
+    call: &dyn Fn(&Stmt) -> bool,
+    result: Option<(i32, u32)>,
+) -> Vec<(i32, u32)> {
+    #[derive(Default)]
+    struct Node {
+        reads: Vec<(i32, u32)>,
+        /// The object stored whole, after the reads.
+        def: Option<(i32, u32)>,
+        /// The objects passed to `out` parameters, by their offsets.
+        outs: Vec<i32>,
+        succ: Vec<usize>,
+        call: bool,
+    }
+    struct Graph<'a> {
+        pick: &'a dyn Fn(&Addr) -> Option<i32>,
+        call: &'a dyn Fn(&Stmt) -> bool,
+        nodes: Vec<Node>,
+        labels: std::collections::HashMap<u32, usize>,
+    }
+    /// Where `exit` and `next` go.
+    #[derive(Clone, Copy)]
+    struct Loop {
+        exit: usize,
+        next: usize,
+    }
+    impl Graph<'_> {
+        fn node(&mut self, n: Node) -> usize {
+            self.nodes.push(n);
+            self.nodes.len() - 1
+        }
+        fn label(&mut self, l: u32) -> usize {
+            if let Some(&n) = self.labels.get(&l) {
+                return n;
+            }
+            let n = self.node(Node::default());
+            self.labels.insert(l, n);
+            n
+        }
+        fn reads(&self, kind: StmtKind, span: Span) -> Vec<(i32, u32)> {
+            let mut out = Vec::new();
+            stmt_objects(&Stmt { kind, span }, &mut Sink { pick: self.pick, out: &mut out });
+            out
+        }
+        /// A node of `kind`'s own reads and calls.
+        fn own(&mut self, kind: StmtKind, span: Span, succ: Vec<usize>) -> usize {
+            let st = Stmt { kind, span };
+            let call = (self.call)(&st);
+            let outs = self.outs(&st);
+            let mut reads = self.reads(st.kind, span);
+            Self::drop_outs(&mut reads, &outs);
+            self.node(Node { reads, def: None, outs, succ, call })
+        }
+        /// The objects the calls of `s` set through `out` parameters: none
+        /// for a condition of several operands, which may not all run.
+        fn outs(&self, s: &Stmt) -> Vec<i32> {
+            let mut c = match &s.kind {
+                StmtKind::If { cond, .. } => Some(cond),
+                _ => None,
+            };
+            while let Some(Cond::Not(x)) = c {
+                c = Some(x);
+            }
+            if matches!(c, Some(Cond::AndThen(..) | Cond::OrElse(..) | Cond::And(..) | Cond::Or(..))) {
+                return Vec::new();
+            }
+            let mut calls = Vec::new();
+            stmt_calls(s, &mut calls);
+            (calls.iter().flat_map(|c| &c.args))
+                .filter_map(|a| match a {
+                    Arg::Address { addr, held, .. } if held.out => (self.pick)(addr),
+                    _ => None,
+                })
+                .collect()
+        }
+        /// An address passed is one byte at its object ([`stmt_objects`]).
+        fn drop_outs(reads: &mut Vec<(i32, u32)>, outs: &[i32]) {
+            for &o in outs {
+                if let Some(k) = reads.iter().position(|&r| r == (o, 1)) {
+                    reads.remove(k);
+                }
+            }
+        }
+        /// The node `body` starts at, `follow` the one after it.
+        fn seq(&mut self, body: &[Stmt], follow: usize, ret: usize, l: Option<Loop>) -> usize {
+            let mut at = follow;
+            for s in body.iter().rev() {
+                at = self.stmt(s, at, ret, l);
+            }
+            at
+        }
+        fn stmt(&mut self, s: &Stmt, follow: usize, ret: usize, l: Option<Loop>) -> usize {
+            let test = |c: &Cond| StmtKind::If { cond: c.clone(), then_: vec![], else_: vec![] };
+            match &s.kind {
+                StmtKind::If { cond, then_, else_ } => {
+                    let t = self.seq(then_, follow, ret, l);
+                    let e = self.seq(else_, follow, ret, l);
+                    self.own(test(cond), s.span, vec![t, e])
+                }
+                StmtKind::While { cond, body } => {
+                    let head = self.own(test(cond), s.span, vec![follow]);
+                    let b = self.seq(body, head, ret, Some(Loop { exit: follow, next: head }));
+                    self.nodes[head].succ.push(b);
+                    head
+                }
+                StmtKind::Repeat { body, until } => {
+                    let tail = match until {
+                        Some(u) => self.own(test(u), s.span, vec![follow]),
+                        None => self.node(Node::default()),
+                    };
+                    let b = self.seq(body, tail, ret, Some(Loop { exit: follow, next: tail }));
+                    self.nodes[tail].succ.push(b);
+                    b
+                }
+                StmtKind::For(f) => {
+                    let index = match &f.home {
+                        Some(h) => (self.pick)(h),
+                        None => (self.pick)(&Addr::Frame(f.index.offset)),
+                    }
+                    .map(|o| (o, f.index.ty.bytes()));
+                    // The step reads the index and the limit's value is
+                    // the loop's own.
+                    let step = self.node(Node {
+                        reads: index.into_iter().collect(),
+                        succ: vec![follow],
+                        ..Node::default()
+                    });
+                    let b = self.seq(&f.body, step, ret, Some(Loop { exit: follow, next: step }));
+                    self.nodes[step].succ.push(b);
+                    let to = self.own(StmtKind::Discard(f.to.clone()), s.span, vec![b, follow]);
+                    self.nodes[to].def = index;
+                    self.own(StmtKind::Discard(f.from.clone()), s.span, vec![to])
+                }
+                StmtKind::Case { selector, arms, otherwise } => {
+                    let mut succ: Vec<usize> =
+                        arms.iter().map(|a| self.seq(&a.body, follow, ret, l)).collect();
+                    succ.push(match otherwise {
+                        Some(o) => self.seq(o, follow, ret, l),
+                        None => follow,
+                    });
+                    self.own(StmtKind::Discard(selector.clone()), s.span, succ)
+                }
+                StmtKind::Exit => l.map_or(follow, |l| l.exit),
+                StmtKind::Next => l.map_or(follow, |l| l.next),
+                StmtKind::Return => ret,
+                StmtKind::Goto(x) => self.label(*x),
+                StmtKind::Label(x) => {
+                    let n = self.label(*x);
+                    self.nodes[n].succ.push(follow);
+                    n
+                }
+                StmtKind::Store { addr, value } => {
+                    let def = (self.pick)(addr).map(|o| (o, value.ty().bytes()));
+                    let n = self.own(s.kind.clone(), s.span, vec![follow]);
+                    if def.is_some() {
+                        let mut reads = self.reads(StmtKind::Discard(value.clone()), s.span);
+                        Self::drop_outs(&mut reads, &self.nodes[n].outs);
+                        self.nodes[n].reads = reads;
+                        self.nodes[n].def = def;
+                    }
+                    n
+                }
+                k => self.own(k.clone(), s.span, vec![follow]),
+            }
+        }
+    }
+    let mut g = Graph { pick, call, nodes: Vec::new(), labels: Default::default() };
+    let end = g.node(Node { reads: result.into_iter().collect(), ..Node::default() });
+    g.seq(body, end, end, None);
+    let live = |o: i32, n: u32| {
+        let hits = |r: &(i32, u32)| r.0 < o + n as i32 && o < r.0 + r.1 as i32;
+        let whole = |x: &Node| {
+            x.outs.contains(&o) || x.def.is_some_and(|(p, m)| p <= o && o + n as i32 <= p + m as i32)
+        };
+        let mut seen = vec![false; g.nodes.len()];
+        // After the call: its statement's own store, then what follows.
+        let mut todo: Vec<usize> = (g.nodes.iter())
+            .filter(|x| x.call && !whole(x))
+            .flat_map(|x| x.succ.iter().copied())
+            .collect();
+        while let Some(k) = todo.pop() {
+            if std::mem::replace(&mut seen[k], true) {
+                continue;
+            }
+            let x = &g.nodes[k];
+            if x.reads.iter().any(hits) || x.def.as_ref().is_some_and(hits) && !whole(x) {
+                return true;
+            }
+            if !whole(x) {
+                todo.extend(&x.succ);
+            }
+        }
+        false
+    };
+    objs.iter().copied().filter(|&(o, n)| live(o, n)).collect()
 }
 
 /// Whether the scalar local at `o` (`n` bytes) is overwritten after each
@@ -18009,7 +18228,10 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     // through a routine pointer, the mode of the pointer
                     // type's parameter (bead domain-pascal-5aw.16).
                     writable: matches!(mode, ParamMode::Var | ParamMode::Out | ParamMode::InOut),
-                    held: crate::HeldArg::default(),
+                    held: crate::HeldArg {
+                        out: mode == ParamMode::Out,
+                        ..crate::HeldArg::default()
+                    },
                 }
             }
         });
