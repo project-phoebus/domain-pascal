@@ -9295,3 +9295,58 @@ fn nonlocal_goto_to_a_far_label() {
         assert!(far.contains(&format!("\t.long\t{}\t| header cell", cell.trim_end_matches(':'))));
     }
 }
+
+/// The address of a frame two levels out takes one of the link slots a
+/// nested routine's frame starts with: `last`, which reads one, has the
+/// frame of `quiet`, which does not (SAU7 FIM_FP load_kind_0 0x3C46CBA2
+/// `link #-8`, no locals; DIR 0xE4EECA; codegen-patterns 6; bead
+/// domain-pascal-xj3aq).
+#[test]
+fn an_outer_frame_takes_a_link_slot() {
+    let src = "module outer_frame_slot;\n\
+         procedure ext(v: integer); options(val_param); extern;\n\
+         procedure outer(a: integer); options(val_param); internal;\n\
+         var\n\
+           n: integer;\n\
+           procedure mid(b: integer); options(val_param);\n\
+           var\n\
+             m: integer;\n\
+             procedure last(c: integer); options(val_param);\n\
+             var\n\
+               k: integer;\n\
+             begin\n\
+               k := n;\n\
+               ext(k);\n\
+               ext(k + c);\n\
+             end;\n\
+             procedure quiet(c: integer); options(val_param);\n\
+             var\n\
+               k: integer;\n\
+             begin\n\
+               k := c;\n\
+               ext(k);\n\
+               ext(k + c);\n\
+             end;\n\
+           begin\n\
+             m := b;\n\
+             last(m);\n\
+             last(b);\n\
+             quiet(m);\n\
+             quiet(b);\n\
+           end;\n\
+         begin\n\
+           n := a;\n\
+           mid(1);\n\
+           mid(2);\n\
+         end;\n\
+         procedure top;\n\
+         begin\n\
+           outer(1);\n\
+           outer(2);\n\
+         end;";
+    let s = compile_default("outer_frame_slot.pas", src, &[]).1.unwrap();
+    for name in ["LAST", "QUIET"] {
+        let t = routine(&s, name);
+        assert!(t.contains("\tlink.w\t%fp,#-0x10\n"), "{name}: {t}");
+    }
+}

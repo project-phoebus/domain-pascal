@@ -7,7 +7,7 @@ add.w %d0,(-2,%a0)
 unlk %fp
 rts
 INNER:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %a2-%a3,-(%sp)
 movea.l (%fp),%a2
 subq.l #2,%sp
@@ -23,7 +23,7 @@ subq.l #2,%sp
 move.w (-6,%a2),-(%sp)
 movea.l (-4,%a2),%a1
 bsr.s BUMP
-movem.l (-0x14,%fp),%a2-%a3
+movem.l (-0x10,%fp),%a2-%a3
 unlk %fp
 rts
 MID:

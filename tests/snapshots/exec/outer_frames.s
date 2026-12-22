@@ -1,6 +1,6 @@
 .text
 THREE:
-link.w %fp,#-0x14
+link.w %fp,#-0xc
 movea.l (%fp),%a0
 movea.l (%a0),%a0
 movea.l (-4,%a0),%a1
@@ -13,7 +13,7 @@ add.w %d0,(-2,%a1)
 unlk %fp
 rts
 TWO:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %a2-%a3,-(%sp)
 movea.l (%fp),%a2
 movea.l (-4,%a2),%a3
@@ -22,7 +22,7 @@ add.w %d0,(-2,%a3)
 bsr.s THREE
 move.w (-6,%a2),%d0
 add.w %d0,(-2,%a3)
-movem.l (-0x14,%fp),%a2-%a3
+movem.l (-0x10,%fp),%a2-%a3
 unlk %fp
 rts
 ONE:
@@ -45,7 +45,7 @@ movea.l (-8,%fp),%a2
 unlk %fp
 rts
 INNER:
-link.w %fp,#-0xc
+link.w %fp,#-8
 movem.l %a2-%a3,-(%sp)
 movea.l (%fp),%a2
 movea.l (%a2),%a3
@@ -55,7 +55,7 @@ bsr.s OTHER
 move.w (-4,%a3),%d0
 sub.w %d0,(-2,%a3)
 addq.w #1,(-4,%a3)
-movem.l (-0x14,%fp),%a2-%a3
+movem.l (-0x10,%fp),%a2-%a3
 unlk %fp
 rts
 PLAIN:
@@ -112,7 +112,7 @@ jsr (EXEC_$LOG_L).l
 unlk %fp
 rts
 NOTE:
-link.w %fp,#-0x10
+link.w %fp,#-0xc
 movem.l %a2-%a3,-(%sp)
 movea.l (%fp),%a2
 movea.l (-4,%a2),%a3
@@ -125,7 +125,7 @@ move.w (-6,%a2),%d0
 add.w %d0,(-2,%a3)
 moveq #0x64,%d0
 add.w %d0,(-6,%a2)
-movem.l (-0x18,%fp),%a2-%a3
+movem.l (-0x14,%fp),%a2-%a3
 unlk %fp
 rts
 WALK:

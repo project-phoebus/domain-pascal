@@ -64,7 +64,7 @@ movem.l (-0x30,%fp),%d2-%d7/%a2-%a5
 unlk %fp
 rts
 INNER:
-link.w %fp,#-0xc
+link.w %fp,#-8
 pea (%a2)
 movea.l (%fp),%a0
 movea.l (%a0),%a2
@@ -78,7 +78,7 @@ pea (.Lnlg.NLG_$DEEP.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:
-movea.l (-0x10,%fp),%a2
+movea.l (-0xc,%fp),%a2
 unlk %fp
 rts
 MID:
