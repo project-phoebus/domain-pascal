@@ -313,6 +313,12 @@ fn simple_relation(c: &IrCond) -> bool {
         // bpl; addq.l #7; asr.l #3; cmp.l; blt`, in the order of the
         // others; gap 164, bead domain-pascal-czav).
         IrCond::Compare { .. } => !cond_calls(c),
+        // Of strings and other multi-byte objects too (Reported by
+        // ../source: SR10.2 /usr/apollo/bin/dial_server_request get_port
+        // 0x84CE..0x8502, three strings `(a = s) or (b = s) or (c = s)`,
+        // each `cmpm.l; dbne; beq`, tested c, a, b, and eight more
+        // chains; bead domain-pascal-tpvnc).
+        IrCond::Block { .. } => !cond_calls(c),
         IrCond::Test(Expr::SetMember { .. } | Expr::SetMemberAt { .. }) => !cond_has_call(c),
         _ => boolean_leaf(c),
     }
@@ -509,6 +515,7 @@ fn has_comparison(c: &IrCond) -> bool {
         }
         IrCond::Not(x) => has_comparison(x),
         IrCond::Compare { .. }
+        | IrCond::Block { .. }
         | IrCond::Test(Expr::SetMember { .. } | Expr::SetMemberAt { .. }) => true,
         _ => false,
     }
@@ -2780,6 +2787,8 @@ fn select_body_once(
     s.compiler_date = f.compiler_date;
     s.data_section = f.data_section.clone();
     s.rev_8_7_127 = f.compiler_revision.as_deref() == Some("8.7.127");
+    s.early = f.in_program || s.rev_8_7_127;
+    s.case_labels_reversed = f.case_labels_reversed;
     s.rev_8 = f.compiler_revision.as_deref().is_some_and(|r| r.starts_with("8."));
     s.rev_8_89 = rev_8_89(f);
     s.open_statics = f.open_statics.clone();
@@ -10908,6 +10917,20 @@ fn addr_has_call(a: &Addr) -> bool {
     }
 }
 
+/// Whether `c` compares reals through the floating point interpreter.
+fn cond_has_fpp(c: &IrCond) -> bool {
+    let fpp = |e: &Expr| matches!(e, Expr::Call { call, .. } if matches!(&call.callee, Callee::Fpp { .. }));
+    match c {
+        IrCond::Compare { lhs, rhs, .. } => fpp(lhs) || fpp(rhs),
+        IrCond::Test(e) | IrCond::Odd(e) => fpp(e),
+        IrCond::Not(x) => cond_has_fpp(x),
+        IrCond::AndThen(a, b) | IrCond::OrElse(a, b) | IrCond::And(a, b) | IrCond::Or(a, b) => {
+            cond_has_fpp(a) || cond_has_fpp(b)
+        }
+        _ => false,
+    }
+}
+
 fn cond_has_call(c: &IrCond) -> bool {
     match c {
         IrCond::Compare { lhs, rhs, .. } => expr_has_call(lhs) || expr_has_call(rhs),
@@ -11653,6 +11676,16 @@ pub struct Selector {
     last_read_back: Option<usize>,
     /// The routine is a program's ([`Function::in_program`]).
     in_program: bool,
+    /// A plain `and`/`or` in a condition may be jumping code
+    /// ([`Self::branch`]): programs, and Rev 8.7.127.
+    early: bool,
+    /// Within a plain `and`/`or` made jumping code.
+    in_plain: u32,
+    /// The members of the `and then`/`or else` chain being branched on that
+    /// are formed as values.
+    whole_members: Vec<IrCond>,
+    /// [`Function::case_labels_reversed`].
+    case_labels_reversed: bool,
     /// Under `--pic`: cells loaded into address registers, (offset below
     /// A5, register, index in `out` after the load) ([`Self::pic_base`]).
     pic_bases: Vec<(i32, RegNo, usize)>,
@@ -12365,6 +12398,10 @@ impl Selector {
             read_back_after: None,
             last_read_back: None,
             in_program: false,
+            early: false,
+            in_plain: 0,
+            whole_members: Vec::new(),
+            case_labels_reversed: false,
             pic_bases: Vec::new(),
             compiler_date: None,
             data_section: String::new(),
@@ -16616,13 +16653,17 @@ impl Selector {
         // other: best effort (not checked against the image, no such
         // selector seen).
 
+        // Not by the revision: under Rev 8.7.127 /com/db's modules reverse
+        // them (query 0x1917C, Reported by the score) and /lib/pmlib
+        // unix_sig_$status_to_signo 0x8D7C, /lib/kslib mbx_$get_vec 0xCAF8
+        // and /lib/streams do not (bead domain-pascal-tpvnc).
         // A program tests a multi-label arm's labels in reverse written
         // order (Reported by ../source, evidence/com/case-blankfill-
         // survey.txt: Apollo's own emt.pas line 1281, process_stroke 0xB4D6,
         // the arm `F1, F2, F3, BREAK` tested BREAK, F3, F2, F1); the
         // kernel's reconstructed sources give the image's order as written
         // (prompt_for_yes_or_no 0xE3379C), kept.
-        let reverse = self.in_program;
+        let reverse = self.case_labels_reversed;
         let labels: Vec<(i64, usize)> = arms
             .iter()
             .enumerate()
@@ -16935,7 +16976,65 @@ impl Selector {
     /// bcc.s <exit>; ...; bne.s <exit>; tst.w D5; bmi.s <exit>; btst
     /// #14,D5; bne.s <head>`: every operand but the last branches out when
     /// it is true, the last one back to the head.
+    ///
+    /// Under Rev 8.7.127 a plain `and`/`or` that is the whole condition is
+    /// jumping code in programs and modules alike ([`Self::early`]), but
+    /// the value is formed where it is (bead domain-pascal-tpvnc; scored
+    /// over 405 units of ../source, SR10.2 /lib and /sys/dm):
+    ///
+    /// - under `not` ([`Self::branch_in`]): /sys/net/netman 0x938E..0x939E,
+    ///   /lib/streams dmpad 0x202E4, /lib/pmlib nameu 0x11D12, /lib/dblib
+    ///   xptb 0x150A4 with a call;
+    /// - of reals, or of booleans alone: /lib/pmlib c_$map_to_apollo_cond
+    ///   0x13380 `bsr; and.b (A0),D0; bpl`;
+    /// - a member of an `and then`/`or else` chain but its last: /lib/swtlib
+    ///   next_pn_component 0x130C6..0x130E6, three terms `or.b`, `bmi`.
     fn branch(&mut self, c: &IrCond, when: bool, l: u32) -> Res<()> {
+        if !(self.early && self.rev_8_7_127) {
+            return self.branch_in(c, when, l);
+        }
+        match c {
+            IrCond::And(..) | IrCond::Or(..) => {
+                if cond_has_fpp(c)
+                    || !has_comparison(c) && !has_block(c)
+                    || self.whole_members.contains(c)
+                {
+                    self.early = false;
+                    let r = self.branch_in(c, when, l);
+                    self.early = true;
+                    r
+                } else {
+                    // The chain it is rewritten to is no written one.
+                    self.in_plain += 1;
+                    let r = self.branch_in(c, when, l);
+                    self.in_plain -= 1;
+                    r
+                }
+            }
+            IrCond::AndThen(..) | IrCond::OrElse(..)
+                if self.in_plain == 0 && self.whole_members.is_empty() =>
+            {
+                fn members(c: &IrCond, last: bool, out: &mut Vec<IrCond>) {
+                    match c {
+                        IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
+                            members(a, false, out);
+                            members(b, last, out);
+                        }
+                        IrCond::And(..) | IrCond::Or(..) if !last => out.push(c.clone()),
+                        _ => {}
+                    }
+                }
+                members(c, true, &mut self.whole_members);
+                let r = self.branch_in(c, when, l);
+                self.whole_members.clear();
+                r
+            }
+            _ => self.branch_in(c, when, l),
+        }
+    }
+
+    /// [`Self::branch`], once `early` is settled for `c`.
+    fn branch_in(&mut self, c: &IrCond, when: bool, l: u32) -> Res<()> {
         if let Some(x) = shared_call_operand(c) {
             return self.branch_on_shared(x, c, when, l);
         }
@@ -16960,7 +17059,7 @@ impl Selector {
             // D1,D0; bpl`; bead domain-pascal-ewpv5).
             IrCond::Not(x)
                 if matches!(**x, IrCond::And(..) | IrCond::Or(..))
-                    && !self.in_program
+                    && !self.early
                     && !self.rev_8_7_127
                     && when =>
             {
@@ -16973,7 +17072,18 @@ impl Selector {
                 self.jump(Cond::Mi, l);
                 Ok(())
             }
-            IrCond::Not(x) => self.branch(x, !when, l),
+            // The value under Rev 8.7.127 ([`Self::branch`]); the programs
+            // that jump under `not` are other revisions' (cmf 0xA046, Rev
+            // 8.7(10)).
+            IrCond::Not(x) => {
+                let early = self.early;
+                if self.rev_8_7_127 && matches!(**x, IrCond::And(..) | IrCond::Or(..)) {
+                    self.early = false;
+                }
+                let r = self.branch(x, !when, l);
+                self.early = early;
+                r
+            }
             // In a program, a function's integer result compared with a
             // constant: formed as a boolean and tested, `Scc Dn; tst.b Dn;
             // bmi/bpl` ([`Self::call_compare_test`]), in every revision, in
@@ -17039,7 +17149,7 @@ impl Selector {
             // 0x1DA98 `a and not b or c and not d`; gap 123, bead
             // domain-pascal-0udo).
             IrCond::And(a, b) | IrCond::Or(a, b)
-                if self.in_program
+                if self.early
                     && self.rev_8_7_127
                     && !cond_has_call(c)
                     && has_comparison(c)
@@ -17066,7 +17176,8 @@ impl Selector {
                 }
             }
             IrCond::Or(..) | IrCond::OrElse(..)
-                if self.in_program
+                if self.early
+                    && self.whole_members.is_empty()
                     && !cond_has_call(c)
                     && has_comparison(c)
                     && (matches!(c, IrCond::OrElse(..)) || relations_only(c))
@@ -17110,7 +17221,7 @@ impl Selector {
             // An `and` nested in it is tested in the same flattened chain
             // ([`and_then_chain`]); `and`s of booleans alone: below.
             IrCond::And(a, b) | IrCond::Or(a, b)
-                if self.in_program
+                if self.early
                     && relations_only(a)
                     && relations_only(b)
                     && has_comparison(c) =>
@@ -17166,7 +17277,7 @@ impl Selector {
             // branched on.  Exception, not modelled: v2050 siorf 0xA902
             // `sent_name and not forever` values (one site).
             IrCond::And(..)
-                if self.in_program
+                if self.early
                     && !cond_has_call(c)
                     && !has_comparison(c)
                     && relations_only(c)
@@ -17204,7 +17315,7 @@ impl Selector {
             // cpt, dll, mvf, cpl, wbak.pas write_backup, cpf, emt do_command,
             // dlf 0x8284 and 0x8302 (v2050), uctob 0x825E (v2057)).
             IrCond::And(..) | IrCond::Or(..)
-                if self.in_program
+                if self.early
                     && cond_has_call(c)
                     && (has_comparison(c)
                         || has_block(c)
@@ -22971,6 +23082,10 @@ impl Selector {
             read_back_after: _,
             last_read_back: _,
             in_program: _,
+            early: _,
+            in_plain: _,
+            whole_members: _,
+            case_labels_reversed: _,
             compiler_date: _,
             data_section: _,
             rev_8_7_127: _,
@@ -39114,6 +39229,7 @@ mod tests {
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
+            case_labels_reversed: false,
             pic: false,
             large_statics_from: None,
             static_arrays: Vec::new(),

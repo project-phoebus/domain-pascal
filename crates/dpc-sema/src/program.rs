@@ -713,6 +713,16 @@ pub enum Builtin {
     Rewrite,
     /// `close(f)` ("Close", p. 4-41).  A procedure.
     Close,
+    /// `reset(f)` ("Reset", p. 4-164), `f` a `file of T`.  A procedure.
+    Reset,
+    /// `eof(f)` ("Eof", p. 4-73), `f` a `file of T`: a boolean function.
+    Eof,
+    /// `put(f)` / `get(f)`, `f` a `file of T`: the run time's step that
+    /// writes the buffer variable or fills it with the next component.
+    /// `write(f, x)` is `f^ := x; put(f)` and `read(f, x)` is `x := f^;
+    /// get(f)`.  Procedures.
+    Put,
+    Get,
     /// `read(...)` / `readln(...)` ("Read, Readln", p. 4-155) from the
     /// standard input: the items, variables.  A procedure (owner,
     /// 2026-11-26: best effort as `write` is; bead domain-pascal-54tf).

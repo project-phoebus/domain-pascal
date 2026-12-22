@@ -1864,6 +1864,7 @@ mod tests {
             wide_word_sums: false,
             redundant_zero_test: false,
             call_compare_scc: false,
+            case_labels_reversed: false,
             pic: false,
             large_statics_from: None,
             static_arrays: Vec::new(),

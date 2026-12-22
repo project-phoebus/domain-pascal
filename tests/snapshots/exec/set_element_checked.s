@@ -108,11 +108,10 @@ pea (-0x10,%fp)
 bsr.w SEC_$TEST
 lea (0xc,%sp),%sp
 tst.w (-0x10,%fp)
-sne %d0
+bne.s 2f
 tst.w (-8,%fp)
-sne %d1
-or.b %d1,%d0
-bpl.s 1f
+beq.s 1f
+2:
 pea (0x63).w
 jsr (EXEC_$LOGV_L).l
 1:

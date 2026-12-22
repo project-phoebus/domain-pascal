@@ -7731,7 +7731,10 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   `ios_$ec_key_t(key)`, `key` its by-address `in` parameter; /lib/awslib
   do_damage 0x165D8 `pea (12,A3)`.  So is a variable in a section's or
   the unit's data (Reported by ../source: /lib/gprlib process_event row
-  2248 0x1B55C `pea (36,A0)`), and a local whose address is passed or
+  2248 0x1B55C `pea (36,A0)`), an element of such an array at a
+  run-time index too (/sys/spm/spm 0xA530 `lsl.l #2,D4; lea
+  (0,A5,D4.l),A0; pea (2196,A0)`, bead domain-pascal-5sdxk; exec test
+  `transfer_element`), and a local whose address is passed or
   taken elsewhere in the routine, which keeps it in memory
   (gpr_$select_display_buffer row 924 0x10DF2 `pea (-8,A6)`; gprlib gap
   145, bead domain-pascal-tnft).  Another local keeps the copy of an
@@ -11916,6 +11919,47 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   (siorf's `(token_size = 1) AND (name_eqv(..) OR name_eqv(..))`
   evaluates the right operand first).  Kernel modules form the value
   (below).  Golden `program/and_branches`.
+- **Plain `and`/`or` under Rev 8.7.127 (Verified at the sites read,
+  the rest Reported by ../source; implemented, bead domain-pascal-tpvnc).**
+  Programs and modules alike, with or without `--program-forms`.  A plain
+  `and`/`or` that is the *whole* condition of an `if`, `while` or `until`
+  is jumping code, as in the programs above, the last comparison of a
+  chain first (the Display Manager's cmd.pas 0xB022..0xB03C; a chain in
+  written order, 0xB79E, is a written `and then`).  The value is formed:
+  - under `not`: /sys/net/netman 0x938E..0x939E and 0x972E..0x973C, both
+    `not ((..) and (..))`, `seq; seq; and.b; bmi`, in a unit whose other
+    chains are reordered; /lib/gprlib gpr_$circle 0x535B2 and attrib
+    0xE998, /lib/streams dmpad 0x202E4, /lib/pmlib nameu 0x11D12,
+    /lib/swtlib fu 0x28FC6; with a call in an operand too, /lib/dblib
+    xptb 0x150A4.  The programs that jump there are other revisions'
+    (cmf 0xA046, 8.7(10); ctnode 0x9CFE);
+  - of reals through the interpreter (/lib/dialoglib's range tests), and
+    of booleans alone, a boolean function's result among them: /lib/pmlib
+    c_$map_to_apollo_cond 0x13380 `bsr; movea.l (-48,A5),A0; and.b
+    (A0),D0; bpl`;
+  - as a member of an `and then`/`or else` chain, but not the last:
+    /lib/swtlib next_pn_component 0x130C6..0x130E6 `(c = '/') or ((c =
+    '\') and escapes) or ((c = '~') and escapes) or else ..`.
+  A function's integer result compared with a constant is `Scc; tst.b` in
+  modules too (/lib/pmlib 16 sites of 18; bead domain-pascal-9cri9).  **The order of a
+  `case` arm's labels does not follow the revision:** last first in
+  programs and with `--program-forms` (/com/db's modules, query 0x1917C),
+  written in the libraries (/lib/pmlib unix_sig 0x8D7C, /lib/kslib
+  mbx_$get_vec 0xCAF8), whose units must not have the option.  Scored over
+  405 units of /lib and /sys/dm with ../source's `coff_compare.py`: 45
+  routines nearer, 11 further, on top of 33 and 3 for the `Scc; tst.b`.
+  Seven routines of /com/db test in the written order; with `and then`
+  written in their sources they score as before.  What `--program-forms`
+  still does under this revision: the order of the labels and the other
+  forms of a program (`or`s of calls through a byte temporary, unguarded
+  constant loops and the like).
+  **Comparisons of strings and other multi-byte objects** are terms like
+  the others, in every revision's jumping code: /usr/apollo/bin/
+  dial_server_request get_port 0x84CE..0x8502 (Rev 8.6(12)), `(a = s) or
+  (b = s) or (c = s)` of 80 characters, each `cmpm.l; dbne; beq`, tested c,
+  a, b.  Of 641 units 8 routines nearer, none further.
+  Tests: golden and exec `and_or_rev8_7_127`,
+  exec `string_or_chain`.
 - **A plain `or`/`and` whose right operand calls a function (Verified
   at the sites given for the form; the register partly Uncertain; a
   reading, the source unknown; beads domain-pascal-i1by, -1rwo):** seven
@@ -16239,9 +16283,28 @@ A5 offsets aside):
   with `pea f` as the file (siotf say_hello 0x877A `pea (0xC02,A5)`); a
   `var f: text` parameter or `p^` of a `^text` passes the address it
   holds, `move.l f,-(SP)` (bind +0x145B0, +0x14098).
-- Not supported: `file of T`, `reset`, `get`/`put`, `eof`/`eoln`, `page`,
-  `read` from a file, `open` without a status or with a buffer size, a
-  pathname or history in a variable (no site seen).
+- Not supported for `text`: `reset`, `get`/`put`, `eof`/`eoln`, `page`,
+  `read` from a file; for any file `open` with a buffer size, a pathname
+  or history in a variable (no site seen).
+
+**Files of records** (Verified at /etc/audit/audit_daemon, Rev 8.7(10);
+best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
+`lower/write.rs` `file_op`, `eof`).  Not the kernel.
+
+- `var f: file of T` is one `T`, the file's buffer: 36 bytes at (-104,A6).
+- `open(f, name, history)`, no status: as above with `T`'s size, `pea
+  (36).w`, and 6 for the number of arguments (0x8BFA..0x8C16, `lea
+  (24,SP),SP`); with a status 7 (0x9624..0x964E).
+- `rewrite(f)`, `reset(f)`: `pea (36).w; pea f` (0x8C20, 0x9658).
+- `write(f, x)`: `x` copied to `f`, then `pea f; jsr pas_$put` (0x8C30..
+  0x8C42).  `read(f, x)`: `f` copied to `x`, then `pea f; jsr pas_$get`
+  (0x9678..0x968A).
+- `eof(f)`: `pea f; jsr pas_$eof; addq.w #4,SP; tst.b D0` (0x9668).
+- `put(f)` and `get(f)` as statements are the calls alone (no site).
+- Not supported: a component other than a record, `f^`, `seek`-like
+  procedures (`find`, `replace`).  dpc's aarch64 run time has no
+  PAS_$RESET, PAS_$PUT, PAS_$GET or PAS_$EOF: such a program does not link.
+
 ### 10.1 The other predeclared routines (bead domain-pascal-0wc)
 
 - **Folded in `dpc-sema`** (no code; the constant is then stored or used

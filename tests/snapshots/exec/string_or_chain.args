@@ -1,0 +1,1 @@
+tests/exec/string_or_chain.pas -I tests/exec --program-forms --compiler-revision=8.6.12

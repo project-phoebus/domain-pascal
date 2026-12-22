@@ -101,9 +101,15 @@ pub enum TypeKind {
     /// the file's one-character buffer variable: 1 byte, as the run
     /// time's `pas_$output: extern char` (../source lib/ftnlib/pasio.pas)
     /// and SR10.2 /com/siotf's errout among the program's 1-byte objects
-    /// (../source evidence/com/siotf/siotf.codegen.md).  `file of T` is
-    /// not supported.
+    /// (../source evidence/com/siotf/siotf.codegen.md).
     Text,
+    /// `file of T` (ref 3.12, p. 3-48): its storage is the buffer
+    /// variable, one `T`, as for `text` (SR10.2 /etc/audit/audit_daemon
+    /// 0x8C30 copies the 36-byte record to the file variable itself, then
+    /// 0x8C3E `pea (-104,A6); jsr pas_$put`; bead domain-pascal-ra1ie).
+    File {
+        elem: TypeId,
+    },
     /// `^procedure (...)` / `^function (...): T` (ref 3.13.3, p. 3-50).
     RoutinePointer(Box<Signature>),
     /// The type of a string constant of `len` characters (`len` >= 2; a
@@ -1061,6 +1067,10 @@ impl TypeTable {
             TypeKind::Integer32 => (4, 4, 2, 4),
             TypeKind::Integer64 => (8, 8, 2, 8),
             TypeKind::Boolean | TypeKind::Char | TypeKind::Text => (1, 1, 1, 1),
+            TypeKind::File { elem } => {
+                let e = self.get(*elem);
+                (e.size, e.align, e.field_align, e.natural_align)
+            }
             TypeKind::Real { size } => (*size, *size, 2, *size),
             // ref 3.7.1 p. 3-13: one 16-bit word.
             TypeKind::Enum { .. } => (2, 2, 2, 2),
@@ -1521,7 +1531,9 @@ impl TypeTable {
             TypeKind::StringLit { .. } => {
                 return Err("a string constant type as a packed record field".into())
             }
-            TypeKind::Text => return Err("a `text` file as a packed record field".into()),
+            TypeKind::Text | TypeKind::File { .. } => {
+                return Err("a file as a packed record field".into())
+            }
         })
     }
 
@@ -1877,6 +1889,7 @@ impl TypeTable {
             TypeKind::UnivPtr => "univ_ptr".into(),
             TypeKind::Nil => "nil".into(),
             TypeKind::Text => "text".into(),
+            TypeKind::File { elem } => format!("file of {}", self.display(*elem)),
             TypeKind::RoutinePointer(_) => "routine pointer".into(),
             TypeKind::StringLit { len } => format!("string of {len} characters"),
             TypeKind::Forward { name } => name.clone(),

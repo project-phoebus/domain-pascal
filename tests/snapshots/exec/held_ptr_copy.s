@@ -70,17 +70,15 @@ pea (-0xc,%fp)
 bsr.w PV
 addq.w #8,%sp
 move.w (-6,%fp),%d0
-cmpi.w #7,%d0
-sne %d1
-cmpi.w #0xf,(2,%a5)
-sne %d2
-or.b %d2,%d1
 cmpi.w #7,(4,%a5)
-sne %d2
-or.b %d2,%d1
-bpl.s 1f
+bne.s 3f
+cmpi.w #7,%d0
+bne.s 3f
+cmpi.w #0xf,(2,%a5)
+beq.s 1f
+3:
 moveq #-1,%d0
-bra.s 2f
+bra.s 4f
 1:
 pea (.Lc0,%pc)
 pea (.Lc1,%pc)
@@ -110,7 +108,7 @@ subi.l #0x14a,%d0
 subi.l #0x11,%d0
 subi.l #0x12c,%d0
 addi.l #0x196,%d0
-2:
+4:
 movem.l (-0x14,%fp),%d2/%a5
 unlk %fp
 rts

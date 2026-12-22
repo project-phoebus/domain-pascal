@@ -440,9 +440,12 @@ pub struct Function {
     /// [`dpc_sema::Program::pic`]: the routine takes its data base from A0
     /// (`movea.l A0,A5`), which its entry stub set.
     pub pic: bool,
-    /// A program (or program-form module): a function's result compared
+    /// A program (or program-form or Rev 8.7.127 module): a function's result compared
     /// with a constant is formed as a boolean (`Scc; tst.b`).
     pub call_compare_scc: bool,
+    /// A program (or program-form module): the labels of a `case` arm with
+    /// several are tested last first.
+    pub case_labels_reversed: bool,
     /// [`dpc_sema::Program::large_statics`] of [`Self::data_section`]:
     /// the routine's [`Addr::Static`] data from this offset on is the
     /// unit's large statics, which the target may address otherwise than
