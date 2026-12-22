@@ -44,7 +44,7 @@ move.l %d2,(-8,%fp)
 move.l %d2,(-4,%a2)
 tst.l (8,%fp)
 ble.s 1f
-move.l #.Lnlg.JUMPER.0,-(%sp)
+pea (.Lnlg.JUMPER.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:

@@ -229,6 +229,13 @@ Question: may `addr(r)` of a routine with parameters be assigned to, or initiali
 Owner's answer (2026-11-27): Yes, in the narrow form.  `addr(r)` of a routine with parameters may be assigned to, or initialise, a pointer whose type is a parameterless `^procedure`: that form is a generic code pointer, as trait.ins.pas uses it.  Every pointer type that does declare parameters, and function pointer types, keep the reference's exact-match error.
 Consequence: implemented in `dpc-sema` (`Checker::check_assignable`): a routine pointer type with no parameters and no result accepts any routine's address; every other keeps `routine_matches`.  Test `parameterless_procedure_pointer_is_generic` (crates/dpc-sema/src/tests/checks.rs).
 
+## A typed pointer parameter against a univ_ptr template ("Addressing Procedure and Function Pointers", p. 4-146)
+Passage: p. 4-146: "the declaration for proc2 must exactly match the template for the procedure type of pptr. If not, the compiler reports an error."  3.13.2, p. 3-50: univ_ptr as a "Formal or actual parameter for any pointer type".
+Question (35 below): does a parameter of a typed pointer match a `univ_ptr` parameter of the template?
+Decision (2026-12-21, by the dpc session under the owner's standing instruction to take the recommended option; **not an owner ruling**, open to correction): yes, in the narrow form.  A routine's parameter of any pointer type fits a `univ_ptr` parameter of the pointer type, in the same mode and with the same convention.  Every other difference keeps the error, the reverse (a `univ_ptr` parameter against a typed pointer in the template) too.
+Evidence: Apollo's own sources assign such routines (`domain_examples/streams/sasc/init.pas`, `scramble.pas`, `recno.pas`), and the SR10.2 images hold them (/lib/streams `vte_ios_epv` and `vte_tty_epv`; /sys/mgrs/console, all four vectors but `open`'s).
+Consequence: `dpc-sema` `Checker::routine_matches`; test `addr_of_routines` (beads domain-pascal-4d00k, domain-pascal-ble).
+
 
 ## Open questions (awaiting the owner; tracked in domain-pascal-vui)
 
@@ -708,7 +715,7 @@ records the files it stops.
     "`ext_db := alloc_db();`".  Is `name()` accepted as a call (statement
     and expression) of a routine with no parameters?  *Current: a parse
     error (bead domain-pascal-9iq).*
-35. **"Addressing Procedure and Function Pointers", p. 4-146 (PDF p. 279,
+35. **Decided 2026-12-21 by the dpc session, open to the owner's correction; see Clarifications, "A typed pointer parameter against a univ_ptr template".**  **"Addressing Procedure and Function Pointers", p. 4-146 (PDF p. 279,
     checked).**  "the declaration for proc2 must exactly match the
     template for the procedure type of pptr. If not, the compiler reports
     an error."  Apollo's type-manager examples assign routines whose
@@ -968,8 +975,10 @@ Raised by the overlay-section work (bead domain-pascal-raxl):
     domain-pascal-1mtr): a run-time bound wider than the index is
     compared in a type holding both (no pass); a bound of the index's
     width in the index's sign, as the image (so `0..65535` against an
-    `integer` -1 runs 65536 passes), except a `0..2147483647` index
-    against a signed longword, compared signed.  Word indices held in a
+    `integer` -1 runs 65536 passes), a `0..2147483647` index counting
+    up too (PBU2_$WIRE_MAP, SAU7 0x3C46A6EA; signed until 2026-12-21,
+    bead domain-pascal-cwvja), counting down signed against a signed
+    longword (no site).  Word indices held in a
     register, signed, take the bound narrowed as an assignment narrows
     it.  Against unsigned-word bounds (`0..65535`,
     `pinteger`) the m68k guards an `integer` index signed, in words, as

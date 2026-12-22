@@ -6,7 +6,7 @@ movea.l (%fp),%a2
 move.w (-2,%a2),%d0
 lsr.b #1,%d0
 bcs.s 1f
-move.l #.Lnlg.NLGF_$RUN.0,-(%sp)
+pea (.Lnlg.NLGF_$RUN.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:

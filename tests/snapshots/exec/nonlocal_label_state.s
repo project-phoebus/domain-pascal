@@ -7,7 +7,7 @@ moveq #0x4d,%d0
 movea.l (8,%a2),%a0
 move.l %d0,(%a0)
 move.l %d0,(%a5)
-move.l #.Lnlg.RUN.0,-(%sp)
+pea (.Lnlg.RUN.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 movea.l (-0xc,%fp),%a2

@@ -9,7 +9,7 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 cmpi.w #1,(%a5)
 bne.s 1f
-move.l #.Lnlg.PROGRAM_GOTO_NESTED.0,-(%sp)
+pea (.Lnlg.PROGRAM_GOTO_NESTED.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 1:

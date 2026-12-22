@@ -956,6 +956,10 @@ fn size_branches(
         // position, label).
         let mut cells = HashMap::new();
         let mut cell_refs = Vec::new();
+        // Non-local `goto` targets: symbol -> (routine, index, position); and the `pea
+        // (label,PC)` of each: (routine, index, position, symbol).
+        let mut nlg_at: HashMap<String, (usize, usize, usize)> = HashMap::new();
+        let mut nlg_refs = Vec::new();
         let mut pos = base;
         for (ri, (f, insns)) in routines.iter().enumerate() {
             at.insert(f.symbol.clone(), pos);
@@ -981,12 +985,76 @@ fn size_branches(
                         labels.insert((ri, *l), pos);
                     }
                     Insn::TableEntry { table, target, .. } => entries.push((ri, *table, *target)),
+                    Insn::SymLabel(name) if name.starts_with(".Lnlg.") => {
+                        nlg_at.insert(name.clone(), (ri, ii, pos as usize));
+                    }
+                    Insn::Pea(crate::insn::Ea::PcSym(name)) if name.starts_with(".Lnlg.") => {
+                        nlg_refs.push((ri, ii, pos as usize, name.clone()))
+                    }
                     _ => {}
                 }
                 pos += i.len_at(pos);
             }
         }
         let mut changed = false;
+        // A non-local `goto`'s label out of the 16-bit displacement's
+        // reach: its address from a header cell below A5, as a far
+        // constant's (below): /sys/dm/dm get_chr 0x8EA8 `move.l
+        // (-40,A5),-(SP)`; /com/bind FATAL's cells (-2128,A5) and
+        // (-2132,A5), Reported by ../source (bead domain-pascal-vl2vg).
+        // gas would cut the displacement to 16 bits without a word.
+        for (ri, ii, pos, name) in nlg_refs {
+            let Some(&(ti, tii, t)) = nlg_at.get(&name) else { continue };
+            if (-0x8000..0x8000).contains(&(t as i64 - (pos as i64 + 2))) {
+                continue;
+            }
+            let f = routines[ri].0;
+            let to = crate::insn::Ea::PreDec(crate::frame::SP);
+            if a5_ok(f) {
+                // The label's cell: a constant cell's label at the target.
+                let m = match routines[ti].1[..tii].last() {
+                    Some(Insn::PoolLabel(m)) => *m,
+                    _ => {
+                        let m = *next_cell;
+                        *next_cell += 1;
+                        routines[ti].1.insert(tii, Insn::PoolLabel(m));
+                        for site in a5_sites.iter_mut() {
+                            if site.0 == ti && site.1 >= tii {
+                                site.1 += 1;
+                            }
+                        }
+                        m
+                    }
+                };
+                let ii = if ti == ri && ii >= tii { ii + 1 } else { ii };
+                a5_sites.push((ri, ii, f.data_section.clone(), m));
+                routines[ri].1[ii] = Insn::Move {
+                    size: crate::insn::Size::L,
+                    src: crate::insn::Ea::Disp(-4, DATA_BASE_REG),
+                    dst: to,
+                };
+                // The other references' indices may have moved.
+                continue 'layout;
+            }
+            if f.pic {
+                return Err(Diagnostic::error(
+                    f.span,
+                    "a non-local `goto` to a label beyond the reach of a 16-bit displacement in \
+                     a position-independent routine without a data base is not supported",
+                ));
+            }
+            dpc_syntax::diag::best_effort(Diagnostic::error(
+                f.span,
+                "a non-local `goto` to a label beyond the reach of a 16-bit displacement in a \
+                 routine without a data base (its absolute address: not seen) is not supported yet",
+            ))?;
+            routines[ri].1[ii] = Insn::Move {
+                size: crate::insn::Size::L,
+                src: crate::insn::Ea::ImmSym(name),
+                dst: to,
+            };
+            continue 'layout;
+        }
         for (ri, ii, pos, target, short) in sites {
             let t = match &target {
                 Target::Routine(sym) => match at.get(sym) {

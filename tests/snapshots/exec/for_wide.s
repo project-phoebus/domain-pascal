@@ -583,11 +583,11 @@ addq.w #4,%sp
 clr.l (%a5)
 move.l %d3,%d0
 subq.l #1,%d0
-tst.l %d0
-bmi.s 4f
 .balignw 4,0x2048
 5:
 addq.l #1,(%a5)
+cmpi.l #3,(%a5)
+beq.s 4f
 dbf %d0,5b
 clr.w %d0
 subq.l #1,%d0

@@ -6546,7 +6546,16 @@ impl<'t> Checker<'t> {
             && rt.params.iter().zip(&sig.params).all(|(a, b)| {
                 a.mode == b.mode
                     && a.univ == b.univ
-                    && self.types.canon(a.ty) == self.types.canon(b.ty)
+                    // A parameter of any pointer type fits a `univ_ptr` one
+                    // of the template (ref 3.13.2, p. 3-50: "Formal or
+                    // actual parameter for any pointer type"), as Apollo's
+                    // entry vectors have it (domain_examples/streams/sasc,
+                    // /lib/streams vte_ios_epv; reference-clarifications
+                    // question 35, bead domain-pascal-4d00k).  Not the
+                    // other way round: no site.
+                    && (self.types.canon(a.ty) == self.types.canon(b.ty)
+                        || matches!(self.types.kind(self.types.canon(b.ty)), TypeKind::UnivPtr)
+                            && self.types.is_pointer(a.ty))
                     // `[aligned(n)] T` is `T` for compatibility, but an
                     // alignment attribute changes a record's size (ref
                     // 3.15.6.2, Figure 3-21 p. 3-67): a parameter of

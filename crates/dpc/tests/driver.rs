@@ -9252,3 +9252,46 @@ fn rev_8_89_emits_a_far_constant_again() {
     assert_eq!(cell("Y"), cell("Z"));
     assert_ne!(cell("A"), cell("Y"));
 }
+
+/// A non-local `goto` to a label out of the 16-bit reach of `(d,PC)`: its
+/// address from a header cell below A5 (/sys/dm/dm get_chr 0x8EA8 `move.l
+/// (-40,A5),-(SP)`; /com/bind FATAL, (-2128,A5)), in either kind of unit; a
+/// near one is `pea (label,PC)`.  gas cuts the displacement to 16 bits
+/// without a word (/com/bind under `--pic`; bead domain-pascal-vl2vg).
+#[test]
+fn nonlocal_goto_to_a_far_label() {
+    let unit = |fillers: usize| {
+        let mut src = String::from(
+            "module farl;\ndefine top;\nvar v: integer;\n\
+             procedure q(i: integer); options(val_param); extern;\n\
+             procedure top;\nlabel out;\n\
+             procedure jumper;\nbegin v := v + 1; if v > 3 then goto out; q(v); end;\n",
+        );
+        for i in 0..fillers {
+            src += &format!("procedure f{i}(n: integer);\nbegin\n");
+            for j in 0..50 {
+                src += &format!("q(n + {});\n", 300 + j);
+            }
+            src += "end;\n";
+        }
+        src += "begin\njumper;\n";
+        for i in 0..fillers {
+            src += &format!("f{i}(v);\n");
+        }
+        src + "out:\nv := 0;\nend;\n"
+    };
+    let near = compile_default("near_label.pas", &unit(1), &[]).1.unwrap();
+    assert!(routine(&near, "JUMPER").contains("\tpea\t(.Lnlg.TOP.0,%pc)\n"), "{near}");
+    assert!(!near.contains("header cell"));
+    for args in [&[][..], &["--pic"][..]] {
+        let far = compile_default("far_label.pas", &unit(70), args).1.unwrap();
+        let t = routine(&far, "JUMPER");
+        assert!(!t.contains(".Lnlg.TOP.0"), "{t}");
+        assert!(t.contains(",%a5),-(%sp)\n\tpea\t("), "{t}");
+        // The cell holds the address of a label at the target.
+        let i = far.find("\t.Lnlg.TOP.0:").or_else(|| far.find(".Lnlg.TOP.0:")).unwrap();
+        let cell = far[..i].trim_end().lines().last().unwrap().trim();
+        assert!(cell.starts_with(".Lc"), "{cell}");
+        assert!(far.contains(&format!("\t.long\t{}\t| header cell", cell.trim_end_matches(':'))));
+    }
+}

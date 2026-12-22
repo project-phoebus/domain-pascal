@@ -42,7 +42,7 @@ pea (.Lc0,%pc)
 pea (-4,%a2)
 bsr.s BUSY
 addq.w #8,%sp
-move.l #.Lnlg.ELEMENT.0,-(%sp)
+pea (.Lnlg.ELEMENT.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 movea.l (-8,%fp),%a2
@@ -110,7 +110,7 @@ pea (.Lc1,%pc)
 pea (-4,%a2)
 bsr.w BUSY
 addq.w #8,%sp
-move.l #.Lnlg.POINTER.0,-(%sp)
+pea (.Lnlg.POINTER.0,%pc)
 pea (%a2)
 jsr (PAS_$NLG2).l
 movea.l (-8,%fp),%a2

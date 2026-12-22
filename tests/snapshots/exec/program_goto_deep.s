@@ -9,10 +9,9 @@ jsr (EXEC_$MARK).l
 addq.w #4,%sp
 cmpi.w #1,(%a5)
 bne.s 1f
-move.l #.Lnlg.PROGRAM_GOTO_DEEP.0,-(%sp)
+pea (.Lnlg.PROGRAM_GOTO_DEEP.0,%pc)
 move.l (-0xc,%fp),-(%sp)
 jsr (PAS_$NLG2).l
-addq.w #8,%sp
 1:
 subq.l #2,%sp
 move.w #8,-(%sp)
