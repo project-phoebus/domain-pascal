@@ -1072,6 +1072,18 @@ fn assignment_to_in_parameter() {
     );
 }
 
+/// A field of a `univ` one is written, best effort (/lib/ftnlib inq_error
+/// 0x9066; bead domain-pascal-jpbco): refused only in strict mode.
+#[test]
+fn in_univ_parameter_field_is_written_best_effort() {
+    let src = "module m; type r = record a, b: integer; end; \
+               procedure p(in x: univ r); begin x.a := 1 end;";
+    assert_err(src, "assigning to a field or element of an `in` parameter");
+    let was = dpc_syntax::diag::set_strict(false);
+    ok(src);
+    dpc_syntax::diag::set_strict(was);
+}
+
 /// Bead domain-pascal-pe9: a caller holds a parameter in a register
 /// across a call that passes its address to an `in` parameter
 /// (codegen-patterns 12.2), so no path in the callee may write it (ref

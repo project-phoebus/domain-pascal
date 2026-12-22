@@ -1,0 +1,1 @@
+tests/exec/mul_call_word.pas -I tests/exec

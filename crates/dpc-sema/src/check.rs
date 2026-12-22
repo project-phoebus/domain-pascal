@@ -4598,13 +4598,39 @@ impl<'t> Checker<'t> {
                 }
             }
         } else if self.in_param_part(&t) {
-            self.unsupported(
+            let d = Diagnostic::error(
                 target.span,
                 "assigning to a field or element of an `in` parameter (ref 5.3.2 p. 5-7: the \
-                 routine \"is not allowed to alter its value\")",
+                 routine \"is not allowed to alter its value\") is not supported yet",
             );
+            // Of a `univ` one Apollo's compiler took it, writing the
+            // caller's object: /lib/ftnlib inq_error 0x9066 `bclr #7,(A2)`,
+            // `st.fail := false` of `in st: univ status_$t` (Reported by
+            // ../source; bead domain-pascal-jpbco).  Best effort, as for
+            // an `out` argument below.
+            if !self.in_param_univ(&t) {
+                self.errors.push(d);
+            } else if let Err(d) = dpc_syntax::diag::best_effort(d) {
+                self.errors.push(d);
+            }
         }
         t
+    }
+
+    /// Whether the `in` parameter that designator `e` is a part of is
+    /// `univ`, read through no `with`.
+    fn in_param_univ(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Var { var, .. } => match self.vars[var.0 as usize].storage {
+                Storage::Param { index } => {
+                    let owner = self.vars[var.0 as usize].owner.unwrap();
+                    self.routines[owner.0 as usize].params[index].univ
+                }
+                _ => false,
+            },
+            ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => self.in_param_univ(base),
+            _ => false,
+        }
     }
 
     /// Whether designator `e` is an `in` parameter or a field or element of

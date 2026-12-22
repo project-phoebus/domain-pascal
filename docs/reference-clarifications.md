@@ -399,6 +399,11 @@ marked `TODO(ref-question)` in `crates/dpc-sema/src/check.rs`.
     `addr` of it also that error (or allowed)?  *Current: whole
     assignment is the error; the other forms are refused as "not
     supported yet" (review of domain-pascal-pe9).*
+    *A field of a `univ` one is accepted with a warning (2026-12-22, the
+    lead's choice under the owner's standing instruction; bead
+    domain-pascal-jpbco): Apollo's compiler took it, /lib/ftnlib inq_error
+    0x9066 `bclr #7,(A2)` for `st.fail := false` with `in st: univ
+    status_$t`.  Without `univ` still refused (no site).*
     *`addr` settled by the reference (no owner ruling needed; bead
     domain-pascal-mbtx):* "Addr", p. 4-13 (PDF p. 146, checked): "x Can
     be a variable declared as any data type except as a procedure or
