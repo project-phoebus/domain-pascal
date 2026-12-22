@@ -9999,6 +9999,34 @@ fn large_set_into(
             large_set_bytes(&konst, bytes, cons.span)?;
             large_set_into(p, span, dst, bytes, rest, out)?;
             let add = *op == BinOp::Add;
+            // A longword of the set that a constant fills: the operation on
+            // the whole longword (/usr/apollo/bin/kbm 0x8762, 0x87D8, Rev
+            // 8.7(127), `keys + [64..127]`: `move.l (A0)+,D1; or.l
+            // D1,(A1)+; dbf` over the two longwords, from a constant).  Best
+            // effort: `ori.l #-1` on each, no loop (bead
+            // domain-pascal-0y0q1).  Not with the kernel's compilers: no
+            // site there.
+            let mut konst = konst;
+            if p.compiler_revision.is_some() && add {
+                for q in (0..bytes as i64 / 4).rev() {
+                    let own = q * 32..(q + 1) * 32;
+                    if konst.iter().filter(|k| own.contains(*k)).count() != 32 {
+                        continue;
+                    }
+                    konst.retain(|k| !own.contains(k));
+                    let ty = Scalar::unsigned(Width::Long);
+                    let addr = dst.clone().offset_by(bytes as i32 - 4 * (q as i32 + 1));
+                    out.push(stmt(StmtKind::Store {
+                        addr: addr.clone(),
+                        value: Expr::SetOp {
+                            op: SetOp::Union,
+                            lhs: Box::new(Expr::Load { addr, ty }),
+                            rhs: Box::new(Expr::Const { value: -1, ty }),
+                            ty,
+                        },
+                    }));
+                }
+            }
             for k in konst {
                 out.push(stmt(StmtKind::StoreSetMember {
                     set: dst.clone(),
