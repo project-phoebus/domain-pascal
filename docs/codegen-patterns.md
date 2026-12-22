@@ -8362,6 +8362,12 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
   of char`: `lea (416,A5),A0; lea (208,A5),A1; move.w (A0),D0; addq.w
   #2,D0; lsr.w #2,D0; move.l (A0)+,(A1)+; dbf D0`.  Exec test
   `varying_strings`; driver test `varying_copy_same_maximum`.
+- **A varying value parameter (Verified; bead domain-pascal-v3gw9)** is
+  copied at entry by the same loop, by its length: /etc/color7_ee_write
+  0x826A `lea (-144,A6),A2; move.w (A1),D0; addq.w #2,D0; lsr.w #2,D0;
+  move.l (A1)+,(A2)+; dbf D0`.  A string constant passed to it is a cell of
+  its own length (0x8D6C `pea (0x8F3C,PC)`, `0006 '-first' 00`), which the
+  declared size would read past.  Exec test `varying_value_param`.
 - **Varying strings: string constants (best effort; no kernel site;
   bead domain-pascal-338r):** a string or character constant assigned to
   a varying string, or passed by address to a varying parameter, is its

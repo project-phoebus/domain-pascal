@@ -719,6 +719,15 @@ impl<'t> Checker<'t> {
     /// Allocate `obj`, of type `ty`, in the current routine's frame.
     fn place_object(&mut self, obj: PendingObject, ty: TypeId) {
         let id = self.ctx.last().unwrap().id;
+        // A varying string's copy moves whole longwords: 132 bytes for a
+        // full `varying [128] of char` (/etc/color7_ee_write 0x826A, the
+        // copy at -144, 12 bytes of other objects above it).
+        if matches!(obj, PendingObject::Copy(_))
+            && matches!(self.types.kind(self.types.canon(ty)), TypeKind::Varying { .. })
+        {
+            let pad = self.types.size(ty).next_multiple_of(4) - self.types.size(ty);
+            self.ctx.last_mut().unwrap().frame += pad;
+        }
         let offset = self.alloc_frame(ty);
         match obj {
             PendingObject::Copy(i) => {

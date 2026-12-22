@@ -4598,6 +4598,31 @@ fn param_copies(p: &Program, r: &Routine) -> Res<(Vec<ParamCopy>, Vec<Stmt>)> {
             });
             continue;
         }
+        // A varying string: as many longwords as its length takes, not the
+        // declared size, which a short constant's cell does not have
+        // (/etc/color7_ee_write 0x826A `lea (-144,A6),A2; move.w (A1),D0;
+        // addq.w #2,D0; lsr.w #2,D0; move.l (A1)+,(A2)+; dbf D0`; bead
+        // domain-pascal-v3gw9), as the body's first statement.  Its slot
+        // is whole longwords (`Checker::place_object`).
+        if matches!(p.types.kind(p.types.canon(prm.ty)), TypeKind::Varying { .. }) {
+            let bytes = p.types.size(prm.ty);
+            chars.push(Stmt {
+                kind: StmtKind::VaryingCopy {
+                    dst: Addr::Frame(copy),
+                    src: Addr::Indirect {
+                        base: Box::new(Expr::Load {
+                            addr: Addr::Frame(prm.value_offset),
+                            ty: ptr_scalar(p),
+                        }),
+                        offset: 0,
+                    },
+                    dst_bytes: bytes.next_multiple_of(4),
+                    src_bytes: bytes,
+                },
+                span: p.var(prm.var).span,
+            });
+            continue;
+        }
         if byte_copy(p, prm.ty) != ByteCopy::No {
             return Err(unsupported(
                 p.var(prm.var).span,
