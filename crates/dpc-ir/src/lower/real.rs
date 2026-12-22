@@ -1059,6 +1059,7 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
                 s.args.push(Arg::Call {
                     call: Box::new(call),
                     slot: 4,
+                    value: None,
                 });
             }
             s.op(op::D_LOAD_A);
@@ -1463,6 +1464,11 @@ pub(super) fn result(
 /// `FPP_$ESLV` into a temporary, reported: token.pas 0x073716; domain-c's
 /// gap 6).  Not seen in the SR10.2 /com programs.
 pub(super) fn arg(p: &Program, x: &SExpr, q: Prec) -> Res<Option<Arg>> {
+    computed(p, x, q, false)
+}
+
+/// [`arg`]'s work, for [`arg_value`] too.
+fn computed(p: &Program, x: &SExpr, q: Prec, by_value: bool) -> Res<Option<Arg>> {
     if real_var(p, x, q) {
         return Ok(None);
     }
@@ -1490,7 +1496,9 @@ pub(super) fn arg(p: &Program, x: &SExpr, q: Prec) -> Res<Option<Arg>> {
         }));
     }
     let mut s = Seq::new(x.span, false);
-    s.unseen("a real computed for a by-address parameter");
+    if !by_value {
+        s.unseen("a real computed for a by-address parameter");
+    }
     load(p, &mut s, x, q)?;
     let t = pool_temp(match q {
         Prec::S => 4,
@@ -1505,5 +1513,48 @@ pub(super) fn arg(p: &Program, x: &SExpr, q: Prec) -> Res<Option<Arg>> {
     Ok(Some(Arg::Call {
         call: Box::new(call),
         slot: 4,
+        value: None,
+    }))
+}
+
+/// A real argument passed by value to a real parameter of precision `q`
+/// that needs a computation or a conversion: an expression, an integer (its
+/// value as a real, ref 5.2's assignment compatibility), the other
+/// precision.  Computed into a frame temporary where the argument is
+/// pushed, which is then pushed as a longword (/etc/nodestat
+/// 0xBD08..0xBD38, eleven quotients of integers; bead domain-pascal-8f8vq).
+/// An integer constant: the bits of its real (not seen).  `None`: a
+/// variable, a real constant, a function's result or a type transfer, whose
+/// bits are the value.
+pub(super) fn arg_value(p: &Program, x: &SExpr, q: Prec, slot: u32) -> Res<Option<Arg>> {
+    let ty = match q {
+        Prec::S => Scalar::unsigned(Width::Long),
+        Prec::D => Scalar::unsigned(Width::Quad),
+    };
+    if let Some(v) = number(x) {
+        if !p.types.is_integer(x.ty) {
+            return Ok(None);
+        }
+        let value = match q {
+            Prec::S => (v as f32).to_bits() as i64,
+            Prec::D => v.to_bits() as i64,
+        };
+        return Ok(Some(Arg::Value {
+            value: Expr::Const { value, ty },
+            slot,
+        }));
+    }
+    if prec_of(p, x.ty) == Some(q)
+        && (x.is_designator() || matches!(x.kind, ExprKind::Call(_) | ExprKind::Transfer(_)))
+    {
+        return Ok(None);
+    }
+    Ok(computed(p, x, q, true)?.map(|a| match a {
+        Arg::Call { call, .. } => Arg::Call {
+            call,
+            slot,
+            value: Some(ty),
+        },
+        a => a,
     }))
 }

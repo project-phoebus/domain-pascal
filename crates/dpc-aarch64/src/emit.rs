@@ -2124,6 +2124,7 @@ impl<'a> FnGen<'a> {
             let size = match (fp, a) {
                 (Some(sz), _) => sz as i64,
                 (None, Arg::Value { value, .. }) => nbytes(value.ty()) as i64,
+                (None, Arg::Call { value: Some(ty), .. }) => nbytes(*ty) as i64,
                 _ => 8,
             };
             if elf() {
@@ -2698,7 +2699,7 @@ impl<'a> FnGen<'a> {
                 self.add_imm(&r.x(), "x29", (*offset + *low) as i64);
                 Ok(r)
             }
-            Arg::Call { call, .. } => {
+            Arg::Call { call, value, .. } => {
                 self.call(call)?;
                 // The temporary: a hidden result's is the call's first
                 // argument; a real computed for a parameter (`dpc-ir`'s
@@ -2714,6 +2715,13 @@ impl<'a> FnGen<'a> {
                         "internal: a hidden-result call without its temporary",
                     ));
                 };
+                // A real by value: loaded from its temporary.
+                if let Some(ty) = value {
+                    return self.expr(&Expr::Load {
+                        addr: addr.clone(),
+                        ty: *ty,
+                    });
+                }
                 let av = self.addr(addr)?;
                 self.materialize(av)
             }

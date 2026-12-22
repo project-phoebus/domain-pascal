@@ -15941,6 +15941,14 @@ the image's words, operands and temporaries, the frame's size apart; gap
   products three statements use; -44, -56, -60, -64 and, in
   gsr_text_setup_axis_params, -104..-128 are never taken again).
 
+- **A computed real by value** (Verified: /etc/nodestat 0xBD08..0xBD38,
+  eleven quotients of integers; bead domain-pascal-8f8vq): the sequence
+  stands where the argument is pushed, after those to its right, and
+  stores into a frame cell (`pea (-20,A6)` first), which is pushed as a
+  longword, `move.l (-20,A6),-(SP)`.  An integer variable or expression, a
+  double, `-x`, `abs(x)` go the same way, an integer constant is pushed as
+  the bits of its real (not seen).  Exec test `real_by_value`.
+
 ### 8.10 `write` and `writeln` (best effort; no kernel site; bead domain-pascal-338r)
 
 To the standard output or a `text` file variable ("Write, Writeln",

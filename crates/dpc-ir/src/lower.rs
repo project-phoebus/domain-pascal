@@ -12142,6 +12142,7 @@ fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
         return Ok(Arg::Call {
             call: Box::new(call),
             slot: 4,
+            value: None,
         });
     }
     let text = match &s.value {
@@ -12213,6 +12214,7 @@ fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
             nosave: false,
         }),
         slot: 4,
+        value: None,
     })
 }
 
@@ -18027,6 +18029,18 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
         };
         args.push(match passing {
             Passing::ByValue => {
+                // A real parameter given anything but a variable, a real
+                // constant or a function's result of its precision
+                // ([`real::arg_value`]).  A `univ` one takes the bits of
+                // what is not a real.
+                if let Some(q) = real::prec_of(p, prm_ty) {
+                    if !univ || real::prec_of(p, a.expr.ty) == Some(q) {
+                        if let Some(arg) = real::arg_value(p, &a.expr, q, slot)? {
+                            args.push(arg);
+                            continue;
+                        }
+                    }
+                }
                 let size = p.types.size(prm_ty);
                 let width = width_of_type(&p.types, prm_ty).ok_or_else(|| {
                     unsupported(a.expr.span, format!("a {size}-byte value argument is"))
@@ -18400,6 +18414,7 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
                     args.push(Arg::Call {
                         call: Box::new(call(p, inner, a.expr.span)?),
                         slot,
+                        value: None,
                     });
                     continue;
                 }
