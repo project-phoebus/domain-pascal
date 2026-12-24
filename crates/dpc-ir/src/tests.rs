@@ -11,6 +11,10 @@ use crate::*;
 struct M68kAbi;
 
 impl Target for M68kAbi {
+    fn nested_pointer(&self) -> Option<dpc_target::NestedPointer> {
+        Some(dpc_target::NestedPointer::Trampoline)
+    }
+
     fn internal_parent_slot(&self) -> bool {
         true
     }

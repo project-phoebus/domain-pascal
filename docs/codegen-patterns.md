@@ -1763,9 +1763,21 @@ v,D0` (best effort; the image forms a boolean, 7.1).
     addq.w #4,SP; move.l D0,(1054,A2)`; Apollo's own prsvr.ins.pas
     declares such types; bead domain-pascal-tm13t).  A routine without the
     option does not match a type that has it; one with it matches both.
-    Refused: nested and `internal` routines (their address; the C
-    compiler passes a trampoline built in the parent's frame, not
-    modelled).  Exec test `routine_params`.  Conformance: `tests/conformance/atbus_ring_interrupt.pas`
+    Under the enclosing routine's `val_param` the pointer goes by value,
+    and a routine parameter may have an `options` clause of its own
+    (reference-clarifications question 55): the DOMAIN C compiler's
+    SPOS_$APPLY_OVER_SOURCE_FILES, cc.m68k 6.9 0x072CF0 `move.l
+    D2,-(SP); movea.l (8,A6),A1; jsr (A1)`.  **A nested routine passed**
+    (bead domain-pascal-sr0t; Verified in cc.m68k 6.9, best effort): the
+    address of an 18-byte trampoline in the passing routine's frame,
+    built right after the entry `movem`, one for each routine passed,
+    each followed by `nop; jsr cache_$clear`: `lea <A5>,A0; lea <link>,A1;
+    jmp <routine>` (paint 0x0C5506..0x0C552E, write_files
+    0x0ABCB2..0x0ABD2A, three).  The routine takes its link from A1 and
+    loads A5 itself (checkout 0x0C549E, 0x0C54A8).  dpc writes no `nop`,
+    and A5 through A0.  Refused: `internal` routines; a nested one in a
+    position-independent unit.  Exec tests `routine_params`,
+    `nested_params`, `nested_param_goto`.  Conformance: `tests/conformance/atbus_ring_interrupt.pas`
     (RING_INTERRUPT 0xE0AB0C); golden `tests/golden/calls/routine_pointers`.
 - All kernel addresses are absolute.  This kernel image has no
   PC-relative inter-module calls.

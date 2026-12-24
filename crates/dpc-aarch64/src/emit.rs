@@ -446,6 +446,7 @@ impl UserPool {
     /// The descriptors and cells, at the unit's end.
     fn text(&mut self, module: &Module) -> String {
         let mut data = String::new();
+        let mut nested = String::new();
         for f in &module.functions {
             if !f.global && !self.taken.contains(&f.symbol) {
                 continue;
@@ -458,7 +459,19 @@ impl UserPool {
             }
             let _ = writeln!(data, "\t.type\t{name}, %function\n{name}:");
             let _ = writeln!(data, "\t.hword\t0xa31f, {}", h.result);
-            let _ = writeln!(data, "\t.word\t{}", code_sym(&f.symbol));
+            // A nested routine that takes its static link: its descriptor
+            // is only ever copied into a frame, the link after it
+            // (`dpc_target::NestedPointer::Descriptor`), and x16 holds the
+            // copy's address when it is called (3.4).
+            let entry = match &f.nesting {
+                Some(n) if n.link == StaticLink::Passed => {
+                    let l = local(format!("l_dpc.nested.{}", nested.lines().count() / 3));
+                    let _ = writeln!(nested, "{l}:\n\tldr\tw15, [x16, #16]\n\tb\t{}", code_sym(&f.symbol));
+                    l
+                }
+                _ => code_sym(&f.symbol),
+            };
+            let _ = writeln!(data, "\t.word\t{entry}");
             let _ = writeln!(data, "\t.word\t{sig}\n\t.hword\t0, {count}");
         }
         for (i, h) in self.types.clone().iter().enumerate() {
@@ -479,6 +492,9 @@ impl UserPool {
         }
         if !calls.is_empty() {
             let _ = write!(out, "\n\t.section\t\".cells\",\"aw\",@progbits\n\t.p2align\t2\n{calls}");
+        }
+        if !nested.is_empty() {
+            let _ = write!(out, "\n\t.text\n\t.p2align\t2\n{nested}");
         }
         if !self.sigs.is_empty() {
             out.push_str("\n\t.text\n");
@@ -2982,9 +2998,27 @@ impl<'a> FnGen<'a> {
                 self.mov_imm("x11", CALL_POINTER as i64, false);
                 self.e("blr\tx11");
             }
+            // The kernel's: an address of code, no other.
+            Callee::Pointer(_) if elf() => self.e(format!("blr\t{}", ptr.unwrap().x())),
+            // An address of code, or, with its lowest bit set, of a nested
+            // routine's address and static link
+            // (`dpc_target::NestedPointer::Tagged`).
             Callee::Pointer(_) => {
-                self.follow(&ptr.unwrap().x());
-                self.e(format!("blr\t{}", ptr.unwrap().x()))
+                let p = ptr.unwrap();
+                let plain = self.new_label();
+                self.follow(&p.x());
+                self.e(format!("tbz\t{}, #0, {plain}", p.x()));
+                if m68k_data() {
+                    self.mem_op("ldr", "w15", &p.x(), 3, 4);
+                    self.follow("x15");
+                    self.mem_op("ldr", &p.w(), &p.x(), -1, 4);
+                    self.follow(&p.x());
+                } else {
+                    self.mem_op("ldr", "x15", &p.x(), 7, 8);
+                    self.mem_op("ldr", &p.x(), &p.x(), -1, 8);
+                }
+                self.label(&plain);
+                self.e(format!("blr\t{}", p.x()));
             }
             Callee::Fpp { .. } => unreachable!("taken above"),
         }

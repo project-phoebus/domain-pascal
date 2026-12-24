@@ -424,6 +424,13 @@ audit of each point, and what dpc does:
   routine (`options(variable)`, ref 5.5.5, lets a call stop short of the
   parameter list, every argument still in its fixed place), so a call of
   one (`printf`) passes its arguments in registers and does not match.
+- **A nested routine passed as an argument cannot be called by C** on
+  macOS.  No code can be written in a frame there, so the value is not
+  an address of code: it is the address of a pair in the passing
+  routine's frame (the routine, its static link) with the lowest bit
+  set.  A call through a routine pointer in Pascal tests that bit, loads
+  x15 and calls the routine; C does not.  Any other routine's value is
+  its address, as before (bead domain-pascal-sr0t).
 - **`c_param` on routine pointer types** is refused by the front end
   (only `val_param` is accepted there, ref p. 4-146), so Pascal cannot
   call through a pointer with records by value; C can call a Pascal
@@ -634,6 +641,13 @@ case.
   heading and number of arguments; a routine pointer through its type's cell
   and the kernel's page at 3C3FF040.  What a heading says of its arguments
   and result is `dpc_ir::Heading`.
+- A nested routine passed as an argument is the address of a descriptor in
+  the passing routine's frame: a copy of the routine's own, the static link
+  in the longword after it.  Its code word names two instructions,
+  `l_dpc.nested.N`, that load w15 from x16, which holds the
+  descriptor's address however the routine is called (3.4), and go on to
+  `name.entry`.  No code is written at run time; anybody can call it.  The
+  kernel's units refuse such an argument.
 - A variable of another unit, a routine of another one whose address is
   taken, an overlay section and a data section that is not pure (`.data`,
   `data$`, `..._pure_data$` are) are reached through a cell with the address.

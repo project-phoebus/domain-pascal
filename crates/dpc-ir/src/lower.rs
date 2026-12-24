@@ -30,6 +30,7 @@ type Res<T> = Result<T, Diagnostic>;
 
 pub mod fpregs;
 mod keep;
+mod nested;
 mod pic;
 mod real;
 mod write;
@@ -93,6 +94,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             (Vec::new(), Vec::new())
         }
     };
+    UNIT_DATA.with(|d| *d.borrow_mut() = data.iter().map(|a| a.section.clone()).collect());
     let mut functions = Vec::new();
     // Kept across the families: the program body, lowered last, takes the
     // labels its routines' non-local `goto`s reach.
@@ -281,7 +283,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
         }
     }
     if errors.is_empty() {
-        if let Err(d) = set_static_links(&mut functions) {
+        if let Err(d) = set_static_links(&mut functions, &nested_passed(program)) {
             errors.extend(d);
         }
         // The calls of nested routines of another code section, through
@@ -927,8 +929,12 @@ fn lower_tree(
     uplevel.sort_unstable();
     uplevel.dedup();
     OUTER_REFS.with(|o| o.borrow_mut().clear());
+    nested::clear();
     match lower_routine(p, id, &uplevel) {
         Ok(mut f) => {
+            if let Err(d) = nested::blocks(p, id, &mut f) {
+                errors.push(d);
+            }
             // The labels the nested routines' non-local `goto`s reach: the
             // data base kept in the frame's last slot for them, no
             // register holding a value across them (the parameters read
@@ -1044,6 +1050,9 @@ fn lower_tree(
 }
 
 thread_local! {
+    /// The data sections of which the unit has a block ([`nested`]).
+    static UNIT_DATA: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
     /// The chars the conditions of the enclosing `if`s compare, while
     /// their `then` parts are lowered: `ord` of one stays a word operation
     /// in an 8.7(10) program ([`binary`]).
@@ -1646,7 +1655,12 @@ fn outer_frames(fs: &mut [Function], main: Option<&str>) {
     }
 }
 
-fn set_static_links(fs: &mut [Function]) -> Result<(), Vec<Diagnostic>> {
+/// `passed`: the nested routines passed as arguments ([`nested`]), whose
+/// callers are not known.
+fn set_static_links(
+    fs: &mut [Function],
+    passed_on: &std::collections::HashSet<String>,
+) -> Result<(), Vec<Diagnostic>> {
     let mut errors = Vec::new();
     for (j, f) in fs.iter().enumerate() {
         if fs[..j].iter().any(|g| g.symbol == f.symbol) {
@@ -1681,7 +1695,7 @@ fn set_static_links(fs: &mut [Function]) -> Result<(), Vec<Diagnostic>> {
     // other_caller[j]: some call of nested routine j comes from a routine
     // other than its enclosing one; callees[i]: the unit's routines that
     // routine i calls.
-    let mut other_caller = vec![false; fs.len()];
+    let mut other_caller: Vec<bool> = fs.iter().map(|f| passed_on.contains(&f.symbol)).collect();
     let mut callees: Vec<Vec<usize>> = vec![Vec::new(); fs.len()];
     for (i, f) in fs.iter().enumerate() {
         let mut calls = Vec::new();
@@ -3458,7 +3472,7 @@ fn set_loads_data_base(
         .map(|f| {
             f.pic
                 && celled.iter().any(|(sec, sym)| *sym == f.symbol && *sec != f.data_section)
-                || f.nesting.is_none() && passed.contains(&f.symbol)
+                || passed.contains(&f.symbol)
         })
         .collect();
     for (i, cs) in callees.iter().enumerate() {
@@ -3630,6 +3644,13 @@ fn outside_internal_calls(p: &Program, functions: &[Function]) -> Vec<(String, S
         }
     }
     out
+}
+
+/// The nested ones of [`passed_routines`].
+fn nested_passed(p: &Program) -> std::collections::HashSet<String> {
+    let mut all = passed_routines(p, &[]);
+    all.retain(|s| routine_parent(p, s).is_some());
+    all
 }
 
 /// The routines whose address the unit takes, in a statement or as an
@@ -14465,6 +14486,7 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
         // #PROC1_$TS_END_CALLBACK,(24,A2)`).
         // Position-independent: the routine's cell's value (`move.l
         // (-n,A5),...`; ../source evidence/com/pic-survey).
+        ExprKind::RoutineAddr(r) if p.routine(*r).parent.is_some() => nested::pointer(p, *r, e.span),
         ExprKind::RoutineAddr(r) if p.pic && pic_region_has(&p.routine(*r).symbol) => {
             Ok(Expr::Load {
                 addr: Addr::Static(pic_cell_offset(&p.routine(*r).symbol).expect("a cell")),

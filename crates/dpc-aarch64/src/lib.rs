@@ -17,7 +17,7 @@
 pub mod dwarf;
 pub mod emit;
 
-use dpc_target::{RecordArg, Target};
+use dpc_target::{NestedPointer, RecordArg, Target};
 
 /// Which aarch64 target: the operating system and object format.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +107,16 @@ impl Target for Aarch64 {
     /// By the counters of the kernel's page (`emit.rs`, `on_page`).
     fn shared_changes(&self) -> bool {
         self.user
+    }
+
+    /// No code is written at run time.  Not in the kernel, whose routine
+    /// pointers are plain addresses of code.
+    fn nested_pointer(&self) -> Option<NestedPointer> {
+        match self.os {
+            Os::Darwin => Some(NestedPointer::Tagged),
+            _ if self.user => Some(NestedPointer::Descriptor),
+            _ => None,
+        }
     }
 
     /// x0-x7, then the stack.
