@@ -153,12 +153,12 @@ addq.w #4,%sp
 move.l %d0,-(%sp)
 jsr (EXEC_$LOGV_L).l
 addq.w #4,%sp
-ori.w #-0x10,(2,%a5)
-ori.w #0x3ff,(4,%a5)
-andi.l #-0xffc01,(2,%a5)
-ori.l #0x80400,(2,%a5)
+ori.w #-0x10,(4,%a5)
+ori.w #0x3ff,(6,%a5)
+andi.l #-0xffc01,(4,%a5)
+ori.l #0x80400,(4,%a5)
 move.l #0xffc00,%d0
-and.l (2,%a5),%d0
+and.l (4,%a5),%d0
 lsr.l #8,%d0
 lsr.l #2,%d0
 move.w %d0,(-0x10,%fp)

@@ -2838,7 +2838,28 @@ impl<'t> Checker<'t> {
                     // dmlogin; bead domain-pascal-cfhn5), and so do Rev
                     // 8.89 (cc.m68k c_lex_pp's 16384 bytes at +11092) and the
                     // kernel's modules (bead domain-pascal-k4bhg).
-                    let array = matches!(self.types.kind(self.types.canon(ty)), TypeKind::Array { .. });
+                    // The compiler of early 1988 (`v2050`) aligns an array
+                    // with an initial value too, but for a string of `char`
+                    // (/etc/netmain `screens` +0x1528, log_anal `syndromes`
+                    // +0x40; `what_string` +0x14FE, bead
+                    // domain-pascal-p2wdt).
+                    let early = self.compiler_revision.as_deref().is_some_and(|r| r.starts_with("v20"));
+                    let own = match self.types.kind(self.types.canon(ty)) {
+                        TypeKind::Array { elem, .. } => {
+                            vd.init.is_some()
+                                && (!early || matches!(self.types.kind(self.types.canon(*elem)), TypeKind::Char))
+                        }
+                        _ => false,
+                    };
+                    // One of 4 to 7 bytes starts at a multiple of 4
+                    // (/etc/netmain get_data's 5-byte arrays +0x694, +0x69C,
+                    // +0x6A4, box_pick's set `raw_regions` +0x2F50,
+                    // `log_helps` +0x14EC; no unit against it).
+                    let step = match self.types.size(ty) {
+                        FRAME_BIG_SIZE.. => FRAME_BIG_ALIGN,
+                        4.. => 4,
+                        _ => 1,
+                    };
                     // Nor the older compilers (/com/em3270, 1986, `params`
                     // +0x54; /com/lbr, 1987, `lib_name` +628; from April
                     // 1988 on: /etc/netmain get_data `rec_times` +272,
@@ -2859,10 +2880,10 @@ impl<'t> Checker<'t> {
                         && !overlaid
                         && owner.is_none()
                         && kind != Some(ast::AllocKind::Static)
-                        && (vd.init.is_none() || !array)
-                        && self.types.size(ty) >= FRAME_BIG_SIZE
+                        && !own
+                        && step > 1
                     {
-                        self.alloc_bytes(&section, 0, FRAME_BIG_ALIGN);
+                        self.alloc_bytes(&section, 0, step);
                     }
                     self.static_decl(&section, ty, overlaid, owner, name, &mut defer)
                 }
