@@ -599,19 +599,25 @@ marked `TODO(ref-question)` in `crates/dpc-sema/src/check.rs`
 28. **3.10.5.2 (natural alignment of arrays, sets, varying strings).**
     Natural alignment is given for simple types and records only.  What
     applies to arrays, sets and varying strings under
-    `%natural_alignment`?  *Current: such fields without an attribute are
-    refused under the natural rules.*  Evidence since (../source, not a
+    `%natural_alignment`?  *Current (bead domain-pascal-6pf55): an array is
+    aligned as its element, a set of one word as a word (every
+    reading agrees); longer sets, varying strings, and an array of bytes
+    that would lie on an odd address, are refused without an attribute.*
+    Evidence since (../source, not a
     ruling): swtlib rgyc_cache (built `-natural`) has a 6080-byte cache
     record (6078 under the word rules) and 20-byte records of four
     pointers and a boolean; /lib/streams vte_io's server block puts the
     request eventcount at 0x28 after a 38-byte sfcb_$header_t and the
     reply eventcount at 0x2E (ec2_$eventcount_t is word aligned on m68k,
     its value `[aligned(1)]`), i.e. the header padded to its 4-byte
-    alignment.  Both fit "an array aligned as its element, a record padded
+    alignment.  Checked: ../source's rgyc_cache without the padding fields it
+    states gives, with `-natural`, the code and data it gives with them.
+    And name.ins.pas's change of 02/22/89 marks a record of longwords and a name `[ALIGNED(2)]`
+    "so sizeof ... doesn't change when compiled -natural".  Both fit "an array aligned as its element, a record padded
     to its largest field's alignment".  A `[natural]` record attribute
     (3.15.6.1) is read as the object's own alignment, not its fields'
     layout; `aligned record` (3.10.6) lays fields naturally and meets the
-    same refusal for array fields.
+    same refusals.
 
 29. **Table 4-1, p. 4-2 (= / <> on records).**  The table allows `=` and
     `<>` on "All types".  For a record with variant arms of different

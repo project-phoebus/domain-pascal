@@ -381,12 +381,35 @@ fn route_port_stats_matches_source_static_asserts() {
     assert_eq!(size(&p, "route_$port_stats_t"), 0x8E);
 }
 
+/// An array under the natural rules is aligned as its element, and the
+/// record padded to its largest field (reference-clarifications 28).
+/// The witness is a whole unit, /lib/swtlib's rgyc_cache; here the record
+/// of name.ins.pas that was marked `[ALIGNED(2)]` "so sizeof ... doesn't
+/// change when compiled -natural"; bead domain-pascal-6pf55.
+#[test]
+fn arrays_under_the_natural_rules() {
+    let fields = "entnxt, enttype: 0..65535; r1, r2, r3, enthandle: integer32;
+                  entlen: 0..65535; entname: array[1..256] of char end;";
+    let p = module(&format!("type w = record {fields} n = aligned record {fields}
+        q = aligned record a: integer; b: array[1..2] of integer32; c: char end;
+        s = aligned record a: char; b: set of 0..15; c: integer32 end;"));
+    assert_eq!((size(&p, "w"), size(&p, "n")), (278, 280));
+    assert_eq!(offset(&p, "n", "entname"), 22);
+    assert_eq!((offset(&p, "q", "b"), offset(&p, "q", "c"), size(&p, "q")), (4, 12, 16));
+    assert_eq!((offset(&p, "s", "b"), offset(&p, "s", "c")), (2, 4));
+}
+
 #[test]
 fn unsupported_layouts_are_diagnosed() {
-    // Under the natural rules an array, set or varying field's alignment
-    // is not stated (ref 3.10.5.2).
+    // Under the natural rules a longer set's or varying field's alignment, and that
+    // of an array of bytes behind an odd number of them, is not settled
+    // (reference-clarifications 28).
     assert_err(
         "module m; type r = aligned record a: char; b: array[1..2] of char end;",
+        "natural alignment rules",
+    );
+    assert_err(
+        "module m; type r = aligned record a: char; b: set of 0..31 end;",
         "natural alignment rules",
     );
     // Table 3-5 footnote 2: the size of an element over 16 bits is not
