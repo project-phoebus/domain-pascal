@@ -116,6 +116,8 @@ pub struct Program {
     /// Real arithmetic by the MC68881's instructions (m68k, `-cpu
     /// mathchip`; bead domain-pascal-ruojw).
     pub native_reals: bool,
+    /// [`dpc_target::Target::shared_changes`].
+    pub shared_changes: bool,
     /// [`dpc_target::Target::call_headings`].
     pub call_headings: bool,
     /// The target uses the alignment a type declares for an object reached
