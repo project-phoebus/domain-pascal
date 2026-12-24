@@ -58,5 +58,5 @@ move.l (-8,%fp),%d2
 unlk %fp
 rts
 .balignw 4,0x2048
-.comm OVD_$BSS,16,4
+.comm OVD_$BSS,14,4
 .comm OVD_$DATA,8,4

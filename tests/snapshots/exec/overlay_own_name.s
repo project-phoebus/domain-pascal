@@ -83,11 +83,10 @@ rts
 .balign 4
 .globl TAB
 .type TAB,@object
-.size TAB,8
+.size TAB,6
 TAB:
 .byte 0x00,0x01,0x00,0x02
 .globl TAB_LEN
 TAB_LEN:
 .byte 0x00,0x1e
-.space 2
 .comm BARE,4,4

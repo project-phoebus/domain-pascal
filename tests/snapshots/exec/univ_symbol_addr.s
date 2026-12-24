@@ -124,4 +124,4 @@ rts
 .Lc1:
 .long USA_$CTL+2
 .balignw 4,0x2048
-.comm USA_OV,16,4
+.comm USA_OV,14,4

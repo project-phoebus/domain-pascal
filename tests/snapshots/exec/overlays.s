@@ -41,5 +41,5 @@ move.l (-4,%fp),%d2
 unlk %fp
 rts
 .balignw 4,0x2048
-.comm OVL_$INIT,12,4
+.comm OVL_$INIT,9,4
 .comm OVL_$ZERO,16,4
