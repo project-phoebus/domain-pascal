@@ -703,3 +703,26 @@ end;
     let last = asm.split("\tblr\tx17").nth(4).unwrap();
     assert!(last.contains("ldr\tw0, [x29") || last.contains("ldur\tw0, [x29"), "{asm}");
 }
+
+/// A variant label given twice in one variant part is a warning, one given
+/// again in a nested part is not (bead domain-pascal-fvc).
+#[test]
+fn repeated_variant_label() {
+    let src = "module m;
+type
+  r = record
+    case integer of
+      1, 2: (a: integer32);
+      2: (b: integer);
+      3: (case integer of 1: (c: integer32));
+  end;
+procedure p(out x: r);
+begin
+  x.a := 1;
+end;
+";
+    let r = run("repeated_variant_label", src, &[]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(r.stderr.matches("this variant label has already been given").count(), 1, "{}", r.stderr);
+    assert!(r.stderr.contains("m.pas:6:7"), "{}", r.stderr);
+}
