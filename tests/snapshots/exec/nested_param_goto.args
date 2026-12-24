@@ -1,0 +1,1 @@
+tests/exec/nested_param_goto.pas -I tests/exec

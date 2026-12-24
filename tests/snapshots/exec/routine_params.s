@@ -33,16 +33,13 @@ rts
 .globl APPLY
 APPLY:
 link.w %fp,#0
-pea (%a2)
-movea.l (8,%fp),%a2
 pea (0xc,%fp)
-movea.l (%a2),%a0
+movea.l (8,%fp),%a0
 jsr (%a0)
 addq.w #4,%sp
 pea (0xc,%fp)
-movea.l (%a2),%a0
+movea.l (8,%fp),%a0
 jsr (%a0)
-movea.l (-4,%fp),%a2
 unlk %fp
 rts
 .globl MAP
@@ -50,8 +47,7 @@ MAP:
 link.w %fp,#-4
 pea (0xc,%fp)
 movea.l (8,%fp),%a0
-movea.l (%a0),%a1
-jsr (%a1)
+jsr (%a0)
 unlk %fp
 rts
 .globl PASS_ON
@@ -76,16 +72,13 @@ CUBE:
 link.w %fp,#-4
 move.l %d2,-(%sp)
 movea.l (8,%fp),%a0
-movea.l (%a0),%a1
-jsr (%a1)
+jsr (%a0)
 move.l %d0,%d2
 movea.l (8,%fp),%a0
-movea.l (%a0),%a1
-jsr (%a1)
+jsr (%a0)
 movea.l (8,%fp),%a0
 muls.w %d0,%d2
-movea.l (%a0),%a1
-jsr (%a1)
+jsr (%a0)
 muls.w %d0,%d2
 move.w %d2,%d0
 move.l (-8,%fp),%d2
@@ -122,8 +115,7 @@ rts
 THROUGH:
 link.w %fp,#0
 movea.l (0xc,%fp),%a0
-movea.l (%a0),%a1
-jsr (%a1)
+jsr (%a0)
 movea.l (8,%fp),%a1
 move.l %a0,(%a1)
 unlk %fp
@@ -137,7 +129,7 @@ move.w (8,%fp),%d2
 clr.w (%a5)
 subq.l #2,%sp
 move.w %d2,-(%sp)
-pea (.Lc0,%pc)
+move.l #ADD,-(%sp)
 bsr.w APPLY
 addq.w #8,%sp
 subq.l #2,%sp
@@ -151,7 +143,7 @@ addq.w #1,%d0
 1:
 asr.w #1,%d0
 move.w %d0,-(%sp)
-pea (.Lc0,%pc)
+move.l #ADD,-(%sp)
 bsr.w APPLY
 addq.w #8,%sp
 subq.l #2,%sp
@@ -163,7 +155,7 @@ addq.w #4,%sp
 subq.l #2,%sp
 subq.l #2,%sp
 move.w #3,-(%sp)
-pea (.Lc1,%pc)
+move.l #TWICE,-(%sp)
 bsr.w MAP
 addq.w #8,%sp
 move.w %d0,-(%sp)
@@ -172,7 +164,7 @@ addq.w #4,%sp
 subq.l #2,%sp
 subq.l #2,%sp
 move.w %d2,-(%sp)
-pea (.Lc2,%pc)
+move.l #SQUARE,-(%sp)
 bsr.w MAP
 addq.w #8,%sp
 move.w %d0,-(%sp)
@@ -181,20 +173,20 @@ addq.w #4,%sp
 subq.l #2,%sp
 subq.l #2,%sp
 move.w #3,-(%sp)
-pea (.Lc2,%pc)
+move.l #SQUARE,-(%sp)
 bsr.w PASS_ON
 addq.w #8,%sp
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 subq.l #2,%sp
-pea (.Lc3,%pc)
+move.l #FOUR,-(%sp)
 bsr.w CUBE
 addq.w #4,%sp
 move.w %d0,-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
-pea (.Lc4,%pc)
+pea (.Lc0,%pc)
 bsr.w PROC_ONCE
 addq.w #4,%sp
 subq.l #2,%sp
@@ -202,7 +194,7 @@ move.w (%a5),-(%sp)
 jsr (EXEC_$LOGV_W).l
 addq.w #4,%sp
 move.w #0x4d,(2,%a5)
-pea (.Lc5,%pc)
+move.l #WHERE,-(%sp)
 pea (-4,%fp)
 bsr.w THROUGH
 addq.w #8,%sp
@@ -215,17 +207,7 @@ unlk %fp
 rts
 .balignw 4,0x2048
 .Lc0:
-.long ADD
-.Lc5:
-.long WHERE
-.Lc4:
 .long BUMP
-.Lc3:
-.long FOUR
-.Lc2:
-.long SQUARE
-.Lc1:
-.long TWICE
 .balignw 4,0x2048
 .section ".bss.moddata.ROUTINE_PARAMS","aw",@nobits
 .balign 4
