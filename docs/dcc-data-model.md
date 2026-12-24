@@ -117,15 +117,28 @@ C routine's work; without `-xansi` the compiler uses its own.
 
 ## What it costs
 
-Not measured yet.  To be timed with domain-c's first program, in both
-models where a unit compiles in both:
+Domain-c's first program, its units unchanged, in both models (CPU time, the
+least of 9 runs on a busy machine: rough figures):
 
-| Routine | Why |
-|---|---|
-| `idntk` with `strings_$memcmp` | every identifier goes through it |
-| `gspace32` | clears 128 KB a chunk |
-| `sortidentifiers` | pointer loads, byte compares |
-| `htm_$hash_string` | bytes inside a longword, the worst case |
+| Routine | Work | (a) | (b) |
+|---|---|---|---|
+| `idntk` with `strings_$memcmp` | 4,000 names, each entered and looked up | 2.9 ms | 2.4 ms |
+| `sortidentifiers` | the 4,000 names | 1.1 ms | 1.0 ms |
+| `htm_$hash_string` | 8 MB, bytes inside a longword, the worst case | 68 ms | 55 ms |
+| `gspace32` | 400,000 blocks of 64 bytes | 15 ms | does not compile |
+
+(a) costs 6 to 24 per cent.  dpc's code without an optimiser costs more: C at
+`-O2` takes 23 ms for the same table-driven hash.
+
+What (b) showed on the same units, without a change to them:
+
+- `gspace.pas` is refused: it takes pointers for `integer32`.  For the
+  timings a C routine stood in for it.
+- `htm.pas` compiles and is **wrong**: the hash of `123456789` is
+  `0x639198a9`; on the m68k and in (a) it is `0xc6d9340b`.
+- `strings.pas` compiles and is **wrong**: `idntk` allocates `len + 18`
+  bytes, and with 8-byte pointers the name starts at 22, so that each node
+  runs 4 bytes past its block.
 
 ## Not settled
 
