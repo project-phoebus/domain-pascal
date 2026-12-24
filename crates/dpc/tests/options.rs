@@ -544,3 +544,19 @@ end;
     }
     assert!(asm.contains("\tblr\tx11\n") && asm.contains("stp\td8, d9"), "{asm}");
 }
+
+/// Data sections' names in lower case (the same page, 10.2); the kernel's
+/// stay in capitals.
+#[test]
+fn native_user_sections() {
+    let src = "module ovl, my_code$, my_data$;
+var (trait_data$) a: integer32 := 5;
+var c: integer32 := 4;
+function f: integer32; begin f := a + c; end;
+";
+    let be = "--target=aarch64_be-apollo-domainos";
+    let user = run("native_user_sections", src, &[be, "--native-user"]).asm.unwrap();
+    assert!(user.contains("\".data.overlay.trait_data$\"") && user.contains("\".moddata.OVL.my_data$\""), "{user}");
+    let kernel = run("native_user_sections_k", src, &[be]).asm.unwrap();
+    assert!(kernel.contains("\".data.overlay.TRAIT_DATA$\"") && kernel.contains("\".moddata.OVL.MY_DATA$\""), "{kernel}");
+}

@@ -88,6 +88,13 @@ LDFLAGS = ['-EB', '--no-pie', '--image-base=0', '-z', 'max-page-size=4096',
 PROMPT = r'\n>$'
 
 
+# Tests that do not apply to user code: name: (how, why).
+USER_SKIP = {
+    'aapcs_args': ('skip', 'its C passes and returns doubles in v registers; user code passes '
+                   "Pascal's by address (../source docs/sau31-native-format.md, 4.1, 4.2)"),
+}
+
+
 def read_list():
     out = {}
     if not os.path.exists(LIST):
@@ -174,32 +181,33 @@ def symbols(objs):
 def user_glue(work, pascal, c):
     """User code names a routine by its descriptor, in lower case
     (../source docs/sau31-native-format.md, 2); the C driver and stubs by
-    its code, in upper case.  An object that joins them."""
+    its code, in upper case.  An object that joins them, and the linker's
+    options that give a variable its other name."""
     pdef, pund = symbols(pascal)
     cdef, cund = symbols(c)
     upper = {n.lower(): n for n in cdef}
-    text = ''
+    text, same = '', []
     for n in sorted(pund):
         if n not in pdef and n in upper and upper[n] != n:
             if cdef[upper[n]] in 'Tt':
                 text += ('\t.data\n\t.p2align 2\n\t.globl "%s"\n"%s":\n\t.hword 0xa31f, 0\n'
                          '\t.word "%s", 0, 0\n' % (n, n, upper[n]))
             else:
-                text += '\t.globl "%s"\n\t.set "%s", "%s"\n' % (n, n, upper[n])
+                same.append('--defsym=%s=%s' % (n, upper[n]))
     for n in sorted(cund):
         low = n.lower()
         if n not in cdef and n != low and low in pdef:
             if low + '.entry' in pdef:
                 text += '\t.text\n\t.globl "%s"\n"%s":\tb "%s.entry"\n' % (n, n, low)
             else:
-                text += '\t.globl "%s"\n\t.set "%s", "%s"\n' % (n, n, low)
+                same.append('--defsym=%s=%s' % (n, low))
     s = os.path.join(work, 'glue.s')
     with open(s, 'w') as f:
         f.write(text)
     p = exectest.run([CC, '--target=aarch64_be-none-elf', '-c', '-o', s[:-1] + 'o', s])
     if p.returncode:
         raise SystemExit('exectest_be: %s:\n%s' % (s, p.stderr))
-    return s[:-1] + 'o'
+    return s[:-1] + 'o', same
 
 
 def build_test(spec, rt, how, user):
@@ -227,10 +235,12 @@ def build_test(spec, rt, how, user):
     p = exectest.run([CC] + CFLAGS + ['-c', '-o', dobj, drv])
     if p.returncode:
         return None, 'driver failed:\n' + p.stderr
+    same = []
     if user:
-        objs.append(user_glue(work, objs, rt + [dobj]))
+        glue, same = user_glue(work, objs, rt + [dobj])
+        objs.append(glue)
     elf = os.path.join(work, spec.name + '.elf')
-    p = exectest.run([LD] + LDFLAGS + ['-T', os.path.join(HERE, 'prog.ld'), '-o', elf] + rt +
+    p = exectest.run([LD] + LDFLAGS + same + ['-T', os.path.join(HERE, 'prog.ld'), '-o', elf] + rt +
                      [dobj] + objs)
     if p.returncode:
         return None, 'link failed:\n' + p.stderr
@@ -378,6 +388,8 @@ def main(argv=None):
         return 0
     os.makedirs(WORK, exist_ok=True)
     listed = read_list()
+    if a.user:
+        listed.update(USER_SKIP)
     paths = a.tests or sorted(
         os.path.join(d, f) for d in (TESTDIR, A64DIR) + ((USERDIR,) if a.user else ())
         for f in os.listdir(d)

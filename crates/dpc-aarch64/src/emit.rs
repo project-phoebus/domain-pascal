@@ -177,6 +177,16 @@ fn code_sym(name: &str) -> String {
     }
 }
 
+/// A Pascal data section's name in an output section's: in user code as
+/// Apollo's object files have it, in lower case (the same page, 10.2).
+fn section_case(name: String) -> String {
+    if user() {
+        name.to_ascii_lowercase()
+    } else {
+        name
+    }
+}
+
 /// Whether data section `section` is pure, Apollo's rule (../source
 /// docs/sau31-native-format.md, 10.2): at a fixed distance from the text.
 fn pure(section: &str) -> bool {
@@ -616,7 +626,12 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
         out.push_str("Ldpc_text_end:\n");
     }
     for (i, a) in module.data.iter().enumerate() {
-        let name = data_section_name(&module.name, &a.section, !a.init.is_empty());
+        let mut name = data_section_name(&module.name, &a.section, !a.init.is_empty());
+        if a.section != DEFAULT_DATA_SECTION {
+            let at = name.len() - a.section.len();
+            let sect = section_case(name.split_off(at));
+            name.push_str(&sect);
+        }
         let _ = writeln!(out, "\n{}\n\t.p2align\t3", data_directive(&name, a));
         let _ = writeln!(out, "{}:", local(format!("l_dpc.data.{i}")));
         data_block(&mut out, a);
@@ -633,7 +648,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             let _ = writeln!(out, "\n\t.comm\t{name}, {}, {align}", a.size.max(1));
         } else {
             let prefix = if a.init.is_empty() { ".bss" } else { ".data" };
-            let sect = format!("{prefix}.overlay.{}", overlay_symbol(&a.section));
+            let sect = format!("{prefix}.overlay.{}", section_case(overlay_symbol(&a.section)));
             let _ = writeln!(out, "\n{}\n\t.p2align\t3", data_directive(&sect, a));
             let _ = writeln!(out, "\t.globl\t{name}\n{name}:");
             data_block(&mut out, a);
