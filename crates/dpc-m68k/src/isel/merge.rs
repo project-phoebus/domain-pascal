@@ -647,12 +647,11 @@ impl<'f> Ctx<'f> {
             // init_bkcom merges the record bkcom's fields; evidence/com/
             // wbak/wbak.codegen.md), where /com/ensubs, linked 1988-04-22,
             // merges `connv[0] := stream_$stdin; connv[1] :=
-            // stream_$stdout` at 0x826C.  The build change between is
-            // assumed to be the one the `for` guards show (1988-08-16;
-            // `--compiler-date`); no date: the later form.
+            // stream_$stdout` at 0x826C.  `dates::merges_elements`; no
+            // date: the later form.
             Some(Base::Static)
                 if self.f.in_program
-                    && self.f.compiler_date.is_none_or(|d| d >= 19880816)
+                    && !dpc_ir::dates::merges_elements(self.f.compiler_date)
                     && self
                         .f
                         .static_arrays

@@ -65,13 +65,7 @@ pea (.Lc7,%pc)
 pea (0xbe,%a5)
 bsr.w FILL
 lea (0xc,%sp),%sp
-lea (0x80,%a5),%a0
-lea (%a5),%a1
-moveq #1,%d0
-.balignw 4,0x2048
-1:
-move.b (%a0)+,(%a1)+
-dbf %d0,1b
+move.w (0x80,%a5),(%a5)
 move.l (0x82,%a5),(2,%a5)
 move.w (0x86,%a5),(6,%a5)
 lea (0x88,%a5),%a0
@@ -91,24 +85,24 @@ lea (0xa8,%a5),%a0
 lea (0x26,%a5),%a1
 moveq #4,%d0
 .balignw 4,0x2048
-2:
+1:
 move.l (%a0)+,(%a1)+
-dbf %d0,2b
+dbf %d0,1b
 move.w (%a0)+,(%a1)+
 lea (0xbe,%a5),%a0
 lea (0x3c,%a5),%a1
 moveq #2,%d0
 .balignw 4,0x2048
-3:
+2:
 move.b (%a0)+,(%a1)+
-dbf %d0,3b
+dbf %d0,2b
 lea (%a5),%a0
 lea (0x40,%a5),%a1
 moveq #0xf,%d0
 .balignw 4,0x2048
-4:
+3:
 move.l (%a0)+,(%a1)+
-dbf %d0,4b
+dbf %d0,3b
 pea (.Lc8,%pc)
 pea (.Lc1,%pc)
 pea (0x80,%a5)
@@ -144,13 +138,7 @@ pea (.Lc7,%pc)
 pea (0xbe,%a5)
 bsr.w FILL
 lea (0xc,%sp),%sp
-lea (0x40,%a5),%a0
-lea (0x80,%a5),%a1
-moveq #1,%d0
-.balignw 4,0x2048
-5:
-move.b (%a0)+,(%a1)+
-dbf %d0,5b
+move.w (0x40,%a5),(0x80,%a5)
 move.l (0x42,%a5),(0x82,%a5)
 move.w (0x46,%a5),(0x86,%a5)
 lea (0x48,%a5),%a0
@@ -170,17 +158,17 @@ lea (0x66,%a5),%a0
 lea (0xa8,%a5),%a1
 moveq #4,%d0
 .balignw 4,0x2048
-6:
+4:
 move.l (%a0)+,(%a1)+
-dbf %d0,6b
+dbf %d0,4b
 move.w (%a0)+,(%a1)+
 lea (0x7c,%a5),%a0
 lea (0xbe,%a5),%a1
 moveq #2,%d0
 .balignw 4,0x2048
-7:
+5:
 move.b (%a0)+,(%a1)+
-dbf %d0,7b
+dbf %d0,5b
 pea (.Lc1,%pc)
 pea (0x80,%a5)
 jsr (EXEC_$LOG_MEM).l

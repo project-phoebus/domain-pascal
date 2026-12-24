@@ -5428,8 +5428,8 @@ model run against the bit model of Figure 3-6).
   the element to a longword (`moveq #0,Dz; move.w Dk,Dz`), widens the
   constant with `ext.l` and subtracts longwords; an element above the
   set's bits leaves a negative longword and `bgt` reads false (exec test
-  `in_wide_const_set`; bead domain-pascal-g6l7).  The 1987 compilers
-  (`--compiler-date` before 1988) size a constant set of chars by the
+  `in_wide_const_set`; bead domain-pascal-g6l7).  The compilers up
+  to 1988-06-23 (`--compiler-date`, section 7.4) size a constant set of chars by the
   char type, 256 bits whatever its members, and test it unguarded: the
   char zero-extended first with `moveq #0`, then 255, `beq`/`bne` on Z
   (Reported by ../source: SR9's /com/lbr FIX_ONAME, pas 7.3808,
@@ -6470,8 +6470,15 @@ of unequal sizes, ref p. 4-197), so no conformance unit covers them.
       xns/xns.ins.pas); that a record view of the same bytes copies by
       longwords fits the rule, but the original's types there are not
       known.
+    - *Two one-byte elements that are not char* (Reported by ../source,
+      Verified; implemented, bead domain-pascal-cpae9): one word, where
+      both sides are known to be even: win_$ecc_correct, SAU5 0xE19898,
+      `move.w (0x28,An),(d,A6)`, the controller's ECC pattern, a `packed
+      array[1..2] of 0..255` of a `[device]` record; SAU6's (0x78019CE0)
+      the same.  Golden `data/byte_pair_copy`, exec test `byte_pair_copy`.
     - **Not settled** (no copy with a known type): arrays of other
-      one-byte elements (boolean, a `[byte]` subrange, a char subrange),
+      one-byte elements of any other size (boolean, a `[byte]` subrange, a
+      char subrange),
       packed arrays of char, arrays of arrays of char, records with an
       `aligned(0)` attribute; char arrays of 1 to 3 and 5 to 7 bytes, of
       an odd size, and of more than 48 bytes (a size threshold for
@@ -13850,25 +13857,39 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   D7`; Reported by ../source).  Elsewhere a wider bound stays wide
   (reference-clarifications question 47).
 - **The `to - from` guard in a program:** `sub.w; bmi`, with a `tst.w`
-  of the count between in the early-1988 build (help append_hlp 0x8236,
-  linked 1988-04-06) and none in the later ones (/usr/apollo/bin/emt,
-  8.7(10), 1989-06-09; Reported by ../source); dpc keys it on
-  `--compiler-date` before 1988-08-16.
-- **The guard by compiler date (Reported by ../source; dpc
-  `--compiler-date`):** a word loop from 0 or 1 to a run-time bound
-  tests the count after the `subq` in /com binaries linked by 1988-04-27
-  (siotf convert 0x835C `subq.w #1,D1; tst.w D1; bmi.s`, ulkob 0x84EE,
-  fst 0x828A; help, uctnode, siorf), and branches on the `subq` in those
-  linked from 1988-08-16 on (lvolfs 0x8388, login 0x8226, fpat 0x83E4,
-  mtvol 0x8280; ctnode, linked 1988-08-19, the same EDNS source as
-  uctnode, linked 1988-03-30, drops the `tst` in every such guard) and
-  in the kernel (DIR_$NEXT_PAGE 0xE4D7C8).  Under `--compiler-date`
-  before 1988-08-16 dpc adds the `tst.w` (best effort between 1988-04-27
-  and 1988-08-16); without the option, the later form.  The dates are the
-  binaries' link dates, not the compiler's own: /sys/mgrs/spmio, linked
-  1988-10-15 by pas 7.7619 of 1988-04-28, has no `tst` (Reported by
-  ../source).  Golden
-  `program/for_guard_1988`.
+  of the count between in the builds of March 1988 (help append_hlp
+  0x8236) and none in the others (/usr/apollo/bin/emt, 8.7(10); Reported
+  by ../source).
+- **The guard by compiler date (Reported by ../source, measured; dpc
+  `--compiler-date`, bead domain-pascal-lojwl):** a word loop from 0 or 1
+  to a run-time bound tests the count after the `subq` in units of the
+  compilers of **1988-03-07 and 1988-03-31** (siotf convert 0x835C
+  `subq.w #1,D1; tst.w D1; bmi.s`, ulkob 0x84EE, fst 0x828A; help,
+  uctnode, siorf) and branches on the `subq` in units of every other one:
+  1988-02-01 (`who`'s remote), 1988-02-17 (ecatlib, ecclib), 1988-04-15
+  (rtchk), 1988-04-28 (spmio, alarm_server), 1988-06-23 (lvolfs 0x8388;
+  ctnode, the same EDNS source as uctnode), 1988-08-11 (login 0x8226,
+  fpat 0x83E4) and later (mtvol 0x8280), and in the kernel
+  (DIR_$NEXT_PAGE 0xE4D7C8).  Golden `program/for_guard_1988`.
+- **`--compiler-date` is the compiler's own date**, the one an image names
+  for its `pas`, not the link date: units linked in 1989 by a compiler of
+  early 1988 (/sys/alarm/alarm_server, /sys/drivers/ecat) have its older
+  forms.  Every dated unit of ../source compiled both ways at each border
+  (`dpc-sema` `dates.rs`):
+
+  | Form | Seen in compilers of | Not in |
+  |---|---|---|
+  | `tst` after a guard, or of a chain's load; each call its own temporaries | 1988-03-07, 03-31 | 1988-02-17 and before; 1988-04-15 on |
+  | constants in neighbouring elements merged | 1988-04-15 | 1988-12-02 on |
+  | a constant set of chars has 256 bits | 1987-10-21 to 1988-06-23 | 1988-12-02 on |
+  | statics of 4 bytes and more aligned (section 11) | 1988-03-31 on | 1987-10-21 |
+  | records raised to longwords (5.4.1) | 1988-12-02 on | 1988-08-11 and before |
+
+  The call temporaries are the weakest: siorf and siotf give each call its
+  own, but several units of /etc/netmain (the same compiler) are nearer
+  with them shared, and three of 1988-04-28 to 08-11 (alarm_netmain,
+  crpad, args) with them apart; what decides is not only the date
+  (**Uncertain**).
 - the run-time guard is `to - from` (`from - to` for `downto`) into the
   count, then `blt` (a longword or unusual form of the loop only; the
   plain word loop has `bmi`, above; in a program's routines `tst; bmi`,
@@ -21134,8 +21155,8 @@ Counts below are from a sweep of the `.TEXT` range 0xE38000..0xE71D7C.
     `.size`, ... one word each, where its init_bkcom merges the record
     bkcom's fields; ensubs (1988-04-22) merges its array elements
     `connv[0]`, `connv[1]`.  dpc keeps them apart from `--compiler-date`
-    1988-08-16 on, or with no date (the build change the `for` guards
-    show, assumed; only 1988-04-22 and 1989-07-13 bound it).  Exec test
+    1988-08-16 on, or with no date (the border is assumed: only compilers
+    of 1988-04-15 and 1988-12-02 bound it).  Exec test
     `program_merge_a5` (under ensubs's date).
   - **Survey** (`tools/storesurvey.py merge [-v]`): in the 1635 compiled
     routines of `tools/regalloc.py`, 420 pairs of stores made one after

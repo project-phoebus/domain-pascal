@@ -2870,7 +2870,7 @@ impl<'t> Checker<'t> {
                     // at +2788).  An alignment attribute on the type
                     // stands (/sau7/salvol first_pass, whose +0x64 and
                     // +0x1476 no rule gives).
-                    let dated = self.compiler_date.map_or(true, |d| d >= 19880401);
+                    let dated = crate::dates::aligned_statics(self.compiler_date);
                     if self.user_mode()
                         && dated
                         && self.compiler_revision.as_deref() != Some("8.89")
