@@ -11,7 +11,7 @@
 
 use super::{walk, walk_addr, walk_cond, walk_expr, Node};
 use dpc_ir::{Addr, Arg, BinOp, Call, Cond, Expr, Function, Home, Stmt, StmtKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A definition, or a join of several.
 #[derive(Default)]
@@ -170,15 +170,28 @@ impl Walker {
     /// A part of a statement without control flow: its reads, then what
     /// its calls define.
     fn part(&mut self, st: State, own: bool, visit: &mut dyn FnMut(&mut dyn FnMut(Node))) -> State {
+        self.part_of(st, own, false, visit)
+    }
+
+    /// The same; `plain`: see [`may_skip`].
+    fn part_of(
+        &mut self,
+        st: State,
+        own: bool,
+        plain: bool,
+        visit: &mut dyn FnMut(&mut dyn FnMut(Node)),
+    ) -> State {
         let cur = st.flatten();
         let mut loads: Vec<*const Addr> = Vec::new();
-        let mut args: Vec<(*const Addr, bool)> = Vec::new();
+        let mut args: Vec<(*const Addr, bool, bool)> = Vec::new();
         let (mut calls, mut inside) = (0, 0);
         let (home, addr) = (self.home, self.addr.clone());
+        let skipped = may_skip(plain, visit);
         visit(&mut |n| match n {
             Node::Expr(Expr::Load { addr: a, .. }) if *a == addr => loads.push(a),
             Node::Call(c) => {
                 calls += 1;
+                let skip = skipped.contains(&(c as *const Call));
                 for a in &c.args {
                     let mut v = |n: Node| {
                         if matches!(n, Node::Expr(Expr::Load { addr: a, .. }) if *a == addr) {
@@ -194,7 +207,7 @@ impl Walker {
                 for a in &c.args {
                     if let Arg::Address { addr, writable, .. } = a {
                         if Home::of(addr) == Some(home) {
-                            args.push((addr, *writable));
+                            args.push((addr, *writable, skip));
                         }
                     }
                 }
@@ -214,6 +227,7 @@ impl Walker {
             }
         }
         let mut out = cur;
+        let mut skips = false;
         let written = args.iter().any(|a| a.1);
         // Several references around a call that writes the variable: one
         // register for all of them, the order of evaluation being the
@@ -225,7 +239,7 @@ impl Walker {
                 loads.len() > inside
             };
         let mut all = cur;
-        for (p, writable) in args {
+        for (p, writable, skip) in args {
             if let Some(d) = cur {
                 self.defs[d].passed += 1;
             }
@@ -242,7 +256,12 @@ impl Walker {
                 }
                 all = Some(b);
                 out = Some(b);
+                skips |= skip;
             }
+        }
+        // A call the part may skip leaves the value before it in force.
+        if skips {
+            return self.join(st, st.map(|_| out));
         }
         st.map(|_| out)
     }
@@ -255,7 +274,7 @@ impl Walker {
                 let t = self.cond(b, s);
                 self.join(s, t)
             }
-            _ => self.part(st, false, &mut |v| walk_cond(c, v)),
+            _ => self.part_of(st, false, plain_pair(c), &mut |v| walk_cond(c, v)),
         }
     }
 
@@ -377,6 +396,49 @@ impl Walker {
             _ => self.part(st, false, &mut |v| walk(std::slice::from_ref(s), v)),
         }
     }
+}
+
+/// Whether `c` is a plain `and` or `or`.
+pub(super) fn plain_pair(c: &Cond) -> bool {
+    matches!(c, Cond::And(..) | Cond::Or(..))
+}
+
+/// The calls, by address, that a part of a statement may not make: those
+/// of the right operand of an `and then` or `or else`, and of either
+/// operand of a plain `and` or `or`, which the selector may branch over
+/// too (ref "And", pp. 4-18..4-19; bead domain-pascal-i8g0l).  `plain`:
+/// the part is itself such an `and` or `or` ([`plain_pair`]).
+pub(super) fn may_skip(plain: bool, visit: &mut dyn FnMut(&mut dyn FnMut(Node))) -> HashSet<*const Call> {
+    fn all(c: &Cond, out: &mut HashSet<*const Call>) {
+        walk_cond(c, &mut |n| {
+            if let Node::Call(c) = n {
+                out.insert(c);
+            }
+        });
+    }
+    fn cond(c: &Cond, out: &mut HashSet<*const Call>) {
+        match c {
+            Cond::Not(x) => cond(x, out),
+            Cond::AndThen(a, b) | Cond::OrElse(a, b) => {
+                cond(a, out);
+                all(b, out);
+            }
+            Cond::And(..) | Cond::Or(..) => all(c, out),
+            // Those inside its expressions come as nodes of their own.
+            _ => {}
+        }
+    }
+    let mut out = HashSet::new();
+    visit(&mut |n| {
+        match n {
+            Node::Expr(Expr::Test(c)) => cond(c, &mut out),
+            Node::Call(c) if plain => {
+                out.insert(c);
+            }
+            _ => {}
+        }
+    });
+    out
 }
 
 /// Whether some call of `f` stores the pseudo local `l` before it, and

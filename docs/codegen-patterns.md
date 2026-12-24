@@ -20630,6 +20630,10 @@ assigns or a call may write.  Golden `regalloc/byref_locals`, exec
 - *Stored before the call* only when the body assigns the value passed:
   AST_$INIT 0xE2F094; a parameter, AST_$PURIFY 0xE05B28 `move.w
   D5,(12,A6)`.
+- *Left out only when nothing can read it* (bead domain-pascal-i8g0l,
+  exec `byref_reload`): a read on a loop's next pass counts, and a later
+  call that `and then`, `or else` or a plain `and`/`or` may skip leaves
+  the value before it in force.
 - *Each web is a value of its own* (a definition and the reads it
   reaches, joined where they meet; `isel/webs.rs`), and one that nothing
   reads but the call stays in the slot: RING_$RCV_FROM_UNIT_PRIV stores
