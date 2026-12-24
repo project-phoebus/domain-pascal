@@ -1636,6 +1636,8 @@ impl<'a> FnGen<'a> {
         let mut pro = Vec::new();
         std::mem::swap(&mut self.code, &mut pro);
         // User code: SP moved once where both parts' size fits.
+        // x29 stays a multiple of 16: ../source's unwinder relies on it.
+        debug_assert!((home + 16) % 16 == 0 && total % 16 == 0);
         let once = user() && total > 0 && total <= 504 && home + 16 + total < 4096;
         if once {
             self.e(format!("sub\tsp, sp, #{}", home + 16 + total));
@@ -2477,9 +2479,25 @@ impl<'a> FnGen<'a> {
         Ok(true)
     }
 
+    /// The register whose low bits go into the packed field `field` for
+    /// `value`, held in `v`.  A boolean's bit is the byte's bit 7, as a
+    /// condition tests it and as the m68k has it (`lsr.b #7`), not bit 0:
+    /// a C caller's 1 is false in both (bead domain-pascal-z0rnc).  One
+    /// formed here is 0 or 16#FF.  `mask`: an integer that may lie outside
+    /// the field ([`StmtKind::StoreBits`]), never a boolean, though a
+    /// signed byte has a boolean's scalar type.
+    fn field_value(&mut self, v: R, field: dpc_ir::BitField, value: &Expr, mask: bool) -> String {
+        let formed = matches!(value, Expr::Const { .. } | Expr::Test(_) | Expr::Bits { .. });
+        if mask || formed || field.width != 1 || value.ty() != Scalar::BOOLEAN {
+            return v.w();
+        }
+        self.e(format!("lsr\tw16, {}, #7", v.w()));
+        "w16".to_string()
+    }
+
     /// A store into a packed field of a volatile object: its bits alone, as
     /// the m68k's `bset`, `bclr`, or `and` and then `or` have it.
-    fn field_on_page(&mut self, addr: &Addr, field: dpc_ir::BitField, value: &Expr) -> Res<()> {
+    fn field_on_page(&mut self, addr: &Addr, field: dpc_ir::BitField, value: &Expr, mask_value: bool) -> Res<()> {
         let n = field.unit.bytes();
         let ones = (1i64 << field.width) - 1;
         let mask = ones << field.shift;
@@ -2508,7 +2526,8 @@ impl<'a> FnGen<'a> {
         let av = self.addr(addr)?;
         let place = |s: &mut Self| {
             let (sh, w) = (field.shift, field.width);
-            s.e(format!("ubfiz\tw1, {}, #{sh}, #{w}", v.w()));
+            let bits = s.field_value(v, field, value, mask_value);
+            s.e(format!("ubfiz\tw1, {bits}, #{sh}, #{w}"));
         };
         match same {
             Some(Change::Clear) => {
@@ -3681,20 +3700,21 @@ impl<'a> FnGen<'a> {
                 self.pop(v);
             }
             StmtKind::StoreBits {
-                addr, field, value, ..
-            } if on_page(addr, field.unit.bytes()) => self.field_on_page(addr, *field, value)?,
+                addr, field, value, mask,
+            } if on_page(addr, field.unit.bytes()) => self.field_on_page(addr, *field, value, *mask)?,
             StmtKind::StoreBits {
-                addr, field, value, ..
+                addr, field, value, mask,
             } => {
                 let v = self.expr(value)?;
                 let av = self.addr(addr)?;
                 let t = self.push()?;
                 self.load(t, av, Scalar::unsigned(field.unit));
                 self.unit_order(t, field.unit);
+                let bits = self.field_value(v, *field, value, *mask);
                 self.e(format!(
                     "bfi\t{}, {}, #{}, #{}",
                     t.w(),
-                    v.w(),
+                    bits,
                     field.shift,
                     field.width
                 ));
