@@ -17191,11 +17191,19 @@ best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
   +0x54; /com/lbr, 1987, +628; /etc/netmain get_data, 1988-04-06, has the
   rule: +272, +328, +376, +1736, bead domain-pascal-p2wdt; between them
   Uncertain), for a table of more than 24 KB (/com/lst `avg` +0x571C,
-  alarm_msg +0x2FFC, get_data +2788) nor in the kernel's modules.  Tried
-  and refuted over all units (displacements shared with the image):
-  initialised arrays at multiples of 8 too (1702 to 1537; though log_anal's
-  128 bytes are at +0x40), and 4 to 7 or 5 to 7 bytes at multiples of 4
-  (1766 to 906 or 926; though get_data's 5- and 6-byte ones are).  Counterexample not
+  alarm_msg +0x2FFC, get_data +2788) nor in the kernel's modules.
+  - *4 to 7 bytes at a multiple of 4* (Verified the same way: `box_pick`
+    `raw_regions`, a 4-byte set, +0x2F50; `get_data`'s 5-byte arrays +0x694,
+    +0x69C, +0x6A4).  No unit speaks against it; an earlier count did, by
+    ../source's fillers (`unused_...`) that stood on the gaps.
+  - *`v2050`, early 1988:* an initialised array is aligned like the rest
+    (/etc/netmain `log_helps` +0x14EC, `screens` +0x1528, log_anal
+    `syndromes` +0x40, get_data `is_open` +0x6AC), a string of `char` not
+    (`what_string` +0x14FE).  Later compilers: none is (above; dm main's
+    `display_name`), though /lib/swtlib rgyc_cache fits better with all on
+    8 (Uncertain).
+  Golden `data/stored_order_align4`, `data/stored_order_align_v2050`.
+    Counterexample not
   explained: /sau7/salvol first_pass, Rev 8.7(127), +0x64 and +0x1476.
   Golden `data/stored_order_align`.
 - **Size classes in the SR10.2 /com programs (Reported by ../source;
