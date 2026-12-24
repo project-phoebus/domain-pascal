@@ -1,0 +1,1 @@
+tests/exec/volatile_change.pas -I tests/exec

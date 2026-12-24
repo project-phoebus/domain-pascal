@@ -104,6 +104,11 @@ impl Target for Aarch64 {
         }
     }
 
+    /// By the counters of the kernel's page (`emit.rs`, `on_page`).
+    fn shared_changes(&self) -> bool {
+        self.user
+    }
+
     /// x0-x7, then the stack.
     fn register_args(&self) -> Option<usize> {
         Some(8)

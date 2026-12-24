@@ -965,7 +965,7 @@ fn drop_stores(body: &mut Vec<Stmt>, dead: &HashSet<i32>) {
 }
 
 /// Whether `e` calls a routine.
-fn has_call(e: &Expr) -> bool {
+pub fn has_call(e: &Expr) -> bool {
     let mut found = false;
     walk_expr(e, &mut |x| {
         if matches!(x, Expr::Call { .. }) {

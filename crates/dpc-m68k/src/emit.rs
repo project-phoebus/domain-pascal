@@ -1675,7 +1675,12 @@ fn data_area(
 /// definition"): which unit's values the Domain binder kept is not
 /// known (docs/reference-clarifications.md, question 43).
 ///
-/// 4-aligned and a multiple of 4 bytes, as every overlay section of the
+/// The size is the end of the unit's last variable, not rounded: a linker
+/// that lays the units' sections over each other would clear what another
+/// unit has behind it with the padding (Reported by ../source: /com/db's
+/// `disasm_readonly_data`, 0x10E bytes in one unit, 01B2 at +0x10E from
+/// another; bead domain-pascal-nvw3j).  4-aligned, and in the linked image
+/// a multiple of 4 bytes, as every overlay section of the
 /// SAU2 map (`tools/sectsurvey.py overlays`: PCHIST_UNWIRED_D 0xE85718,
 /// size 0x938, the end of its last variable; XPD_$DATA 0xEA5034, 0x4E8;
 /// five start at 4 mod 8).  The code never names a section of it
@@ -1697,7 +1702,7 @@ fn data_area(
 /// form, only the object file's container of the section differs.
 fn overlay_area(data: &dpc_ir::DataArea, stubs: &HashSet<&str>) -> String {
     let sym = dpc_ir::overlay_symbol(&data.section);
-    let size = data.size.div_ceil(4) * 4;
+    let size = data.size;
     if data.init.is_empty() && data.globals.is_empty() {
         return format!("\n\t.comm\t{sym},{size},4\n");
     }
@@ -1889,6 +1894,8 @@ mod tests {
             result: None,
             loads_data_base: false,
             calls_abnormal: false,
+            double_locals: Vec::new(),
+            fp_held: 0,
             result_in_frame: false,
             has_data_base: false,
             data_absolute: false,
@@ -2160,7 +2167,7 @@ mod tests {
     }
 
     /// An overlay section (ref 3.14): a common symbol of the section's
-    /// name, its size rounded to 4; with initial values, the symbol
+    /// name, its size the last variable's end; with initial values, the symbol
     /// defined in `.data.overlay.<SYM>` with its contents.
     #[test]
     fn overlay_sections_are_common_blocks() {
@@ -2174,7 +2181,7 @@ mod tests {
             },
             dpc_ir::DataArea {
                 section: "sec".into(),
-                size: 6,
+                size: 8,
                 globals: vec![],
                 init: vec![
                     dpc_ir::DataInit {
@@ -2195,7 +2202,7 @@ mod tests {
         let tail = s.split("filler\n").nth(1).unwrap();
         assert_eq!(
             tail,
-            "\n\t.comm\tPCHIST_UNWIRED_D,2360,4\n\
+            "\n\t.comm\tPCHIST_UNWIRED_D,2359,4\n\
              \n\t.section\t\".data.overlay.SEC\",\"aw\",@progbits\n\t.balign\t4\n\
              \t.globl\tSEC\n\t.type\tSEC,@object\n\t.size\tSEC,8\nSEC:\n\
              \t.byte\t0x00,0x05\n\t.space\t2\n\t.long\tX+2\n"
@@ -2244,9 +2251,9 @@ mod tests {
              \t.size\tNET_PORT_TABLE,736\nNET_PORT_TABLE:\n\
              \t.globl\tROUTE_$PORT\nROUTE_$PORT:\n\t.space\t16\n\t.globl\tB\nB:\n\t.space\t720\n\
              \n\t.section\t\".data.overlay.SEC\",\"aw\",@progbits\n\t.balign\t4\n\
-             \t.globl\tSEC\n\t.type\tSEC,@object\n\t.size\tSEC,12\nSEC:\n\
+             \t.globl\tSEC\n\t.type\tSEC,@object\n\t.size\tSEC,10\nSEC:\n\
              \t.byte\t0x00,0x05\n\t.space\t2\n\t.globl\tA\nA:\n\t.long\tX\n\
-             \t.globl\tC\nC:\n\t.space\t4\n"
+             \t.globl\tC\nC:\n\t.space\t2\n"
         );
     }
 

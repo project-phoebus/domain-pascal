@@ -126,8 +126,8 @@ const CPU_460: [&str; 3] = ["160", "460", "660"];
 /// MC68881 or MC68882", p. 6-15; `mathlib_sr10` and `mathlib`, "MC68040,
 /// or MC68020 or MC68030"; `fpa1` and `fpx`, the DN3000/DN4000/DN4500 and
 /// DN5xx accelerators): dpc's MC68020 code, the SAU6..SAU9 kernels'
-/// (`dpc_m68k::Cpu`, codegen-patterns 14).  Noted, since the floating-point
-/// side of each argument has nothing to select in dpc (no reals).
+/// (`dpc_m68k::Cpu`, codegen-patterns 14).  Noted, since reals are by the
+/// MC68881's instructions for all of them (`dpc_m68k::fpu`).
 const CPU_68020: [&str; 11] = [
     "mathlib_sr10",
     "mathlib",
@@ -378,8 +378,8 @@ fn parse_known<I: Iterator<Item = String>>(
                 o.cpu = Cpu::M68020;
                 o.note(
                     &format!("-cpu {id}"),
-                    "dpc generates MC68020 integer code for this argument; it has no \
-                         floating-point code to select",
+                    "dpc generates MC68020 code for this argument, with MC68881 instructions \
+                         for real arithmetic",
                     "6.4.9, Table 6-3, p. 6-16",
                 );
                 Ok(())

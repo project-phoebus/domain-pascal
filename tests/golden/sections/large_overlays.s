@@ -50,4 +50,4 @@ unlk %fp
 rts
 .balignw 4,0x2048
 .comm LOVL_$DATA,36480,4
-.comm LOVL_$LOT,50180,4
+.comm LOVL_$LOT,50178,4

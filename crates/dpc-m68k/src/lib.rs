@@ -16,6 +16,7 @@
 pub mod cache;
 pub mod crossjump;
 pub mod emit;
+pub mod fpu;
 pub mod frame;
 pub mod insn;
 pub mod isel;
@@ -105,6 +106,10 @@ impl M68k {
 }
 
 impl Target for M68k {
+    fn native_reals(&self) -> bool {
+        self.cpu.is_68020()
+    }
+
     fn internal_parent_slot(&self) -> bool {
         true
     }

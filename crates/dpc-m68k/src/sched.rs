@@ -315,6 +315,7 @@ fn fx(insn: &Insn) -> Fx {
         | Insn::Bsr { .. }
         | Insn::SrImm { .. }
         | Insn::MoveToSr { .. }
+        | Insn::Fpu(_)
         | Insn::MoveFromSr { .. } => f.barrier = true,
         Insn::Pea(ea) => {
             f.address_only = true;
@@ -1591,6 +1592,7 @@ mod tests {
                 Cond::Lt => n != v,
                 Cond::Gt => !z && n == v,
                 Cond::Le => z || n != v,
+                _ => unreachable!("a coprocessor condition"),
             }
         }
         fn step(&mut self, insn: &Insn) {

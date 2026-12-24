@@ -615,6 +615,7 @@ compiled without it, and its code is not touched.
 | result of more than 4 bytes | x8, or x0/x1, v0-v3 | its address the first argument, in x0 (4.2) |
 | double | value parameter in v0-v7, result in d0 | by address, as on the m68k (4.1, 4.2) |
 | access at an unknown alignment | in pieces | one instruction (4.5) |
+| `x := x + a`, `-`, bits set or cleared, of a volatile object | load, change, store | a call of the kernel's page (8) |
 | `div`, `mod` by a variable | `sdiv` | `cbnz` over `brk #5` first (7.3) |
 | a routine that calls an `options(abnormal)` one | nothing | saves x19-x28, d8-d15; no value held in a register over the call (6.4) |
 
@@ -639,6 +640,18 @@ case.
 - Descriptors, the types' and the addresses' cells and constants that hold an
   address are in the section `.data`; the signatures are in the text.  The
   unit's own data keep their section names (above).
+- **Changes of volatile objects** (section 8, and 3.2 of
+  `docs/sau31-native-user.md`; bead domain-pascal-cnlb6; `emit.rs`,
+  `on_page`).  A process may be switched in between a load and a store, which
+  on the m68k are one instruction.  So an assignment to a volatile longword,
+  word or byte of a sum, a difference, an `and`, an `or`, an `xor` or the
+  complement of itself calls one of the page's counters.  So does a store
+  into a packed field of a record with a volatile part: `and` clears the
+  field's bits, `or` sets the value's, and one of the two is enough for a
+  constant that is all ones or zeros.  Between the two another process may
+  see zeros in the field, as on the m68k.  Not covered: devices, an object
+  named through a function call, and an assignment that mixes the
+  operations (`(x and a) or b`) or multiplies or negates.
 - A call of the C mathematical library (`sin` and so on) is refused: how it
   reaches the library is not settled.
 

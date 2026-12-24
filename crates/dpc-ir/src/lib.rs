@@ -34,6 +34,7 @@
 pub use dpc_sema::dates;
 pub mod constprop;
 mod lower;
+pub use lower::fpregs;
 pub mod sections;
 
 #[cfg(test)]
@@ -363,6 +364,12 @@ pub struct Function {
     /// selector saves every callee-saved register for it.  Set by
     /// `lower.rs` once every routine is lowered.
     pub calls_abnormal: bool,
+    /// The frame offsets of its double locals no nested routine reaches
+    /// (m68k, `-cpu mathchip`; [`crate::fpregs`]).
+    pub double_locals: Vec<i32>,
+    /// How many of them it holds in floating point registers, FP2 up; they
+    /// are saved at entry.
+    pub fp_held: u8,
     /// The function's result variable is kept in its frame slot
     /// (`result_slot`), its assignments stores there and the slot read
     /// into the result register in the epilogue: it is assigned both

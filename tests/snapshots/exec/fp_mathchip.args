@@ -1,0 +1,1 @@
+tests/exec/fp_mathchip.pas -I tests/exec -cpu mathchip

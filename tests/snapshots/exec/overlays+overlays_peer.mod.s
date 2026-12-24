@@ -34,8 +34,7 @@ rts
 .balign 4
 .globl OVL_$INIT
 .type OVL_$INIT,@object
-.size OVL_$INIT,12
+.size OVL_$INIT,9
 OVL_$INIT:
 .byte 0x00,0x05,0x00,0x00,0x12,0x34,0x56,0x78,0x51
-.space 3
 .comm OVL_$ZERO,16,4

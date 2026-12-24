@@ -28,6 +28,7 @@ use crate::{
 
 type Res<T> = Result<T, Diagnostic>;
 
+pub mod fpregs;
 mod keep;
 mod pic;
 mod real;
@@ -328,6 +329,14 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             .filter(|r| r.options.nosave && r.body.is_none())
             .map(|r| r.symbol.clone())
             .collect();
+        for f in &mut functions {
+            let locals = std::mem::take(&mut f.double_locals);
+            // The handler of an `abnormal` routine finds the variables in
+            // memory, and no floating point register as it was.
+            if !f.calls_abnormal && f.nonlocal_labels.is_empty() && f.big_bytes == 0 {
+                f.fp_held = fpregs::hold(&mut f.body, &locals);
+            }
+        }
         Ok(Module {
             name: program.name.clone(),
             functions,
@@ -2956,7 +2965,11 @@ fn lower_routine_in_context(
     // the calls' temporaries below them ([`real::place_temps`]).
     settle_transfers(&mut body);
     drop_transfer_marks(&mut body);
-    keep::keep_values(&mut body, uplevel);
+    // Not with a floating point coprocessor: a sequence's temporaries are
+    // its registers there ([`fpregs`]), gone after it.
+    if !p.native_reals {
+        keep::keep_values(&mut body, uplevel);
+    }
     // An index nothing reads lies in its loop's counter's word
     // (`dpc-sema`, `place_counts`), reserved though the loop be gone.
     let indices = r.frame_vars.iter().filter_map(|&v| match p.var(v).storage {
@@ -3042,6 +3055,8 @@ fn lower_routine_in_context(
         // Decided once every routine is lowered (`set_loads_data_base`).
         loads_data_base: false,
         calls_abnormal: false,
+        double_locals: if p.native_reals { double_locals(p, r, uplevel) } else { Vec::new() },
+        fp_held: 0,
             result_in_frame: false,
         has_data_base: false,
         data_absolute: false,
@@ -4569,6 +4584,22 @@ fn scalar_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<ValueP
                 return None;
             }
             Some(ValueParam { offset, ty })
+        })
+        .collect()
+}
+
+/// [`Function::double_locals`].
+fn double_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<i32> {
+    r.frame_vars
+        .iter()
+        .filter_map(|&v| match p.var(v).storage {
+            Storage::Frame { offset }
+                if real::prec_of(p, p.var(v).ty) == Some(real::Prec::D)
+                    && !overlaps(uplevel, offset, 8) =>
+            {
+                Some(offset)
+            }
+            _ => None,
         })
         .collect()
 }
@@ -16636,9 +16667,13 @@ fn store_bits(
             )?;
         }
     }
-    if let Some(st) = store_bits_set_update(p, s, target, value, &addr, field, ty)? {
+    if let Some(mut st) = store_bits_set_update(p, s, target, value, &addr, field, ty)? {
+        if let StmtKind::StoreBits { addr, .. } = &mut st.kind {
+            *addr = beside_volatile(p, target, addr.clone());
+        }
         return Ok(st);
     }
+    let addr = beside_volatile(p, target, addr);
     let (v, mask) = if let Some(c) = &value.value {
         (const_of(c, ty, value.span)?, false)
     } else {
@@ -16697,6 +16732,28 @@ fn store_bits(
         },
         span: s.span,
     })
+}
+
+/// The address of the packed field `target` for a store, marked volatile
+/// when a record it is in has a volatile part, which its unit may hold, and
+/// the target changes such memory by a call
+/// ([`dpc_sema::Program::shared_changes`]; bead domain-pascal-cnlb6).
+fn beside_volatile(p: &Program, target: &SExpr, addr: Addr) -> Addr {
+    if !p.shared_changes || matches!(addr, Addr::Volatile { .. }) {
+        return addr;
+    }
+    let mut e = target;
+    while let ExprKind::Field { base, .. } | ExprKind::Index { base, .. } = &e.kind {
+        e = base;
+        if p.types.has_volatile_part(e.ty) {
+            let device = p.types.attrs(e.ty).device.is_some();
+            return Addr::Volatile {
+                addr: Box::new(addr),
+                access: Access { device, atomic: false },
+            };
+        }
+    }
+    addr
 }
 
 /// `f := f + c`, `f := f - c`, `f := f * c` for a set field `f` that is a

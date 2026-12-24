@@ -16016,6 +16016,43 @@ the image's words, operands and temporaries, the frame's size apart; gap
   double, `-x`, `abs(x)` go the same way, an integer constant is pushed as
   the bits of its real (not seen).  Exec test `real_by_value`.
 
+#### Real arithmetic by the MC68881 (`-cpu mathchip`; best effort, bead domain-pascal-ruojw)
+
+With an MC68020 argument of `-cpu` the interpreter's sequences are selected
+as coprocessor instructions (`crates/dpc-m68k/src/fpu.rs`).  No kernel unit
+has reals.  The model is one Pascal unit, `lib_$cvfp_io` of SR10.2
+/lib/syslib.881 (Reported by ../source, `evidence/lib/syslib.881/dpc-gaps.md`,
+and read there):
+
+- A double local is held in FP2 up, in extended precision, from its first
+  assignment to its last use, over statements and round loops (`y` 0x895C to
+  0x8A58, `value` 0x8566 to 0x868E; `dpc-ir`'s `lower/fpregs.rs`).  A call
+  that takes its address gets the frame slot, stored before (0x8960 `fmove.d
+  FP2,(-104,A6)`) and read back after when it may write it (0x86DC).  One
+  only set to constants or to a function's result stays in memory
+  (`almost_one`, 0x84AE).
+- A statement's value is formed in the assigned variable's register, else in
+  FP0: 0x89A4 `fmul.d (-172,A6),FP2; fmul.d #1.0E20,FP2`.
+- Constants: `fmovecr` for those of the chip's ROM (0x8566, 0x8594), an
+  integral one as a word (0x89E6 `fmul.w #10,FP2`), else a double.
+- `abs` with its load (0x895C `fabs.d (A3),FP2`); a negation is followed by
+  `fadd.w #0` (0x85D8), which makes a zero positive; `trunc` is `fintrz;
+  fmove.l` (0x8A40).
+- Compares: `ftst.d; fbne` (0x894E), `fcmp.w #1,FP2; fbge` (0x89DA).
+- FP2 is saved right below the `link` area by `fmove.x FP2,-(SP)` before the
+  `movem.l` (0x84E0), and restored first (0x877E).
+- Not modelled: a constant kept in FP0 round a loop (0x8594), and FP1 for a
+  variable no call is reached with (`digit` 0x85BE; dpc takes the next
+  register up, and saves it).  Several saved registers are one `fmovem`: no
+  site.
+- `round`, `**` and the transcendental functions stay calls of the
+  interpreter.
+
+Checked by running the unit on the test runner's model of the chip
+(`tools/exectest/fpu881.h`): 1305 of 1305 fields written by Apollo's library
+are the same, 38 of them wrong with each statement's value stored as a double.
+Test: `tests/exec/fp_mathchip.pas`.
+
 ### 8.10 `write` and `writeln` (best effort; no kernel site; bead domain-pascal-338r)
 
 To the standard output or a `text` file variable ("Write, Writeln",
@@ -16917,7 +16954,10 @@ best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
     a section of more than 0x8000 bytes, section 5.2), `move.l #sym,-(SP)` for the start and `pea
     (sym+d).l` inside by address (section 1.5), `addr(x)` of one as an
     initial value `.long sym+d`.  The section itself is the object
-    file's common block, `.comm SYM,size,4` (size rounded to 4), which
+    file's common block, `.comm SYM,size,4` (the end of the unit's last
+    variable, not rounded: /com/db's `disasm_readonly_data` is 0x10E bytes
+    in one unit and goes on there in another, Reported by ../source, bead
+    domain-pascal-nvw3j), which
     the linker merges by name with every other unit's, the largest size
     winning; a unit that gives it initial values defines SYM instead,
     in `.data.overlay.<SYM>` with the section's bytes (and `.size`), and

@@ -34,7 +34,7 @@ rts
 .balign 4
 .globl OVD_$BSS
 .type OVD_$BSS,@object
-.size OVD_$BSS,16
+.size OVD_$BSS,14
 OVD_$BSS:
 .space 4
 .globl OVD_$TAIL
@@ -42,7 +42,7 @@ OVD_$TAIL:
 .space 4
 .globl OVD_$ARR
 OVD_$ARR:
-.space 8
+.space 6
 .section ".data.overlay.OVD_$DATA","aw",@progbits
 .balign 4
 .globl OVD_$DATA

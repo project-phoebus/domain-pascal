@@ -517,6 +517,41 @@ end.
     assert!(!asm.contains("ldrh"), "{asm}");
 }
 
+/// A change of a volatile object by the counters of the kernel's page
+/// (../source docs/sau31-native-format.md, 8; docs/sau31-native-user.md,
+/// 3.2; bead domain-pascal-cnlb6), in user code only; also a
+/// store into a packed field beside a volatile one (`a`), whose byte it
+/// shares.
+#[test]
+fn native_user_volatile() {
+    let src = "module m;
+type r = [volatile] record l: integer32; n: integer; s: set of 0..15 end;
+  f = packed record a: 0..7; b: [volatile] boolean; c: 0..15 end;
+  d = [device] record l: integer32 end;
+  rp = ^r; fp = ^f; dp = ^d;
+procedure p(in x: rp; in y: fp; in z: dp; in k: integer);
+begin
+  x^.l := x^.l + 1;
+  x^.n := x^.n - k;
+  x^.s := x^.s - [3];
+  y^.b := true;
+  y^.a := k;
+  x^.l := k;
+  z^.l := z^.l + 1;
+end;
+";
+    let be = "--target=aarch64_be-apollo-domainos";
+    let calls = |asm: &str| asm.matches("\tblr\tx16\n").count();
+    let at = |asm: &str, n: u32| asm.contains(&format!("\tmovz\tx16, #{n}, lsl #0\n\tmovk\tx16, #15423, lsl #16\n\tblr\tx16\n"));
+    let r = run("native_user_volatile", src, &[be, "--native-user"]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    assert_eq!(calls(&asm), 6, "{asm}");
+    assert!([0xf100, 0xf200, 0xf220, 0xf320, 0xf340].iter().all(|&n| at(&asm, n)), "{asm}");
+    let r = run("native_kernel_volatile", src, &[be]);
+    assert_eq!(calls(&r.asm.unwrap()), 0);
+}
+
 /// Signatures and cells (../source docs/sau31-native-format.md, 2.2, 3.1),
 /// and a routine that comes back twice by its name (6.4).
 #[test]

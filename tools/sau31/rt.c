@@ -72,7 +72,14 @@ static void prom_puts(const char *s)
  * But for the page at 0x3C3FF000, the kernel's user page, which is ours
  * here: the entries for a call through a cell (020) and through a routine
  * pointer (040) of ../source's docs/sau31-native-format.md, 8, for native
- * routines only. */
+ * routines only; and the counters (100 to 3BF): add, and (clears), or,
+ * exclusive or, for a longword, a word and a byte.  They leave nonsense in
+ * the registers they may change but for w3 and w4. */
+#define COUNTER(at, sz, op) \
+    "\t.org user_page + " #at "\n\tldr" sz " w3, [x0]\n\t" op " w4, w3, w1\n" \
+    "\tmov w16, #-1\n\tmov w17, w16\n\tcmp w16, #1\n\tstr" sz " w4, [x0]\n\tret\n"
+#define COUNTERS(a, b, c, d, sz) \
+    COUNTER(a, sz, "add") COUNTER(b, sz, "bic") COUNTER(c, sz, "orr") COUNTER(d, sz, "eor")
 static uint64_t map[4] __attribute__((aligned(64)));
 static uint64_t map2[512] __attribute__((aligned(4096)));
 static uint64_t map3[512] __attribute__((aligned(4096)));
@@ -82,6 +89,8 @@ __asm__("\t.section .text.page,\"ax\"\n\t.p2align 12\nuser_page:\n\t.space 0x20\
         "\tb.ne 1f\n\tldr w12, [x17, #4]\n\tbr x12\n1:\tbrk #1\n"
         "\tmov x11, x16\n\tmov x16, x17\n\tmov x17, x11\n\tldrh w12, [x16]\n\tb 2f\n\t.space 12\n"
         "2:\tmov w11, #0xa31f\n\tcmp w12, w11\n\tb.ne 3f\n\tldr w12, [x16, #4]\n\tbr x12\n3:\tbrk #2\n"
+        COUNTERS(0x100, 0x120, 0x140, 0x160, "") COUNTERS(0x200, 0x220, 0x240, 0x260, "h")
+        COUNTERS(0x300, 0x320, 0x340, 0x360, "b")
         "\t.p2align 12\n\t.text\n");
 extern char user_page[];
 

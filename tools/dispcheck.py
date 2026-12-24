@@ -182,6 +182,17 @@ def assemble_checked(asm, obj, flags=('-m68010',), cwd=None, as_cmd=AS, objdump=
     ones) when the assembly fails."""
     fd, lst = tempfile.mkstemp(suffix='.lst')
     os.close(fd)
+    # gas does not count a blank line right after `.arch', and its listing
+    # then has every later line's text a line off its bytes.
+    copy = None
+    with open(asm if cwd is None else os.path.join(cwd, asm), errors='replace') as fh:
+        text = fh.read()
+    fixed = re.sub(r'(?m)^(\s*\.arch\b.*\n)\n+', r'\1', text)
+    if fixed != text:
+        fd, copy = tempfile.mkstemp(suffix='.s')
+        with os.fdopen(fd, 'w') as fh:
+            fh.write(fixed)
+        asm = copy
     try:
         p = subprocess.run([as_cmd] + list(flags) + ['-aln=' + lst, '-o', obj, asm],
                            cwd=cwd, capture_output=True, text=True)
@@ -191,6 +202,8 @@ def assemble_checked(asm, obj, flags=('-m68010',), cwd=None, as_cmd=AS, objdump=
             listing = fh.read()
     finally:
         os.unlink(lst)
+        if copy:
+            os.unlink(copy)
     objpath = obj if os.path.isabs(obj) or cwd is None else os.path.join(cwd, obj)
     r = subprocess.run([objdump, '-r', objpath], capture_output=True, text=True)
     _, bad = check_listing(listing, parse_relocs(r.stdout))
