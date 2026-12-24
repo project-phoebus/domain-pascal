@@ -1636,6 +1636,8 @@ impl<'a> FnGen<'a> {
         let mut pro = Vec::new();
         std::mem::swap(&mut self.code, &mut pro);
         // User code: SP moved once where both parts' size fits.
+        // x29 stays a multiple of 16: ../source's unwinder relies on it.
+        debug_assert!((home + 16) % 16 == 0 && total % 16 == 0);
         let once = user() && total > 0 && total <= 504 && home + 16 + total < 4096;
         if once {
             self.e(format!("sub\tsp, sp, #{}", home + 16 + total));
