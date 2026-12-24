@@ -16954,7 +16954,10 @@ best effort; bead domain-pascal-ra1ie; `dpc-sema` `record_io`,
     a section of more than 0x8000 bytes, section 5.2), `move.l #sym,-(SP)` for the start and `pea
     (sym+d).l` inside by address (section 1.5), `addr(x)` of one as an
     initial value `.long sym+d`.  The section itself is the object
-    file's common block, `.comm SYM,size,4` (size rounded to 4), which
+    file's common block, `.comm SYM,size,4` (the end of the unit's last
+    variable, not rounded: /com/db's `disasm_readonly_data` is 0x10E bytes
+    in one unit and goes on there in another, Reported by ../source, bead
+    domain-pascal-nvw3j), which
     the linker merges by name with every other unit's, the largest size
     winning; a unit that gives it initial values defines SYM instead,
     in `.data.overlay.<SYM>` with the section's bytes (and `.size`), and

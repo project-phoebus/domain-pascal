@@ -1592,6 +1592,7 @@ mod tests {
                 Cond::Lt => n != v,
                 Cond::Gt => !z && n == v,
                 Cond::Le => z || n != v,
+                _ => unreachable!("a coprocessor condition"),
             }
         }
         fn step(&mut self, insn: &Insn) {
