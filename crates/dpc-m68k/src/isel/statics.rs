@@ -607,6 +607,7 @@ pub(super) fn drop_dead_reloads(g: &mut Function) {
     let mut live = Live {
         held: &held,
         dead: Vec::new(),
+        trial: 0,
     };
     live.stmts(&g.body, 0);
     let dead = live.dead;
@@ -633,6 +634,9 @@ struct Live<'a> {
     held: &'a [i32],
     /// The calls (by address) and pseudo locals whose read-back is dead.
     dead: Vec<(*const dpc_ir::Call, i32)>,
+    /// Inside a loop whose live-in is not settled yet ([`Live::fix`]):
+    /// what looks dead there may be read by the next pass.
+    trial: u32,
 }
 
 const ALL: u64 = u64::MAX;
@@ -651,9 +655,13 @@ impl Live<'_> {
     /// What a part of a statement reads (its loads, and the store before
     /// a call taking an address, which reads the register) and what its
     /// calls write, with each call (by address) and the homes it may write.
-    fn part(&self, visit: &mut dyn FnMut(&mut dyn FnMut(Node))) -> (u64, u64, Vec<CallWrites>) {
+    /// A call the part may skip ([`super::webs::may_skip`], which says what
+    /// `plain` is) writes nothing
+    /// for certain: the value before the part can still be read after it.
+    fn part(&self, plain: bool, visit: &mut dyn FnMut(&mut dyn FnMut(Node))) -> (u64, u64, Vec<CallWrites>) {
         let (mut reads, mut writes) = (0, 0);
         let mut calls: Vec<CallWrites> = Vec::new();
+        let skipped = super::webs::may_skip(plain, visit);
         visit(&mut |n| match n {
             Node::Expr(Expr::Load {
                 addr: Addr::Frame(o),
@@ -667,7 +675,9 @@ impl Live<'_> {
                     };
                     reads |= held.store.map_or(0, |l| self.bit_local(l));
                     if let Some(l) = held.load {
-                        writes |= self.bit_local(l);
+                        if !skipped.contains(&(c as *const _)) {
+                            writes |= self.bit_local(l);
+                        }
                         back.push(l);
                     }
                 }
@@ -680,6 +690,9 @@ impl Live<'_> {
 
     /// Record the read-backs of `calls` dead where `after` lacks them.
     fn mark(&mut self, calls: &[CallWrites], after: u64) {
+        if self.trial > 0 {
+            return;
+        }
         for (c, back) in calls {
             for &l in back {
                 if after & self.bit_local(l) == 0 {
@@ -697,8 +710,10 @@ impl Live<'_> {
     }
 
     /// A loop's live-in: `f(head_in)` gives the head's live-in from the
-    /// live-in of the loop's start; iterated to a fixed point.
+    /// live-in of the loop's start; iterated to a fixed point, from which
+    /// the caller goes over the body once more to record what is dead.
     fn fix(&mut self, mut f: impl FnMut(&mut Self, u64) -> u64) -> u64 {
+        self.trial += 1;
         let mut x = 0;
         for _ in 0..66 {
             let n = f(self, x);
@@ -707,7 +722,28 @@ impl Live<'_> {
             }
             x = n;
         }
+        self.trial -= 1;
         x
+    }
+
+    /// A condition's live-in, from those of its two ways out.
+    fn cond(&mut self, c: &Cond, yes: u64, no: u64) -> u64 {
+        match c {
+            Cond::Not(x) => self.cond(x, no, yes),
+            Cond::AndThen(a, b) => {
+                let b = self.cond(b, yes, no);
+                self.cond(a, b, no)
+            }
+            Cond::OrElse(a, b) => {
+                let b = self.cond(b, yes, no);
+                self.cond(a, yes, b)
+            }
+            _ => {
+                let (r, w, calls) = self.part(super::webs::plain_pair(c), &mut |v| super::walk_cond(c, v));
+                self.mark(&calls, yes | no | r);
+                ((yes | no) & !w) | r
+            }
+        }
     }
 
     fn stmt(&mut self, s: &Stmt, out: u64) -> u64 {
@@ -716,7 +752,7 @@ impl Live<'_> {
                 addr: Addr::Frame(o),
                 value,
             } if self.bit_local(*o) != 0 => {
-                let (r, _, calls) = self.part(&mut |v| super::walk_expr(value, v));
+                let (r, _, calls) = self.part(false, &mut |v| super::walk_expr(value, v));
                 let after = (out & !self.bit_local(*o)) | r;
                 self.mark(&calls, after);
                 after
@@ -724,37 +760,37 @@ impl Live<'_> {
             StmtKind::If { cond, then_, else_ } => {
                 let t = self.stmts(then_, out);
                 let e = self.stmts(else_, out);
-                let (r, w, calls) = self.part(&mut |v| super::walk_cond(cond, v));
-                self.mark(&calls, t | e | r);
-                ((t | e) & !w) | r
+                self.cond(cond, t, e)
             }
             StmtKind::While { cond, body } => {
-                let (r, w, calls) = self.part(&mut |v| super::walk_cond(cond, v));
                 let head = self.fix(|me, head| {
                     let body_in = me.stmts(body, head);
-                    (((body_in | out) & !w) | r) | head
+                    me.cond(cond, body_in, out) | head
                 });
                 let body_in = self.stmts(body, head);
-                self.mark(&calls, body_in | out | r);
+                self.cond(cond, body_in, out);
                 head
             }
             StmtKind::Repeat { body, until } => {
-                let (r, w, calls) = match until {
-                    Some(u) => self.part(&mut |v| super::walk_cond(u, v)),
-                    None => (0, 0, Vec::new()),
+                let at_end = |me: &mut Self, start| match until {
+                    Some(u) => me.cond(u, out, start),
+                    None => out | start,
                 };
                 let start = self.fix(|me, start| {
-                    let until_in = ((out | start) & !w) | r;
-                    me.stmts(body, until_in) | start
+                    let end = at_end(me, start);
+                    me.stmts(body, end) | start
                 });
-                self.mark(&calls, out | start | r);
-                let until_in = ((out | start) & !w) | r;
-                self.stmts(body, until_in);
+                let end = at_end(self, start);
+                self.stmts(body, end);
                 start
             }
             StmtKind::For(l) => {
                 let start = self.fix(|me, start| me.stmts(&l.body, start | out) | start);
-                let (r, _, calls) = self.part(&mut |v| {
+                self.stmts(&l.body, start | out);
+                let (r, _, calls) = self.part(false, &mut |v| {
+                    if let Some(h) = &l.home {
+                        super::walk_addr(h, v);
+                    }
                     super::walk_expr(&l.from, v);
                     super::walk_expr(&l.to, v);
                 });
@@ -773,7 +809,7 @@ impl Live<'_> {
                 for a in arms {
                     acc |= self.stmts(&a.body, out);
                 }
-                let (r, w, calls) = self.part(&mut |v| super::walk_expr(selector, v));
+                let (r, w, calls) = self.part(false, &mut |v| super::walk_expr(selector, v));
                 self.mark(&calls, acc | r);
                 (acc & !w) | r
             }
@@ -783,7 +819,7 @@ impl Live<'_> {
             | StmtKind::Label(_)
             | StmtKind::Goto(_) => ALL,
             _ => {
-                let (r, w, calls) = self.part(&mut |v| walk(std::slice::from_ref(s), v));
+                let (r, w, calls) = self.part(false, &mut |v| walk(std::slice::from_ref(s), v));
                 self.mark(&calls, out | r);
                 (out & !w) | r
             }

@@ -2509,7 +2509,9 @@ module supplies the two run-time routines).
       by ../source: /lib/gprlib decomp0 trap_decomp0's `seg` at -408,
       gdm_dn560_cir_fil and gdm_dn560_rec `rcmd` below `cmd6`;
       /lib/streams dmpad clear_frame then matches; gprlib gap 60, bead
-      domain-pascal-cwls).
+      domain-pascal-cwls), nor under PRISM=>68K 8.7(226) (Verified, one
+      site: /usr/apollo/bin/crp's eventcount at +0x15A0 between the
+      longwords at +0x159C and +0x15A8; bead domain-pascal-6z2v7).
     - **Large statics (Reported by ../source, evidence/com/{pst,ctnode,
       lst,fpat}; the bases checked here against the numbers).**  A
       unit-level static above a size threshold is in none of the four
@@ -13862,7 +13864,10 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
   uctnode, linked 1988-03-30, drops the `tst` in every such guard) and
   in the kernel (DIR_$NEXT_PAGE 0xE4D7C8).  Under `--compiler-date`
   before 1988-08-16 dpc adds the `tst.w` (best effort between 1988-04-27
-  and 1988-08-16); without the option, the later form.  Golden
+  and 1988-08-16); without the option, the later form.  The dates are the
+  binaries' link dates, not the compiler's own: /sys/mgrs/spmio, linked
+  1988-10-15 by pas 7.7619 of 1988-04-28, has no `tst` (Reported by
+  ../source).  Golden
   `program/for_guard_1988`.
 - the run-time guard is `to - from` (`from - to` for `downto`) into the
   count, then `blt` (a longword or unusual form of the loop only; the
@@ -20628,6 +20633,12 @@ assigns or a call may write.  Golden `regalloc/byref_locals`, exec
 - *Stored before the call* only when the body assigns the value passed:
   AST_$INIT 0xE2F094; a parameter, AST_$PURIFY 0xE05B28 `move.w
   D5,(12,A6)`.
+- *Left out only when nothing can read it* (bead domain-pascal-i8g0l,
+  exec `byref_reload`): a read on a loop's next pass counts, and a later
+  call that `and then`, `or else` or a plain `and`/`or` may skip leaves
+  the value before it in force.  Reported by domain-c: the reload for a
+  loop's next pass stands in cc.a88k at 0x73460 `move.l (-276,A6),D2`, before
+  0x266488 `movea.l (-20,A6),A2` and before 0x255806 `move.l (-20,A6),D6`.
 - *Each web is a value of its own* (a definition and the reads it
   reaches, joined where they meet; `isel/webs.rs`), and one that nothing
   reads but the call stays in the slot: RING_$RCV_FROM_UNIT_PRIV stores

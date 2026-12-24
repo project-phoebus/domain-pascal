@@ -7740,6 +7740,30 @@ end;
     assert!(asm.contains("move.w\t#1,(-0x18,%fp)"), "{asm}");
 }
 
+/// The same among a program's statics, by revision: PRISM=>68K 8.7(226)
+/// keeps a 6-byte eventcount among the longwords, as 8.7(10) does
+/// (/usr/apollo/bin/crp +0x15A0, /sys/spm/spm; bead domain-pascal-6z2v7);
+/// without a revision it takes the first class (/com/login).
+#[test]
+fn six_byte_static_class_by_revision() {
+    let src = "program p;
+type ec = record v: [aligned(1)] integer32; a: integer end;
+var l1: integer32; e: ec; l2: integer32;
+procedure x(in out a: univ integer32); extern;
+begin x(l1); x(e); x(l2); end.
+";
+    let place = |rev: &[&str]| {
+        let mut flags = vec!["--size-class-layout", "--compiler-date=1989-08-23"];
+        flags.extend(rev);
+        let (_, asm, err) = compile_default("s1", src, &flags);
+        let asm = asm.unwrap_or_else(|| panic!("{err}"));
+        asm.lines().filter(|l| l.contains("pea\t")).map(|l| l.trim().to_string()).collect::<Vec<_>>()
+    };
+    let old = place(&["--compiler-revision=8.7.10"]);
+    assert_eq!(place(&["--compiler-revision=prism-8.7.226"]), old);
+    assert_ne!(place(&[]), old);
+}
+
 /// ../source gprlib gap 64: `sqr` of a word is `muls.w Dn,Dn` (ctm
 /// row 888, 0x20280); of a computed longword, the value copied and pushed
 /// twice to M$MIS$LLL (row 907, 0x20338).
