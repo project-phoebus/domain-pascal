@@ -4,7 +4,7 @@
 CARGO   ?= cargo
 PYTHON  ?= python3
 
-PHONY_A64 := exectest-a64 debugtest-a64 exectest-be
+PHONY_A64 := exectest-a64 debugtest-a64 exectest-be exectest-user
 .PHONY: all build runtime stable test exectest $(PHONY_A64) corpus conform snapshot snapshot-update linktest srcsurvey clean
 
 all: build
@@ -124,6 +124,10 @@ exectest-a64: build
 # a notice without them.  Not part of `make test'.
 exectest-be: build
 	$(PYTHON) tools/exectest_be.py
+
+# The same as Domain/OS user code (docs/aarch64.md, "User code").
+exectest-user: build
+	$(PYTHON) tools/exectest_be.py --native-user
 
 # DWARF line information on aarch64 (`dpc -g'; docs/aarch64.md, "Debug
 # information"): the same instructions with and without -g over the exec

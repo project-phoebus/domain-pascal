@@ -62,11 +62,37 @@ static void prom_puts(const char *s)
     ((void (*)(const char *))(uintptr_t)T->entry[PROM_PUTS])(s);
 }
 
+#ifdef MMU
+/* User code (dpc --native-user) loads and stores whole at any address,
+ * which only Normal memory allows: an identity map of the low 4 GB in
+ * 1 GB blocks, the first three Normal non-cacheable, the last (the
+ * registers the PROM uses) Device.  The PROM turns the MMU off again when
+ * the program has returned (sau31-prom docs/interface.md). */
+static uint64_t map[4] __attribute__((aligned(64)));
+
+static void mmu_on(void)
+{
+    uint64_t sctlr;
+
+    for (uint64_t i = 0; i < 4; i++)
+        map[i] = i << 30 | 1 << 10 /* AF */ | 2 << 8 /* SH */ | 1 /* a block */ |
+                 (i < 3 ? 1 << 2 /* MAIR 1 */ : 3ull << 53 /* no execution */);
+    __asm__ volatile("dsb sy\n\tmsr mair_el1, %0\n\tmsr tcr_el1, %1\n\tmsr ttbr0_el1, %2\n\tisb\n\t"
+                     "tlbi vmalle1\n\tdsb sy\n\tisb"
+                     : : "r"(0x4400ull), "r"(1ull << 23 | 2ull << 12 | 32), "r"((uint64_t)map));
+    __asm__ volatile("mrs %0, sctlr_el1" : "=r"(sctlr));
+    __asm__ volatile("msr sctlr_el1, %0\n\tisb" : : "r"(sctlr | 1));
+}
+#endif
+
 uint64_t dpc_start(uint32_t handoff)
 {
     (void)handoff;
     for (char *p = __bss_start; p < __bss_end; p++)
         *p = 0;
+#ifdef MMU
+    mmu_on();
+#endif
     T = (const struct prom_table *)(uintptr_t)PROM_TABLE_ADDR;
     dpc_driver_main();
     return 0;

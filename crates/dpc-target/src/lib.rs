@@ -117,6 +117,13 @@ pub trait Target {
         0
     }
 
+    /// With [`Target::fp_arg_registers`], whether a double goes by address
+    /// all the same, as on the m68k (ref 5.5.7, p. 5-19: four bytes or
+    /// less by value), and comes back through the hidden result address.
+    fn doubles_by_address(&self) -> bool {
+        false
+    }
+
     /// Whether record and array function results follow the platform's C
     /// convention (Apple's arm64 one: AAPCS64 with Apple's changes) rather
     /// than Apollo's m68k rules (owner, 2026-11-27).  When true:

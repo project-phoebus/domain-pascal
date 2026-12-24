@@ -483,3 +483,31 @@ fn accepted_noted_and_refused() {
     );
     assert!(r.asm.unwrap().contains("0x0000"), "--loop-align=off taken");
 }
+
+/// `--native-user` (docs/aarch64.md, "User code"): only for Domain/OS on
+/// aarch64; a main program is then an ordinary routine, a division by a
+/// variable is tested first, a longword loaded whole at any address.
+#[test]
+fn native_user() {
+    let be = "--target=aarch64_be-apollo-domainos";
+    let src = "program m;
+type t = record a: integer; l: integer32 end;
+var p: ^t; x, y: integer32;
+begin
+  x := p^.l div y;
+  x := x mod 7;
+end.
+";
+    let r = run("native_user_m68k", src, &["--native-user"]);
+    assert_ne!(r.code, Some(0));
+    assert!(r.stderr.contains("--native-user: only with"), "{}", r.stderr);
+    let r = run("native_user_kernel", src, &[be]);
+    assert_ne!(r.code, Some(0));
+    assert!(r.stderr.contains("a main program is not supported"), "{}", r.stderr);
+    let r = run("native_user", src, &[be, "--native-user"]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    assert!(asm.contains("\t.globl\t\"M\"\n\"M\":\n"), "{asm}");
+    assert_eq!(asm.matches("\tbrk\t#5\n").count(), 1, "{asm}");
+    assert!(!asm.contains("ldrh"), "{asm}");
+}

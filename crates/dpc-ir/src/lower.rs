@@ -80,7 +80,7 @@ pub fn lower(program: &Program) -> Result<Module, Vec<Diagnostic>> {
 /// which routines load the data base (codegen-patterns 4).
 pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec<Diagnostic>> {
     crate::set_pointer_type(ptr_scalar(program));
-    crate::set_wide_reals(program.fp_args);
+    crate::set_wide_reals(program.double_values);
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut errors = Vec::new();
     EXTERN_CELLS.with(|c| c.borrow_mut().clear());
@@ -361,7 +361,7 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
 /// decided, so the functions are not fit for code generation.
 pub fn lower_each(program: &Program) -> (Vec<Function>, Vec<Diagnostic>) {
     crate::set_pointer_type(ptr_scalar(program));
-    crate::set_wide_reals(program.fp_args);
+    crate::set_wide_reals(program.double_values);
     BIG_ENDIAN.with(|c| c.set(program.big_endian));
     let mut functions = Vec::new();
     let mut errors = Vec::new();
@@ -2875,7 +2875,7 @@ fn lower_routine_in_context(
     // own section's.
     let mut top = r;
     while let Some(pid) = top.parent {
-        if p.pic && p.routine(pid).code_section != top.code_section {
+        if (p.pic || p.fp_args) && p.routine(pid).code_section != top.code_section {
             break;
         }
         top = p.routine(pid);
@@ -2893,8 +2893,8 @@ fn lower_routine_in_context(
         // domain-pascal-44df); /lib/gprlib blt 0x62602 `movea.l
         // (-244,A5),A0; movea.l A2,A1; jsr (A0)`, 0x625EA in one section
         // `movea.l A2,A1; bsr.w` (gap 177, bead domain-pascal-26ll).  In a unit with absolute addresses: not
-        // seen.
-        if !p.pic && p.routine(pid).code_section != r.code_section {
+        // seen.  On aarch64 an ordinary call, with the static link.
+        if !p.pic && !p.fp_args && p.routine(pid).code_section != r.code_section {
             errors.push(unsupported(
                 r.span,
                 "a nested routine in another code section than its enclosing routine is",
@@ -2910,7 +2910,8 @@ fn lower_routine_in_context(
     let _scope = DataSectionScope::enter(&data_section);
     let o = &r.options;
     for (on, name) in [
-        (o.abnormal, "options(abnormal)"),
+        // aarch64: the emitter saves every preserved register.
+        (o.abnormal && !p.fp_args, "options(abnormal)"),
         (o.noreturn, "options(noreturn)"),
         (o.nosave, "options(nosave)"),
     ] {
@@ -3166,7 +3167,7 @@ fn set_call_sections(
                         && !r.external
                         && r.body.is_some()
                         && r.code_section != caller_section
-                        && (cells.is_some() || !p.pic || r.parent.is_none())
+                        && (cells.is_some() || !(p.pic || p.fp_args) || r.parent.is_none())
                 });
                 if other {
                     // Position-independent: through the routine's cell
@@ -6822,7 +6823,7 @@ impl Cx<'_> {
             let _restore = Restore(depth);
             match &s.kind {
                 SStmtKind::Assign { target, value } if matches!(target.kind, ExprKind::Result { routine, uplevel: 0 } if routine == self.id) => {
-                    if let Some(q) = real::prec_of(p, target.ty).filter(|&q| q == real::Prec::S || p.fp_args) {
+                    if let Some(q) = real::prec_of(p, target.ty).filter(|&q| q == real::Prec::S || p.double_values) {
                         let home = self.r.result.as_ref().and_then(|res| res.var).and_then(|v| {
                             match p.var(v).storage {
                                 dpc_sema::Storage::Frame { offset } => Some(offset),
@@ -19136,7 +19137,7 @@ fn call_abi(p: &Program, c: &SCall, nargs: usize) -> Option<CallAbi> {
                         record(&q.conv, q.ty).or(fp).unwrap_or(ArgAbi::Plain)
                     })
                     .collect(),
-                sig.result.and_then(real),
+                sig.result.and_then(real).filter(|&s| s <= 4 || p.double_values),
             )
         }
     };

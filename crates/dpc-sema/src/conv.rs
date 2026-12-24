@@ -146,7 +146,9 @@ pub fn param_conv(
     // (aarch64, Apple's convention: a double as well as a single), goes by
     // value too, so that it reaches C there (bead domain-pascal-s6tc).
     let fp_real =
-        target.fp_arg_registers() > 0 && matches!(types.kind(types.canon(ty)), TypeKind::Real { .. });
+        target.fp_arg_registers() > 0
+            && matches!(types.kind(types.canon(ty)), TypeKind::Real { size }
+                if *size <= 4 || !target.doubles_by_address());
     let small_enough =
         (size <= target.val_param_max_size() || pointer_sized || fp_real) && !char_array;
     // A record under `c_param` (5.5.12, p. 5-21: "pass all record data
@@ -288,6 +290,7 @@ pub fn result_reg(
     // register (aarch64, Apple's convention: d0; bead domain-pascal-s6tc).
     if matches!(types.kind(types.canon(ty)), TypeKind::Real { size: 8 })
         && target.fp_arg_registers() > 0
+        && !target.doubles_by_address()
         && !opts.a0_return
     {
         return Ok(ResultReg::Data);

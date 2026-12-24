@@ -587,6 +587,28 @@ it too (bead domain-pascal-gjfx):
 - `disable` masks (`msr daifset, #2`), `enable` unmasks (`msr daifclr,
   #2`).
 
+### User code
+
+`--native-user`: native programs and libraries of Domain/OS, by
+`../source`'s `docs/sau31-native-format.md` (the owner's approval
+2026-12-24; section numbers below are that page's).  The kernel is
+compiled without it, and its code is not touched.
+
+| Question | kernel, PROM programs | `--native-user` |
+|---|---|---|
+| main program | refused | an exported routine without parameters (4.4) |
+| result of more than 4 bytes | x8, or x0/x1, v0-v3 | its address the first argument, in x0 (4.2) |
+| double | value parameter in v0-v7, result in d0 | by address, as on the m68k (4.1, 4.2) |
+| access at an unknown alignment | in pieces | one instruction (4.5) |
+| `div`, `mod` by a variable | `sdiv` | `cbnz` over `brk #5` first (7.3) |
+| a routine that calls an `options(abnormal)` one | nothing | saves x19-x28, d8-d15; no value held in a register over the call (6.4) |
+
+On both: a routine declared `options(abnormal)` saves x19-x28 and d8-d15,
+and a nested routine may name another code section than its enclosing
+one's; its static link is passed as always.
+
+Still to come: descriptors and signatures (2), cells (3).
+
 ### Tests
 
 `make exectest-be` (`tools/exectest_be.py`) compiles the execution tests

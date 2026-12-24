@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execution tests on aarch64_be-apollo-domainos, under the SAU 31 PROM.
 
-    exectest_be.py [-v] [--as dasm|clang|both] [tests/exec/NAME.pas ...]
+    exectest_be.py [-v] [--as dasm|clang|both] [--native-user] [tests/exec/NAME.pas ...]
 
 The tests of tests/exec/ and tests/exec-a64/ (tests/exec/README.md),
 compiled with `dpc --target=aarch64_be-apollo-domainos', assembled and
@@ -36,6 +36,9 @@ REASON, the last with tests/exec/aarch64_be/NAME.expect); otherwise the
 expected output is the test's own, the m68k's, since data is big-endian
 as there.
 
+`--native-user' compiles them, and those of tests/exec-user/, as Domain/OS
+user code and runs them with the MMU on (docs/aarch64.md, "User code").
+
 Needs Homebrew llvm and lld, QEMU 9.2+, dtc (fdtput).  Work files go to
 tmp/exectest_be/.  A QEMU log is kept in tmp/exectest_be/qemu.log.
 """
@@ -56,6 +59,7 @@ import exectest_a64  # noqa: E402
 ROOT = exectest.ROOT
 TESTDIR = exectest.TESTDIR
 A64DIR = exectest_a64.A64DIR
+USERDIR = os.path.join(ROOT, 'tests', 'exec-user')
 INCDIR = exectest_a64.INCDIR
 WORK = os.path.join(ROOT, 'tmp', 'exectest_be')
 DPC = exectest.DPC
@@ -118,14 +122,15 @@ def build_prom():
     return os.path.join(b, 'kernel8.img'), os.path.join(b, 'sysboot.bin')
 
 
-def build_rt():
-    """The objects every program links: head, rt and the stubs."""
-    d = os.path.join(WORK, 'rt')
+def build_rt(user):
+    """The objects every program links: head, rt and the stubs.  `user':
+    for user code, rt.c turning the MMU on."""
+    d = os.path.join(WORK, 'rt_user' if user else 'rt')
     os.makedirs(d, exist_ok=True)
     objs = []
     for src in [os.path.join(HERE, 'head.S'), os.path.join(HERE, 'rt.c'), STUBS]:
         obj = os.path.join(d, os.path.basename(src).rsplit('.', 1)[0] + '.o')
-        p = exectest.run([CC] + CFLAGS + ['-c', '-o', obj, src])
+        p = exectest.run([CC] + CFLAGS + (['-DMMU'] if user else []) + ['-c', '-o', obj, src])
         if p.returncode:
             raise SystemExit('exectest_be: %s:\n%s' % (src, p.stderr))
         objs.append(obj)
@@ -158,7 +163,7 @@ def assemble(how, asm, obj):
     return None
 
 
-def build_test(spec, rt, how):
+def build_test(spec, rt, how, user):
     """Compile, assemble and link one test: (path of its binary, None) or
     (None, why not)."""
     work = os.path.join(WORK, spec.name)
@@ -169,7 +174,7 @@ def build_test(spec, rt, how):
         asm = os.path.join(work, stem + '.s')
         obj = os.path.join(work, stem + '.o')
         p = exectest.run([DPC, '--target=' + TRIPLE, '-I', TESTDIR, '-I', INCDIR] +
-                         spec.dpc_opts + ['-o', asm, src])
+                         (['--native-user'] if user else []) + spec.dpc_opts + ['-o', asm, src])
         if p.returncode:
             return None, 'dpc failed:\n' + p.stderr
         err = assemble(how, asm, obj)
@@ -313,6 +318,8 @@ def main(argv=None):
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--as', dest='assembler', choices=['dasm', 'clang', 'both'],
                     help='what assembles dpc\'s output (default dasm if it is there)')
+    ap.add_argument('--native-user', dest='user', action='store_true',
+                    help='as user code: dpc --native-user, the MMU on')
     a = ap.parse_args(argv)
     tool = a.assembler or ('dasm' if os.path.exists(DASM) else 'clang')
     if tool != 'clang' and not os.path.exists(DASM):
@@ -331,10 +338,11 @@ def main(argv=None):
     os.makedirs(WORK, exist_ok=True)
     listed = read_list()
     paths = a.tests or sorted(
-        os.path.join(d, f) for d in (TESTDIR, A64DIR) for f in os.listdir(d)
+        os.path.join(d, f) for d in (TESTDIR, A64DIR) + ((USERDIR,) if a.user else ())
+        for f in os.listdir(d)
         if f.endswith('.pas') and not f.endswith(('.mod.pas', '.ins.pas')))
     kernel, sysboot = build_prom()
-    rt = build_rt()
+    rt = build_rt(a.user)
     counts = {'pass': 0, 'fail': 0, 'xfail': 0, 'skip': 0}
     results = {}
     to_run = []
@@ -354,7 +362,7 @@ def main(argv=None):
         if spec.input:
             results[spec.name] = ([], 'reads input: not supported under the PROM')
             continue
-        binf, err = build_test(spec, rt, tool)
+        binf, err = build_test(spec, rt, tool, a.user)
         if err:
             results[spec.name] = ([], err)
         else:
