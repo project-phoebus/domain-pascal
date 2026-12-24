@@ -1023,7 +1023,8 @@ struct FnGen<'a> {
     /// The routine calls one that may come back twice
     /// ([`is_abnormal_call`]).
     calls_abnormal: bool,
-    /// A C library function was called ([`c_sym`]).
+    /// A C library function was called ([`c_sym`]) that user code has no
+    /// name for: `pow`.
     library: bool,
     ret: String,
     span: Span,
@@ -1446,7 +1447,7 @@ impl<'a> FnGen<'a> {
         self.stmts(&body)?;
         self.prologue_end = false;
         if user() && self.library {
-            return Err(unsupported(f.span, "a call of the C mathematical library with --native-user is"));
+            return Err(unsupported(f.span, "`**` of reals with --native-user (no routine of that name in ../source's native elements) is"));
         }
         let mut body_code = std::mem::take(&mut self.code);
 
@@ -3107,6 +3108,28 @@ impl<'a> FnGen<'a> {
             }
             let lib = |me: &mut Self, f: &str, double: bool, two: bool| {
                 me.e("stp\td16, d17, [sp, #-16]!");
+                // User code: static routines ../source links into each
+                // native element, a double in d0 and out of it (its answer
+                // of 2026-12-24; bead domain-pascal-3wmki).
+                let native = match f {
+                    _ if !user() => None,
+                    "exp" | "expf" => Some("native_$exp"),
+                    "log" | "logf" => Some("native_$ln"),
+                    "sin" | "sinf" => Some("native_$sin"),
+                    "cos" | "cosf" => Some("native_$cos"),
+                    "atan" | "atanf" => Some("native_$arctan"),
+                    _ => {
+                        me.library = true;
+                        None
+                    }
+                };
+                if let Some(f) = native {
+                    me.e(if double { "fmov\td0, d17" } else { "fcvt\td0, s16" });
+                    me.e(format!("bl\t{}", sym(f)));
+                    me.e("ldp\td16, d17, [sp], #16");
+                    me.e(if double { "fmov\td17, d0" } else { "fcvt\ts16, d0" });
+                    return;
+                }
                 if double {
                     me.e("fmov\td0, d17");
                     if two {
@@ -3118,8 +3141,6 @@ impl<'a> FnGen<'a> {
                         me.e("fmov\ts1, s18");
                     }
                 }
-                // User code: how these reach the library is not settled.
-                me.library = true;
                 me.e(format!("bl\t{}", c_sym(f)));
                 me.e("ldp\td16, d17, [sp], #16");
                 me.e(if double { "fmov\td17, d0" } else { "fmov\ts16, s0" });

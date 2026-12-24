@@ -652,8 +652,12 @@ case.
   see zeros in the field, as on the m68k.  Not covered: devices, an object
   named through a function call, and an assignment that mixes the
   operations (`(x and a) or b`) or multiplies or negates.
-- A call of the C mathematical library (`sin` and so on) is refused: how it
-  reaches the library is not settled.
+- `exp`, `ln`, `sin`, `cos` and `arctan` are `bl` to `native_$exp`,
+  `native_$ln`, `native_$sin`, `native_$cos` and `native_$arctan`, static
+  routines `../source` links into each native element that needs them: no
+  cell, the double in d0 and the result in d0, a single converted before
+  and after (bead domain-pascal-3wmki).  `sqrt` is `fsqrt`.  `**` of reals
+  is refused: no unit needs it, and it has no name there.
 
 ### Tests
 

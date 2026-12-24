@@ -552,6 +552,23 @@ end;
     assert_eq!(calls(&r.asm.unwrap()), 0);
 }
 
+/// The elementary functions in user code: ../source's static routines by a
+/// `bl`, a double in d0 (bead domain-pascal-3wmki); `**` has none.
+#[test]
+fn native_user_mathematics() {
+    let flags = ["--target=aarch64_be-apollo-domainos", "--native-user"];
+    let src = |e: &str| format!("module m;\nprocedure p(var x: double; var s: single);\nbegin {e} end;\n");
+    let r = run("native_user_math", &src("x := exp(x) + sin(x) * cos(x) - arctan(x) / ln(x); s := exp(s)"), &flags);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    for (f, n) in [("exp", 2), ("sin", 1), ("cos", 1), ("arctan", 1), ("ln", 1)] {
+        assert_eq!(asm.matches(&format!("\tbl\t\"native_${f}\"\n")).count(), n, "{f}: {asm}");
+    }
+    assert!(asm.contains("\tfcvt\td0, s16\n\tbl\t\"native_$exp\"\n\tldp\td16, d17, [sp], #16\n\tfcvt\ts16, d0\n"), "{asm}");
+    let r = run("native_user_pow", &src("x := x ** 2.5"), &flags);
+    assert!(r.stderr.contains("`**` of reals with --native-user"), "{}", r.stderr);
+}
+
 /// Signatures and cells (../source docs/sau31-native-format.md, 2.2, 3.1),
 /// and a routine that comes back twice by its name (6.4).
 #[test]
