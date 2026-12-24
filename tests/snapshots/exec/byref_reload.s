@@ -1,0 +1,516 @@
+.text
+NEXT_:
+link.w %fp,#-4
+subq.w #1,(%a5)
+tst.w (%a5)
+sgt %d0
+movea.l (8,%fp),%a0
+move.b %d0,(%a0)
+move.w (%a5),%d0
+ext.l %d0
+add.l %d0,%d0
+move.l %d0,%d1
+movea.l (0xc,%fp),%a1
+lsl.l #2,%d1
+add.l %d1,%d0
+move.l %d0,(%a1)
+unlk %fp
+rts
+SET_:
+link.w %fp,#-8
+move.l %d2,-(%sp)
+move.w (8,%fp),%d0
+move.w %d0,%d1
+ext.l %d1
+move.l %d1,%d2
+neg.l %d1
+lsl.l #3,%d2
+movea.l (0xa,%fp),%a0
+add.l %d2,%d1
+addi.l #0x64,%d1
+move.l %d1,(%a0)
+tst.w %d0
+sgt %d0
+move.l (-0xc,%fp),%d2
+unlk %fp
+rts
+YES:
+link.w %fp,#-8
+tst.w (8,%fp)
+sgt %d0
+unlk %fp
+rts
+STEP:
+link.w %fp,#-4
+movea.l (8,%fp),%a0
+movea.l (%a0),%a1
+movea.l (8,%fp),%a0
+move.l (%a1),(%a0)
+unlk %fp
+rts
+.globl LOOPS
+LOOPS:
+link.w %fp,#-0xc
+movem.l %d2-%d3/%a5,-(%sp)
+lea (.Ldata).l,%a5
+move.w (8,%fp),%d2
+move.w %d2,(%a5)
+bra.s 28f
+.balignw 4,0x2048
+1:
+move.l (-8,%fp),-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+28:
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.b (-2,%fp),%d0
+bmi.s 1b
+move.w %d2,(%a5)
+bra.s 29f
+.balignw 4,0x2048
+4:
+move.l %d3,%d0
+addq.l #1,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+29:
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d3
+bgt.s 4b
+move.w %d2,(%a5)
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d3
+.balignw 4,0x2048
+7:
+move.l %d3,%d0
+addq.l #2,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d3
+move.b (-2,%fp),%d0
+bmi.s 7b
+move.w %d2,%d0
+addq.w #1,%d0
+move.w %d0,(%a5)
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+moveq #2,%d3
+.balignw 4,0x2048
+9:
+move.l %d2,%d0
+addq.l #3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+dbf %d3,9b
+move.w #6,(%a5)
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+move.b (-2,%fp),%d0
+bpl.s 30f
+.balignw 4,0x2048
+11:
+move.l %d2,%d0
+addq.l #4,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+moveq #1,%d3
+.balignw 4,0x2048
+15:
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+move.b (-2,%fp),%d0
+dbf %d3,15b
+tst.b %d0
+bmi.s 11b
+30:
+move.w #5,(%a5)
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+move.b (-2,%fp),%d0
+bpl.s 19f
+.balignw 4,0x2048
+17:
+cmpi.l #0x1e,%d2
+beq.s 22f
+move.l %d2,%d0
+addq.l #5,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.w (%a5),%d0
+cmpi.w #4,%d0
+beq.s 22f
+cmpi.w #2,%d0
+bne.s 23f
+22:
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+move.b (-2,%fp),%d0
+bra.s 27f
+23:
+pea (-1).w
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+bra.s 19f
+27:
+bmi.s 17b
+19:
+move.l %d2,%d0
+addq.l #6,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+movem.l (-0x18,%fp),%d2-%d3/%a5
+unlk %fp
+rts
+.globl SKIPS
+SKIPS:
+link.w %fp,#-0xc
+movem.l %d2-%d5/%a5,-(%sp)
+lea (.Ldata).l,%a5
+move.w (8,%fp),%d2
+move.l (0xa,%fp),%d3
+move.w #9,(%a5)
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+subq.l #2,%sp
+move.w %d2,-(%sp)
+bsr.w YES
+addq.w #4,%sp
+tst.b %d0
+bpl.s 1f
+subq.l #2,%sp
+pea (-8,%fp)
+move.w %d2,-(%sp)
+bsr.w SET_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+tst.b %d0
+bpl.s 1f
+pea (1).w
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+1:
+move.l %d4,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.l %d4,%d0
+add.l %d3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+subq.l #2,%sp
+move.w %d2,-(%sp)
+bsr.w YES
+addq.w #4,%sp
+tst.b %d0
+bmi.s 3f
+subq.l #2,%sp
+pea (-8,%fp)
+move.w %d2,-(%sp)
+bsr.w SET_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+tst.b %d0
+bpl.s 2f
+3:
+pea (2).w
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+2:
+move.l %d4,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.l %d4,%d0
+add.l %d3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+subq.l #2,%sp
+move.w %d2,-(%sp)
+bsr.w YES
+addq.w #4,%sp
+tst.b %d0
+bpl.s 4f
+subq.l #2,%sp
+pea (-8,%fp)
+move.w %d2,-(%sp)
+bsr.w SET_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+bra.s 5f
+4:
+clr.b %d0
+5:
+move.b %d0,(-2,%fp)
+move.l %d4,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.l %d4,%d0
+add.l %d3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+tst.b (-2,%fp)
+bpl.s 6f
+pea (3).w
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+6:
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+move.l %d4,%d0
+add.l %d3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+subq.l #2,%sp
+move.w %d2,-(%sp)
+bsr.w YES
+addq.w #4,%sp
+tst.b %d0
+bmi.s 7f
+subq.l #2,%sp
+pea (-8,%fp)
+move.w %d2,-(%sp)
+bsr.w SET_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+bra.s 8f
+7:
+st %d0
+8:
+move.b %d0,(-2,%fp)
+move.l %d4,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.l %d4,%d0
+add.l %d3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+tst.b (-2,%fp)
+bpl.s 9f
+pea (4).w
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+9:
+move.l %d3,%d5
+move.l %d5,%d0
+addq.l #1,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+bra.s 11f
+.balignw 4,0x2048
+10:
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d4
+11:
+subq.l #2,%sp
+move.w (%a5),%d0
+subq.w #4,%d0
+move.w %d0,-(%sp)
+bsr.w YES
+addq.w #4,%sp
+tst.b %d0
+bpl.s 13f
+move.l %d5,(-0xc,%fp)
+subq.l #2,%sp
+pea (-0xc,%fp)
+move.w %d2,-(%sp)
+bsr.w SET_
+addq.w #8,%sp
+move.l (-0xc,%fp),%d5
+tst.b %d0
+bmi.s 10b
+13:
+move.l %d5,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.l %d5,%d0
+add.l %d4,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+pea (-8,%fp)
+pea (-2,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d3
+cmpi.w #1,%d2
+bne.s 15f
+subq.l #2,%sp
+move.w %d2,%d0
+subq.w #1,%d0
+move.w %d0,-(%sp)
+bsr.w YES
+addq.w #4,%sp
+tst.b %d0
+bpl.s 16f
+subq.l #2,%sp
+pea (-8,%fp)
+move.w #3,-(%sp)
+bsr.w SET_
+addq.w #8,%sp
+move.l (-8,%fp),%d3
+tst.b %d0
+bmi.s 15f
+16:
+pea (5).w
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+15:
+move.l %d3,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.l %d3,%d0
+subq.l #1,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+movem.l (-0x20,%fp),%d2-%d5/%a5
+unlk %fp
+rts
+.globl CELLS
+CELLS:
+link.w %fp,#-0x14
+movem.l %d2-%d3/%a2/%a5,-(%sp)
+lea (.Ldata).l,%a5
+move.w (8,%fp),%d2
+moveq #2,%d0
+moveq #1,%d1
+lea (8,%a5),%a0
+.balignw 4,0x2048
+2:
+lea (4,%a0),%a1
+move.l %a1,(-4,%a0)
+move.w %d1,%d3
+muls.w #0x3e8,%d3
+move.l %d3,(0,%a0)
+addq.w #1,%d1
+addq.l #8,%a0
+dbf %d0,2b
+clr.l (0x1c,%a5)
+move.l #0xfa0,(0x20,%a5)
+lea (4,%a5),%a2
+bra.s 5f
+.balignw 4,0x2048
+4:
+move.l (4,%a2),-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+move.l %a2,(-4,%fp)
+pea (-4,%fp)
+bsr.w STEP
+addq.w #4,%sp
+movea.l (-4,%fp),%a2
+5:
+cmpa.w #0,%a2
+bne.s 4b
+move.w %d2,%d0
+addq.w #2,%d0
+move.w %d0,(%a5)
+pea (-8,%fp)
+pea (-0xe,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+bra.s 12f
+.balignw 4,0x2048
+7:
+subq.l #2,%sp
+move.w #0x64,-(%sp)
+move.l %d2,-(%sp)
+jsr (M$MIS$LLW).l
+addq.w #8,%sp
+add.l %d3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+addq.w #4,%sp
+pea (-8,%fp)
+pea (-0xe,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-8,%fp),%d2
+move.b (-0xe,%fp),%d0
+bpl.s 10f
+12:
+pea (-0xc,%fp)
+pea (-0xe,%fp)
+bsr.w NEXT_
+addq.w #8,%sp
+move.l (-0xc,%fp),%d3
+move.b (-0xe,%fp),%d0
+10:
+bmi.s 7b
+subq.l #2,%sp
+move.w #0x64,-(%sp)
+move.l %d2,-(%sp)
+jsr (M$MIS$LLW).l
+addq.w #8,%sp
+add.l %d3,%d0
+move.l %d0,-(%sp)
+jsr (EXEC_$LOGV_L).l
+movem.l (-0x24,%fp),%d2-%d3/%a2/%a5
+unlk %fp
+rts
+.balignw 4,0x2048
+.section ".bss.moddata.BYREF_RELOAD","aw",@nobits
+.balign 4
+.Ldata:
+.space 36

@@ -1,0 +1,1 @@
+tests/exec/byref_reload.pas -I tests/exec
