@@ -282,7 +282,7 @@ move.l (8,%a5),-(%sp)
 move.l (4,%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0048
-bge.s 15f
+bpl.s 15f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 32f
@@ -296,7 +296,7 @@ move.l (4,%a5),-(%sp)
 move.l (8,%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0048
-bge.s 17f
+bpl.s 17f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 33f

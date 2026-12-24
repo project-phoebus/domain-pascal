@@ -291,7 +291,7 @@ static int leaves_double(uint32_t w)
     return w == 0x0074 || w == 0x0078 || (w >= 0x0084 && w <= 0x00C4)
         || w == 0x00D8 || w == 0x00E0 || w == 0x00E8 || w == 0x00F0
         || w == 0x00F8 || w == 0x0100 || w == 0x0110 || w == 0x0148
-        || w == 0x014C || w == 0x015C || w == 0x0180;
+        || w == 0x014C || w == 0x015C || w == 0x0180 || w == 0x01D8;
 }
 
 static void run_fpp(const char *entry)
@@ -371,6 +371,7 @@ static void run_fpp(const char *entry)
         case 0x00B4: d0 = (uint32_t)sign_of(da, rd_d(POP())); cc = 1; break; /* dcmp_a */
         case 0x00B8: d0 = (uint32_t)sign_of(da, INL8()); cc = 1; break;      /* dcmp_i */
         case 0x00C4: da = (double)(int32_t)POP(); continue;        /* dflt32_v */
+        case 0x01D8: da = (double)POP(); continue;                 /* dfltu32_v */
         case 0x00BC: da = (double)POPW(); continue;                /* dflt16_v */
         case 0x0054: sa = (float)POPW(); continue;                 /* sflt16_v */
         case 0x0094: da = rd_d(POP()) - da; continue;              /* drsub_a */

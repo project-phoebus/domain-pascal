@@ -52,7 +52,7 @@ cmpi.w #2,%d1
 beq.s 3f
 cmpi.w #3,%d1
 beq.s 4f
-bra.s 6f
+bra.s 5f
 2:
 moveq #0xa,%d0
 bra.s 1f
@@ -70,7 +70,7 @@ move.w %d0,%d1
 lsl.w #2,%d1
 add.w %d1,%d0
 bra.s 1f
-6:
+5:
 moveq #0x1e,%d0
 1:
 unlk %fp

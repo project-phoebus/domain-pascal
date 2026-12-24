@@ -78,7 +78,7 @@ unlk %fp
 rts
 .globl SET_COMPARES_$RUN
 SET_COMPARES_$RUN:
-link.w %fp,#-0xc
+link.w %fp,#-0x10
 movem.l %d2-%d5/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -105,10 +105,10 @@ move.w %d3,(-6,%fp)
 pea (-6,%fp)
 bsr.w HELD
 addq.w #4,%sp
-move.l %d5,(-8,%fp)
-pea (-8,%fp)
-move.l %d4,(-0xc,%fp)
+move.l %d5,(-0xc,%fp)
 pea (-0xc,%fp)
+move.l %d4,(-0x10,%fp)
+pea (-0x10,%fp)
 bsr.w TWO
 addq.w #8,%sp
 cmp.w %d3,%d2
@@ -120,7 +120,7 @@ clr.b (%a5)
 2:
 pea (%a5)
 jsr (EXEC_$LOG_BOOL).l
-movem.l (-0x20,%fp),%d2-%d5/%a5
+movem.l (-0x24,%fp),%d2-%d5/%a5
 unlk %fp
 rts
 .globl WORD_CELL

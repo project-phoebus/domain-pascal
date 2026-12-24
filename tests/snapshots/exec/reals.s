@@ -127,7 +127,7 @@ addq.w #4,%sp
 move.l (0x10,%a5),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0050,0x4000,0x0000
-blt.s 5f
+bmi.s 5f
 subq.l #2,%sp
 move.w #1,-(%sp)
 bra.s 11f

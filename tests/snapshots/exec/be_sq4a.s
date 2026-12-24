@@ -297,7 +297,7 @@ unlk %fp
 rts
 .globl BS_$ADDR_OPS
 BS_$ADDR_OPS:
-link.w %fp,#-0x1c
+link.w %fp,#-0x20
 movem.l %d2-%d3/%a5,-(%sp)
 lea (.Ldata).l,%a5
 lea (0xe,%a5),%a0
@@ -315,8 +315,8 @@ move.l %d2,%d1
 andi.l #0x3ff,%d1
 cmp.l %d1,%d0
 seq %d1
-move.b %d1,(-0x1a,%fp)
-pea (-0x1a,%fp)
+move.b %d1,(-0x1e,%fp)
+pea (-0x1e,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 lea (0xe,%a5),%a0
@@ -330,8 +330,8 @@ sub.l %d1,%d3
 addq.l #3,%d3
 cmp.l %d3,%d0
 seq %d3
-move.b %d3,(-0x1a,%fp)
-pea (-0x1a,%fp)
+move.b %d3,(-0x1e,%fp)
+pea (-0x1e,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 lea (0xe,%a5),%a0
@@ -346,8 +346,8 @@ add.l %d1,%d1
 sub.l %d1,%d3
 cmp.l %d3,%d0
 seq %d3
-move.b %d3,(-0x1a,%fp)
-pea (-0x1a,%fp)
+move.b %d3,(-0x1e,%fp)
+pea (-0x1e,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 lea (-0x18,%fp),%a0
@@ -366,10 +366,10 @@ addq.l #4,%d1
 andi.l #0xffff,%d1
 cmp.l %d1,%d0
 seq %d1
-move.b %d1,(-0x1a,%fp)
-pea (-0x1a,%fp)
+move.b %d1,(-0x1e,%fp)
+pea (-0x1e,%fp)
 jsr (EXEC_$LOG_BOOL).l
-movem.l (-0x28,%fp),%d2-%d3/%a5
+movem.l (-0x2c,%fp),%d2-%d3/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

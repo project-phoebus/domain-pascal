@@ -85,7 +85,7 @@ unlk %fp
 rts
 .globl STR_$RUN
 STR_$RUN:
-link.w %fp,#-0x20
+link.w %fp,#-0x28
 pea (-0x20,%fp)
 bsr.w BLANKS
 addq.w #4,%sp
@@ -114,10 +114,10 @@ pea (.Lc2,%pc)
 pea (-0x10,%fp)
 jsr (EXEC_$LOG_MEM).l
 addq.w #8,%sp
-pea (-0x1c,%fp)
+pea (-0x28,%fp)
 bsr.w Z
 addq.w #4,%sp
-lea (-0x1c,%fp),%a0
+lea (-0x28,%fp),%a0
 lea (-0x16,%fp),%a1
 moveq #4,%d0
 .balignw 4,0x2048
