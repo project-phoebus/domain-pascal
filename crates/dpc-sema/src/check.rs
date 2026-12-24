@@ -5,6 +5,7 @@
 //! any order; a name must be declared before use, except pointer targets
 //! within one type part, ref 3.13.1).
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use dpc_syntax::ast::{self, BinOp, Decl, ParamMode, RoutineKind, UnOp};
@@ -5353,7 +5354,7 @@ impl<'t> Checker<'t> {
         if !self.types.is_ordinal(x.ty) && !self.types.is_error(x.ty) {
             self.error(expr.span, "case selector must be ordinal");
         }
-        let mut seen = HashSet::new();
+        let mut seen = HashMap::new();
         let mut out = Vec::new();
         for arm in arms {
             let mut labels = Vec::new();
@@ -5364,19 +5365,22 @@ impl<'t> Checker<'t> {
                 }
                 match e.value.as_ref().and_then(|v| v.ordinal()) {
                     Some(o) => {
-                        if seen.insert(o) {
-                            labels.push(o);
-                        } else if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
-                            // Apollo's compiler took one: the first arm with
-                            // the label is the one executed, the second's
-                            // code is dead (Reported by ../source: SR10.2
-                            // /lib/dialoglib field, `dp_$realfield_class`
-                            // twice; bead domain-pascal-jpbco).
-                            l.span,
-                            "duplicate case label (the first arm with it is executed) is \
-                             not supported yet",
-                        )) {
-                            self.errors.push(d);
+                        // Message 46 (p. 9-11): "ERROR Constant has already
+                        // occurred as a CASE constant on line number."
+                        match seen.entry(o) {
+                            Entry::Vacant(first) => {
+                                first.insert(l.span);
+                                labels.push(o);
+                            }
+                            Entry::Occupied(first) => {
+                                let first = *first.get();
+                                self.error(
+                                    l.span,
+                                    "constant has already occurred as a case constant (message \
+                                     46, p. 9-11)",
+                                );
+                                self.error(first, "the first case label with that constant");
+                            }
                         }
                     }
                     None => {

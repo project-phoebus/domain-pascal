@@ -1486,7 +1486,7 @@ fn case_statement() {
     }
     assert_err(
         "module m; var i: integer; procedure p; begin case i of 1: ; 1: ; end end;",
-        "duplicate case label",
+        "constant has already occurred as a case constant",
     );
 }
 
