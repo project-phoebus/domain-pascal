@@ -3981,9 +3981,16 @@ impl<'t> Checker<'t> {
             self.target.first_arg_offset() + (n as u32 * self.target.arg_slot_size()) as i32
         });
         let ptr = self.target.pointer_size() as i32;
-        // Where an address sits in its slot (a 4-byte pointer in an 8-byte
-        // big-endian slot: at its top).
-        let ptr_in_slot = self.target.small_arg_offset_in_slot(self.target.pointer_size()) as i32;
+        // Where a value or an address of `size` bytes lies from its place's
+        // start: big-endian at the top of its slot, but packed on the
+        // stack it fills its place.
+        let small_at = |target: &dyn Target, place: i32, size: u32| -> i32 {
+            if packed && stack_base.is_some_and(|b| place >= b) {
+                0
+            } else {
+                target.small_arg_offset_in_slot(size) as i32
+            }
+        };
         // Under Apple's convention the integer and the floating point
         // arguments take their registers in order apart
         // (`Target::fp_arg_registers`); an argument whose class has no
@@ -4101,11 +4108,6 @@ impl<'t> Checker<'t> {
                         } else {
                             ptr
                         };
-                        let in_slot = if c.passing == Passing::ByValue {
-                            self.target.small_arg_offset_in_slot(self.types.size(t)) as i32
-                        } else {
-                            ptr_in_slot
-                        };
                         let fp = c.passing == Passing::ByValue
                             && matches!(self.types.kind(self.types.canon(t)), TypeKind::Real { .. });
                         let rec = c.record.filter(|_| c.passing == Passing::ByValue);
@@ -4126,7 +4128,12 @@ impl<'t> Checker<'t> {
                         let value_offset = if rec.is_some() || fp_reg.is_some() {
                             slot_offset
                         } else {
-                            slot_offset + in_slot
+                            let n = if c.passing == Passing::ByValue {
+                                self.types.size(t)
+                            } else {
+                                ptr as u32
+                            };
+                            slot_offset + small_at(self.target, slot_offset, n)
                         };
                         let var = self.add_var(Var {
                             name: n.name.clone(),
@@ -4180,7 +4187,7 @@ impl<'t> Checker<'t> {
                         ty: t,
                         conv: c,
                         slot_offset: at,
-                        value_offset: at + ptr_in_slot,
+                        value_offset: at + small_at(self.target, at, ptr as u32),
                         copy_offset: None,
                         fp_reg: None,
                     });
@@ -4261,7 +4268,12 @@ impl<'t> Checker<'t> {
                 let natural = if by_value { size.min(8) } else { ptr };
                 let slot = prm.conv.slot_size.min(MAX_OBJECT_SIZE);
                 let (at, fp_reg) = place(&mut taken, fp, rec, size, natural, &mut offset, slot);
-                prm.value_offset += at - prm.slot_offset;
+                prm.value_offset = if rec.is_some() || fp_reg.is_some() {
+                    at
+                } else {
+                    let n = if by_value { self.types.size(prm.ty) } else { ptr as u32 };
+                    at + small_at(self.target, at, n)
+                };
                 prm.slot_offset = at;
                 prm.fp_reg = fp_reg;
             }

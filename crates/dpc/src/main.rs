@@ -171,6 +171,11 @@
 //! against systest cpu_ratio 0x83C2), a per-build property; the
 //! early-1988 builds always do it (`--compiler-date`).
 //!
+//! `--m68k-data` (2026-12-24, with `--target=arm64-apple-darwin` only) is
+//! the m68k's data model on macOS, for programs written for it (Apollo's C
+//! compiler, bead domain-pascal-x7c92): 4-byte pointers and big-endian data
+//! (docs/dcc-data-model.md).
+//!
 //! `--native-user` (2026-12-24, with `--target=aarch64_be-apollo-domainos`
 //! only): native programs and libraries of Domain/OS on SAU 31, by
 //! ../source's docs/sau31-native-format.md: main programs, results of more
@@ -302,7 +307,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--extern-cells=NAME,...] [--rev889-format-words] [--size-class-layout] [--size-class-frames] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
-                     [--redundant-zero-test] [--with-pointer-slots] [--native-user] [--pic] \
+                     [--redundant-zero-test] [--with-pointer-slots] [--native-user] [--m68k-data] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos \
                      (ILP32: 4-byte pointers)] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
@@ -362,6 +367,8 @@ struct Args {
     with_pointer_slots: bool,
     /// `--native-user`: [`dpc_aarch64::Aarch64::user`].
     native_user: bool,
+    /// `--m68k-data`: [`dpc_aarch64::Aarch64::m68k_data`].
+    m68k_data: bool,
     /// `--compiler-revision=REV`: [`dpc_sema::Program::compiler_revision`].
     compiler_revision: Option<String>,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
@@ -555,6 +562,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut redundant_zero_test = false;
     let mut with_pointer_slots = false;
     let mut native_user = false;
+    let mut m68k_data = false;
     let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
     let mut size_class_frames = false;
@@ -757,6 +765,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 redundant_zero_test = true;
             }
+            "--m68k-data" => {
+                if m68k_data {
+                    return Err("--m68k-data given more than once".into());
+                }
+                m68k_data = true;
+            }
             "--native-user" => {
                 if native_user {
                     return Err("--native-user given more than once".into());
@@ -887,6 +901,9 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         return Err("--data-temps needs --size-class-layout".into());
     }
     let target = target.unwrap_or_default();
+    if m68k_data && target != TargetName::Aarch64Darwin {
+        return Err("--m68k-data: only with --target=arm64-apple-darwin".into());
+    }
     if native_user && target != TargetName::Aarch64BeDomainOs {
         return Err("--native-user: only with --target=aarch64_be-apollo-domainos".into());
     }
@@ -927,6 +944,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         redundant_zero_test,
         with_pointer_slots,
         native_user,
+        m68k_data,
         compiler_revision,
         size_class_layout,
         size_class_frames,
@@ -954,6 +972,7 @@ fn compile(
     let m68k = dpc_m68k::M68k { cpu: args.refs.cpu };
     let target: &dyn Target = match args.target {
         TargetName::M68k => &m68k,
+        TargetName::Aarch64Darwin if args.m68k_data => &dpc_aarch64::DARWIN_M68K_DATA,
         TargetName::Aarch64Darwin => &dpc_aarch64::DARWIN,
         TargetName::Aarch64BeDomainOs if args.native_user => &dpc_aarch64::DOMAIN_OS_USER,
         TargetName::Aarch64BeDomainOs => &dpc_aarch64::DOMAIN_OS,
@@ -1064,6 +1083,7 @@ fn compile(
                 .filter(|_| os == dpc_aarch64::Os::Darwin)
                 .map(|m| program.routine(m).symbol.clone()),
             user: args.native_user,
+            m68k_data: args.m68k_data,
             abnormal: program
                 .routines
                 .iter()
