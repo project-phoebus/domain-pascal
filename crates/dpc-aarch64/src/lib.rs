@@ -174,6 +174,12 @@ impl Target for Aarch64 {
         self.user
     }
 
+    /// Domain/OS user code: for the descriptors and cells that let native
+    /// and 68k code call each other (`emit`, "Descriptors and cells").
+    fn call_headings(&self) -> bool {
+        self.user
+    }
+
     /// AAPCS64 for a composite argument (B.3, C.10-C.15): a homogeneous
     /// floating point aggregate of up to four members in v registers, any
     /// other of 16 bytes or less in one or two x registers, a larger one

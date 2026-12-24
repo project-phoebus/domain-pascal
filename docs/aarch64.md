@@ -607,7 +607,25 @@ On both: a routine declared `options(abnormal)` saves x19-x28 and d8-d15,
 and a nested routine may name another code section than its enclosing
 one's; its static link is passed as always.
 
-Still to come: descriptors and signatures (2), cells (3).
+**Descriptors and cells** (sections 2 and 3 of that page; bead
+domain-pascal-hnw7f; `emit.rs`, `UserPool`).  Names are written in lower
+case.
+
+- `name.entry` is a routine's code, hidden if global; `name` its
+  descriptor, for each global routine and each whose address is taken, of
+  type `%function`.
+- An external routine is called through its cell in `.cells`, one for each
+  heading and number of arguments; a routine pointer through its type's cell
+  and the kernel's page at 3C3FF040.  What a heading says of its arguments
+  and result is `dpc_ir::Heading`.
+- A variable of another unit, a routine of another one whose address is
+  taken, an overlay section and a data section that is not pure (`.data`,
+  `data$`, `..._pure_data$` are) are reached through a cell with the address.
+- Descriptors, the types' and the addresses' cells and constants that hold an
+  address are in the section `.data`; the signatures are in the text.  The
+  unit's own data keep their section names (above).
+- A call of the C mathematical library (`sin` and so on) is refused: how it
+  reaches the library is not settled.
 
 ### Tests
 

@@ -67,8 +67,23 @@ static void prom_puts(const char *s)
  * which only Normal memory allows: an identity map of the low 4 GB in
  * 1 GB blocks, the first three Normal non-cacheable, the last (the
  * registers the PROM uses) Device.  The PROM turns the MMU off again when
- * the program has returned (sau31-prom docs/interface.md). */
+ * the program has returned (sau31-prom docs/interface.md).
+ *
+ * But for the page at 0x3C3FF000, the kernel's user page, which is ours
+ * here: the entries for a call through a cell (020) and through a routine
+ * pointer (040) of ../source's docs/sau31-native-format.md, 8, for native
+ * routines only. */
 static uint64_t map[4] __attribute__((aligned(64)));
+static uint64_t map2[512] __attribute__((aligned(4096)));
+static uint64_t map3[512] __attribute__((aligned(4096)));
+
+__asm__("\t.section .text.page,\"ax\"\n\t.p2align 12\nuser_page:\n\t.space 0x20\n"
+        "\tldr w17, [x16, #4]\n\tldrh w12, [x17]\n\tmov w11, #0xa31f\n\tcmp w12, w11\n"
+        "\tb.ne 1f\n\tldr w12, [x17, #4]\n\tbr x12\n1:\tbrk #1\n"
+        "\tmov x11, x16\n\tmov x16, x17\n\tmov x17, x11\n\tldrh w12, [x16]\n\tb 2f\n\t.space 12\n"
+        "2:\tmov w11, #0xa31f\n\tcmp w12, w11\n\tb.ne 3f\n\tldr w12, [x16, #4]\n\tbr x12\n3:\tbrk #2\n"
+        "\t.p2align 12\n\t.text\n");
+extern char user_page[];
 
 static void mmu_on(void)
 {
@@ -77,6 +92,15 @@ static void mmu_on(void)
     for (uint64_t i = 0; i < 4; i++)
         map[i] = i << 30 | 1 << 10 /* AF */ | 2 << 8 /* SH */ | 1 /* a block */ |
                  (i < 3 ? 1 << 2 /* MAIR 1 */ : 3ull << 53 /* no execution */);
+    /* The first GB in 2 MB blocks, the last of them below 0x3C400000 in
+     * pages. */
+    for (uint64_t i = 0; i < 512; i++) {
+        map2[i] = i << 21 | 1 << 10 | 2 << 8 | 1 << 2 | 1;
+        map3[i] = 0x3C200000 | i << 12 | 1 << 10 | 2 << 8 | 1 << 2 | 3;
+    }
+    map3[511] = (uint64_t)user_page | 1 << 10 | 2 << 8 | 1 << 2 | 3;
+    map2[0x3C200000 >> 21] = (uint64_t)map3 | 3;
+    map[0] = (uint64_t)map2 | 3;
     __asm__ volatile("dsb sy\n\tmsr mair_el1, %0\n\tmsr tcr_el1, %1\n\tmsr ttbr0_el1, %2\n\tisb\n\t"
                      "tlbi vmalle1\n\tdsb sy\n\tisb"
                      : : "r"(0x4400ull), "r"(1ull << 23 | 2ull << 12 | 32), "r"((uint64_t)map));

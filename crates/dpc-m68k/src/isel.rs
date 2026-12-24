@@ -39340,6 +39340,7 @@ mod tests {
             fp_params: Vec::new(),
             real_result: None,
             hidden_result: None,
+            heading: None,
             param_copies: Vec::new(),
             with_temps: Vec::new(),
             with_slot_of: Vec::new(),

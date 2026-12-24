@@ -163,6 +163,45 @@ def assemble(how, asm, obj):
     return None
 
 
+def symbols(objs):
+    """The objects' global symbols: {name: type letter}, the defined ones
+    and the undefined."""
+    p = exectest.run([os.path.join(LLVM, 'llvm-nm'), '-g'] + objs)
+    names = re.findall(r'^[0-9a-f ]{16} ([A-Za-z]) (\S+)$', p.stdout, re.M)
+    return ({n: t for t, n in names if t != 'U'}, {n for t, n in names if t == 'U'})
+
+
+def user_glue(work, pascal, c):
+    """User code names a routine by its descriptor, in lower case
+    (../source docs/sau31-native-format.md, 2); the C driver and stubs by
+    its code, in upper case.  An object that joins them."""
+    pdef, pund = symbols(pascal)
+    cdef, cund = symbols(c)
+    upper = {n.lower(): n for n in cdef}
+    text = ''
+    for n in sorted(pund):
+        if n not in pdef and n in upper and upper[n] != n:
+            if cdef[upper[n]] in 'Tt':
+                text += ('\t.data\n\t.p2align 2\n\t.globl "%s"\n"%s":\n\t.hword 0xa31f, 0\n'
+                         '\t.word "%s", 0, 0\n' % (n, n, upper[n]))
+            else:
+                text += '\t.globl "%s"\n\t.set "%s", "%s"\n' % (n, n, upper[n])
+    for n in sorted(cund):
+        low = n.lower()
+        if n not in cdef and n != low and low in pdef:
+            if low + '.entry' in pdef:
+                text += '\t.text\n\t.globl "%s"\n"%s":\tb "%s.entry"\n' % (n, n, low)
+            else:
+                text += '\t.globl "%s"\n\t.set "%s", "%s"\n' % (n, n, low)
+    s = os.path.join(work, 'glue.s')
+    with open(s, 'w') as f:
+        f.write(text)
+    p = exectest.run([CC, '--target=aarch64_be-none-elf', '-c', '-o', s[:-1] + 'o', s])
+    if p.returncode:
+        raise SystemExit('exectest_be: %s:\n%s' % (s, p.stderr))
+    return s[:-1] + 'o'
+
+
 def build_test(spec, rt, how, user):
     """Compile, assemble and link one test: (path of its binary, None) or
     (None, why not)."""
@@ -188,6 +227,8 @@ def build_test(spec, rt, how, user):
     p = exectest.run([CC] + CFLAGS + ['-c', '-o', dobj, drv])
     if p.returncode:
         return None, 'driver failed:\n' + p.stderr
+    if user:
+        objs.append(user_glue(work, objs, rt + [dobj]))
     elf = os.path.join(work, spec.name + '.elf')
     p = exectest.run([LD] + LDFLAGS + ['-T', os.path.join(HERE, 'prog.ld'), '-o', elf] + rt +
                      [dobj] + objs)

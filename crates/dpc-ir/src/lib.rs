@@ -169,6 +169,24 @@ pub struct CallAbi {
     /// or which the backend fills from the result registers for a small
     /// result: the result's shape.
     pub hidden: Option<Aggregate>,
+    /// The heading the caller has of the callee, on a target that
+    /// describes it (`dpc_target::Target::call_headings`).
+    pub heading: Option<Heading>,
+}
+
+/// What a routine's heading says of its arguments and its result, for code
+/// of another kind that calls it or is called (../source
+/// docs/sau31-native-format.md, 2.1, 2.2; aarch64, Domain/OS user code).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Heading {
+    /// The result's kind: 0 none or by a hidden address, 1 in the data
+    /// register, 2 an address in the address register, 3 a single.
+    pub result: u8,
+    /// Each argument's kind (a hidden result address first), one or more
+    /// bytes each, without the final 0.
+    pub args: Vec<u8>,
+    /// The number of arguments.
+    pub count: usize,
 }
 
 /// How one argument of a call travels ([`CallAbi::args`]).
@@ -478,6 +496,8 @@ pub struct Function {
     /// a place in its own frame for a result it returns in registers) and
     /// loads the result registers from it at the end.
     pub hidden_result: Option<Aggregate>,
+    /// The routine's own heading, where [`CallAbi::heading`] is given.
+    pub heading: Option<Heading>,
     /// The value parameters passed by address that the routine copies into
     /// its frame on entry (ref 5.2 Table 5-1, p. 5-5, "no mode", default
     /// convention: "Creates local copies of arguments and makes direct

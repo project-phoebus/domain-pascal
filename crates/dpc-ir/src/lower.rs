@@ -3118,6 +3118,10 @@ fn lower_routine_in_context(
                 size: p.types.size(res.ty),
                 floats: p.types.float_aggregate(res.ty),
             }),
+        heading: p.call_headings.then(|| {
+            let params = r.params.iter().map(|q| (&q.conv, q.ty));
+            heading(p, params, r.result.as_ref().map(|res| (res.reg, res.ty)), usize::MAX)
+        }),
         param_copies,
         with_temps,
         with_slot_of,
@@ -19158,14 +19162,73 @@ fn call_abi(p: &Program, c: &SCall, nargs: usize) -> Option<CallAbi> {
             size: p.types.size(t),
             floats: p.types.float_aggregate(t),
         });
-    if hidden.is_none() && real_result.is_none() && args.iter().all(|a| *a == ArgAbi::Plain) {
+    let heading = p.call_headings.then(|| match &c.callee {
+        SCallee::Routine(id) => {
+            let r = p.routine(*id);
+            let params = r.params.iter().map(|q| (&q.conv, q.ty));
+            heading(p, params, r.result.as_ref().map(|res| (res.reg, res.ty)), nargs)
+        }
+        SCallee::Pointer(x) => {
+            let TypeKind::RoutinePointer(sig) = p.types.kind(x.ty) else {
+                unreachable!("returned above")
+            };
+            let params = sig.params.iter().map(|q| (&q.conv, q.ty));
+            heading(p, params, sig.result_reg.zip(sig.result), nargs)
+        }
+    });
+    if heading.is_none() && hidden.is_none() && real_result.is_none() && args.iter().all(|a| *a == ArgAbi::Plain) {
         return None;
     }
     Some(CallAbi {
         args,
         real_result,
         hidden,
+        heading,
     })
+}
+
+/// The [`Heading`](crate::Heading) of a routine with `params` and `result`,
+/// of its first `nargs` arguments (a hidden result address one of them):
+/// `options(variable)` has a call pass fewer.
+fn heading<'a>(
+    p: &Program,
+    params: impl Iterator<Item = (&'a dpc_sema::conv::ParamConv, TypeId)>,
+    result: Option<(ResultReg, TypeId)>,
+    nargs: usize,
+) -> crate::Heading {
+    let single = |t: TypeId| matches!(p.types.kind(p.types.canon(t)), TypeKind::Real { size: 4 });
+    let kind = match result {
+        None | Some((ResultReg::Hidden | ResultReg::Unknown, _)) => 0,
+        Some((ResultReg::Address, _)) => 2,
+        Some((ResultReg::Data, t)) if single(t) => 3,
+        Some(_) => 1,
+    };
+    let hidden = matches!(result, Some((ResultReg::Hidden, _)));
+    let mut args = vec![1u8; usize::from(hidden)];
+    let mut count = args.len();
+    for (conv, ty) in params.take(nargs.saturating_sub(count)) {
+        count += 1;
+        let size = p.types.size(ty);
+        let bytes = [8, (size >> 8) as u8, size as u8];
+        match (conv.record, conv.passing) {
+            (Some(dpc_sema::conv::RecordArg::FpRegs { count: n, size: 4 }), _) => args.extend([9, n as u8]),
+            (Some(dpc_sema::conv::RecordArg::FpRegs { count: n, .. }), _) => args.extend([10, n as u8]),
+            (Some(_), _) => args.extend(bytes),
+            (None, Passing::ByAddress) => args.push(1),
+            (None, Passing::ByValue) => match size {
+                _ if single(ty) => args.push(6),
+                4 => args.push(1),
+                1 | 2 => {
+                    let width = if size == 1 { Width::Byte } else { Width::Word };
+                    let ordinal = p.types.is_ordinal(ty);
+                    let signed = ordinal && scalar_of_type(&p.types, ty, width).is_signed();
+                    args.push(if size == 1 { 5 } else { 3 } - u8::from(signed));
+                }
+                _ => args.extend(bytes),
+            },
+        }
+    }
+    crate::Heading { result: kind, args, count }
 }
 
 /// The routine pointer a call goes through, as a value (codegen-patterns
