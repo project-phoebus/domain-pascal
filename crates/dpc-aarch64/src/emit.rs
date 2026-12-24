@@ -283,6 +283,86 @@ fn unsupported(span: Span, what: impl std::fmt::Display) -> Diagnostic {
 /// body's code, patched once the frame's size is known.
 const NLG_SP: &str = "@nlg-sp@";
 
+/// The last instructions that form a value in a register, which use no other
+/// register but x29 and so may stand anywhere up to its use ([`tail_of`]):
+/// the first one's index, how many, whether they read memory.
+struct Tail {
+    from: usize,
+    len: usize,
+    loads: bool,
+}
+
+/// The registers instruction `l` names, by number, each with its place in
+/// the text; `None` for one that is not of the forms [`tail_of`] knows.
+fn registers(l: &str) -> Option<Vec<(usize, usize, u32)>> {
+    let b = l.as_bytes();
+    let mut out = Vec::new();
+    let mut i = l.find('\t').filter(|&i| i == 0).and_then(|_| l[1..].find('\t')).map(|i| i + 1)?;
+    // A label, as a cell's, may hold any letters.
+    let end = l.find(['"', ':']).unwrap_or(l.len());
+    while i < end {
+        let word = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b"._$".contains(&b[i - 1]));
+        if word && (b[i] == b'x' || b[i] == b'w') {
+            let n = b[i + 1..end].iter().take_while(|c| c.is_ascii_digit()).count();
+            let next = b.get(i + 1 + n);
+            if n > 0 && !next.is_some_and(|c| c.is_ascii_alphanumeric() || b"._$".contains(c)) {
+                out.push((i + 1, n, l[i + 1..i + 1 + n].parse().ok()?));
+                i += n;
+            } else {
+                return None;
+            }
+        } else if word && b[i..end].starts_with(b"sp") {
+            return None;
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+/// The [`Tail`] of `code`, which leaves its value in `r`.
+fn tail_of(code: &[String], r: &R) -> Option<Tail> {
+    let own: u32 = r.x()[1..].parse().ok()?;
+    let mut loads = false;
+    for (from, l) in code.iter().enumerate().rev() {
+        let op = l.trim_start_matches('\t').split('\t').next()?;
+        let load = matches!(op, "ldr" | "ldur" | "ldrb" | "ldurb" | "ldrh" | "ldurh" | "ldrsb" | "ldursb" | "ldrsh" | "ldursh");
+        let known = load
+            || matches!(op, "mov" | "movz" | "movn" | "movk" | "add" | "sub" | "adr" | "adrp" | "sxth" | "sxtb" | "uxth" | "uxtb" | "neg" | "mvn");
+        // Post- and pre-indexed forms change their base.
+        if !known || (load && !l.ends_with(']')) {
+            return None;
+        }
+        let regs = registers(l)?;
+        if regs.first()?.2 != own || regs.iter().any(|x| x.2 != own && x.2 != 29) {
+            return None;
+        }
+        loads |= load;
+        if op != "movk" && regs[1..].iter().all(|x| x.2 != own) {
+            return Some(Tail { from, len: code.len() - from, loads });
+        }
+    }
+    None
+}
+
+/// Instruction `l` of a [`Tail`] with x`to` for `r`.
+fn rename(l: &str, r: &R, to: u8) -> String {
+    let own: u32 = r.x()[1..].parse().expect("a register");
+    let mut out = l.to_string();
+    for (at, n, reg) in registers(l).expect("checked by tail_of").into_iter().rev() {
+        if reg == own {
+            out.replace_range(at..at + n, &to.to_string());
+        }
+    }
+    out
+}
+
+/// Whether `l` may change what a load reads: a store, a call, or a place
+/// that a jump comes to.
+fn changes_memory(l: &str) -> bool {
+    let op = l.trim_start_matches('\t').split('\t').next().unwrap_or("");
+    !l.starts_with('\t') || op.starts_with("st") || op.starts_with("bl") || op.starts_with("svc")
+}
+
 /// Where a call's argument goes ([`FnGen::call`]).
 #[derive(Clone, Copy, Debug)]
 enum Dest {
@@ -1035,6 +1115,8 @@ struct FnGen<'a> {
     data_labels: &'a HashMap<String, String>,
     pool: &'a mut Pool,
     code: Vec<String>,
+    /// How many references to volatile objects the code has so far.
+    volatiles: usize,
     depth: usize,
     max_depth: usize,
     /// Rotated evaluation-stack values' frame slots used ([`Self::push`]).
@@ -1100,6 +1182,7 @@ impl<'a> FnGen<'a> {
             data_labels,
             pool,
             code: Vec::new(),
+            volatiles: 0,
             depth: 0,
             max_depth: 0,
             max_spill: 0,
@@ -1497,7 +1580,21 @@ impl<'a> FnGen<'a> {
         // The same with the m68k's data model.
         let every = is_abnormal(&f.symbol) || self.calls_abnormal;
         let nsaved = if f.nonlocal_labels.is_empty() && !every {
-            self.max_depth as i64
+            // User code: those it still names ([`Tail`]).
+            let named = |n: u8| {
+                body_code.iter().any(|l| {
+                    l.match_indices(&n.to_string()).any(|(i, m)| {
+                        i > 0
+                            && matches!(l.as_bytes()[i - 1], b'x' | b'w')
+                            && !l[i + m.len()..].starts_with(|c: char| c.is_ascii_digit())
+                    })
+                })
+            };
+            let mut n = self.max_depth.min(EVAL.len());
+            while user() && n > 0 && !named(EVAL[n - 1]) {
+                n -= 1;
+            }
+            if user() { n as i64 } else { self.max_depth as i64 }
         } else {
             EVAL.len() as i64
         };
@@ -2037,7 +2134,10 @@ impl<'a> FnGen<'a> {
                     align,
                 }
             }
-            Addr::Volatile { addr, .. } => self.addr(addr)?,
+            Addr::Volatile { addr, .. } => {
+                self.volatiles += 1;
+                self.addr(addr)?
+            }
         })
     }
 
@@ -2902,7 +3002,11 @@ impl<'a> FnGen<'a> {
         // Right to left, as the m68k pushes them (an argument's temporary
         // or call is formed where it would be pushed).
         let mut regs: Vec<Option<R>> = vec![None; n];
+        // User code: the arguments whose last instructions may form them in
+        // their own registers instead (bead domain-pascal-2952t).
+        let mut tails: Vec<(usize, Tail)> = Vec::new();
         for i in (0..n).rev() {
+            let (from, volatiles) = (self.code.len(), self.volatiles);
             let r = self.arg(&c.args[i])?;
             if let Some(slot) = copies[i] {
                 // A record's bytes, from the address the argument gives.
@@ -2939,6 +3043,13 @@ impl<'a> FnGen<'a> {
                 self.pop(r);
             } else {
                 regs[i] = Some(r);
+                if user() && matches!(dest[i], Dest::Int(_)) {
+                    if let Some(t) = tail_of(&self.code[from..], &r) {
+                        if !(t.loads && volatiles != self.volatiles) {
+                            tails.push((i, Tail { from: from + t.from, ..t }));
+                        }
+                    }
+                }
             }
         }
         let held: Vec<(usize, R)> = regs
@@ -2969,7 +3080,20 @@ impl<'a> FnGen<'a> {
             Callee::Pointer(e) => Some(self.expr(e)?),
             _ => None,
         };
+        // Those that read memory only where nothing after them changes it.
+        // The later ones stand first in the code.
+        let mut formed: Vec<(usize, Vec<String>)> = Vec::new();
+        tails.retain(|(_, t)| !t.loads || !self.code[t.from + t.len..].iter().any(|l| changes_memory(l)));
+        for (k, t) in tails.iter().rev() {
+            formed.push((*k, self.code.drain(t.from..t.from + t.len).collect()));
+        }
         for &(k, r) in &held {
+            if let (Dest::Int(i), Some((_, lines))) = (dest[k], formed.iter().find(|f| f.0 == k)) {
+                for l in lines {
+                    self.code.push(rename(l, &r, i));
+                }
+                continue;
+            }
             match dest[k] {
                 Dest::Int(i) => self.e(format!("mov\tx{i}, {}", r.x())),
                 Dest::Fp(i, 4) => self.e(format!("fmov\ts{i}, {}", r.w())),

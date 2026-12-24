@@ -673,3 +673,33 @@ function f(p: p_t): integer32; options(val_param); begin f := p^ + sizeof(p_t); 
     assert!(asm.contains("l_dpc.at.0:\n\t.long\tl_dpc.fix.0-l_dpc.at.0\n"), "{asm}");
     assert!(asm.contains("#0x100000000") && asm.contains("\trev\tw"), "{asm}");
 }
+
+/// Arguments in native user code are formed in their own registers (bead
+/// domain-pascal-2952t): constants and addresses always, a load only where
+/// nothing between it and the call may change what it reads.
+#[test]
+fn native_user_arguments() {
+    let src = "module m;
+function g(var x: integer32): integer32; options(val_param); extern;
+procedure q(a, b: integer32); options(val_param); extern;
+procedure p(k: integer32); options(val_param);
+var n: integer32;
+begin
+  n := k;
+  q(5, n);
+  q(g(n), n);
+  q(n, g(n));
+end;
+";
+    let flags = ["--target=aarch64_be-apollo-domainos", "--native-user"];
+    let r = run("native_user_arguments", src, &flags);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    assert!(asm.contains("w0, #5"), "{asm}");
+    // `n` read before `g` in the second call (right to left), so held
+    // across it; after `g` in the third, so in w0 at once.
+    let second = asm.split("\tblr\tx17").nth(1).unwrap();
+    assert!(!second.contains("ldr\tw1,") && !second.contains("ldur\tw1,"), "{asm}");
+    let last = asm.split("\tblr\tx17").nth(4).unwrap();
+    assert!(last.contains("ldr\tw0, [x29") || last.contains("ldur\tw0, [x29"), "{asm}");
+}
