@@ -467,8 +467,8 @@ pub struct RoutineSig {
     /// the PDF), and Appendix B messages 181 ("INTERNAL option is illegal
     /// for PROCEDURE^ or FUNCTION^ types") and 182 ("Incompatible VAL_PARAM
     /// options": "The type declaration did not specify val_param")
-    /// presuppose options on such types.  Always empty for a routine
-    /// parameter (5.4).
+    /// presuppose options on such types.  For a routine parameter (5.4),
+    /// its `options(...)` clause (message 344).
     pub options: Vec<Ident>,
     pub span: Span,
 }

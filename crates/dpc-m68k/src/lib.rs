@@ -106,6 +106,10 @@ impl M68k {
 }
 
 impl Target for M68k {
+    fn nested_pointer(&self) -> Option<dpc_target::NestedPointer> {
+        Some(dpc_target::NestedPointer::Trampoline)
+    }
+
     fn native_reals(&self) -> bool {
         self.cpu.is_68020()
     }

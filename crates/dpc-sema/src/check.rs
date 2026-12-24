@@ -1359,6 +1359,7 @@ impl<'t> Checker<'t> {
             double_values: self.target.fp_arg_registers() > 0 && !self.target.doubles_by_address(),
             native_reals: self.target.native_reals(),
             shared_changes: self.target.shared_changes(),
+            nested_pointer: self.target.nested_pointer(),
             declared_alignment: self.target.declared_alignment(),
             native_record_results: self.target.native_record_results(),
             rev889_format_words: false,
@@ -2597,8 +2598,14 @@ impl<'t> Checker<'t> {
     /// compiler's cc_walk_it argument (`move.l #routine,-(SP)`, a routine
     /// pointer by value) and the kernel's DIR 0xE4C310 `pea
     /// (0xe4c9e4,PC)` (the empty string's zero-length cell, ../source).
-    /// Best effort: one site (bead domain-pascal-iieb).
-    fn routine_param(&mut self, sig: &ast::RoutineSig, span: Span) -> (TypeId, conv::ParamConv) {
+    /// `small_by_value`: the routine around it is `val_param`, so the
+    /// pointer goes by value as any `in` scalar does (Table 5-1): the
+    /// DOMAIN C compiler's SPOS_$APPLY_OVER_SOURCE_FILES, cc.m68k 6.9
+    /// 0x072CF2 `movea.l (8,A6),A1; jsr (A1)`, its caller `pea` of the
+    /// trampoline.  That it is declared so is an inference (bead
+    /// domain-pascal-sr0t).
+    /// Best effort (bead domain-pascal-iieb).
+    fn routine_param(&mut self, sig: &ast::RoutineSig, small_by_value: bool, span: Span) -> (TypeId, conv::ParamConv) {
         if let Err(d) = dpc_syntax::diag::best_effort(Diagnostic::error(
             span,
             "a routine parameter (ref 5.4; the address of a cell holding the routine, one site) \
@@ -2613,7 +2620,7 @@ impl<'t> Checker<'t> {
             ParamMode::In,
             false,
             t,
-            false,
+            small_by_value,
             false,
             &self.types,
             self.target,
@@ -2657,7 +2664,7 @@ impl<'t> Checker<'t> {
                     }
                 }
                 ast::Param::Routine { sig: rs, span } => {
-                    let (t, conv) = self.routine_param(rs, *span);
+                    let (t, conv) = self.routine_param(rs, options.small_by_value(), *span);
                     arg_bytes = arg_bytes.saturating_add(conv.slot_size);
                     params.push(SigParam {
                         mode: ParamMode::Value,
@@ -4173,7 +4180,7 @@ impl<'t> Checker<'t> {
                     }
                 }
                 ast::Param::Routine { sig: rs, span } => {
-                    let (t, c) = self.routine_param(rs, *span);
+                    let (t, c) = self.routine_param(rs, small_by_value && !early_internal_in, *span);
                     let Some(n) = rs.name.clone() else {
                         self.error(*span, "a routine parameter needs a name (ref 5.4)");
                         continue;
@@ -6838,9 +6845,21 @@ impl<'t> Checker<'t> {
     /// 3.13.3 (p. 3-50): "You may obtain the addresses only of top-level
     /// procedures and functions; you cannot obtain the addresses of nested
     /// or explicitly declared internal procedures and functions."
-    fn routine_addr(&mut self, r: RoutineId, span: Span) -> Expr {
+    ///
+    /// `passed`: an argument for a routine parameter, or for a parameter
+    /// of a routine pointer type (ref 5.4), which may be a nested routine:
+    /// the DOMAIN C compiler passes a trampoline built in the frame
+    /// (cc.m68k 6.9 0x0C5506, 0x0ABCB2; codegen-patterns 1.6).  The value
+    /// holds the enclosing frame's address, so it must not be kept after
+    /// the enclosing routine returns (not checked).
+    fn routine_addr(&mut self, r: RoutineId, span: Span, passed: bool) -> Expr {
         let rt = &self.routines[r.0 as usize];
-        if rt.parent.is_some() {
+        if rt.parent.is_some() && passed {
+            if self.target.nested_pointer().is_none() {
+                self.unsupported(span, "a nested routine as an argument on this target");
+                return self.error_expr(span);
+            }
+        } else if rt.parent.is_some() {
             self.error(
                 span,
                 "the address of a nested routine cannot be taken (ref 3.13.3, p. 3-50)",
@@ -7009,7 +7028,7 @@ impl<'t> Checker<'t> {
                 _ => None,
             };
             let x = match routine_arg {
-                Some(Ok(r)) => self.routine_addr(r, a.span),
+                Some(Ok(r)) => self.routine_addr(r, a.span, true),
                 Some(Err(v)) => self.var_ref(v, a.span),
                 None => self.expr(a),
             };
@@ -7479,7 +7498,7 @@ impl<'t> Checker<'t> {
             if let ast::ExprKind::Name(id) = &args[0].kind {
                 if let Some(Sym::Routine(r)) = self.lookup(&id.name) {
                     let r = *r;
-                    return self.routine_addr(r, span);
+                    return self.routine_addr(r, span, false);
                 }
             }
         }

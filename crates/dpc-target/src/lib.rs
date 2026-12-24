@@ -34,6 +34,24 @@ pub enum RecordArg {
     Reference,
 }
 
+/// The value that stands for a nested routine passed as a routine
+/// parameter ([`Target::nested_pointer`]): the address of a block in the
+/// frame of the routine that passes it, holding the routine's address and
+/// its static link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NestedPointer {
+    /// The block is code, written at entry (m68k; codegen-patterns 1.6).
+    Trampoline,
+    /// The routine's address and the static link, a pointer each; the
+    /// value is the block's address with its lowest bit set, which a call
+    /// through a routine pointer tests (aarch64, macOS: no code can be
+    /// written in the frame).
+    Tagged,
+    /// A copy of the routine's 16-byte descriptor, then the static link
+    /// (aarch64, Domain/OS user code).
+    Descriptor,
+}
+
 pub trait Target {
     /// Short name, e.g. `"m68k"`.
     fn name(&self) -> &'static str;
@@ -129,6 +147,12 @@ pub trait Target {
     /// writes the neighbours of its unit back.
     fn shared_changes(&self) -> bool {
         false
+    }
+
+    /// How a nested routine is passed as a routine parameter (ref 5.4);
+    /// `None`: refused.
+    fn nested_pointer(&self) -> Option<NestedPointer> {
+        None
     }
 
     /// Whether real arithmetic is by instructions where the m68k's default

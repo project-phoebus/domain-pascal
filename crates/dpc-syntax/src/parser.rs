@@ -1478,7 +1478,22 @@ impl<'a> Parser<'a> {
     fn param(&mut self) -> PResult<Param> {
         let start = self.span();
         if matches!(self.peek(), T::Keyword(Kw::Procedure | Kw::Function)) {
-            let sig = self.routine_sig(true)?;
+            let mut sig = self.routine_sig(true)?;
+            // Its own options, `procedure p(n: integer); options(val_param)`:
+            // 5.4 shows none, but Appendix B message 344 (p. 9-44) speaks of
+            // the "options clause of the formal type signature"
+            // (docs/reference-clarifications.md, question 55).  No parameter
+            // name is followed by `(`.
+            if self.at(&T::Semi)
+                && matches!(self.peek_at(1), T::Ident(s) if s == "options")
+                && matches!(self.peek_at(2), T::LParen)
+            {
+                self.bump();
+                self.bump();
+                self.bump();
+                sig.options = self.ident_list()?;
+                self.expect(&T::RParen)?;
+            }
             return Ok(Param::Routine {
                 sig,
                 span: self.since(start),

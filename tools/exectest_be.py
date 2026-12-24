@@ -93,6 +93,11 @@ USER_SKIP = {
     'aapcs_args': ('skip', 'its C passes and returns doubles in v registers; user code passes '
                    "Pascal's by address (../source docs/sau31-native-format.md, 4.1, 4.2)"),
 }
+# Tests that apply to user code only.
+KERNEL_SKIP = {
+    'nested_params': ('skip', "a nested routine as an argument: the kernel's routine pointers "
+                      'are plain addresses'),
+}
 
 
 def read_list():
@@ -390,6 +395,8 @@ def main(argv=None):
     listed = read_list()
     if a.user:
         listed.update(USER_SKIP)
+    else:
+        listed.update(KERNEL_SKIP)
     paths = a.tests or sorted(
         os.path.join(d, f) for d in (TESTDIR, A64DIR) + ((USERDIR,) if a.user else ())
         for f in os.listdir(d)

@@ -22891,6 +22891,9 @@ impl Selector {
             Expr::AddrOf(Addr::Enclosing(0)) if self.link_at_entry.is_some() => {
                 Src::Ea(self.link_at_entry.take().unwrap())
             }
+            // The frame's own address, the static link in a trampoline
+            // (DOMAIN C 6.9, cc.m68k 0x0C5516 `move.l A6,(-28,A6)`).
+            Expr::AddrOf(Addr::Frame(0)) => Src::Ea(Ea::Reg(Reg::A(6))),
             Expr::AddrOf(a) => Src::Ea(Ea::Reg(Reg::A(self.addr_into_a(a)?))),
             // A plain `and`/`or` stored: the value formed in a data register,
             // then `move.b Dn,<dst>` (`tools/boolsurvey.py`, 11 stores:
