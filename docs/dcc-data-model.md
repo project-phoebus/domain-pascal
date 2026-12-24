@@ -45,9 +45,18 @@ address.
   fault, as on Domain/OS.
 - Offsets stay below 2 GB: `gspace_$release` compares them as signed.
 
+**A pointer to a routine** (about 16 places take one, and four types are
+`^procedure` or `^function`; domain-c).  Code is not in the arena.  The
+pointer is the offset of a cell of 8 bytes in the segment, which holds the
+host address; a call through it loads the cell.  One cell for a routine in
+each unit that takes its address, so two units' pointers to one routine
+differ: comparing them is not supported.  `nil` stays 0.
+
 **Data** lies as on the m68k, big-endian.  A load or store of 2 or 4 bytes
 has a `rev16` or `rev` beside it; bytes, copies and comparisons with 0 need
-none.  The layouts, sets and packed fields are those the SAU 31 target has
+none.  A double is 8 bytes in that order: `rev` on all 8, then `fmov`, so
+the units that reach one as two longwords find the high one first.  The
+layouts, sets and packed fields are those the SAU 31 target has
 already.
 
 **Static data.**  The units' data go into a segment of their own.  The
@@ -63,8 +72,23 @@ locals are passed by address.
 - the base, and a macro that turns an offset into a C pointer and back;
 - loads and stores of a big-endian word or longword (`__builtin_bswap32`).
 
-A C routine that Pascal calls gets its arguments in x0 to x7, an address as
-an offset.  It may run on the arena's stack, and may call macOS from there.
+- a call of a Pascal routine by its pointer, and a pointer made of a C
+  routine.
+
+Apple's convention, with offsets for addresses:
+
+| | |
+|---|---|
+| an argument by address (all without `val_param`) | its offset, in a w register |
+| a byte or word by value | the caller extends it to 32 bits, by its type's sign; the callee need not mask it |
+| a byte or word as result | the callee extends it to 32 bits the same way |
+| `boolean` | a byte, 0 or 255, extended with zeros: C must return 255 for true, and test for "not 0" |
+| a pointer as result | its offset, in w0 |
+| a record by value or as result | as C passes a structure of that size: its bytes in memory order, so `status_$t` is a structure of 4 bytes, not a number |
+
+In a register a number is a number: only memory is big-endian.  C may
+run on the arena's stack, and call macOS from there; the stack has 8 MB (an
+estimate) and a page below it that is not mapped.
 The tables in `c_data.asm` become data of the segment.
 
 **The preprocessor** is a program of its own: Apollo's compiler starts it
@@ -73,8 +97,20 @@ C routine's work; without `-xansi` the compiler uses its own.
 
 **The run time.**  dpc's: `PAS_$NEW` and the other `PAS_$` names, and
 `PFM_$CLEANUP`, which comes back twice.  Domain-c's: the system's names
-(`IOS_$` and so on).  Floating point is compiled inline, as for the other
-aarch64 targets.
+(`IOS_$` and so on).
+
+- `pfm_$cleanup_rec` has 64 bytes, and arm64 has about 170 to keep.  The
+  record holds the number of a side record, which the run time keeps
+  outside the arena, and frees with `PFM_$RLS_CLEANUP` or when the handler
+  is used.
+- Floating point is compiled inline, and `kfold` and `c_expr_sem` rely on
+  its faults (domain-c).  The start-up code sets FPCR bits 8 to 10, so that
+  division by zero, overflow and invalid trap.  macOS delivers them as
+  SIGILL (measured by domain-c); the handler makes the `fault_$` status of
+  it and calls `PFM_$SIGNAL`.  C that calls macOS turns the traps off for
+  the call.
+- An integer division tests for zero and traps, as for Domain/OS user code:
+  arm64 itself would give 0.
 
 ## What it costs
 
@@ -90,6 +126,10 @@ models where a unit compiles in both:
 
 ## Not settled
 
+- Whether each folded constant has the same last bit as `fpp_$` gives:
+  domain-c compares it with Apollo's trees.
+- Apollo's preprocessor has no reconstruction.  Until it has, dcc starts
+  the Mac's `clang -E`, or what `$DCC_CPP` names (domain-c).
 - `sort` compares 4,096 characters and may read past a chunk's end: the
   arena must be mapped there.
 - A debugger shows such variables with their bytes turned round.
@@ -101,4 +141,6 @@ models where a unit compiles in both:
 1. The mode in dpc, tested with the execution tests.
 2. Domain-c's first program (`gspace`, `strings`, `sortidntk`, `htm`),
    compared with its m68k output, then the timings above.
-3. The first of domain-c's units that need the run time.
+3. The whole front end, which domain-c runs today as an m68k program in an
+   emulator, with trees equal to Apollo's for three C files (341 lines):
+   the same files, the same trees.
