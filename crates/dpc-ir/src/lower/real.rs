@@ -1036,7 +1036,7 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
         // A double function's result (aarch64, in d0, read back into x0;
         // `dpc-sema` `result_reg`): stored into a frame temporary as the
         // argument is formed, then loaded from there (`dload_a`).
-        ExprKind::Call(_) if p.fp_args => {
+        ExprKind::Call(_) if p.double_values => {
             s.args.push(Arg::Temp {
                 value: value_of(p, e)?,
                 offset: 0,

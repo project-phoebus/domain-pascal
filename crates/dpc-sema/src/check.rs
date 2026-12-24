@@ -1355,6 +1355,8 @@ impl<'t> Checker<'t> {
             module_extern_cells: false,
             extern_cell_names: None,
             fp_args: self.target.fp_arg_registers() > 0,
+            call_headings: self.target.call_headings(),
+            double_values: self.target.fp_arg_registers() > 0 && !self.target.doubles_by_address(),
             declared_alignment: self.target.declared_alignment(),
             native_record_results: self.target.native_record_results(),
             rev889_format_words: false,
@@ -2657,7 +2659,7 @@ impl<'t> Checker<'t> {
         let result = sig.result.as_ref().map(|r| self.type_expr(r));
         let arg_pad = round_up(arg_bytes, self.target.arg_area_align()) - arg_bytes;
         let result_reg = result
-            .filter(|_| self.target.native_record_results())
+            .filter(|_| self.target.native_record_results() || self.target.fp_arg_registers() > 0)
             .and_then(|t| conv::result_reg(t, &options, &self.types, self.target).ok());
         Signature {
             params,
@@ -2682,10 +2684,15 @@ impl<'t> Checker<'t> {
     /// pointer result from D0 (ref 5.5.10, p. 5-20; the DOMAIN C compiler's
     /// PDS_$CREATE_SYMBOLS_SECTIONS, cc.a88k 0x72A34 `jsr (A0); addq.w
     /// #4,SP; move.l D0,(1054,A2)`; bead domain-pascal-tm13t).  The other
+    /// `nosave` has the caller keep nothing in D2-D7/A2-A4 across the call
+    /// and save them for its own caller (ref 5.5.8, p. 5-19; SR10.2
+    /// /lib/pmlib run_db_fh 0x1EE9A and call_fh_cond 0x1F438, `movem.l
+    /// D2-D7/A2-A4,-(SP)` and all in the frame across the `jsr (A0)` at
+    /// 0x1EEC8, 0x1F4DC; bead domain-pascal-pkr4n).  The other
     /// options but `extern`, which has no effect, are refused: what
     /// `forward` means on a type is not stated, and no call through a
     /// pointer shows the effect of `a0_return`, `c_param`, `variable`,
-    /// `abnormal`, `nosave` or `noreturn`.
+    /// `abnormal` or `noreturn`.
     fn signature_options(&mut self, sig: &ast::RoutineSig) -> RoutineOptions {
         let mut opts = RoutineOptions::default();
         for o in &sig.options {
@@ -2708,6 +2715,7 @@ impl<'t> Checker<'t> {
                 // and a call through a pointer names no symbol (Reported by
                 // ../source; bead domain-pascal-5vp90).
                 extern_: one.extern_,
+                nosave: one.nosave,
                 ..RoutineOptions::default()
             };
             if one != known {
@@ -2717,7 +2725,7 @@ impl<'t> Checker<'t> {
                     o.span,
                     &format!(
                         "the routine option `{}` on a routine pointer type (only `val_param`, \
-                         `d0_return` and `extern` are)",
+                         `d0_return`, `nosave` and `extern` are)",
                         o.name
                     ),
                 );
@@ -2725,6 +2733,7 @@ impl<'t> Checker<'t> {
             }
             opts.val_param |= one.val_param;
             opts.d0_return |= one.d0_return;
+            opts.nosave |= one.nosave;
         }
         // TODO(ref-question) (open question 20): 5.6.4 (p. 5-22) applies
         // default_routine_options to "every subsequent routine in that
@@ -3971,7 +3980,6 @@ impl<'t> Checker<'t> {
         let stack_base = in_regs.map(|n| {
             self.target.first_arg_offset() + (n as u32 * self.target.arg_slot_size()) as i32
         });
-        let mut stack_off = 0i32;
         let ptr = self.target.pointer_size() as i32;
         // Where an address sits in its slot (a 4-byte pointer in an 8-byte
         // big-endian slot: at its top).
@@ -3985,7 +3993,9 @@ impl<'t> Checker<'t> {
         // ([`dpc_target::FP_ARG_HOME_BASE`]) and gets a home among the
         // frame objects (`PendingObject::FpHome`).
         let fp_regs = self.target.fp_arg_registers();
-        let (mut int_idx, mut fp_idx) = (0usize, 0usize);
+        // The registers taken, integer and floating point, and the bytes
+        // of the stack area.
+        let mut taken = (0usize, 0usize, 0i32);
         let first = self.target.first_arg_offset();
         // A record under `c_param` with the target's C convention
         // (`ParamConv::record`; aarch64, AAPCS64 C.10-C.15): an HFA takes
@@ -3994,24 +4004,26 @@ impl<'t> Checker<'t> {
         // as it has 8-byte units, its home theirs, which are consecutive;
         // when not enough remain, the stack, and no later argument of the
         // class takes a register.
-        let mut place = |fp: bool,
+        let place = |taken: &mut (usize, usize, i32),
+                         fp: bool,
                          rec: Option<conv::RecordArg>,
                          size: i32,
                          natural: i32,
                          offset: &mut i32,
                          slot: u32|
          -> (i32, Option<u8>) {
+            let (int_idx, fp_idx, stack_off) = taken;
             match (in_regs, stack_base) {
                 (Some(n), Some(base)) => {
                     let (align, len) = match rec {
                         Some(conv::RecordArg::FpRegs { count, size: m }) => {
                             let count = count as usize;
-                            if fp_idx + count <= fp_regs {
-                                let k = fp_idx;
-                                fp_idx += count;
+                            if *fp_idx + count <= fp_regs {
+                                let k = *fp_idx;
+                                *fp_idx += count;
                                 return (dpc_target::FP_ARG_HOME_BASE - 8 * k as i32, Some(k as u8));
                             }
-                            fp_idx = fp_regs;
+                            *fp_idx = fp_regs;
                             if packed {
                                 (m as i32, size)
                             } else {
@@ -4020,24 +4032,24 @@ impl<'t> Checker<'t> {
                         }
                         Some(conv::RecordArg::IntRegs(units)) => {
                             let units = units as usize;
-                            if int_idx + units <= n {
-                                let at = first + 8 * int_idx as i32;
-                                int_idx += units;
+                            if *int_idx + units <= n {
+                                let at = first + 8 * *int_idx as i32;
+                                *int_idx += units;
                                 *offset = (*offset).max(at + 8 * units as i32);
                                 return (at, None);
                             }
-                            int_idx = n;
+                            *int_idx = n;
                             (8, (size + 7) / 8 * 8)
                         }
                         _ => {
-                            if fp && fp_idx < fp_regs {
-                                let k = fp_idx;
-                                fp_idx += 1;
+                            if fp && *fp_idx < fp_regs {
+                                let k = *fp_idx;
+                                *fp_idx += 1;
                                 return (dpc_target::FP_ARG_HOME_BASE - 8 * k as i32, Some(k as u8));
                             }
-                            if !fp && int_idx < n {
-                                let at = first + 8 * int_idx as i32;
-                                int_idx += 1;
+                            if !fp && *int_idx < n {
+                                let at = first + 8 * *int_idx as i32;
+                                *int_idx += 1;
                                 *offset = (*offset).max(at + 8);
                                 return (at, None);
                             }
@@ -4048,10 +4060,10 @@ impl<'t> Checker<'t> {
                             }
                         }
                     };
-                    stack_off = (stack_off + align - 1) / align * align;
-                    let at = base + stack_off;
-                    stack_off += len;
-                    *offset = base + (stack_off + 7) / 8 * 8;
+                    *stack_off = (*stack_off + align - 1) / align * align;
+                    let at = base + *stack_off;
+                    *stack_off += len;
+                    *offset = base + (*stack_off + 7) / 8 * 8;
                     (at, None)
                 }
                 _ => {
@@ -4099,6 +4111,7 @@ impl<'t> Checker<'t> {
                         let rec = c.record.filter(|_| c.passing == Passing::ByValue);
                         let size = self.types.size(t).min(MAX_OBJECT_SIZE) as i32;
                         let (slot_offset, fp_reg) = place(
+                            &mut taken,
                             fp,
                             rec,
                             size,
@@ -4158,7 +4171,7 @@ impl<'t> Checker<'t> {
                         span: n.span,
                     });
                     self.routine_params.insert(var);
-                    let (at, _) = place(false, None, ptr, ptr, &mut offset, c.slot_size);
+                    let (at, _) = place(&mut taken, false, None, ptr, ptr, &mut offset, c.slot_size);
                     params.push(Param {
                         name: n.name.clone(),
                         var,
@@ -4234,6 +4247,25 @@ impl<'t> Checker<'t> {
                 end = end.max(prm.slot_offset + 8);
             }
             ((end - first) as u32, 0)
+        } else if hidden && in_regs.is_some() {
+            // The first argument, as on the m68k (aarch64: x0; Domain/OS
+            // user code): every parameter's place again, that one taken.
+            let mut taken = (1usize, 0usize, 0i32);
+            let mut offset = first + self.target.address_slot_size() as i32;
+            for prm in &mut params {
+                let size = self.types.size(prm.ty).min(MAX_OBJECT_SIZE) as i32;
+                let by_value = prm.conv.passing == Passing::ByValue;
+                let fp = by_value
+                    && matches!(self.types.kind(self.types.canon(prm.ty)), TypeKind::Real { .. });
+                let rec = prm.conv.record.filter(|_| by_value);
+                let natural = if by_value { size.min(8) } else { ptr };
+                let slot = prm.conv.slot_size.min(MAX_OBJECT_SIZE);
+                let (at, fp_reg) = place(&mut taken, fp, rec, size, natural, &mut offset, slot);
+                prm.value_offset += at - prm.slot_offset;
+                prm.slot_offset = at;
+                prm.fp_reg = fp_reg;
+            }
+            ((offset - first) as u32, 0)
         } else if hidden {
             let shift = self.target.address_slot_size() as i32;
             for prm in &mut params {
@@ -6800,12 +6832,13 @@ impl<'t> Checker<'t> {
         }
         if rt.options.nosave {
             // ref 5.5.8 p. 5-19: a nosave routine does not preserve
-            // D2-D7/A2-A4, and only a direct call of one is compiled as
-            // clobbering them (dpc-m68k `regs::is_nosave_call`).  Its
-            // address would let it be called through a routine pointer
-            // with nothing clobbered: assigned or passed to a routine
-            // pointer (whose type cannot be `nosave`,
-            // [`Checker::signature_options`]), or to a `univ_ptr`, which
+            // D2-D7/A2-A4, and only a direct call of one, or one through
+            // a pointer whose type is `nosave` too
+            // ([`Checker::signature_options`]), is compiled as clobbering
+            // them.  Its address, a `univ_ptr` here, would let it be
+            // called through any routine pointer with nothing clobbered:
+            // assigned or passed to a routine
+            // pointer, or to a `univ_ptr`, which
             // the reference leaves unchecked (p. 4-146, "If, however, the
             // assignment is to a univ_ptr ... the compiler cannot do this
             // extra type checking") and which a type transfer or an

@@ -29,8 +29,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use dpc_ir::sections::{code_section_name, data_section_name, DEFAULT_CODE_SECTION};
-use dpc_ir::{
+use dpc_ir::sections::{code_section_name, data_section_name, DEFAULT_CODE_SECTION, DEFAULT_DATA_SECTION};
+use dpc_ir::{Heading, 
     overlay_symbol, Addr, Aggregate, Arg, ArgAbi, BinOp, Call, Callee, Cond, DataArea, Expr, ForLoop,
     Function, InitAddr, InitValue, LinkArg, Module, PoolConst, Rel, Scalar, SetOp, Sign,
     StaticLink, Stmt, StmtKind, UnOp, Width,
@@ -52,6 +52,12 @@ pub struct Options {
     /// `-g`: the source files for DWARF line information
     /// ([`crate::dwarf`]; docs/aarch64.md, "Debug information").
     pub debug: Option<LineInfo>,
+    /// `--native-user`: native programs and libraries of Domain/OS
+    /// ([`crate::Aarch64::user`]).
+    pub user: bool,
+    /// The symbols of the routines declared `options(abnormal)` (ref 5.5.6,
+    /// p. 5-19).
+    pub abnormal: std::collections::HashSet<String>,
 }
 
 type Res<T> = Result<T, Diagnostic>;
@@ -82,14 +88,45 @@ fn elf() -> bool {
     ELF.with(|e| e.get())
 }
 
+thread_local! {
+    /// [`Options::user`] of the unit being emitted.
+    static USER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// [`Options::abnormal`] of the unit being emitted.
+    static ABNORMAL: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(Default::default());
+}
+
+fn user() -> bool {
+    USER.with(|u| u.get())
+}
+
+fn is_abnormal(name: &str) -> bool {
+    ABNORMAL.with(|a| a.borrow().contains(name))
+}
+
+/// Whether call `c` may come back a second time (a cleanup handler's, ref
+/// 5.5.6, p. 5-19) with only SP, x29 and the return address of the first:
+/// in user code (../source docs/sau31-native-format.md, 6.2-6.4).
+fn is_abnormal_call(c: &Call) -> bool {
+    user()
+        && matches!(&c.callee, Callee::Local(s) | Callee::External(s) | Callee::Section(s)
+            if is_abnormal(s) || TWICE.contains(&s.to_ascii_lowercase().as_str()))
+}
+
+/// The routines that come back twice whatever their declaration says
+/// (the same page, 6.4).
+const TWICE: [&str; 5] = ["pfm_$cleanup", "setjmp", "_setjmp", "sigsetjmp", "vfork"];
+
 /// Whether an access must be naturally aligned (Domain/OS: the PROM runs
 /// programs with the MMU off, where every access is to Device memory and
 /// an unaligned one faults, sau31-prom docs/interface.md, section 4).  An
 /// access of 2 bytes or more is then made in pieces of the alignment its
 /// address is known to have ([`FnGen::mem_op`]).  An object at an odd
-/// offset (`aligned(0)`, ref 3.15.6.3) is reached in bytes.
+/// offset (`aligned(0)`, ref 3.15.6.3) is reached in bytes.  User code runs
+/// with the MMU on: one instruction at any address (../source
+/// docs/sau31-native-format.md, 4.5).
 fn strict() -> bool {
-    elf()
+    elf() && !user()
 }
 
 /// The largest power of two, at most `align`, that divides `off`: the
@@ -119,11 +156,42 @@ fn be() -> bool {
 /// hold `$` (and nested routines' `.`): with Mach-O's leading `_`; ELF
 /// has none.
 fn sym(name: &str) -> String {
-    if elf() {
+    if user() {
+        // As the known global table has Pascal's names (../source
+        // docs/sau31-native-format.md, 2.3).
+        format!("\"{}\"", name.to_ascii_lowercase())
+    } else if elf() {
         format!("\"{name}\"")
     } else {
         format!("\"_{name}\"")
     }
+}
+
+/// The label of routine `name`'s code: in user code `name` itself is its
+/// descriptor.
+fn code_sym(name: &str) -> String {
+    if user() {
+        sym(&format!("{name}.entry"))
+    } else {
+        sym(name)
+    }
+}
+
+/// A Pascal data section's name in an output section's: in user code as
+/// Apollo's object files have it, in lower case (the same page, 10.2).
+fn section_case(name: String) -> String {
+    if user() {
+        name.to_ascii_lowercase()
+    } else {
+        name
+    }
+}
+
+/// Whether data section `section` is pure, Apollo's rule (../source
+/// docs/sau31-native-format.md, 10.2): at a fixed distance from the text.
+fn pure(section: &str) -> bool {
+    let s = section.to_ascii_lowercase();
+    s == DEFAULT_DATA_SECTION || s == "data$" || s.ends_with("_pure_data$")
 }
 
 /// An assembler-local label: Mach-O's `L`/`l_` prefix is ELF's `.L`
@@ -302,6 +370,144 @@ struct Pool {
     /// The section of the routine being generated.
     section: String,
     cells: Vec<(String, PoolConst)>,
+    /// User code: descriptors and cells (../source
+    /// docs/sau31-native-format.md, 2 and 3; docs/aarch64.md).
+    user: UserPool,
+}
+
+/// What the unit's pure data hold for its calls and addresses, in first-use
+/// order.
+#[derive(Default)]
+struct UserPool {
+    /// The unit's routines with a body, by symbol: whether global.
+    own: HashMap<String, bool>,
+    /// Those that are not global but whose address is taken.
+    taken: std::collections::BTreeSet<String>,
+    /// The cells of external routines (3.1).
+    calls: Vec<(String, Heading)>,
+    /// The cells of routine pointers' types (3.2).
+    types: Vec<Heading>,
+    /// The cells of addresses (3.3): what each holds.
+    addrs: Vec<String>,
+    /// The signatures (2.2), in the text.
+    sigs: Vec<Vec<u8>>,
+}
+
+/// The index of `x` in `v`, added if it is not there.
+fn intern<T: PartialEq>(v: &mut Vec<T>, x: T) -> usize {
+    v.iter().position(|y| *y == x).unwrap_or_else(|| {
+        v.push(x);
+        v.len() - 1
+    })
+}
+
+impl UserPool {
+    /// The signature's label, or 0 where every argument is a longword or an
+    /// address, and then the count, else 0 (2).
+    fn sig(&mut self, h: &Heading) -> (String, usize) {
+        if h.args.iter().all(|&a| a == 1) {
+            return ("0".into(), h.count);
+        }
+        let i = intern(&mut self.sigs, h.args.clone());
+        (local(format!("l_dpc.sig.{i}")), 0)
+    }
+
+    /// A cell's 16 bytes (3.1, 3.2).
+    fn cell(&mut self, h: &Heading, code: &str, routine: &str) -> String {
+        let (sig, count) = self.sig(h);
+        format!(
+            "\t.word\t{code}\n\t.word\t{routine}\n\t.word\t{sig}\n\t.hword\t{}, {count}\n",
+            h.result
+        )
+    }
+
+    /// The label of the cell that holds the address `target`.
+    fn addr(&mut self, target: String) -> String {
+        local(format!("l_dpc.addr.{}", intern(&mut self.addrs, target)))
+    }
+
+    /// The descriptors and cells, at the unit's end.
+    fn text(&mut self, module: &Module) -> String {
+        let mut data = String::new();
+        for f in &module.functions {
+            if !f.global && !self.taken.contains(&f.symbol) {
+                continue;
+            }
+            let h = f.heading.clone().unwrap_or_default();
+            let (sig, count) = self.sig(&h);
+            let name = sym(&f.symbol);
+            if f.global {
+                let _ = writeln!(data, "\t.globl\t{name}");
+            }
+            let _ = writeln!(data, "\t.type\t{name}, %function\n{name}:");
+            let _ = writeln!(data, "\t.hword\t0xa31f, {}", h.result);
+            let _ = writeln!(data, "\t.word\t{}", code_sym(&f.symbol));
+            let _ = writeln!(data, "\t.word\t{sig}\n\t.hword\t0, {count}");
+        }
+        for (i, h) in self.types.clone().iter().enumerate() {
+            let _ = writeln!(data, "{}:", local(format!("l_dpc.type.{i}")));
+            data.push_str(&self.cell(h, "0", "0"));
+        }
+        for (i, a) in self.addrs.iter().enumerate() {
+            let _ = writeln!(data, "{}:\n\t.word\t{a}", local(format!("l_dpc.addr.{i}")));
+        }
+        let mut calls = String::new();
+        for (i, (name, h)) in self.calls.clone().iter().enumerate() {
+            let _ = writeln!(calls, "{}:", local(format!("l_dpc.call.{i}")));
+            calls.push_str(&self.cell(h, &format!("{CALL_CELL:#x}"), &sym(name)));
+        }
+        let mut out = String::new();
+        if !data.is_empty() {
+            let _ = write!(out, "\n\t.section\t\".data\",\"aw\",@progbits\n\t.p2align\t2\n{data}");
+        }
+        if !calls.is_empty() {
+            let _ = write!(out, "\n\t.section\t\".cells\",\"aw\",@progbits\n\t.p2align\t2\n{calls}");
+        }
+        if !self.sigs.is_empty() {
+            out.push_str("\n\t.text\n");
+            for (i, s) in self.sigs.iter().enumerate() {
+                let _ = writeln!(out, "{}:", local(format!("l_dpc.sig.{i}")));
+                let mut s = s.clone();
+                s.push(0);
+                emit_bytes(&mut out, &s);
+            }
+        }
+        out
+    }
+}
+
+/// The kernel's page (../source docs/sau31-native-format.md, 8): a call
+/// through a cell, and one through a routine pointer.
+const CALL_CELL: u32 = 0x3C3F_F020;
+const CALL_POINTER: u32 = 0x3C3F_F040;
+
+/// The heading of call `c` where the lowering gives none (a run-time
+/// routine's): from its arguments, the result in the data register.
+fn call_heading(c: &Call) -> Heading {
+    if let Some(h) = c.abi.as_ref().and_then(|a| a.heading.clone()) {
+        return h;
+    }
+    let args: Vec<u8> = c
+        .args
+        .iter()
+        .map(|a| match a {
+            Arg::Value { value, .. } => {
+                let t = value.ty();
+                let signed = u8::from(t.sign == Sign::Signed);
+                match nbytes(t) {
+                    1 => 5 - signed,
+                    2 => 3 - signed,
+                    _ => 1,
+                }
+            }
+            _ => 1,
+        })
+        .collect();
+    Heading {
+        result: 1,
+        count: args.len(),
+        args,
+    }
 }
 
 impl Pool {
@@ -320,6 +526,8 @@ impl Pool {
 /// Compile `module` to Mach-O aarch64 assembly.
 pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String, Vec<Diagnostic>> {
     ELF.with(|e| e.set(opts.os == crate::Os::DomainOs));
+    USER.with(|u| u.set(opts.user));
+    ABNORMAL.with(|a| a.borrow_mut().clone_from(&opts.abnormal));
     let elf = elf();
     let mut out = format!("// generated by dpc from {source_name}\n");
     let mut errors = Vec::new();
@@ -341,6 +549,17 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
     // routines.
     DATA_LABELS.with(|m| *m.borrow_mut() = data_labels.clone());
     let mut pool = Pool::default();
+    if user() {
+        pool.user.own = module.functions.iter().map(|f| (f.symbol.clone(), f.global)).collect();
+        // Routines' addresses among the initial values.
+        for i in module.data.iter().chain(&module.overlays).flat_map(|a| &a.init) {
+            if let InitValue::Address(InitAddr::Symbol { name, .. }) = &i.value {
+                if pool.user.own.get(name) == Some(&false) {
+                    pool.user.taken.insert(name.clone());
+                }
+            }
+        }
+    }
     let dbg = opts.debug.as_ref();
     let mut subprograms = Vec::new();
     out.push_str(if elf {
@@ -407,7 +626,12 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
         out.push_str("Ldpc_text_end:\n");
     }
     for (i, a) in module.data.iter().enumerate() {
-        let name = data_section_name(&module.name, &a.section, !a.init.is_empty());
+        let mut name = data_section_name(&module.name, &a.section, !a.init.is_empty());
+        if a.section != DEFAULT_DATA_SECTION {
+            let at = name.len() - a.section.len();
+            let sect = section_case(name.split_off(at));
+            name.push_str(&sect);
+        }
         let _ = writeln!(out, "\n{}\n\t.p2align\t3", data_directive(&name, a));
         let _ = writeln!(out, "{}:", local(format!("l_dpc.data.{i}")));
         data_block(&mut out, a);
@@ -424,7 +648,7 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
             let _ = writeln!(out, "\n\t.comm\t{name}, {}, {align}", a.size.max(1));
         } else {
             let prefix = if a.init.is_empty() { ".bss" } else { ".data" };
-            let sect = format!("{prefix}.overlay.{}", overlay_symbol(&a.section));
+            let sect = format!("{prefix}.overlay.{}", section_case(overlay_symbol(&a.section)));
             let _ = writeln!(out, "\n{}\n\t.p2align\t3", data_directive(&sect, a));
             let _ = writeln!(out, "\t.globl\t{name}\n{name}:");
             data_block(&mut out, a);
@@ -433,6 +657,15 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
     if !pool.cells.is_empty() {
         if !elf {
             out.push_str("\n\t.section\t__DATA,__const\n");
+        }
+        // User code: no address in the text (4.5), so those cells are data.
+        let data = "\t.section\t\".data\",\"aw\",@progbits\n".to_string();
+        if user() {
+            for (s, c) in &mut pool.cells {
+                if c.symbol.is_some() {
+                    s.clone_from(&data);
+                }
+            }
         }
         let mut section = "";
         for (i, (s, c)) in pool.cells.iter().enumerate() {
@@ -448,6 +681,10 @@ pub fn emit(module: &Module, source_name: &str, opts: &Options) -> Result<String
                 None => emit_bytes(&mut out, &c.bytes),
             }
         }
+    }
+    if user() {
+        let text = pool.user.text(module);
+        out.push_str(&text);
     }
     if let Some(d) = dbg {
         d.sections(&mut out, &subprograms, "Ldpc_text_begin", "Ldpc_text_end");
@@ -631,6 +868,11 @@ struct FnGen<'a> {
     big_base: i64,
     /// Bytes below x29 before the register saves.
     save_base: i64,
+    /// The routine calls one that may come back twice
+    /// ([`is_abnormal_call`]).
+    calls_abnormal: bool,
+    /// A C library function was called ([`c_sym`]).
+    library: bool,
     ret: String,
     span: Span,
     /// `-g`: the source files, for `.loc` ([`crate::dwarf`]).
@@ -684,6 +926,8 @@ impl<'a> FnGen<'a> {
             link_home: -link_abs,
             big_base: -(link_abs + big),
             save_base: link_abs + big,
+            calls_abnormal: false,
+            library: false,
             ret: local(format!("L{idx}_ret")),
             span: f.span,
             dbg: None,
@@ -1018,6 +1262,9 @@ impl<'a> FnGen<'a> {
         self.prologue_end = true;
         self.stmts(&body)?;
         self.prologue_end = false;
+        if user() && self.library {
+            return Err(unsupported(f.span, "a call of the C mathematical library with --native-user is"));
+        }
         let mut body_code = std::mem::take(&mut self.code);
 
         let nslots = arg_slots(f);
@@ -1030,7 +1277,11 @@ impl<'a> FnGen<'a> {
         // register it could be handed back: the frames the `goto` leaves
         // do not restore theirs, so this routine's epilogue restores its
         // caller's.
-        let nsaved = if f.nonlocal_labels.is_empty() {
+        // One declared `options(abnormal)`, and in user code one that calls
+        // such a routine: those and d8-d15, for the same reason
+        // (../source docs/sau31-native-format.md, 6.4).
+        let every = is_abnormal(&f.symbol) || self.calls_abnormal;
+        let nsaved = if f.nonlocal_labels.is_empty() && !every {
             self.max_depth as i64
         } else {
             EVAL.len() as i64
@@ -1040,6 +1291,11 @@ impl<'a> FnGen<'a> {
             let spills = self.save_base + 8 * (EVAL.len() + self.max_spill) as i64;
             total = total.max(round(spills, 16));
         }
+        // d8-d15, below everything else.
+        let fp_saves = (every || (user() && !f.nonlocal_labels.is_empty())).then(|| {
+            total += 64;
+            total
+        });
         for l in &mut body_code {
             if l.trim() == NLG_SP {
                 *l = if total < 4096 {
@@ -1052,10 +1308,14 @@ impl<'a> FnGen<'a> {
 
         let mut out = String::new();
         let _ = writeln!(out, "\n\t.p2align\t2");
+        let name = code_sym(&f.symbol);
         if f.global {
-            let _ = writeln!(out, "\t.globl\t{}", sym(&f.symbol));
+            let _ = writeln!(out, "\t.globl\t{name}");
+            if user() {
+                let _ = writeln!(out, "\t.hidden\t{name}");
+            }
         }
-        let _ = writeln!(out, "{}:", sym(&f.symbol));
+        let _ = writeln!(out, "{name}:");
         if let Some(d) = self.dbg {
             // `-g`: the prologue takes the heading's line.
             let (file, line, col) = d.locate(f.span);
@@ -1098,6 +1358,7 @@ impl<'a> FnGen<'a> {
             let off = -(self.save_base + 8 * (j + 1));
             self.mem_op("str", &format!("x{}", EVAL[j as usize]), "x29", off, 8);
         }
+        self.fp_saved("stp", fp_saves);
         if let Some(n) = &f.nesting {
             match n.link {
                 StaticLink::Passed => {
@@ -1167,6 +1428,7 @@ impl<'a> FnGen<'a> {
             let off = -(self.save_base + 8 * (j + 1));
             self.mem_op("ldr", &format!("x{}", EVAL[j as usize]), "x29", off, 8);
         }
+        self.fp_saved("ldp", fp_saves);
         self.e("mov\tsp, x29");
         self.e("ldp\tx29, x30, [sp]");
         self.e(format!("add\tsp, sp, #{}", home + 16));
@@ -1373,6 +1635,15 @@ impl<'a> FnGen<'a> {
 
     // ---- addresses ----
 
+    /// Save (`stp`) or restore (`ldp`) d8-d15, 64 bytes from `at` below x29.
+    fn fp_saved(&mut self, op: &str, at: Option<i64>) {
+        let Some(at) = at else { return };
+        self.add_imm("x9", "x29", -at);
+        for k in 0..4 {
+            self.e(format!("{op}\td{}, d{}, [x9, #{}]", 8 + 2 * k, 9 + 2 * k, 16 * k));
+        }
+    }
+
     fn frame_off(&self, o: i32) -> i64 {
         self.with_slots.get(&o).copied().unwrap_or(o as i64)
     }
@@ -1405,7 +1676,22 @@ impl<'a> FnGen<'a> {
             Addr::Symbol { name, offset } => {
                 let r = self.push()?;
                 let s = sym(name);
-                if elf() {
+                if user() {
+                    // The unit's own routines' descriptors, and labels in
+                    // its text, lie at a fixed distance; anything else is
+                    // reached through a cell (3.3).
+                    let own = self.pool.user.own.get(name).copied();
+                    if own == Some(false) {
+                        self.pool.user.taken.insert(name.clone());
+                    }
+                    if own.is_some() || name.starts_with(".Lnlg.") {
+                        for l in adr_lines(&r.x(), &s) {
+                            self.e(l);
+                        }
+                    } else {
+                        self.load_cell(r, s);
+                    }
+                } else if elf() {
                     // Freestanding and not position-independent: the
                     // address itself, as clang's `-fno-pic` code forms it.
                     for l in adr_lines(&r.x(), &s) {
@@ -1435,11 +1721,11 @@ impl<'a> FnGen<'a> {
             }
             Addr::Static(o) => {
                 let l = self.data_label(&self.f.data_section.clone())?;
-                self.static_av(&l, *o)?
+                self.static_av(&l, *o, !user() || pure(&self.f.data_section))?
             }
             Addr::OtherStatic { section, offset } => {
                 let l = self.data_label(section)?;
-                self.static_av(&l, *offset)?
+                self.static_av(&l, *offset, !user() || pure(section))?
             }
             Addr::Indirect { base, offset } => {
                 let r = self.expr(base)?;
@@ -1495,10 +1781,21 @@ impl<'a> FnGen<'a> {
         })
     }
 
-    fn static_av(&mut self, label: &str, off: i32) -> Res<Av> {
+    /// User code: the address `target` into `r`, from its cell (3.3).
+    fn load_cell(&mut self, r: R, target: String) {
+        let cell = self.pool.user.addr(target);
+        self.e(format!("adrp\t{}, {cell}", r.x()));
+        self.e(format!("ldr\t{}, [{}, :lo12:{cell}]", r.w(), r.x()));
+    }
+
+    fn static_av(&mut self, label: &str, off: i32, pure: bool) -> Res<Av> {
         let r = self.push()?;
-        for line in adr_lines(&r.x(), label) {
-            self.e(line);
+        if pure {
+            for line in adr_lines(&r.x(), label) {
+                self.e(line);
+            }
+        } else {
+            self.load_cell(r, label.to_string());
         }
         Ok(Av {
             base: Base::Reg(r),
@@ -1790,6 +2087,18 @@ impl<'a> FnGen<'a> {
             (l.w(), r.w())
         };
         let signed = ty.sign == Sign::Signed;
+        // A division by zero gives 0 here and faults on the m68k: `brk` with
+        // the m68k's vector, which the kernel turns into its status
+        // (../source docs/sau31-native-format.md, 7.3).
+        if user()
+            && matches!(op, BinOp::Div | BinOp::Mod)
+            && !matches!(rhs, Expr::Const { value, .. } if *value != 0)
+        {
+            let ok = self.new_label();
+            self.e(format!("cbnz\t{b}, {ok}"));
+            self.e("brk\t#5");
+            self.label(&ok);
+        }
         match op {
             BinOp::Add => self.e(format!("add\t{a}, {a}, {b}")),
             BinOp::Sub => self.e(format!("sub\t{a}, {a}, {b}")),
@@ -2016,6 +2325,32 @@ impl<'a> FnGen<'a> {
     // ---- calls ----
 
     fn call(&mut self, c: &Call) -> Res<()> {
+        if !is_abnormal_call(c) {
+            return self.plain_call(c);
+        }
+        // The values held in registers are not there when it comes back a
+        // second time: they are kept below SP's place at the call.
+        self.calls_abnormal = true;
+        let live = self.depth.min(EVAL.len()) as i64;
+        let room = round(8 * live, 16);
+        if live > 0 {
+            self.e(format!("sub\tsp, sp, #{room}"));
+            for j in 0..live {
+                self.e(format!("str\tx{}, [sp, #{}]", EVAL[j as usize], 8 * j));
+            }
+        }
+        self.plain_call(c)?;
+        if live > 0 {
+            for j in 0..live {
+                self.e(format!("ldr\tx{}, [sp, #{}]", EVAL[j as usize], 8 * j));
+            }
+            self.e(format!("add\tsp, sp, #{room}"));
+        }
+        Ok(())
+    }
+
+    /// [`Self::call`] of a routine that comes back once.
+    fn plain_call(&mut self, c: &Call) -> Res<()> {
         let n = c.args.len();
         let fpp = matches!(c.callee, Callee::Fpp { .. });
         // Where each argument goes, under Apple's arm64 convention: the
@@ -2316,8 +2651,25 @@ impl<'a> FnGen<'a> {
             }
         }
         match &c.callee {
+            Callee::External(s) if user() && !self.pool.user.own.contains_key(s) => {
+                let i = intern(&mut self.pool.user.calls, (s.clone(), call_heading(c)));
+                for l in adr_lines("x16", &local(format!("l_dpc.call.{i}"))) {
+                    self.e(l);
+                }
+                self.e("ldr\tw17, [x16]");
+                self.e("blr\tx17");
+            }
             Callee::Local(s) | Callee::External(s) | Callee::Section(s) => {
-                self.e(format!("bl\t{}", sym(s)))
+                self.e(format!("bl\t{}", code_sym(s)))
+            }
+            Callee::Pointer(_) if user() => {
+                let i = intern(&mut self.pool.user.types, call_heading(c));
+                self.e(format!("mov\tw17, {}", ptr.unwrap().w()));
+                for l in adr_lines("x16", &local(format!("l_dpc.type.{i}"))) {
+                    self.e(l);
+                }
+                self.mov_imm("x11", CALL_POINTER as i64, false);
+                self.e("blr\tx11");
             }
             Callee::Pointer(_) => self.e(format!("blr\t{}", ptr.unwrap().x())),
             Callee::Fpp { .. } => unreachable!("taken above"),
@@ -2453,6 +2805,8 @@ impl<'a> FnGen<'a> {
                         me.e("fmov\ts1, s18");
                     }
                 }
+                // User code: how these reach the library is not settled.
+                me.library = true;
                 me.e(format!("bl\t{}", c_sym(f)));
                 me.e("ldp\td16, d17, [sp], #16");
                 me.e(if double { "fmov\td17, d0" } else { "fmov\ts16, s0" });

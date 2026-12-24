@@ -33,13 +33,20 @@ pub enum Os {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Aarch64 {
     pub os: Os,
+    /// Domain/OS user code, native programs and libraries
+    /// (`--native-user`; ../source docs/sau31-native-format.md), rather
+    /// than the kernel's or a PROM program's.
+    pub user: bool,
 }
 
 /// `arm64-apple-darwin`.
-pub const DARWIN: Aarch64 = Aarch64 { os: Os::Darwin };
+pub const DARWIN: Aarch64 = Aarch64 { os: Os::Darwin, user: false };
 
 /// `aarch64_be-apollo-domainos`.
-pub const DOMAIN_OS: Aarch64 = Aarch64 { os: Os::DomainOs };
+pub const DOMAIN_OS: Aarch64 = Aarch64 { os: Os::DomainOs, user: false };
+
+/// `aarch64_be-apollo-domainos` with `--native-user`.
+pub const DOMAIN_OS_USER: Aarch64 = Aarch64 { os: Os::DomainOs, user: true };
 
 impl Target for Aarch64 {
     fn name(&self) -> &'static str {
@@ -152,9 +159,25 @@ impl Target for Aarch64 {
 
     /// Apple's arm64 convention for record results: the hidden address in
     /// x8, a small record in x0/x1 or (an HFA) v0-v3 (docs/aarch64.md,
-    /// "Record results").
+    /// "Record results").  Not in Domain/OS user code: every hidden result
+    /// address is the first argument, in x0, as it is the first on the
+    /// 68k's stack, so that code of either kind calls the other
+    /// (../source docs/sau31-native-format.md, 4.2).
     fn native_record_results(&self) -> bool {
-        true
+        !self.user
+    }
+
+    /// Domain/OS user code: what the m68k passes by address goes by
+    /// address, a double under `val_param` too, and a double result by the
+    /// hidden address (../source docs/sau31-native-format.md, 4.1, 4.2).
+    fn doubles_by_address(&self) -> bool {
+        self.user
+    }
+
+    /// Domain/OS user code: for the descriptors and cells that let native
+    /// and 68k code call each other (`emit`, "Descriptors and cells").
+    fn call_headings(&self) -> bool {
+        self.user
     }
 
     /// AAPCS64 for a composite argument (B.3, C.10-C.15): a homogeneous

@@ -8,7 +8,7 @@ SECTIONS
     .head : { KEEP(*(.head)) }
     .text : { *(.text .text.*) }
     .rodata : { *(.rodata .rodata.*) }
-    .data : { *(.data .data.* .moddata.*) }
+    .data : { *(.data .data.* .moddata.* .cells) }
     /* Not in the file: dpc_start clears it. */
     .bss (NOLOAD) : { __bss_start = .; *(.bss .bss.* COMMON) __bss_end = .; }
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) }

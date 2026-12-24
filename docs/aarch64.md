@@ -587,6 +587,46 @@ it too (bead domain-pascal-gjfx):
 - `disable` masks (`msr daifset, #2`), `enable` unmasks (`msr daifclr,
   #2`).
 
+### User code
+
+`--native-user`: native programs and libraries of Domain/OS, by
+`../source`'s `docs/sau31-native-format.md` (the owner's approval
+2026-12-24; section numbers below are that page's).  The kernel is
+compiled without it, and its code is not touched.
+
+| Question | kernel, PROM programs | `--native-user` |
+|---|---|---|
+| main program | refused | an exported routine without parameters (4.4) |
+| result of more than 4 bytes | x8, or x0/x1, v0-v3 | its address the first argument, in x0 (4.2) |
+| double | value parameter in v0-v7, result in d0 | by address, as on the m68k (4.1, 4.2) |
+| access at an unknown alignment | in pieces | one instruction (4.5) |
+| `div`, `mod` by a variable | `sdiv` | `cbnz` over `brk #5` first (7.3) |
+| a routine that calls an `options(abnormal)` one | nothing | saves x19-x28, d8-d15; no value held in a register over the call (6.4) |
+
+On both: a routine declared `options(abnormal)` saves x19-x28 and d8-d15,
+and a nested routine may name another code section than its enclosing
+one's; its static link is passed as always.
+
+**Descriptors and cells** (sections 2 and 3 of that page; bead
+domain-pascal-hnw7f; `emit.rs`, `UserPool`).  Names are written in lower
+case.
+
+- `name.entry` is a routine's code, hidden if global; `name` its
+  descriptor, for each global routine and each whose address is taken, of
+  type `%function`.
+- An external routine is called through its cell in `.cells`, one for each
+  heading and number of arguments; a routine pointer through its type's cell
+  and the kernel's page at 3C3FF040.  What a heading says of its arguments
+  and result is `dpc_ir::Heading`.
+- A variable of another unit, a routine of another one whose address is
+  taken, an overlay section and a data section that is not pure (`.data`,
+  `data$`, `..._pure_data$` are) are reached through a cell with the address.
+- Descriptors, the types' and the addresses' cells and constants that hold an
+  address are in the section `.data`; the signatures are in the text.  The
+  unit's own data keep their section names (above).
+- A call of the C mathematical library (`sin` and so on) is refused: how it
+  reaches the library is not settled.
+
 ### Tests
 
 `make exectest-be` (`tools/exectest_be.py`) compiles the execution tests

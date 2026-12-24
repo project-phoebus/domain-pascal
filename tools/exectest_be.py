@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execution tests on aarch64_be-apollo-domainos, under the SAU 31 PROM.
 
-    exectest_be.py [-v] [--as dasm|clang|both] [tests/exec/NAME.pas ...]
+    exectest_be.py [-v] [--as dasm|clang|both] [--native-user] [tests/exec/NAME.pas ...]
 
 The tests of tests/exec/ and tests/exec-a64/ (tests/exec/README.md),
 compiled with `dpc --target=aarch64_be-apollo-domainos', assembled and
@@ -36,6 +36,9 @@ REASON, the last with tests/exec/aarch64_be/NAME.expect); otherwise the
 expected output is the test's own, the m68k's, since data is big-endian
 as there.
 
+`--native-user' compiles them, and those of tests/exec-user/, as Domain/OS
+user code and runs them with the MMU on (docs/aarch64.md, "User code").
+
 Needs Homebrew llvm and lld, QEMU 9.2+, dtc (fdtput).  Work files go to
 tmp/exectest_be/.  A QEMU log is kept in tmp/exectest_be/qemu.log.
 """
@@ -56,6 +59,7 @@ import exectest_a64  # noqa: E402
 ROOT = exectest.ROOT
 TESTDIR = exectest.TESTDIR
 A64DIR = exectest_a64.A64DIR
+USERDIR = os.path.join(ROOT, 'tests', 'exec-user')
 INCDIR = exectest_a64.INCDIR
 WORK = os.path.join(ROOT, 'tmp', 'exectest_be')
 DPC = exectest.DPC
@@ -82,6 +86,13 @@ LDFLAGS = ['-EB', '--no-pie', '--image-base=0', '-z', 'max-page-size=4096',
            '--no-dynamic-linker', '--build-id=none']
 # The monitor's prompt (sau31-prom MD9: `>' alone, as the DN2500's).
 PROMPT = r'\n>$'
+
+
+# Tests that do not apply to user code: name: (how, why).
+USER_SKIP = {
+    'aapcs_args': ('skip', 'its C passes and returns doubles in v registers; user code passes '
+                   "Pascal's by address (../source docs/sau31-native-format.md, 4.1, 4.2)"),
+}
 
 
 def read_list():
@@ -118,14 +129,15 @@ def build_prom():
     return os.path.join(b, 'kernel8.img'), os.path.join(b, 'sysboot.bin')
 
 
-def build_rt():
-    """The objects every program links: head, rt and the stubs."""
-    d = os.path.join(WORK, 'rt')
+def build_rt(user):
+    """The objects every program links: head, rt and the stubs.  `user':
+    for user code, rt.c turning the MMU on."""
+    d = os.path.join(WORK, 'rt_user' if user else 'rt')
     os.makedirs(d, exist_ok=True)
     objs = []
     for src in [os.path.join(HERE, 'head.S'), os.path.join(HERE, 'rt.c'), STUBS]:
         obj = os.path.join(d, os.path.basename(src).rsplit('.', 1)[0] + '.o')
-        p = exectest.run([CC] + CFLAGS + ['-c', '-o', obj, src])
+        p = exectest.run([CC] + CFLAGS + (['-DMMU'] if user else []) + ['-c', '-o', obj, src])
         if p.returncode:
             raise SystemExit('exectest_be: %s:\n%s' % (src, p.stderr))
         objs.append(obj)
@@ -158,7 +170,47 @@ def assemble(how, asm, obj):
     return None
 
 
-def build_test(spec, rt, how):
+def symbols(objs):
+    """The objects' global symbols: {name: type letter}, the defined ones
+    and the undefined."""
+    p = exectest.run([os.path.join(LLVM, 'llvm-nm'), '-g'] + objs)
+    names = re.findall(r'^[0-9a-f ]{16} ([A-Za-z]) (\S+)$', p.stdout, re.M)
+    return ({n: t for t, n in names if t != 'U'}, {n for t, n in names if t == 'U'})
+
+
+def user_glue(work, pascal, c):
+    """User code names a routine by its descriptor, in lower case
+    (../source docs/sau31-native-format.md, 2); the C driver and stubs by
+    its code, in upper case.  An object that joins them, and the linker's
+    options that give a variable its other name."""
+    pdef, pund = symbols(pascal)
+    cdef, cund = symbols(c)
+    upper = {n.lower(): n for n in cdef}
+    text, same = '', []
+    for n in sorted(pund):
+        if n not in pdef and n in upper and upper[n] != n:
+            if cdef[upper[n]] in 'Tt':
+                text += ('\t.data\n\t.p2align 2\n\t.globl "%s"\n"%s":\n\t.hword 0xa31f, 0\n'
+                         '\t.word "%s", 0, 0\n' % (n, n, upper[n]))
+            else:
+                same.append('--defsym=%s=%s' % (n, upper[n]))
+    for n in sorted(cund):
+        low = n.lower()
+        if n not in cdef and n != low and low in pdef:
+            if low + '.entry' in pdef:
+                text += '\t.text\n\t.globl "%s"\n"%s":\tb "%s.entry"\n' % (n, n, low)
+            else:
+                same.append('--defsym=%s=%s' % (n, low))
+    s = os.path.join(work, 'glue.s')
+    with open(s, 'w') as f:
+        f.write(text)
+    p = exectest.run([CC, '--target=aarch64_be-none-elf', '-c', '-o', s[:-1] + 'o', s])
+    if p.returncode:
+        raise SystemExit('exectest_be: %s:\n%s' % (s, p.stderr))
+    return s[:-1] + 'o', same
+
+
+def build_test(spec, rt, how, user):
     """Compile, assemble and link one test: (path of its binary, None) or
     (None, why not)."""
     work = os.path.join(WORK, spec.name)
@@ -169,7 +221,7 @@ def build_test(spec, rt, how):
         asm = os.path.join(work, stem + '.s')
         obj = os.path.join(work, stem + '.o')
         p = exectest.run([DPC, '--target=' + TRIPLE, '-I', TESTDIR, '-I', INCDIR] +
-                         spec.dpc_opts + ['-o', asm, src])
+                         (['--native-user'] if user else []) + spec.dpc_opts + ['-o', asm, src])
         if p.returncode:
             return None, 'dpc failed:\n' + p.stderr
         err = assemble(how, asm, obj)
@@ -183,8 +235,12 @@ def build_test(spec, rt, how):
     p = exectest.run([CC] + CFLAGS + ['-c', '-o', dobj, drv])
     if p.returncode:
         return None, 'driver failed:\n' + p.stderr
+    same = []
+    if user:
+        glue, same = user_glue(work, objs, rt + [dobj])
+        objs.append(glue)
     elf = os.path.join(work, spec.name + '.elf')
-    p = exectest.run([LD] + LDFLAGS + ['-T', os.path.join(HERE, 'prog.ld'), '-o', elf] + rt +
+    p = exectest.run([LD] + LDFLAGS + same + ['-T', os.path.join(HERE, 'prog.ld'), '-o', elf] + rt +
                      [dobj] + objs)
     if p.returncode:
         return None, 'link failed:\n' + p.stderr
@@ -313,6 +369,8 @@ def main(argv=None):
     ap.add_argument('-v', '--verbose', action='store_true')
     ap.add_argument('--as', dest='assembler', choices=['dasm', 'clang', 'both'],
                     help='what assembles dpc\'s output (default dasm if it is there)')
+    ap.add_argument('--native-user', dest='user', action='store_true',
+                    help='as user code: dpc --native-user, the MMU on')
     a = ap.parse_args(argv)
     tool = a.assembler or ('dasm' if os.path.exists(DASM) else 'clang')
     if tool != 'clang' and not os.path.exists(DASM):
@@ -330,11 +388,14 @@ def main(argv=None):
         return 0
     os.makedirs(WORK, exist_ok=True)
     listed = read_list()
+    if a.user:
+        listed.update(USER_SKIP)
     paths = a.tests or sorted(
-        os.path.join(d, f) for d in (TESTDIR, A64DIR) for f in os.listdir(d)
+        os.path.join(d, f) for d in (TESTDIR, A64DIR) + ((USERDIR,) if a.user else ())
+        for f in os.listdir(d)
         if f.endswith('.pas') and not f.endswith(('.mod.pas', '.ins.pas')))
     kernel, sysboot = build_prom()
-    rt = build_rt()
+    rt = build_rt(a.user)
     counts = {'pass': 0, 'fail': 0, 'xfail': 0, 'skip': 0}
     results = {}
     to_run = []
@@ -354,7 +415,7 @@ def main(argv=None):
         if spec.input:
             results[spec.name] = ([], 'reads input: not supported under the PROM')
             continue
-        binf, err = build_test(spec, rt, tool)
+        binf, err = build_test(spec, rt, tool, a.user)
         if err:
             results[spec.name] = ([], err)
         else:

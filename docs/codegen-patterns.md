@@ -20836,16 +20836,23 @@ followed; execution test `be_u_kinds`.
   a frame slot (`crate::spill`, `move.l` store and reloads; a `dbf`
   counter so spilled counts in memory, `subq.w #1,(d+2,A6); bcc` back),
   and the caller saves D2-D7/A2-A4 in its prologue for its own caller.
-  Best effort, no site: ../source declares no routine `nosave`, and the
+  **Through a pointer** whose type is `nosave` (bead
+  domain-pascal-pkr4n), Verified: SR10.2 /lib/pmlib run_db_fh 0x1EE9A and
+  call_fh_cond 0x1F438 call a fault handler, save D2-D7/A2-A4 at entry
+  though they use few of them, and keep the list's entry, the record and
+  the static link in the frame across the `jsr (A0)` (0x1EEC8, 0x1F4DC).
+  Execution test `nosave_pointer`.
+  A direct call: best effort, no site: ../source declares no routine `nosave`, and the
   hand-assembly routines that compiled code calls preserve the
   callee-saved registers they use (CHKSUM_$GET_CHKSUM 0xE0A314 uses
   none; MMU_$SET_PROT 0xE2422A `move.l D3,-(SP)`, CAL_$CLOCK_TO_SEC
   0xE817C4 `move.l D2,-(SP)`, CAL_$WRITE_CALENDAR 0xE8167C `movem.l
   D2-D7,-(SP)`, EC_$WAITN 0xE2063E `move.l A3,-(SP); move.l
   A4,-(SP)`), so their callers show the ordinary convention.  Only
-  direct calls (`jsr` to the routine's symbol) are recognised; a call
-  through `jsr (An)` would keep values in D2-D7/A2-A4 across it.  So
-  `dpc-sema` refuses `nosave` on a routine pointer type, and refuses
+  direct calls (`jsr` to the routine's symbol) and those through a
+  `nosave` pointer type are recognised; a call through any other
+  pointer would keep values in D2-D7/A2-A4 across it.  So
+  `dpc-sema` refuses
   `addr` of a `nosave` routine as not supported yet (bead
   domain-pascal-n18d), whatever it is assigned, passed, converted
   (`univ_ptr`, a type transfer) or used as an initial value: `addr` is

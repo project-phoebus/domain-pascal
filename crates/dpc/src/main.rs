@@ -171,6 +171,13 @@
 //! against systest cpu_ratio 0x83C2), a per-build property; the
 //! early-1988 builds always do it (`--compiler-date`).
 //!
+//! `--native-user` (2026-12-24, with `--target=aarch64_be-apollo-domainos`
+//! only): native programs and libraries of Domain/OS on SAU 31, by
+//! ../source's docs/sau31-native-format.md: main programs, results of more
+//! than 4 bytes and doubles by address as on the m68k, whole accesses, a
+//! test before an integer division, every preserved register saved in a
+//! routine that is or calls an `abnormal` one.
+//!
 //! `--with-pointer-slots` (a per-unit build setting; 2026-12-12): a
 //! `with p^` reserves a 4-byte frame slot no instruction addresses, as an
 //! array element's `with` does.  SR10.2 /lib/swtlib cl has one for each
@@ -295,7 +302,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--module-extern-cells] [--extern-cells=NAME,...] [--rev889-format-words] [--size-class-layout] [--size-class-frames] \
                      [--data-temps=BYTES] \
                      [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms] \
-                     [--redundant-zero-test] [--with-pointer-slots] [--pic] \
+                     [--redundant-zero-test] [--with-pointer-slots] [--native-user] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos \
                      (ILP32: 4-byte pointers)] [-g] \
                      [--parse-only | --dump-ast | --check-only | --dump-locals] \
@@ -353,6 +360,8 @@ struct Args {
     redundant_zero_test: bool,
     /// `--with-pointer-slots`: [`dpc_sema::Program::with_pointer_slots`].
     with_pointer_slots: bool,
+    /// `--native-user`: [`dpc_aarch64::Aarch64::user`].
+    native_user: bool,
     /// `--compiler-revision=REV`: [`dpc_sema::Program::compiler_revision`].
     compiler_revision: Option<String>,
     /// `--size-class-layout`: [`dpc_sema::Options::size_class_layout`].
@@ -545,6 +554,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut program_forms = false;
     let mut redundant_zero_test = false;
     let mut with_pointer_slots = false;
+    let mut native_user = false;
     let mut compiler_revision: Option<String> = None;
     let mut size_class_layout = false;
     let mut size_class_frames = false;
@@ -747,6 +757,12 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
                 redundant_zero_test = true;
             }
+            "--native-user" => {
+                if native_user {
+                    return Err("--native-user given more than once".into());
+                }
+                native_user = true;
+            }
             "--with-pointer-slots" => {
                 if with_pointer_slots {
                     return Err("--with-pointer-slots given more than once".into());
@@ -871,6 +887,9 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         return Err("--data-temps needs --size-class-layout".into());
     }
     let target = target.unwrap_or_default();
+    if native_user && target != TargetName::Aarch64BeDomainOs {
+        return Err("--native-user: only with --target=aarch64_be-apollo-domainos".into());
+    }
     if debug && target != TargetName::Aarch64Darwin {
         refs.notes.push(
             "-g: dpc makes debug information for aarch64-apple-darwin only; \
@@ -907,6 +926,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
         program_forms,
         redundant_zero_test,
         with_pointer_slots,
+        native_user,
         compiler_revision,
         size_class_layout,
         size_class_frames,
@@ -935,6 +955,7 @@ fn compile(
     let target: &dyn Target = match args.target {
         TargetName::M68k => &m68k,
         TargetName::Aarch64Darwin => &dpc_aarch64::DARWIN,
+        TargetName::Aarch64BeDomainOs if args.native_user => &dpc_aarch64::DOMAIN_OS_USER,
         TargetName::Aarch64BeDomainOs => &dpc_aarch64::DOMAIN_OS,
     };
     let opts = preprocess::Options {
@@ -1022,12 +1043,14 @@ fn compile(
     let asm = if args.target != TargetName::M68k {
         let os = if args.target == TargetName::Aarch64BeDomainOs {
             // Freestanding: a main program would need the run time's
-            // `main` and I/O (docs/aarch64.md).
-            if let Some(m) = program.main {
+            // `main` and I/O (docs/aarch64.md).  In user code it is a
+            // routine without parameters that the process manager calls
+            // (../source docs/sau31-native-format.md, 4.4).
+            if let Some(m) = program.main.filter(|_| !args.native_user) {
                 return Err(vec![Diagnostic::error(
                     program.routine(m).span,
                     "a main program is not supported on aarch64_be-apollo-domainos yet \
-                     (modules only: no run time)",
+                     without --native-user (modules only: no run time)",
                 )]);
             }
             dpc_aarch64::Os::DomainOs
@@ -1036,7 +1059,17 @@ fn compile(
         };
         let opts = dpc_aarch64::emit::Options {
             os,
-            main: program.main.map(|m| program.routine(m).symbol.clone()),
+            main: program
+                .main
+                .filter(|_| os == dpc_aarch64::Os::Darwin)
+                .map(|m| program.routine(m).symbol.clone()),
+            user: args.native_user,
+            abnormal: program
+                .routines
+                .iter()
+                .filter(|r| r.options.abnormal)
+                .map(|r| r.symbol.clone())
+                .collect(),
             debug: (args.debug && os == dpc_aarch64::Os::Darwin).then(|| {
                 let dir = std::env::current_dir()
                     .map(|d| d.display().to_string())

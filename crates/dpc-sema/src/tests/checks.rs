@@ -1853,8 +1853,8 @@ fn routine_pointer_conventions() {
     );
     assert_err(
         "module m; type t = ^procedure (x: integer); forward;",
-        "the routine option `forward` on a routine pointer type (only `val_param`, `d0_return` \
-         and `extern` are) is not supported yet",
+        "the routine option `forward` on a routine pointer type (only `val_param`, `d0_return`, \
+         `nosave` and `extern` are) is not supported yet",
     );
     assert_err(
         "module m;

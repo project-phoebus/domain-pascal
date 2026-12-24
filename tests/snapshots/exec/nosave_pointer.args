@@ -1,0 +1,1 @@
+tests/exec/nosave_pointer.pas -I tests/exec

@@ -110,6 +110,11 @@ pub struct Program {
     /// [`dpc_target::Target::fp_arg_registers`] is not 0: the target
     /// passes and returns reals in floating point registers.
     pub fp_args: bool,
+    /// With [`Program::fp_args`], a double too is a value in a register
+    /// ([`dpc_target::Target::doubles_by_address`] is false).
+    pub double_values: bool,
+    /// [`dpc_target::Target::call_headings`].
+    pub call_headings: bool,
     /// The target uses the alignment a type declares for an object reached
     /// through a pointer ([`dpc_target::Target::declared_alignment`]).
     pub declared_alignment: bool,
