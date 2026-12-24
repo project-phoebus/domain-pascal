@@ -4,19 +4,13 @@
 prototype does not wait for it.  Bead domain-pascal-x7c92.
 
 **State:** the mode is `dpc --target=arm64-apple-darwin --m68k-data`.
-Domain-c's first program, four units of Apollo's compiler unchanged
-(`gspace`, `strings`, `sortidntk`, `htm`), runs on macOS and prints what it
-prints on the m68k.  The execution tests pass with the m68k's expected
-output (`tests/exec/aarch64_m68k.txt` lists those left out).  Missing: the
-`PAS_$` run time, `PFM_$CLEANUP`, the floating point traps.
-
-dcc is Apollo's C compiler as a macOS arm64 program: domain-c's Pascal
-sources, compiled by dpc.  A plain compile is 95 units, about 124,000 lines
-(domain-c's count).  The sources were written for one data model: 4-byte
-pointers, big-endian longwords, no alignment above 2.
-
-**Recommendation: (a), the m68k's data model as a mode of the macOS
-target.**  The sources stay as they are.
+Apollo's whole C front end, 95 units compiled unchanged, runs with it as a
+macOS program: for domain-c's 13 reference files its trees are those of
+Apollo's cc 6.9.  The system names, `PFM_$CLEANUP` and the floating point
+traps are domain-c's (`dcc/rt`); the `PAS_$` names come from Apollo's own
+`pasio` and `strings`, compiled in the mode.  The execution tests pass with
+the m68k's expected output (`tests/exec/aarch64_m68k.txt` lists those left
+out).
 
 ## The two ways
 
@@ -154,7 +148,6 @@ What (b) showed on the same units, without a change to them:
 
 ## Next
 
-1. The run time for the mode.
-2. The whole front end, which domain-c runs today as an m68k program in an
-   emulator, with trees equal to Apollo's for three C files (341 lines):
-   the same files, the same trees.
+The back end: the same units are linked already, but the front end returns
+before it runs.  Routines passed as arguments while nested in another are
+refused by dpc (domain-c's gap 21; it replaces them in two units).
