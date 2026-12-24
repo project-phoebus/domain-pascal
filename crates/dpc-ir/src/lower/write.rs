@@ -165,6 +165,23 @@ fn long_item(p: &Program, v: &SExpr) -> Res<Option<Arg>> {
     }))
 }
 
+/// Whether the integer item `v` of type `ty` is written as unsigned: one
+/// of an unsigned type, of any subrange from 0 up (SR10.2 /com/db eval
+/// 0x1079C 16#0A28 for a `0..15`), and an operation whose value is
+/// unsigned (0x2555C 16#0A79 for the sum of two `linteger`s; Reported by
+/// ../source, bead domain-pascal-bfwt7).
+fn unsigned_item(p: &Program, v: &SExpr, ty: TypeId) -> Res<bool> {
+    if sign_of(&p.types, ty) == Sign::Unsigned
+        || matches!(p.types.kind(ty), TypeKind::Subrange { lo: 0.., .. })
+    {
+        return Ok(true);
+    }
+    let operation = v.value.is_none()
+        && !v.is_designator()
+        && !matches!(v.kind, ExprKind::Call(_));
+    Ok(operation && value_of(p, v)?.ty().sign == Sign::Unsigned)
+}
+
 /// One item's format ([`format`]): the format word, the `width` and
 /// `digits` arguments, the enumeration's names, and how many of the
 /// arguments after the item the call passes ([`call`]).
@@ -240,7 +257,10 @@ fn format(
             _ if p.types.is_pointer(ty) && size == 8 => (10, KIND_INTEGER64),
             _ if p.types.is_pointer(ty) => (10, KIND_INTEGER32),
             _ if p.types.is_integer(ty) => {
-                let unsigned = long.unwrap_or(sign_of(&p.types, ty)) == Sign::Unsigned;
+                let unsigned = match long {
+                    Some(sign) => sign == Sign::Unsigned,
+                    None => unsigned_item(p, v, ty)?,
+                };
                 let kind = match (size, unsigned) {
                     (8, _) => KIND_INTEGER64,
                     (4, false) => KIND_INTEGER32,

@@ -8,7 +8,8 @@
   enumeration, a varying string, a double with digits and a pointer (as an
   integer32); integers stored in a byte, widened first, not printed with
   the byte after them (cc.a88k 0x21A2F4; bead domain-pascal-cbm2), and a
-  literal.  Best effort,
+  literal; the sum of two `linteger's, unsigned (/com/db 0x2555C;
+  bead domain-pascal-bfwt7).  Best effort,
   no kernel site.
 
   call: WRITES_$RUN w:42
@@ -22,6 +23,7 @@
     abc|   3.14
       0
     200 -5 7|0
+    2147483648 9
 }
 module writes;
 %include 'exec.ins.pas';
@@ -36,6 +38,8 @@ var
   d: double;
   b: boolean;
   l: integer32;
+  hi: 0..2147483647;
+  reg: 0..15;
   ptr: ^integer;
   r: packed record n: [byte] 0..255; m: [byte] 0..255; s: [byte] -8..7; t: 0..255; end;
 
@@ -60,4 +64,6 @@ begin
   writeln(ptr:3);
   r.n := 200; r.m := 9; r.s := -5; r.t := 7;
   writeln(r.n:3, r.s:3, r.t:2, '|', 0:1);
+  hi := 2147483647; reg := 9;
+  writeln(hi + 1:1, reg:2);
 end;

@@ -1252,8 +1252,13 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
       0x8086BC, 0x8086E2 `pea` of `')'`, the cell 0x808778 `2900`, for
       vfmt_$write5's 4-byte `univ` argument; bead domain-pascal-30q28;
       golden `calls/char_to_univ_integer`);
+    - a longword integer constant for a 2-byte integer parameter is a word
+      cell of its low half (Reported by ../source, Verified: SR10.2
+      /com/db vol_$validate_lvl 0x22930 `pea (0x229A0,PC)`, the cell
+      `A987` for FEDCA987; bead domain-pascal-x9srt; golden
+      `params/univ_low_word`);
     - any other size mismatch is "not supported yet" (no site known): an
-      integer constant larger than its parameter, an integer constant
+      integer constant for a 1-byte integer parameter, an integer constant
       for a non-integer parameter of 1 to 3 bytes other than its own
       size, the empty string
       `''` (a cell of no bytes), a boolean, enumeration or set constant
@@ -16043,6 +16048,14 @@ width/digits longword (0xBDDAE..0xBDDC8, 0x20B5B0..0x20B5C8).  No
 integer without `:w` was seen.  Not modelled: Rev 8.89 form work is on
 hold (owner, 2026-11-12).  Refused under `--strict`.  Exec test `writes` (the runner's
 `run_pas_write` prints them).
+
+An integer item is written as unsigned (kind 8, or 9 for a longword) when
+its type is a subrange from 0 up, a small one too, and when it is an
+operation on unsigned values (Reported by ../source, Verified: SR10.2
+/com/db eval 0x1079C 16#0A28 for a `0..15`, print_cnt 0x2555C 16#0A79 for
+the sum of two `linteger`s; bead domain-pascal-bfwt7; no other of
+../source's 898 units has such an item).  Exec
+test `writes`.
 
 ## 9. Status returns and error exits (Verified at the sites given; implemented in part)
 

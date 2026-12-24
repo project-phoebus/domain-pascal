@@ -4179,7 +4179,7 @@ end;
 }
 
 /// What `univ` extension is not supported yet (beads domain-pascal-4be,
-/// -9286): an integer constant larger than the parameter, a boolean or
+/// -9286): a boolean or
 /// enumeration constant of another size, an integer constant for a
 /// non-integer parameter of less than 4 bytes, and an expression
 /// temporary of another size than the parameter.  (A character for a
@@ -4188,11 +4188,6 @@ end;
 #[test]
 fn univ_size_mismatches_are_refused() {
     let cases = [
-        (
-            "in a: univ integer",
-            "100000",
-            "4-byte constant of this type to a 2-byte `univ` parameter",
-        ),
         (
             "in a: univ integer32",
             "true",

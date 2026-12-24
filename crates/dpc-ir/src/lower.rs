@@ -12724,8 +12724,10 @@ fn symbol_address(e: &Expr) -> Option<(String, i32)> {
 /// - A 4-byte integer constant for a non-integer parameter of 1 to 3
 ///   bytes: its own type, a 4-byte cell (PROC2's 0xE419E8 and 0xE41A7C,
 ///   cells 0xE41A1C and 0xE41ABC, for XPD_$WRITE's one-byte buffer).
+/// - A 4-byte integer constant for a 2-byte integer parameter: a word
+///   cell of its low half (/com/db 0x22930, cell 0x229A0 `A987`).
 /// - Anything else is not supported yet (no site known): an integer
-///   constant larger than an integer parameter, a 1- or 2-byte integer
+///   constant for a 1-byte integer parameter, a 1- or 2-byte integer
 ///   constant for a non-integer parameter of 1 to 3 bytes other than its
 ///   own size, a character for a larger integer parameter, a
 ///   boolean, enumeration or set constant of another size than the
@@ -12796,6 +12798,12 @@ fn univ_const_type(
         // pgm_$argv` as a 4-byte zero cell, which the image shares with
         // cl_$init's `[]`).
         Ok(cty)
+    } else if cs == 4 && fs == 2 && int && fint {
+        // A 4-byte integer constant for a 2-byte integer parameter: a word
+        // cell of its low half (Reported by ../source: SR10.2 /com/db
+        // vol_$validate_lvl 0x22930 `pea (0x229A0,PC)`, the cell `A987`
+        // for the cookie FEDCA987; bead domain-pascal-x9srt).
+        Ok(fty)
     } else if cs == 4 && cs > fs && int && !fint {
         // A 4-byte integer constant for a smaller non-integer parameter: its
         // own type, not cut (PROC2's debug_setup_internal 0xE419E8 passes
