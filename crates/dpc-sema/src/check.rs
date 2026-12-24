@@ -2683,10 +2683,15 @@ impl<'t> Checker<'t> {
     /// pointer result from D0 (ref 5.5.10, p. 5-20; the DOMAIN C compiler's
     /// PDS_$CREATE_SYMBOLS_SECTIONS, cc.a88k 0x72A34 `jsr (A0); addq.w
     /// #4,SP; move.l D0,(1054,A2)`; bead domain-pascal-tm13t).  The other
+    /// `nosave` has the caller keep nothing in D2-D7/A2-A4 across the call
+    /// and save them for its own caller (ref 5.5.8, p. 5-19; SR10.2
+    /// /lib/pmlib run_db_fh 0x1EE9A and call_fh_cond 0x1F438, `movem.l
+    /// D2-D7/A2-A4,-(SP)` and all in the frame across the `jsr (A0)` at
+    /// 0x1EEC8, 0x1F4DC; bead domain-pascal-pkr4n).  The other
     /// options but `extern`, which has no effect, are refused: what
     /// `forward` means on a type is not stated, and no call through a
     /// pointer shows the effect of `a0_return`, `c_param`, `variable`,
-    /// `abnormal`, `nosave` or `noreturn`.
+    /// `abnormal` or `noreturn`.
     fn signature_options(&mut self, sig: &ast::RoutineSig) -> RoutineOptions {
         let mut opts = RoutineOptions::default();
         for o in &sig.options {
@@ -2709,6 +2714,7 @@ impl<'t> Checker<'t> {
                 // and a call through a pointer names no symbol (Reported by
                 // ../source; bead domain-pascal-5vp90).
                 extern_: one.extern_,
+                nosave: one.nosave,
                 ..RoutineOptions::default()
             };
             if one != known {
@@ -2718,7 +2724,7 @@ impl<'t> Checker<'t> {
                     o.span,
                     &format!(
                         "the routine option `{}` on a routine pointer type (only `val_param`, \
-                         `d0_return` and `extern` are)",
+                         `d0_return`, `nosave` and `extern` are)",
                         o.name
                     ),
                 );
@@ -2726,6 +2732,7 @@ impl<'t> Checker<'t> {
             }
             opts.val_param |= one.val_param;
             opts.d0_return |= one.d0_return;
+            opts.nosave |= one.nosave;
         }
         // TODO(ref-question) (open question 20): 5.6.4 (p. 5-22) applies
         // default_routine_options to "every subsequent routine in that
@@ -6824,12 +6831,13 @@ impl<'t> Checker<'t> {
         }
         if rt.options.nosave {
             // ref 5.5.8 p. 5-19: a nosave routine does not preserve
-            // D2-D7/A2-A4, and only a direct call of one is compiled as
-            // clobbering them (dpc-m68k `regs::is_nosave_call`).  Its
-            // address would let it be called through a routine pointer
-            // with nothing clobbered: assigned or passed to a routine
-            // pointer (whose type cannot be `nosave`,
-            // [`Checker::signature_options`]), or to a `univ_ptr`, which
+            // D2-D7/A2-A4, and only a direct call of one, or one through
+            // a pointer whose type is `nosave` too
+            // ([`Checker::signature_options`]), is compiled as clobbering
+            // them.  Its address, a `univ_ptr` here, would let it be
+            // called through any routine pointer with nothing clobbered:
+            // assigned or passed to a routine
+            // pointer, or to a `univ_ptr`, which
             // the reference leaves unchecked (p. 4-146, "If, however, the
             // assignment is to a univ_ptr ... the compiler cannot do this
             // extra type checking") and which a type transfer or an

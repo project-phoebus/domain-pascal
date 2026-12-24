@@ -1,0 +1,100 @@
+# dcc: which data model
+
+Draft of 2026-12-24, by domain-pascal and domain-c.  For the owner's choice;
+the prototype does not wait for it.  Bead domain-pascal-x7c92.
+
+dcc is Apollo's C compiler as a macOS arm64 program: domain-c's Pascal
+sources, compiled by dpc.  A plain compile is 95 units, about 124,000 lines
+(domain-c's count).  The sources were written for one data model: 4-byte
+pointers, big-endian longwords, no alignment above 2.
+
+**Recommendation: (a), the m68k's data model as a mode of the macOS
+target.**  The sources stay as they are.
+
+## The two ways
+
+| | (a) the m68k's model in one arena | (b) sources corrected for 8 bytes, little-endian |
+|---|---|---|
+| changes to domain-c's sources | none | about 5,900 accesses to a tree node by its m68k offset |
+| does the compiler find them | nothing to find | no: 1,267 of them are in units that compile today without a message |
+| the m68k build | the same source | must stay identical, though the sources are its reconstruction |
+| the object file it writes | right as it lies in memory | every record written needs a byte swap |
+| cost at run time | a `rev` for each word or longword loaded or stored | none |
+| changes to dpc | a third variant of the aarch64 back end | none |
+| later x86-64 port | the same model (`bswap`) | the sources serve as they are |
+
+(b)'s risk is the silent one: a wrong offset compiles, and gives a wrong
+tree.  (a)'s risk lies in one place, the back end, and the execution tests
+show it.
+
+## How (a) works
+
+**The arena.**  The program reserves one range of 2 GB that begins at a
+multiple of 4 GB.  Everything the Pascal code can point to is in it: static
+data, constants passed by address, the stack, the heap.  macOS gives no
+memory below 4 GB to an arm64 program, so a pointer cannot simply be a small
+address.
+
+**A pointer** is 4 bytes: the offset in the arena.
+
+- Because of where the arena begins, the lower half of a host address in it
+  *is* the offset.  To make a pointer of an address takes nothing.
+- To go through a pointer takes one instruction, or none: the base is kept
+  in a register, `orr x, x28, x`, or `ldr w0, [x28, w1, uxtw]`.
+- `nil` is 0.  The first pages are not mapped, so going through `nil` is a
+  fault, as on Domain/OS.
+- Offsets stay below 2 GB: `gspace_$release` compares them as signed.
+
+**Data** lies as on the m68k, big-endian.  A load or store of 2 or 4 bytes
+has a `rev16` or `rev` beside it; bytes, copies and comparisons with 0 need
+none.  The layouts, sets and packed fields are those the SAU 31 target has
+already.
+
+**Static data.**  The units' data go into a segment of their own.  The
+start-up code places it in the arena.  A pointer in initialised data is
+written as the difference from the segment's start, and the start-up code
+turns its bytes round, from a list the compiler writes.
+
+**The stack.**  The start-up code switches to a stack in the arena, as
+locals are passed by address.
+
+**Calls to macOS** go through C.  C written for this mode has a header with
+
+- the base, and a macro that turns an offset into a C pointer and back;
+- loads and stores of a big-endian word or longword (`__builtin_bswap32`).
+
+A C routine that Pascal calls gets its arguments in x0 to x7, an address as
+an offset.  It may run on the arena's stack, and may call macOS from there.
+The tables in `c_data.asm` become data of the segment.
+
+**The run time.**  dpc's: `PAS_$NEW` and the other `PAS_$` names, and
+`PFM_$CLEANUP`, which comes back twice.  Domain-c's: the system's names
+(`IOS_$` and so on).  Floating point is compiled inline, as for the other
+aarch64 targets.
+
+## What it costs
+
+Not measured yet.  To be timed with domain-c's first program, in both
+models where a unit compiles in both:
+
+| Routine | Why |
+|---|---|
+| `idntk` with `strings_$memcmp` | every identifier goes through it |
+| `gspace32` | clears 128 KB a chunk |
+| `sortidentifiers` | pointer loads, byte compares |
+| `htm_$hash_string` | bytes inside a longword, the worst case |
+
+## Not settled
+
+- `sort` compares 4,096 characters and may read past a chunk's end: the
+  arena must be mapped there.
+- A debugger shows such variables with their bytes turned round.
+- The owner's decisions of 2026-11-12 for the ordinary macOS target stand:
+  this is a mode beside it.
+
+## Next
+
+1. The mode in dpc, tested with the execution tests.
+2. Domain-c's first program (`gspace`, `strings`, `sortidntk`, `htm`),
+   compared with its m68k output, then the timings above.
+3. The first of domain-c's units that need the run time.

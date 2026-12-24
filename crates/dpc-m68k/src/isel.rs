@@ -24635,16 +24635,19 @@ impl Selector {
         let fpp = matches!(&c.callee, Callee::Fpp { .. });
         // ref 5.5.8, p. 5-19: an `options(nosave)` callee does not
         // preserve D2-D7/A2-A4 (the call writes them, `regs::access`), so
-        // this routine saves them for its own caller.  Best effort (not
-        // byte-identical): no call of a `nosave` routine is identified in
-        // the image (bead domain-pascal-7c4j).
+        // this routine saves them for its own caller.  Seen for calls
+        // through a pointer (SR10.2 /lib/pmlib run_db_fh 0x1EE9A,
+        // call_fh_cond 0x1F438; bead domain-pascal-pkr4n); best effort for
+        // a direct call (bead domain-pascal-7c4j).
         let nosave = !fpp && (c.nosave || matches!(&insn, Insn::Jsr(ea) if crate::regs::is_nosave_call(ea)));
         if nosave {
-            best_effort(
-                self.span,
-                "a call of an options(nosave) routine (D2-D7/A2-A4 saved at entry, no value \
-                 held in a register across it; no such call identified in the image) is",
-            )?;
+            if c.pointer().is_none() {
+                best_effort(
+                    self.span,
+                    "a call of an options(nosave) routine (D2-D7/A2-A4 saved at entry, no value \
+                     held in a register across it; no such call identified in the image) is",
+                )?;
+            }
             self.clobbered = self.clobbered.union(crate::regs::nosave_clobbers());
         }
         let through_cell = matches!(&insn, Insn::Jsr(Ea::Ind(_)));

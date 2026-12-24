@@ -19016,7 +19016,11 @@ fn call(p: &Program, c: &SCall, span: Span) -> Res<Call> {
         // Set for a nested callee by `set_static_links`.
         link: None,
         abi,
-        nosave: matches!(&c.callee, SCallee::Routine(id) if p.routine(*id).options.nosave),
+        nosave: match &c.callee {
+            SCallee::Routine(id) => p.routine(*id).options.nosave,
+            SCallee::Pointer(x) => matches!(p.types.kind(x.ty),
+                TypeKind::RoutinePointer(sig) if sig.options.nosave),
+        },
     })
 }
 
