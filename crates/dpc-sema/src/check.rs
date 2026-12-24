@@ -2419,28 +2419,38 @@ impl<'t> Checker<'t> {
     fn lay_out(&mut self, fields: &mut [Field], start: u32, mode: Layout) -> u32 {
         if !mode.packed {
             if mode.natural {
-                // Under the natural rules, an array, set or varying string
-                // field's alignment is not stated (ref 3.10.5.2 gives the
-                // natural alignment of simple types and records only).
-                if let Some(f) = fields.iter().find(|f| {
+                // Under the natural rules an array is aligned as its element
+                // (reference-clarifications 28: ref 3.10.5.2 gives simple
+                // types and records only; /lib/swtlib's
+                // rgyc_cache, built so, allocates 16#17C0 bytes at 0x1CDAC,
+                // 0x17BE by the word rules, Reported by ../source; bead
+                // domain-pascal-6pf55), and a set of one word as a word (its
+                // size and its unit agree).  Not settled, refused: a longer set, a
+                // varying string, and an array of bytes on an odd address,
+                // where the word rules' alignment would give another offset.
+                let end = self.types.layout_fields(fields, start, true);
+                let unsettled = |f: &&Field| {
                     self.types.attrs(f.ty).align.is_none()
-                        && matches!(
-                            self.types.kind(f.ty),
-                            TypeKind::Array { .. }
-                                | TypeKind::Set { .. }
-                                | TypeKind::Varying { .. }
-                        )
-                }) {
-                    let span = f.span;
+                        && match self.types.kind(f.ty) {
+                            TypeKind::Set { .. } => self.types.size(f.ty) > 2,
+                            TypeKind::Varying { .. } => true,
+                            TypeKind::Array { .. } => f.offset % 2 == 1 && self.types.size(f.ty) > 1,
+                            _ => false,
+                        }
+                };
+                if let Some(span) = fields.iter().find(unsettled).map(|f| f.span) {
                     self.unsupported(
                         span,
-                        "an array, set or varying field laid out by the natural alignment rules                          (its natural alignment is not stated, ref 3.10.5.2)",
+                        "a set of more than a word, a varying field, or an array of bytes on an odd address, laid out \
+                         by the natural alignment rules (its natural alignment is not stated, ref \
+                         3.10.5.2)",
                     );
                     for f in fields.iter_mut() {
                         f.ty = self.types.builtins.error;
                     }
                     return start;
                 }
+                return end;
             }
             return self.types.layout_fields(fields, start, mode.natural);
         }
