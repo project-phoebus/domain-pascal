@@ -3724,7 +3724,8 @@ end;
 
 /// Expressions passed by address (codegen-patterns 1.5, TONE_$ENABLE
 /// 0xE1ACE8): a frame temporary below the locals, per call in push order
-/// (the last argument's highest), reused by the next call.
+/// (the last argument's highest), the places taken again by the next
+/// call, the one freed last first (bead domain-pascal-ljhs8).
 #[test]
 fn expressions_by_address_get_frame_temporaries() {
     let m = lower_src(
@@ -3754,10 +3755,11 @@ end;
             .collect()
     };
     // s at -2 (map-named routine: no reserved slot); c's temporary first,
-    // longword aligned, then b's word, then a's.
-    assert_eq!(temps(0), [-16, -10, -8]);
-    assert_eq!(temps(1), [-12, -8]);
-    assert_eq!(f.frame_size, 16);
+    // longword aligned, then b's in the word skipped, then a's.  In the
+    // second call c's takes the place freed last, a's, and a's the other.
+    assert_eq!(temps(0), [-12, -4, -8]);
+    assert_eq!(temps(1), [-8, -12]);
+    assert_eq!(f.frame_size, 12);
 }
 
 /// `Arg::Address::writable` (bead domain-pascal-pe9): set for `var`,

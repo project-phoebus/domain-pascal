@@ -150,7 +150,7 @@ unlk %fp
 rts
 .globl AND_LONG_LOW_$RUN
 AND_LONG_LOW_$RUN:
-link.w %fp,#-0x14
+link.w %fp,#-0x18
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.l #-0x80000000,(4,%a5)
@@ -266,15 +266,15 @@ move.w #1,-(%sp)
 pea (-0xc,%fp)
 bsr.w ZERO
 addq.w #4,%sp
-move.w %d0,(-0x12,%fp)
-pea (-0x12,%fp)
+move.w %d0,(-0x16,%fp)
+pea (-0x16,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa60,-(%sp)
 jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x1c,%fp),%d2/%a5
+movem.l (-0x20,%fp),%d2/%a5
 unlk %fp
 rts
 .balignw 4,0x2048

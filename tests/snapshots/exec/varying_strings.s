@@ -57,7 +57,7 @@ rts
 .short 0x5d00
 .globl VARYING_STRINGS_$RUN
 VARYING_STRINGS_$RUN:
-link.w %fp,#-0x38
+link.w %fp,#-0x80
 pea (%a5)
 lea (.Ldata).l,%a5
 lea (.Lc2,%pc),%a0
@@ -106,10 +106,10 @@ clr.w (0x62,%a5)
 move.w (8,%fp),-(%sp)
 move.w #3,-(%sp)
 pea (0x56,%a5)
-pea (-0x30,%fp)
+pea (-0x68,%fp)
 jsr (PAS_$SUBSTR).l
 lea (0xc,%sp),%sp
-lea (-0x30,%fp),%a0
+lea (-0x68,%fp),%a0
 lea (%a5),%a1
 move.w (%a0),%d0
 addq.w #2,%d0
@@ -146,10 +146,10 @@ bsr.w SHOW
 addq.w #4,%sp
 move.l #0x70005,-(%sp)
 pea (.Lc6,%pc)
-pea (-0x14,%fp)
+pea (-0x7c,%fp)
 jsr (PAS_$SUBSTR).l
 lea (0xc,%sp),%sp
-lea (-0x14,%fp),%a0
+lea (-0x7c,%fp),%a0
 lea (0x56,%a5),%a1
 move.w (%a0),%d0
 addq.w #2,%d0
@@ -177,8 +177,8 @@ move.w (%a5),%d0
 clr.w %d1
 move.b (2,%a5,%d0.w),%d1
 ext.l %d1
-move.l %d1,(-4,%fp)
-pea (-4,%fp)
+move.l %d1,(-0x80,%fp)
+pea (-0x80,%fp)
 jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 lea (%a5),%a0
@@ -276,7 +276,7 @@ jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (0x156,%a5)
 jsr (EXEC_$LOG_W).l
-movea.l (-0x3c,%fp),%a5
+movea.l (-0x84,%fp),%a5
 unlk %fp
 rts
 .Lc4:

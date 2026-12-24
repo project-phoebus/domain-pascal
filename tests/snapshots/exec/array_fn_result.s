@@ -88,7 +88,7 @@ rts
 .short 0x0008
 .globl AFR_$RUN
 AFR_$RUN:
-link.w %fp,#-0xc
+link.w %fp,#-0x14
 pea (%a5)
 lea (.Ldata).l,%a5
 move.l #0x68656c6c,(%a5)
@@ -114,10 +114,10 @@ addq.w #8,%sp
 pea (-8,%fp)
 bsr.s SHOW
 addq.w #4,%sp
-pea (-0xc,%fp)
+pea (-0x14,%fp)
 bsr.w COUNT_UP
 addq.w #4,%sp
-lea (-0xc,%fp),%a0
+lea (-0x14,%fp),%a0
 lea (8,%a5),%a1
 move.l (%a0)+,(%a1)+
 move.l (%a0)+,(%a1)+
@@ -125,7 +125,7 @@ move.l (%a0)+,(%a1)+
 pea (.Lc3,%pc)
 pea (8,%a5)
 jsr (EXEC_$LOG_MEM).l
-movea.l (-0x10,%fp),%a5
+movea.l (-0x18,%fp),%a5
 unlk %fp
 rts
 .Lc3:

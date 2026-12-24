@@ -103,6 +103,7 @@ pub(super) mod op {
     pub const D_STORE_A: u16 = 0x007C;
     pub const D_STORE_RET: u16 = 0x0080;
     pub const D_FLT32_V: u16 = 0x00C4;
+    pub const D_FLTU32_V: u16 = 0x01D8;
     pub const D_FIX32: u16 = 0x00D0;
     pub const D_ANINT: u16 = 0x015C;
     pub const DTOS: u16 = 0x00D4;
@@ -938,8 +939,17 @@ fn d_load(p: &Program, s: &mut Seq, e: &SExpr) -> Res<()> {
             s.op(op::D_FLT16_V);
             return Ok(());
         }
-        s.value(convert(value_of(p, e)?, Scalar::signed(Width::Long)));
-        s.op(op::D_FLT32_V);
+        // An unsigned longword by `dfltu32_v`, as a single's by
+        // `sfltu32_v` (Reported by ../source: /usr/apollo/bin/scrto
+        // 0x831C, an `integer32` there 0x837C `dflt32_v`;
+        // /com/audit_report 0x8BA2; bead domain-pascal-r7eoj).
+        if (unsigned_operand(p, e) || shifted_constant(e)) && p.types.size(e.ty) >= 4 {
+            s.value(convert(value_of(p, e)?, Scalar::unsigned(Width::Long)));
+            s.op(op::D_FLTU32_V);
+        } else {
+            s.value(convert(value_of(p, e)?, Scalar::signed(Width::Long)));
+            s.op(op::D_FLT32_V);
+        }
         return Ok(());
     };
     // A single widened: /com/prf 0xA87E `eslv; stod`.

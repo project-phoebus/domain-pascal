@@ -68,7 +68,7 @@ unlk %fp
 rts
 .globl CS_$RUN
 CS_$RUN:
-link.w %fp,#-4
+link.w %fp,#-8
 pea (%a5)
 lea (.Ldata).l,%a5
 move.w #0x12c,(%a5)
@@ -104,8 +104,8 @@ jsr (EXEC_$LOG_L).l
 addq.w #4,%sp
 clr.w %d0
 move.b (0x10,%a5),%d0
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+move.w %d0,(-6,%fp)
+pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (0x12,%a5)
@@ -119,7 +119,7 @@ jsr (EXEC_$LOG_W).l
 addq.w #4,%sp
 pea (8,%a5)
 jsr (EXEC_$LOG_L).l
-movea.l (-8,%fp),%a5
+movea.l (-0xc,%fp),%a5
 unlk %fp
 rts
 .Lc0:

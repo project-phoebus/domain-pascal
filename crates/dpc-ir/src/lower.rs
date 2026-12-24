@@ -2415,17 +2415,18 @@ pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
 ///
 /// The temporaries lie below every other frame object ("locals, result,
 /// then temporaries", codegen-patterns 2: TONE_$ENABLE 0xE1ACE8 `link
-/// #-8`, its status local at -4 and the temporary at -8).  A call's
-/// temporaries are allocated in push order, downward (SIO_$INIT
-/// 0xE32C28/0xE32C42 `-8` then `-12`; PCHIST_$CNTL 0xE5CF0A/0xE5CF16
-/// `-40` then `-44`), each word aligned, a longword longword aligned (the
-/// frame alignment rule, codegen-patterns 2); calls reuse the same
-/// slots (GET_BUILD_TIME 0xE38052: `(-6,A6)` for five calls;
-/// `tools/pcsurvey.py temps`).  The temporaries of a call made inside
-/// another call's arguments go below the outer call's.  Uncertain: where
-/// temporaries go when the frame has a gap; whether a call nested in the
-/// arguments reuses the outer call's slots; the order in which later
-/// calls reuse them (bead domain-pascal-tf4x).
+/// #-8`, its status local at -4 and the temporary at -8), a call's in push
+/// order (SIO_$INIT 0xE32C28/0xE32C42 `-8` then `-12`), a longword at a
+/// multiple of 4.  A call's places are free again after it, and a new
+/// temporary takes the place of its size freed last (codegen-patterns
+/// 1.5, bead domain-pascal-ljhs8): SIO_$INIT -8 -12, then -12, -12, then
+/// -12 -8 ...; TERM_$INIT 0xE32EBA -52 -56, -56 -52, -52 -56;
+/// TIME_$SET_ITIMER two results at -8 and -0x10, the later single ones at
+/// -0x10.  Only when none of its size is free does it go below the rest
+/// (/etc/netmain_note a word at -2, then longwords at -8).  The word
+/// skipped to align a longword is free too, taken after every freed one
+/// (SR10.2 /sys/dm input DELETE_CHR: -110, then with it held -112, above
+/// an 8-byte place at -120; /usr/apollo/bin/crp).
 ///
 /// The temporaries receiving hidden-address results (`results`, by
 /// number, [`RESULT_TEMPS`]) are placed the same way, as their call's
@@ -2434,12 +2435,14 @@ pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
 /// their pseudo offsets, in the calls and in the copies out of them, are
 /// replaced once all are placed.
 ///
-/// `fresh`: every call's temporaries below those of the calls before it,
-/// no slot reused, as the Apollo builds of March 1988 do (Reported by
-/// ../source: SR10.2 /com/uctnode msg_rr, linked 1988-04-07, `link #-132`
-/// with four temporaries -120..-132 for two calls; the same source in
-/// ctnode, linked 1988-08-19, `link #-120`, both calls in -116/-120).
+/// `fresh`: no place is freed, as in the Apollo builds up to March 1988
+/// (Reported by ../source: SR10.2 /com/uctnode msg_rr, `link #-132` with
+/// four temporaries -120..-132 for two calls; the same source in ctnode, a
+/// later build, `link #-120`; /etc/netmain get_data data_read_ptr, -44 to
+/// -80 without a place taken twice).
 fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> u32 {
+    /// A place (size, distance below A6) and the result temporary in it.
+    type Held = ((u32, u32), Option<usize>);
     /// The frame size so far with temporaries, and the hidden-address
     /// result temporaries ([`RESULT_TEMPS`]): their sizes and where they
     /// are placed.
@@ -2447,64 +2450,116 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> 
         max: u32,
         results: &'r [u32],
         placed: Vec<Option<i32>>,
+        /// The free places, by size, the next to be taken last.
+        free: Vec<(u32, u32)>,
+        /// The places of the calls in hand, with the result temporary each
+        /// is.
+        held: Vec<Held>,
+        /// The places of results still to be read.
+        live: Vec<Held>,
+        /// The result temporaries named after the call at hand.
+        read: Vec<bool>,
+        fresh: bool,
+        /// The calls placed so far.
+        calls: usize,
     }
-    /// Places `c`'s temporaries below `size`; returns the size below
-    /// them.
-    fn call(c: &mut Call, mut size: u32, st: &mut St) -> u32 {
+    impl St<'_> {
+        /// A place for `n` bytes, for result temporary `result` if it is
+        /// one: its distance below A6.
+        fn take(&mut self, n: u32, align: u32, result: Option<usize>) -> u32 {
+            let size = n.div_ceil(2) * 2;
+            let place = match self.free.iter().rposition(|f| f.0 == size) {
+                Some(k) => self.free.remove(k),
+                None => {
+                    let above = self.max;
+                    self.max = (above + n).div_ceil(align) * align;
+                    // The word between `above` and the object, if there is
+                    // one: none above 14 bytes that start at 10.
+                    if align == 4 && above % 4 == 2 && self.max - above == n + 2 && !self.fresh {
+                        self.free.insert(0, (2, above + 2));
+                    }
+                    // Never more than the bytes down from `above`.
+                    (size.min(self.max - above), self.max)
+                }
+            };
+            self.held.push((place, result));
+            place.1
+        }
+        fn take_result(&mut self, k: usize) {
+            let place = self.take(self.results[k], 4, Some(k));
+            self.placed[k] = Some(-(place as i32));
+        }
+        fn release(&mut self, places: Vec<Held>) {
+            if !self.fresh {
+                self.free.extend(places.into_iter().map(|h| h.0));
+            }
+        }
+    }
+    /// Places `c`'s temporaries and those of the calls in it, all held
+    /// until `c` is made, and a result until it has been read.
+    fn call(c: &mut Call, st: &mut St) {
+        let held = st.held.len();
+        args(c, st);
+        let places = st.held.split_off(held);
+        let (live, done) = places
+            .into_iter()
+            .partition(|h| h.1.is_some_and(|k| st.read[k]));
+        st.live.extend::<Vec<_>>(live);
+        st.release(done);
+    }
+    fn args(c: &mut Call, st: &mut St) {
+        st.calls += 1;
         for a in c.args.iter_mut().rev() {
             match a {
                 Arg::Temp { value, offset, .. } => {
                     let n = value.ty().bytes();
                     let align = if n >= 4 { 4 } else { 2 };
-                    size = (size + n).div_ceil(align) * align;
-                    *offset = -(size as i32);
-                    st.max = st.max.max(size);
+                    *offset = -(st.take(n, align, None) as i32);
                 }
                 // The temporary of a hidden-address result (`call`), the
                 // call's first argument: placed as the others, in push
                 // order, at a multiple of 4 (TIME_$SET_ITIMER
                 // 0xE58EA8, 0xE58EB8: two 6-byte results at -8 and
                 // -0x10).  The pseudo offset stays until every call is
-                // placed, the last placement standing (below).
+                // placed (below).
                 Arg::Address {
                     addr: Addr::Frame(o),
                     ..
                 } if result_temp_index(*o).is_some() => {
                     let k = result_temp_index(*o).unwrap();
-                    size = (size + st.results[k]).div_ceil(4) * 4;
-                    st.placed[k] = Some(-(size as i32));
-                    st.max = st.max.max(size);
+                    if st.placed[k].is_none() {
+                        st.take_result(k);
+                    }
                 }
                 // A hidden-address result passed on by address: the
                 // inner call's temporaries, its result's among them, are
                 // the outer call's at this point of the push order, so
                 // that two such arguments get two places (TIME_$SET_ITIMER
                 // 0xE58EA8 -8, 0xE58EB8 -0x10).
-                Arg::Call { call: ic, .. } => size = call(ic, size, st),
+                Arg::Call { call: ic, .. } => args(ic, st),
                 _ => {}
             }
         }
         for a in c.args.iter_mut() {
             match a {
                 Arg::Value { value, .. } | Arg::Temp { value, .. } => {
-                    expr(value, size, st);
+                    expr(value, st);
                 }
-                Arg::Address { addr: a, .. } => addr(a, size, st),
+                Arg::Address { addr: a, .. } => addr(a, st),
                 Arg::Call { .. } => {}
             }
         }
         if let Some(x) = c.pointer_mut() {
-            expr(x, size, st);
+            expr(x, st);
         }
-        size
     }
-    fn addr(a: &mut Addr, size: u32, st: &mut St) {
+    fn addr(a: &mut Addr, st: &mut St) {
         match a {
-            Addr::Volatile { addr: a, .. } => addr(a, size, st),
-            Addr::Indirect { base, .. } => expr(base, size, st),
+            Addr::Volatile { addr: a, .. } => addr(a, st),
+            Addr::Indirect { base, .. } => expr(base, st),
             Addr::Index { base, index, .. } => {
-                addr(base, size, st);
-                expr(index, size, st);
+                addr(base, st);
+                expr(index, st);
             }
             Addr::Frame(_)
             | Addr::Enclosing(_)
@@ -2514,19 +2569,19 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> 
             | Addr::Const(_) => {}
         }
     }
-    fn expr(e: &mut Expr, size: u32, st: &mut St) {
+    fn expr(e: &mut Expr, st: &mut St) {
         match e {
             Expr::Const { .. } => {}
             Expr::Load { addr: a, .. } | Expr::Bits { addr: a, .. } | Expr::AddrOf(a) => {
-                addr(a, size, st)
+                addr(a, st)
             }
             Expr::SetMember {
                 elem: x, set: y, ..
             }
             | Expr::Binary { lhs: x, rhs: y, .. }
             | Expr::SetOp { lhs: x, rhs: y, .. } => {
-                expr(x, size, st);
-                expr(y, size, st);
+                expr(x, st);
+                expr(y, st);
             }
             Expr::SetMemberAt { elem, set: a, .. }
             | Expr::BitElem {
@@ -2534,52 +2589,118 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> 
                 array: a,
                 ..
             } => {
-                expr(elem, size, st);
-                addr(a, size, st);
+                expr(elem, st);
+                addr(a, st);
             }
             Expr::Unary { operand: x, .. }
             | Expr::Convert { value: x, .. }
             | Expr::SetSr(x)
-            | Expr::SetOf { elem: x, .. } => expr(x, size, st),
+            | Expr::SetOf { elem: x, .. } => expr(x, st),
             Expr::Call { call: c, .. } => {
-                call(c, size, st);
+                call(c, st);
             }
-            Expr::Test(c) => cond(c, size, st),
+            Expr::Test(c) => cond(c, st),
         }
     }
-    fn cond(c: &mut Cond, size: u32, st: &mut St) {
+    fn cond(c: &mut Cond, st: &mut St) {
         match c {
             Cond::Compare { lhs, rhs, .. } => {
-                expr(lhs, size, st);
-                expr(rhs, size, st);
+                expr(lhs, st);
+                expr(rhs, st);
             }
-            Cond::Test(e) | Cond::Odd(e) => expr(e, size, st),
-            Cond::Not(x) => cond(x, size, st),
+            Cond::Test(e) | Cond::Odd(e) => expr(e, st),
+            Cond::Not(x) => cond(x, st),
             Cond::AndThen(a, b) | Cond::OrElse(a, b) | Cond::And(a, b) | Cond::Or(a, b) => {
-                cond(a, size, st);
-                cond(b, size, st);
+                cond(a, st);
+                cond(b, st);
             }
             Cond::Block { lhs, rhs, .. } => {
-                addr(lhs, size, st);
-                addr(rhs, size, st);
+                addr(lhs, st);
+                addr(rhs, st);
             }
-            Cond::SetEmpty { set, .. } => addr(set, size, st),
+            Cond::SetEmpty { set, .. } => addr(set, st),
         }
     }
-    let mut st = St {
-        max: frame,
-        results,
-        placed: vec![None; results.len()],
-    };
-    for s in body.iter_mut() {
-        // `stmt_calls_mut` visits a call nested in another's arguments
-        // before the outer one, which then places it again, below its own
-        // temporaries: the last placement stands.
-        stmt_calls_mut(s, &mut |c| {
-            let base = if fresh { st.max } else { frame };
-            call(c, base, &mut st);
-        });
+    fn new(max: u32, results: &[u32], fresh: bool) -> St<'_> {
+        St {
+            max,
+            results,
+            placed: vec![None; results.len()],
+            free: Vec::new(),
+            held: Vec::new(),
+            live: Vec::new(),
+            read: vec![false; results.len()],
+            fresh,
+            calls: 0,
+        }
     }
+    // Where each result temporary is named: the first and the last
+    // statement ([`heads`]).  One in use when a loop is entered is in use
+    // to the loop's end.
+    let mut named: Vec<Option<(usize, usize)>> = vec![None; results.len()];
+    if !results.is_empty() {
+        let mut loops = Vec::new();
+        heads(body, &mut Heads::default(), &mut loops, &mut |s, i| {
+            for k in results_named(s) {
+                named[k] = Some((named[k].map_or(i, |n| n.0), i));
+            }
+        });
+        // Inner loops before outer ones, but a backward `goto`'s range may
+        // cross others: until nothing changes.
+        while loops.iter().fold(false, |more, &(from, to)| {
+            named.iter_mut().flatten().fold(more, |more, n| {
+                let extend = n.0 < from && n.1 >= from && n.1 < to;
+                if extend {
+                    n.1 = to;
+                }
+                more || extend
+            })
+        }) {}
+    }
+    let mut st = new(frame, results, fresh);
+    heads(body, &mut Heads::default(), &mut Vec::new(), &mut |s, i| {
+        // `stmt_calls_mut` visits a call after those made for its
+        // arguments, which [`call`] places with it: only the calls that
+        // are in no other are placed here.  `within`: each call's count of
+        // calls, its own included.
+        let mut within = Vec::new();
+        let mut by_call = Vec::new();
+        stmt_calls_mut(s, &mut |c| {
+            let mut count = new(0, results, fresh);
+            call(&mut c.clone(), &mut count);
+            within.push(count.calls);
+            by_call.extend((0..results.len()).filter(|&k| count.placed[k].is_some()));
+        });
+        let here = if results.is_empty() { Vec::new() } else { results_named(s) };
+        for &k in &here {
+            // Named again after this statement, or twice in it.
+            let again = here.iter().filter(|&&x| x == k).count() > 1;
+            st.read[k] = again || named[k].is_some_and(|n| n.1 > i);
+            // Formed by this statement for a later call (a set).
+            if st.placed[k].is_none() && !by_call.contains(&k) {
+                st.take_result(k);
+                let h = st.held.pop().expect("the place just taken");
+                st.live.push(h);
+            }
+        }
+        let mut outermost = vec![false; within.len()];
+        let mut k = within.len();
+        while k > 0 {
+            outermost[k - 1] = true;
+            k -= within[k - 1];
+        }
+        let mut outermost = outermost.into_iter();
+        stmt_calls_mut(s, &mut |c| {
+            if outermost.next() == Some(true) {
+                call(c, &mut st);
+            }
+        });
+        let (live, done) = std::mem::take(&mut st.live)
+            .into_iter()
+            .partition(|h| h.1.is_some_and(|k| named[k].is_some_and(|n| n.1 > i)));
+        st.live = live;
+        st.release(done);
+    });
     // The result temporaries' pseudo offsets replaced: in the calls and in
     // the copies out of them.
     fn place(o: &mut i32, placed: &[Option<i32>]) {
@@ -2642,6 +2763,83 @@ fn assign_temps(body: &mut [Stmt], frame: u32, results: &[u32], fresh: bool) -> 
         });
     }
     st.max
+}
+
+/// The statements in `s`, by body.
+fn bodies_mut(s: &mut Stmt) -> Vec<&mut Vec<Stmt>> {
+    match &mut s.kind {
+        StmtKind::If { then_, else_, .. } => vec![then_, else_],
+        StmtKind::Repeat { body, .. } | StmtKind::While { body, .. } => vec![body],
+        StmtKind::For(l) => vec![&mut l.body],
+        StmtKind::Case {
+            arms, otherwise, ..
+        } => arms.iter_mut().map(|a| &mut a.body).chain(otherwise).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How far [`heads`] has come: the statements so far, and the labels
+/// among them.
+#[derive(Default)]
+struct Heads {
+    n: usize,
+    labels: Vec<(u32, usize)>,
+}
+
+/// Call `f` for each statement of `body`, nested ones included, by itself
+/// (the statements in it taken out) and with its number, in the order of
+/// [`stmt_calls_mut`].  `loops`: the numbers of the first and the last
+/// statement of each loop, inner loops first.
+fn heads(
+    body: &mut [Stmt],
+    at: &mut Heads,
+    loops: &mut Vec<(usize, usize)>,
+    f: &mut dyn FnMut(&mut Stmt, usize),
+) {
+    for s in body {
+        let mut nested: Vec<_> = bodies_mut(s).into_iter().map(std::mem::take).collect();
+        let until = matches!(s.kind, StmtKind::Repeat { .. });
+        if !until {
+            f(s, at.n);
+            at.n += 1;
+        }
+        let first = at.n;
+        for b in &mut nested {
+            heads(b, at, loops, f);
+        }
+        if until {
+            f(s, at.n);
+            at.n += 1;
+        }
+        match &s.kind {
+            StmtKind::Repeat { .. } | StmtKind::While { .. } | StmtKind::For(_)
+                if at.n > first =>
+            {
+                loops.push((first, at.n - 1))
+            }
+            StmtKind::Label(l) => at.labels.push((*l, at.n - 1)),
+            // A backward `goto` closes a loop.
+            StmtKind::Goto(l) => {
+                if let Some(x) = at.labels.iter().find(|x| x.0 == *l) {
+                    loops.push((x.1, at.n - 1));
+                }
+            }
+            _ => {}
+        }
+        for (b, n) in bodies_mut(s).into_iter().zip(nested) {
+            *b = n;
+        }
+    }
+}
+
+/// The result temporaries ([`RESULT_TEMPS`]) `s` names, one as often as it
+/// is named.
+fn results_named(s: &mut Stmt) -> Vec<usize> {
+    let mut named = Vec::new();
+    crate::frame_offsets_mut(std::slice::from_mut(s), &mut |o| {
+        named.extend(result_temp_index(*o));
+    });
+    named
 }
 
 /// Lower one routine.  `uplevel`: the objects of its frame that its nested
@@ -2774,9 +2972,9 @@ fn lower_routine_in_context(
         .map(|(t, k)| (t, -(with_slots(counted, k + 1) as i32)))
         .collect();
     let frame = real::place_temps(&mut body, with_slots(counted, elem_temps));
-    // In the builds of March 1988 no call reuses another's temporaries
+    // Up to March 1988 no call reuses another's temporaries
     // ([`assign_temps`]).
-    let fresh = dates::march_1988(p.compiler_date);
+    let fresh = dates::own_temporaries(p.compiler_date);
     let frame_size = assign_temps(&mut body, frame, &result_temps, fresh);
     set_call_sections(p, &r.code_section, &r.data_section, &mut body, None);
     if hidden && r.parent.is_some() {
@@ -15151,12 +15349,12 @@ fn or_of_calls(p: &Program, cond: &SExpr) -> Res<Option<(Vec<Stmt>, Cond)>> {
         }
         // A word slot of the statement's temporaries below the frame
         // ([`real::pool_temp`]), the byte in its high half: a new one for
-        // each result in the March 1988 builds (dlf, v2050, linked
+        // each result in the builds up to March 1988 (dlf, v2050, linked
         // 1988-04-06: -2, then -4), as its call temporaries
         // ([`assign_temps`]'s `fresh`); one reused by the later builds
         // (acl dolist_subs, 8.6(12): every step through (-280,A6), the
         // frame's last word).
-        let fresh = dates::march_1988(p.compiler_date);
+        let fresh = dates::own_temporaries(p.compiler_date);
         let t = match (&acc, fresh) {
             (Some(t), false) => t.clone(),
             _ => real::pool_temp(2),
@@ -16390,7 +16588,8 @@ fn bit_field_type(p: &Program, e: &SExpr) -> Res<Scalar> {
 /// D1,(-6,A6)`), not when its type is non-negative, however wide
 /// (0xE5A9CA: an unsigned longword, compared with `bcc`, merged into 13
 /// bits unmasked; 0xE1817A `move.b (3,A1),D1; lsl.b #3,D1; or.b
-/// D1,(218,A0)`).  **Uncertain:** fitted to these sites; the masked byte
+/// D1,(218,A0)`); and into a signed field when the type goes above the
+/// field's (/lib/tfp 0x11CE6, reported).  **Uncertain:** fitted to these sites; the masked byte
 /// merges 0xE38C72 and 0xE5BD6E have values of unknown type.
 fn store_bits(
     p: &Program,
@@ -16455,23 +16654,34 @@ fn store_bits(
             convert(v, ty)
         } else if matches!(v, Expr::Load { .. })
             && v.ty().width == ty.width
-            && v.ty().sign != ty.sign
+            && v.ty().sign == Sign::Signed
+            && ty.sign == Sign::Unsigned
             && !v.ty().pointer
             && !ty.pointer
             && ty != Scalar::BOOLEAN
         {
-            // A variable of the field's width read as the field's type:
+            // A signed variable of an unsigned field's width read as the
+            // field's type:
             // its widening into a larger unit follows the field's sign
-            // (zero-extended into an unsigned field, 0xE0E346 `clr.l D0;
-            // move.w (-80,A6),D0`; sign-extended into a signed one,
-            // ../source /lib/streams dmpad_$gpr_blt 0x21402 `ext.l D0`).
+            // (0xE0E346 `clr.l D0; move.w (-80,A6),D0`).  An unsigned one
+            // stored in a signed field keeps its own: `clr.l`, `move.w`,
+            // the mask (Reported by ../source, lib/tfp gap 2:
+            // /lib/tfp 0x11CE6, 0x11D08, 0x126BE; bead
+            // domain-pascal-jxjfc).
             reinterpret(v, ty)
         } else {
             v
         };
-        let negative =
-            ty != Scalar::BOOLEAN && p.types.ordinal_range(value.ty).is_none_or(|(lo, _)| lo < 0);
-        (v, negative)
+        // A signed field's value above its range would set bits outside it.
+        let field_hi = match p.types.ordinal_range(target.ty) {
+            Some((lo, hi)) if lo < 0 => Some(hi),
+            _ => None,
+        };
+        let masked = ty != Scalar::BOOLEAN
+            && p.types
+                .ordinal_range(value.ty)
+                .is_none_or(|(lo, hi)| lo < 0 || field_hi.is_some_and(|f| hi > f));
+        (v, masked)
     };
     Ok(Stmt {
         kind: StmtKind::StoreBits {

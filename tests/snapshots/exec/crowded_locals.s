@@ -194,7 +194,7 @@ move.b (-0x2c,%fp),%d7
 move.l (-0x24,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0050,0x42c8,0x0000
-blt.s 7f
+bmi.s 7f
 addq.w #1,(-0x32,%fp)
 addq.b #1,(-0x2c,%fp)
 dbf %d6,8b

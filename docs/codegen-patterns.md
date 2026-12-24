@@ -1447,18 +1447,39 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     at -4).  Two in one call are allocated downward in push order and
     use A0 then A1 for `addr`: SIO_$INIT 0xE32C28/0xE32C42 (-8 then
     -12), PCHIST_$CNTL 0xE5CF06..0xE5CF1A (-40 in A0, then -44 in A1).
-  - Calls reuse the same slots: 80 routines store a value into a frame
-    slot and push its address right away (`move.<s> X,(d,A6); pea
-    (d,A6)`), 18 of them with one offset for two or more calls
-    (GET_BUILD_TIME 0xE38052: `(-6,A6)` for five calls; `tools/pcsurvey.py
-    temps`; some of these may be declared locals).
+  - **Which place (Verified; implemented, bead domain-pascal-ljhs8).**  A
+    call's places are free again after it.  A new temporary takes the free
+    place of its size (word; longword; an 8-byte result) that was freed
+    last; if none of its size is free, a new one below all the others:
+    - SIO_$INIT 0xE32BE0: -8 -12; -12; -12; -12 -8; -8 -12; ...;
+      TERM_$INIT 0xE32EBA: -52; -52 -56; -56 -52; -52 -56; TIME_$SET_ITIMER
+      0xE58E58: two results -8 and -0x10, later single ones at -0x10.
+      SAU9 SCSI_$C90_DMA 0x3C4A60F2: -20 -24 -28, then -28 -24 -20.
+      All these routines' places are the image's;
+    - a word's place is not taken for a longword: /etc/netmain_note -2,
+      then -8, -8;
+    - the word skipped to align a longword is free too, but taken after
+      every freed one: SR10.2 /sys/dm input DELETE_CHR -110, then -110 and
+      -112 in one call, then -112; crp process_stream_output -1188; not
+      taken in inloop process_mbx_msg (-26, -32, -26) and search replace,
+      where a freed word was there.
+    A function's result is freed when it has been read, not after its own
+    call (`dpc`'s rule for correct code; exec test `result_places`).
+    Compilers up to 1988-03-31 free none (section 7.4, `--compiler-date`):
+    /etc/netmain data_read_ptr -44 to -80 for eight temporaries;
+    /com/uctnode msg_rr against ctnode's.  Golden `calls/temp_places`,
+    `calls/temp_places_1988`; exec test `temp_places`.
+  - Not explained: /sys/alarm cmaillib_alarm dump_all (1988-04-28)
+    passes `addr` of one buffer in -4128 and, later, in -4132 (Reported);
+    /com/lbr objio map_portion (1987) stores one value in -16 once and
+    passes it to two calls.
   - **Implemented** (`dpc-ir` `Arg::Temp`, `assign_temps`; `dpc-m68k`
     `Selector::push`): `addr(x)` of a frame or static object as `lea;
     move.l An,(d,A6); pea (d,A6)` (another unit's object or a routine:
     a cell, above), other values computed and stored;
     each word aligned, longwords longword aligned.  Uncertain: the
     order of temporaries for a call nested in another call's arguments
-    (dpc puts them below the outer call's).  An expression of another
+    (dpc places them after the outer call's).  An expression of another
     size than the parameter (to a `univ` one: extended, ref 5.3.3 p.
     5-11; but by-address constants are not extended in the image, 1.5
     "To a `univ` parameter") is rejected: its conversion code is not catalogued (bead
@@ -3811,9 +3832,8 @@ module supplies the two run-time routines).
     (section 1.5): below the locals, at a multiple of 4, a 6-byte
     record in an 8-byte place (TIME_$SET_ITIMER `link #-0x10`, -8 and
     -0x10; PROC2_$UPGID_TO_UID -0x14 below a word at -0xa; TIME_$GET_
-    ITIMER -8 for both calls).  Unlike `dpc`, TIME_$SET_ITIMER's later
-    single calls take -0x10, not -8: the reuse order of temporaries is
-    not dpc's (bead domain-pascal-tf4x).
+    ITIMER -8 for both calls).  TIME_$SET_ITIMER's later single
+    calls take -0x10, the place freed last (section 1.5, "Which place").
   - *The callee* has no result variable of its own: `f := r` is a
     record copy through the address, as into an `out` parameter, at
     each assignment (ACL_$DEFAULT_ACL assigns on three paths, the copy
@@ -13884,17 +13904,12 @@ has the `dbf` form; SAU9 ring_8025_probe 0x3C484FA2, an empty body;
 
   | Form | Seen in compilers of | Not in |
   |---|---|---|
-  | `tst` after a guard, or of a chain's load; each call its own temporaries | 1988-03-07, 03-31 | 1988-02-17 and before; 1988-04-15 on |
+  | `tst` after a guard, or of a chain's load | 1988-03-07, 03-31 | 1988-02-17 and before; 1988-04-15 on |
+  | no temporary's place taken twice (section 1.5) | 1986-12-02 to 1988-03-31 | 1988-04-15 on |
   | constants in neighbouring elements merged | 1988-04-15 | 1988-12-02 on |
   | a constant set of chars has 256 bits | 1987-10-21 to 1988-06-23 | 1988-12-02 on |
   | statics of 4 bytes and more aligned (section 11) | 1988-03-31 on | 1987-10-21 |
   | records raised to longwords (5.4.1) | 1988-12-02 on | 1988-08-11 and before |
-
-  The call temporaries are the weakest: siorf and siotf give each call its
-  own, but several units of /etc/netmain (the same compiler) are nearer
-  with them shared, and three of 1988-04-28 to 08-11 (alarm_netmain,
-  crpad, args) with them apart; what decides is not only the date
-  (**Uncertain**).
 - the run-time guard is `to - from` (`from - to` for `downto`) into the
   count, then `blt` (a longword or unusual form of the loop only; the
   plain word loop has `bmi`, above; in a program's routines `tst; bmi`,
@@ -15885,7 +15900,7 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | A real constant is inline, a 4-byte single (`_i`): with a single, a real constant is a single (ref 3.3.3, p. 3-7, `dpc-sema`) | /com/lvolfs 0x88EA `smul_i 0x42C80000` (100.0); /com/db 0x24608 |
 | A real constant passed by address is a cell in the code, `pea (d,PC)`, one for equal values (Reported by ../source, bytes checked; bead domain-pascal-6mh9; a single's, 4 bytes, by analogy) | /lib/gprlib tri_decomp 0x70242, 0x7026A, 0x70DFE: 0.0 for an `in` double, eight zero bytes at 0x70288 |
 | The first load of a sequence is folded into the entry: a variable `fpp_$eslv`, a temporary `fpp_$esla` | /com/lst 0x92CA, 0x938E; /com/lvolfs 0x88E4; /com/lst 0x91F6 |
-| An integer is pushed by value as a longword and converted: `sfltu32_v` when unsigned (`linteger`, a sum or product of such, `dpc-ir` `unsigned_operand`), else `sflt32_v` | /com/lst 0x8944 (`nfiles * nfiles`), 0x93D6 (`max_lev + 1`); /com/db 0x24512; /com/lvolfs 0x8210 and /com/prf 0xCAEA (integer32) |
+| An integer is pushed by value as a longword and converted: `sfltu32_v` when unsigned (`linteger`, a sum or product of such, `dpc-ir` `unsigned_operand`), else `sflt32_v`; to a double `dfltu32_v` and `dflt32_v` (Reported: /usr/apollo/bin/scrto 0x831C, 0x837C; /com/audit_report 0x8BA2) | /com/lst 0x8944 (`nfiles * nfiles`), 0x93D6 (`max_lev + 1`); /com/db 0x24512; /com/lvolfs 0x8210 and /com/prf 0xCAEA (integer32) |
 | An integer computed with a call (an M$ARITH product) as the first operand is computed before the pushes and pushed last from D0 | /com/lst 0x892A..0x893C |
 | So is a sum or difference (an extended or longword one), complete before the result's address: nothing is scheduled into it | /lib/gprlib spline gpr_$$dtau 0x765AA `sub.l D0,D1; pea (-12,A6); move.l D1,-(SP)` (`x[1] - x0`), 0x77158, 0x771D8 (gap 170, bead domain-pascal-vu9q) |
 | A value pushed right after the same one: `move.l (SP),-(SP)` | /com/lst 0x91F0 (`cur[1] * cur[1]`), 0x921E, 0x924C, 0x927A, 0x92A8 |
@@ -15903,6 +15918,7 @@ that decodes the words; ftp, in C, names fpp_$ but is not surveyed).  No
 | A single function's result: the temporary, then the result's frame home, then D0 | /com/lvolfs `float` 0x8212..0x821A |
 | Temporaries: 4-byte frame slots right below the frame's other objects (and `with` element slots), allocated as the sequence uses them, the result's last; freed at the end of the statement in that order, the last freed reused first | /com/lst fu_$list_tree `link #-204`, the locals to -194, -200 and -204 alternating from 0x893E to 0x8B1A; /com/lvolfs's body -8, -12, -16 below a word at -2 |
 | A relation against 0.0: `stest`, the condition codes branched on with no `tst` | /com/lst 0x92CA `eslv; stest; ble` (`cur[1] > 0.0`); of a double too, SA and DA being the same registers: /lib/gprlib find_center 0x5405A `dload_a; stest; bne`, and its `abs`, `sabs`, 0x541FE (gap 122, bead domain-pascal-uz5e); FORTRAN's /com/dcalc 0x8604..0x860E `dcmp_a; bne` |
+| `<` and `>=` as a branch: `blt`, `bge` after a single's test against 0.0; `bmi`, `bpl` after `scmp`, `dcmp` and a double's `stest`.  As a byte value `slt`, `sge` (seen for doubles).  `bgt`, `ble` in all | Reported by ../source, lib/swtlib gap 50 (bead domain-pascal-kyorw): /lib/ftnlib pas_$write 0x14380 (single) and 0x143B4 (double), /lib/swtlib swtu_$dtoc 0xE338..0xE5A2, /lib/gprlib gsr_text 0x3FB66; 16 places |
 | `round(x)`: `sanint; sfix32`, D0 used | /com/prf 0xAAC0 |
 | `sqrt`: `ssqrt` | /com/lst 0x9204 |
 | A routine that calls the interpreter saves D2-D5 at entry with its other registers (the interpreter writes D0-D5, A0, A1) and holds nothing in D2-D5 across a call; no save around the calls | /com/lvolfs `float` 0x81FC `movem.l D2-D6` (D2-D5 used by nothing else); /com/prf 0xBD9A `movem.l D2-D5/A5` and eight more; /lib/syslib cvfp_$e61 (../source evidence/lib/syslib/lib_$cvfp_io_subs.codegen.md); no value in D2-D5 across any call in lst, vol_$validate_vtoc or prf, the values live across them in D6, D7, A2-A4; the same with the call through a cell (`--pic`; /lib/gprlib, gap 151, bead domain-pascal-9xuw).  More values than that live across a call: the locals among them are worked on in their frame places (12.4, "Spilling"); `dpc` gives another value a frame slot (best effort, `spill.rs`), reloaded with `movem.l (d,A6),Dn` where the condition codes are live |

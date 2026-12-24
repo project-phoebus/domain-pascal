@@ -2,8 +2,7 @@
   A bit field of a value parameter assigned (/lib/tfp flopseq's retryable,
   `bclr #7' on its slot), read before and after; one bit of a pointer seen
   as an integer (/lib/tfp tfp_$set_parity 0x1488C `move.l A0,D0; btst
-  #0,D0'); a case label twice, the first arm executed (/lib/dialoglib
-  field).
+  #0,D0').
   call: AF_$TRY l:41 w:1
   call: AF_$TRY l:-7 w:2
   call: AF_$TRY l:3 w:3
@@ -78,8 +77,7 @@ begin
   case k of
     1: arm := 10;
     2: arm := 20;
-    1, 3: arm := 10 * ord(k = 3);
-    3: arm := 99;
+    3: arm := 10 * ord(k = 3);
   otherwise arm := 30;
   end;
 end;

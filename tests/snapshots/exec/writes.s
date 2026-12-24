@@ -1,7 +1,7 @@
 .text
 .globl WRITES_$RUN
 WRITES_$RUN:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -173,8 +173,8 @@ move.b #7,(0x47,%a5)
 move.w #3,-(%sp)
 clr.l %d0
 move.b (0x44,%a5),%d0
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+move.l %d0,(-8,%fp)
+pea (-8,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa79,-(%sp)
 jsr (PAS_$WRITE).l
@@ -183,8 +183,8 @@ move.w #3,-(%sp)
 move.b (0x46,%a5),%d0
 ext.w %d0
 ext.l %d0
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+move.l %d0,(-8,%fp)
+pea (-8,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa71,-(%sp)
 jsr (PAS_$WRITE).l
@@ -192,8 +192,8 @@ lea (0xc,%sp),%sp
 move.w #2,-(%sp)
 clr.l %d0
 move.b (0x47,%a5),%d0
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+move.l %d0,(-8,%fp)
+pea (-8,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa79,-(%sp)
 jsr (PAS_$WRITE).l
@@ -219,8 +219,8 @@ move.w #9,(0x3c,%a5)
 move.w #1,-(%sp)
 move.l (0x38,%a5),%d0
 addq.l #1,%d0
-move.l %d0,(-4,%fp)
-pea (-4,%fp)
+move.l %d0,(-8,%fp)
+pea (-8,%fp)
 move.l #PAS_$OUTPUT,-(%sp)
 move.w #0xa79,-(%sp)
 jsr (PAS_$WRITE).l
@@ -233,7 +233,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0xc,%fp),%d2/%a5
+movem.l (-0x10,%fp),%d2/%a5
 unlk %fp
 rts
 .Lc1:

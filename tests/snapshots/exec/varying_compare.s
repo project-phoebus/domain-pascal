@@ -175,7 +175,7 @@ rts
 .short 0x6e6f,0x2000
 .globl VARYING_COMPARE_$RUN
 VARYING_COMPARE_$RUN:
-link.w %fp,#-0x3c
+link.w %fp,#-0x6c
 movem.l %d2/%a5,-(%sp)
 lea (.Ldata).l,%a5
 move.w (8,%fp),%d2
@@ -311,10 +311,10 @@ clr.w -(%sp)
 pea (.Lc23,%pc)
 move.l #0x80003,-(%sp)
 pea (%a5)
-pea (-0x34,%fp)
+pea (-0x6c,%fp)
 jsr (PAS_$SUBSTR).l
 lea (0xc,%sp),%sp
-pea (-0x34,%fp)
+pea (-0x6c,%fp)
 jsr (PAS_$STR_COMPARE).l
 lea (0xc,%sp),%sp
 bra.s 2f
@@ -332,10 +332,10 @@ subq.l #2,%sp
 move.l #0x20000,-(%sp)
 move.w #3,-(%sp)
 pea (%a5)
-pea (-0x34,%fp)
+pea (-0x6c,%fp)
 jsr (PAS_$SUBSTR).l
 lea (0xc,%sp),%sp
-pea (-0x34,%fp)
+pea (-0x6c,%fp)
 pea (0x2e,%a5)
 jsr (PAS_$STR_COMPARE).l
 lea (0xc,%sp),%sp
@@ -389,7 +389,7 @@ jsr (PAS_$WRITE).l
 lea (0xc,%sp),%sp
 move.l #PAS_$OUTPUT,-(%sp)
 jsr (PAS_$WRITELN).l
-movem.l (-0x44,%fp),%d2/%a5
+movem.l (-0x74,%fp),%d2/%a5
 unlk %fp
 rts
 .Lc9:

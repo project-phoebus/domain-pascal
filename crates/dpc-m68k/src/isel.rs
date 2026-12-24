@@ -809,8 +809,6 @@ fn imm(value: i64, w: Width) -> i64 {
     }
 }
 
-/// The condition code under which `a op b` holds after `cmp b,a` (or
-/// `cmpi #b,a`): signed or unsigned (MC68000 PRM, Table 3-19).
 /// The inline operand bytes after a floating point operation word
 /// (../source evidence/lib/syslib/fpp_ops.tsv, `inline_bytes`).
 fn fpp_inline(w: u16) -> usize {
@@ -841,6 +839,26 @@ fn fpp_sets_cc(words: &[u8]) -> bool {
     )
 }
 
+/// Whether the sequence is a single's test against 0.0: `stest` with a
+/// single in the accumulator.
+fn fpp_tests_single(words: &[u8]) -> bool {
+    let (mut i, mut double, mut last) = (0, false, 0);
+    while i + 2 <= words.len() {
+        last = u16::from_be_bytes([words[i], words[i + 1]]);
+        match last {
+            // dload_a, dload_i, dflt16_v, dflt32_v, dfltu32_v, stod
+            0x0074 | 0x0078 | 0x00BC | 0x00C4 | 0x01D8 | 0x00D8 => double = true,
+            // sload_a, _v, _i, sflt16_v, sflt32_v, sfltu32_v, dtos
+            0xFF8A | 0xFF6A | 0xFFAA | 0x0054 | 0x005C | 0x01D4 | 0x00D4 => double = false,
+            _ => {}
+        }
+        i += 2 + fpp_inline(last);
+    }
+    last == 0xFF34 && !double
+}
+
+/// The condition code under which `a op b` holds after `cmp b,a` (or
+/// `cmpi #b,a`): signed or unsigned (MC68000 PRM, Table 3-19).
 fn rel_cond(op: Rel, signed: bool) -> Cond {
     match (op, signed) {
         (Rel::Eq, _) => Cond::Eq,
@@ -3008,13 +3026,7 @@ fn select_body_once(
             }
         }
     }
-    for b in &f.body_statics {
-        let Some(l) = b.local else { continue };
-        if s.webs.iter().any(|&(o, _)| o == l) {
-            let assigned = webs::around_calls(f, l).0;
-            s.held_statics.push((b.home, l, size_of(b.ty.width), assigned));
-        }
-    }
+    s.list_held(f);
     crate::regs::set_entry_live(
         s.webs
             .iter()
@@ -3074,6 +3086,10 @@ fn select_body_once(
                 }
             }
         }
+        // The ones just given a data register among them (Reported by
+        // domain-c: c_syntax enum__type's `et` passed by address and not
+        // stored before; bead domain-pascal-qyxnm).
+        s.list_held(f);
         taken.extend(dropped);
         let free = free_pointer_locals(f, &taken);
         s.free_ptrs = free.clone();
@@ -18456,7 +18472,16 @@ impl Selector {
             if let Callee::Fpp { words, .. } = &c.callee {
                 if fpp_sets_cc(words) {
                     self.call_value(c)?;
-                    return Ok(rel_cond(op, true));
+                    // `<` and `>=`: `blt`, `bge` after a single's test
+                    // against 0.0, `bmi`, `bpl` after the others (Reported
+                    // by ../source, lib/swtlib gap 50: /lib/ftnlib
+                    // pas_$write 0x14380 and 0x143B4, /lib/gprlib gsr_text
+                    // 0x3FB66; bead domain-pascal-kyorw).
+                    return Ok(match rel_cond(op, true) {
+                        Cond::Lt if !fpp_tests_single(words) => Cond::Mi,
+                        Cond::Ge if !fpp_tests_single(words) => Cond::Pl,
+                        cc => cc,
+                    });
                 }
             }
         }
@@ -24082,7 +24107,14 @@ impl Selector {
             let Arg::Address { addr, held, .. } = a else {
                 continue;
             };
-            if let Some((size, r)) = held.store.and_then(|l| self.held_web(l)) {
+            if let Some(l) = held.store {
+                self.give_pointer(l)?;
+                let Some((size, r)) = self.held_web(l) else {
+                    return Err(unsupported(
+                        self.span,
+                        "internal: a variable held in a register, passed by address, has none",
+                    ));
+                };
                 let dst = self.ea_of(addr)?;
                 self.out.push(Insn::Move {
                     size,
@@ -24671,13 +24703,7 @@ impl Selector {
         // block (/com/dlf 0x8430 `move.w (0x810,A5),D4` after the pop of
         // `cl_$get_name`'s arguments; above).
         for (addr, l) in back {
-            if let Some(k) = self.ptr_locals.iter().position(|&(p, _)| p == l) {
-                if self.ptr_locals[k].1.is_none() {
-                    let a = self.alloc_a()?;
-                    self.ptr_locals[k].1 = Some(a);
-                    self.prefer_model(l, Reg::A(a));
-                }
-            }
+            self.give_pointer(l)?;
             let Some((size, r)) = self.held_web(l) else {
                 continue;
             };
@@ -24757,6 +24783,32 @@ impl Selector {
             self.out.extend(late);
             self.last_read_back = Some(self.out.len() - 1);
         }
+    }
+
+    /// List the pseudo locals held around calls that are webs
+    /// ([`Self::held_statics`]), those not listed yet.
+    fn list_held(&mut self, f: &Function) {
+        for b in &f.body_statics {
+            let Some(l) = b.local else { continue };
+            if self.webs.iter().any(|&(o, _)| o == l) && !self.held_statics.iter().any(|x| x.1 == l) {
+                let assigned = webs::around_calls(f, l).0;
+                self.held_statics.push((b.home, l, size_of(b.ty.width), assigned));
+            }
+        }
+    }
+
+    /// The register of pointer local `l` ([`Self::ptr_locals`]), now if it
+    /// has none yet: its first assignment may come later in the text, in
+    /// the same loop.
+    fn give_pointer(&mut self, l: i32) -> Res<()> {
+        if let Some(k) = self.ptr_locals.iter().position(|&(p, _)| p == l) {
+            if self.ptr_locals[k].1.is_none() {
+                let a = self.alloc_a()?;
+                self.ptr_locals[k].1 = Some(a);
+                self.prefer_model(l, Reg::A(a));
+            }
+        }
+        Ok(())
     }
 
     /// The register of a pseudo local held around calls ([`statics`]).
@@ -31911,13 +31963,15 @@ impl Selector {
         // 0xE3358E `slt`; Reported by ../source: /lib/gprlib gsr_text
         // 0x3EBD4 `tst.w (712,A4); slt D1`, gap 159, bead
         // domain-pascal-pt11).  `smi`/`spl` after `tst.w` is bit 15 of a
-        // flag word ([`Self::top_bit_test`]).
+        // flag word ([`Self::top_bit_test`]).  The same after a real
+        // comparison (lib/swtlib gap 50, bead domain-pascal-kyorw).
         if matches!(op, Rel::Lt | Rel::Ge)
             && matches!(rhs, Expr::Const { value: 0, .. })
-            && matches!(
+            && (matches!(
                 self.out[start..].last(),
                 Some(Insn::Tst { .. } | Insn::Move { .. })
-            )
+            ) || matches!(lhs, Expr::Call { call: c, .. }
+                if matches!(&c.callee, Callee::Fpp { .. })))
         {
             cc = match cc {
                 Cond::Mi => Cond::Lt,

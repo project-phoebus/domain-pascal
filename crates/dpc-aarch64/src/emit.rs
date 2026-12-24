@@ -2404,7 +2404,7 @@ impl<'a> FnGen<'a> {
             let was_double = double;
             if !matches!(w, 0xFFD0 | 0x0070 | 0x006C) {
                 double = matches!(w, 0x0074 | 0x0078 | 0x0084..=0x00C4 | 0x00D8 | 0x00E0 | 0x00E8
-                    | 0x00F0 | 0x00F8 | 0x0100 | 0x0110 | 0x0148 | 0x014C | 0x015C | 0x0180);
+                    | 0x00F0 | 0x00F8 | 0x0100 | 0x0110 | 0x0148 | 0x014C | 0x015C | 0x0180 | 0x01D8);
             }
             // A single operand from memory or inline, into s18; a double's
             // into d18.
@@ -2485,6 +2485,11 @@ impl<'a> FnGen<'a> {
                 0x01D4 => {
                     let r = operand(self)?;
                     self.e(format!("ucvtf\ts16, {}", r.w()));
+                }
+                // dfltu32_v: the same to a double.
+                0x01D8 => {
+                    let r = operand(self)?;
+                    self.e(format!("ucvtf\td17, {}", r.w()));
                 }
                 // The `_v` words (a single's bits as a value) and the
                 // reversed words (`x - SA`, `x / SA`) of every form.

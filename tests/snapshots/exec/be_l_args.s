@@ -20,7 +20,7 @@ unlk %fp
 rts
 .globl BE_L_ARGS_$EXPRS
 BE_L_ARGS_$EXPRS:
-link.w %fp,#-4
+link.w %fp,#-8
 movem.l %d2-%d3,-(%sp)
 move.w (8,%fp),%d2
 move.l (0xa,%fp),%d3
@@ -35,10 +35,10 @@ move.l %d3,%d0
 lsr.l #1,%d0
 add.l %d0,%d0
 subi.l #0xd6,%d0
-move.w %d0,(-2,%fp)
-pea (-2,%fp)
+move.w %d0,(-6,%fp)
+pea (-6,%fp)
 jsr (EXEC_$LOG_W).l
-movem.l (-0xc,%fp),%d2-%d3
+movem.l (-0x10,%fp),%d2-%d3
 unlk %fp
 rts
 .globl BE_L_ARGS_$FIELD

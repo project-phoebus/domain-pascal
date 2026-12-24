@@ -14,7 +14,7 @@ bra.s 5f
 pea (%a2)
 jsr (FPP_$).l
 .short 0x0074,0xff34
-bge.s 3f
+bpl.s 3f
 pea (.Lc1,%pc)
 bra.s 5f
 3:
@@ -33,7 +33,7 @@ rts
 .short 0xffff,0xffff
 .globl DT_$RUN
 DT_$RUN:
-link.w %fp,#-0x2c
+link.w %fp,#-0x30
 movem.l %d2-%d5,-(%sp)
 move.l #0x40040000,(-8,%fp)
 clr.l (-4,%fp)
@@ -67,16 +67,16 @@ pea (-0x18,%fp)
 jsr (FPP_$).l
 .short 0x0074,0x0070,0x00b8,0x4004,0x0000,0x0000,0x0000
 sge %d0
-move.b %d0,(-0x2a,%fp)
-pea (-0x2a,%fp)
+move.b %d0,(-0x2e,%fp)
+pea (-0x2e,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 pea (-0x18,%fp)
 jsr (FPP_$).l
 .short 0x0074,0x0070,0x00b8,0x4004,0x0000,0x0000,0x0000
 sgt %d0
-move.b %d0,(-0x2a,%fp)
-pea (-0x2a,%fp)
+move.b %d0,(-0x2e,%fp)
+pea (-0x2e,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 pea (-0x28,%fp)
@@ -88,8 +88,8 @@ move.l (-0x1c,%fp),-(%sp)
 jsr (FPP_$ESLV).l
 .short 0x0070,0x0050,0x4020,0x0000
 seq %d0
-move.b %d0,(-0x2a,%fp)
-pea (-0x2a,%fp)
+move.b %d0,(-0x2e,%fp)
+pea (-0x2e,%fp)
 jsr (EXEC_$LOG_BOOL).l
 addq.w #4,%sp
 move.l (-0x1c,%fp),-(%sp)
@@ -131,7 +131,7 @@ move.l (%a0)+,(-0x18,%fp)
 move.l (%a0)+,(-0x14,%fp)
 pea (-0x18,%fp)
 bsr.w SIGN
-movem.l (-0x3c,%fp),%d2-%d5
+movem.l (-0x40,%fp),%d2-%d5
 unlk %fp
 rts
 .balignw 4,0x2048
