@@ -472,8 +472,9 @@ pub struct TypeTable {
 /// date the compiler change 10/04/88 (SR10.2 /sys/ins/mutex.ins.pas:
 /// "10/04/88 bls AT: force mutex to remain 8 bytes after compiler
 /// alignment change"; base.ins.pas: "AT: alignment change" 10/04/88,
-/// "make alignment insensitive" 10/14/88).  Images up to 1988-06 follow
-/// the word rules (../source evidence/com/record-survey.md).
+/// "make alignment insensitive" 10/14/88).  Units by the
+/// compilers up to 1988-08-11 follow the word rules, by those from
+/// 1988-12-02 on this one, whatever their link dates (`dates.rs`).
 pub const RULE_1988_DATE: u32 = 19881004;
 
 /// Ids of the predeclared types.

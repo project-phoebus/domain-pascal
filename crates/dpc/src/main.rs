@@ -197,14 +197,12 @@
 //! `case` arm's labels still follows this option.
 //!
 //! `--compiler-date=YYYY-MM-DD` (a per-unit build setting; 2026-11-26):
-//! the date of the Apollo compiler build the unit's code follows, for the
-//! forms that changed between builds.  ../source takes it from the SR10.2
-//! /com binary's COFF link date.  Without it, the latest forms.  Today
-//! one form depends on it: before 1988-08-16 a word `for` loop from 0 or
-//! 1 to a run-time bound tests the count after `subq` (`subq.w #1,Dc;
-//! tst.w Dc; bmi`; help, fst, ulkob, siotf, uctnode, siorf, linked
-//! 1988-04-06..04-27), from then on it branches on the `subq` (lvolfs
-//! 1988-08-16 .. tctl 1989-10-05; codegen-patterns 7.4).
+//! the build date of the Apollo compiler the unit's code follows, for the
+//! forms that changed between builds: the date the image names for its
+//! Pascal compiler (`pas`), not the binary's link date.  Without it, the
+//! latest forms.  The borders and their evidence: `dpc-sema` `dates.rs`,
+//! codegen-patterns 7.4.  For a compiler that names no date (`PRISM=>68K
+//! Rev 8.7(226)`), the link date.
 //!
 //! `--rev889-format-words` (a per-unit build setting; 2026-11-26): the
 //! format words of `write`/`read` give a char the size field 1 and a

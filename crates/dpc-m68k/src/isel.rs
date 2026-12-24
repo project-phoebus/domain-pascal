@@ -31,6 +31,8 @@ use dpc_syntax::{Diagnostic, Span};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+use dpc_ir::dates;
+
 use crate::emit::DATA_BASE_LABEL;
 use crate::frame::{frame_for, FP, SP};
 use crate::insn::{AluOp, BitOp, Cond, Ea, Insn, Reg, RegNo, RegSet, ShiftCount, ShiftOp, Size, UnaryOp};
@@ -14496,14 +14498,14 @@ impl Selector {
                     // dpc's `blt`).  A negative `from`: `blt`, not seen.
                     let exact = from < 0;
                     if !tested && !unsigned_to && !exact {
-                        // Before August 1988 the count is tested after the
+                        // In the builds of March 1988 the count is tested after the
                         // `subq` (Reported by ../source: SR10.2 /com/siotf
                         // convert 0x835C `subq.w #1,D1; tst.w D1; bmi.s`,
                         // ulkob 0x84EE, fst 0x828A, linked 1988-04-06..04-27;
                         // none in lvolfs 0x8388, linked 1988-08-16, or any
                         // later binary, nor in the kernel, DIR_$NEXT_PAGE
                         // 0xE4D7C8).
-                        if self.early_1988("a `for` guard's `tst.w` after the `subq`")? {
+                        if dates::march_1988(self.compiler_date) {
                             self.out.push(Insn::Tst {
                                 size: Size::W,
                                 dst: Ea::Reg(Reg::D(t)),
@@ -14697,12 +14699,12 @@ impl Selector {
                 if signed {
                     // `bmi`: 56 sites of SAU2, no `blt` (0xE010B6, AREA_$RESIZE
                     // 0xE088E4, 0xE08A5A, 0xE08B5A; bead domain-pascal-w28b);
-                    // after a `tst.w` of the count in the early-1988 build
+                    // after a `tst.w` of the count in the March 1988 builds
                     // (Reported by ../source: SR10.2 /com/help append_hlp
                     // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`, linked
                     // 1988-04-06; /usr/apollo/bin/emt, 8.7(10), 1989-06-09,
                     // `sub.w; bmi` with no `tst.w`).
-                    if self.early_1988("a `to - from` guard's `tst.w`")? {
+                    if dates::march_1988(self.compiler_date) {
                         self.out.push(Insn::Tst {
                             size: Size::W,
                             dst: Ea::Reg(Reg::D(t)),
@@ -15662,11 +15664,11 @@ impl Selector {
                 // 0x8236 `sub.w D1,D2; tst.w D2; bmi.s`; edsd, mtvol,
                 // dmtvol, uctnode).  No kernel site is known: `blt` there
                 // stays best effort (codegen-patterns 7.4).
-                // Before August 1988 only (/usr/apollo/bin/emt, 8.7(10),
+                // In the builds of March 1988 only (/usr/apollo/bin/emt, 8.7(10),
                 // 1989-06-09: `sub.w; bmi` with no `tst.w`; Reported by
                 // ../source).
                 None if dsigned && s.in_program => {
-                    if s.compiler_date.is_some_and(|d| d < 19880816) {
+                    if dates::march_1988(s.compiler_date) {
                         s.out.push(Insn::Tst { size: dz, dst });
                     }
                     s.jump(Cond::Mi, exit);
@@ -18030,29 +18032,6 @@ impl Selector {
         Ok(())
     }
 
-    /// Whether the unit follows an Apollo compiler build from before
-    /// August 1988 ([`Function::compiler_date`]): ../source found the
-    /// redundant `tst`s after a `subq` or a load kept in the SR10.2 /com
-    /// binaries linked by 1988-04-27 and gone from those linked from
-    /// 1988-08-16 on (one build change assumed for all of them; ctnode and
-    /// uctnode, the same EDNS source linked 1988-08-19 and 1988-04-07).
-    /// A date between the two is best effort: `what` names the form.
-    fn early_1988(&self, what: &str) -> Res<bool> {
-        let Some(date) = self.compiler_date.filter(|&d| d < 19880816) else {
-            return Ok(false);
-        };
-        if date > 19880427 {
-            best_effort(
-                self.span,
-                format!(
-                    "{what} for a compiler date between 1988-04-27 and 1988-08-16 (seen until \
-                     the first, not from the second: which build dropped it is not known; \
-                     codegen-patterns 7.4) is"
-                ),
-            )?;
-        }
-        Ok(true)
-    }
 
     /// Note that the reader to be selected next reads the flags the last
     /// instruction to set them left (past instructions that leave them,
@@ -18235,7 +18214,7 @@ impl Selector {
                 && self.chain_var.as_ref().is_some_and(|(_, c)| Reg::D(*c) == *r)
                 && self.chain_load == Some(self.out.len() - 1)
             {
-                // The early-1988 build tests it (Reported by ../source:
+                // The builds of March 1988 test it (Reported by ../source:
                 // SR10.2 /com/uctnode edns_$repu 0x8590 `move.l (A4),D0;
                 // tst.l D0; beq.s; cmpi.l #0xe0007,D0`, linked 1988-04-07;
                 // the same source in ctnode, linked 1988-08-19, 0xB16C
@@ -18245,7 +18224,7 @@ impl Selector {
                 // (d,A5),D0; tst.l D0; beq; cmpi.l`, the same source as
                 // systest cpu_ratio 0x83C2 without the `tst.l`).
                 if self.redundant_zero_test
-                    || self.early_1988("a `tst` of a chain's load against 0")?
+                    || dates::march_1988(self.compiler_date)
                 {
                     self.out.push(Insn::Tst {
                         size,
@@ -27720,7 +27699,7 @@ impl Selector {
             BinOp::Or => AluOp::Or,
             _ => return Ok(false),
         };
-        // The 1987 compilers update an element by a constant beyond `addq`'s
+        // The compilers up to mid-1988 update an element by a constant beyond `addq`'s
         // through a register, `moveq #k,Dn; add.b Dn,(ea)` (Reported by
         // ../source: bind_sr9.7 binder.pas namechk, pas 7.3234, 0x348
         // `moveq #32,D4; sub.b D4,(-1,A0,D1.w)` for `name[i] :=
@@ -27742,7 +27721,7 @@ impl Selector {
             return Ok(false);
         }
         let c1987 = imm(*c, ty.width);
-        if self.compiler_date.is_some_and(|d| d < 19880101)
+        if dates::char_sets_whole(self.compiler_date)
             && matches!(addr, Addr::Index { .. })
             && matches!(alu, AluOp::Add | AluOp::Sub)
             && ty.width == Width::Byte
@@ -35416,7 +35395,7 @@ impl Selector {
             }
         }
         if self.unguarded_char_set(set, bytes) {
-            // The 1987 compilers' 256-bit constant set of chars: the
+            // The older compilers' 256-bit constant set of chars: the
             // element zero-extended first with `moveq #0`, then 255 in a
             // register, no guard, the test on Z (Reported by ../source:
             // SR9's /com/lbr FIX_ONAME, pas 7.3808, `moveq #0,D1; move.b
@@ -35841,12 +35820,12 @@ impl Selector {
     /// a member: Z clear, `bne`; on a constant set, whose guard leaves N set
     /// by the borrow, `bgt` (UNMAP_CASE 0xE54178 `ble.s` for not a
     /// member).
-    /// Whether a byte `in` on `set` takes the 1987 compilers' unguarded
+    /// Whether a byte `in` on `set` takes the older compilers' unguarded
     /// form of a 256-bit constant set of chars ([`Self::set_member_at`]).
     fn unguarded_char_set(&self, set: &Addr, bytes: u32) -> bool {
         matches!(set, Addr::Const(_))
             && bytes == 32
-            && self.compiler_date.is_some_and(|d| d < 19880101)
+            && dates::char_sets_whole(self.compiler_date)
     }
 
     /// Whether the check of an element beyond `set` leaves its answer in N,

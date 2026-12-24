@@ -6,6 +6,7 @@
 //! for the selector pattern that executes it (crate `dpc-m68k`, `isel`).
 
 use dpc_sema::conv::{Passing, ResultReg};
+use dpc_sema::dates;
 use dpc_sema::{
     Builtin, Call as SCall, Callee as SCallee, Expr as SExpr, ExprKind, InitDatum, Program,
     Routine, RoutineId, StaticAddr, StaticBase, Stmt as SStmt, StmtKind as SStmtKind, Storage,
@@ -2356,16 +2357,6 @@ fn settle_transfers(body: &mut [Stmt]) {
     }
 }
 
-fn body_has_temps(body: &[Stmt]) -> bool {
-    let mut calls = Vec::new();
-    for st in body {
-        stmt_calls(st, &mut calls);
-    }
-    calls
-        .iter()
-        .any(|c| c.args.iter().any(|a| matches!(a, Arg::Temp { .. })))
-}
-
 /// The frame with the pass counters of `body`'s counted loops: a word
 /// right below the locals for each loop, nested loops one below the
 /// other, loops that follow each other in the same word, whether or not
@@ -2444,7 +2435,7 @@ pub(crate) fn with_slots(frame: u32, n: usize) -> u32 {
 /// replaced once all are placed.
 ///
 /// `fresh`: every call's temporaries below those of the calls before it,
-/// no slot reused, as the early-1988 Apollo build does (Reported by
+/// no slot reused, as the Apollo builds of March 1988 do (Reported by
 /// ../source: SR10.2 /com/uctnode msg_rr, linked 1988-04-07, `link #-132`
 /// with four temporaries -120..-132 for two calls; the same source in
 /// ctnode, linked 1988-08-19, `link #-120`, both calls in -116/-120).
@@ -2783,19 +2774,9 @@ fn lower_routine_in_context(
         .map(|(t, k)| (t, -(with_slots(counted, k + 1) as i32)))
         .collect();
     let frame = real::place_temps(&mut body, with_slots(counted, elem_temps));
-    // Before August 1988 (`--compiler-date`) no call reuses another's
-    // temporaries ([`assign_temps`]); between 1988-04-27 and 1988-08-16
-    // which build changed it is not known.
-    let fresh = p.compiler_date.is_some_and(|d| d < 19880816);
-    if fresh && p.compiler_date.is_some_and(|d| d > 19880427) && body_has_temps(&body) {
-        best_effort(
-            r.span,
-            "call temporaries for a compiler date between 1988-04-27 and 1988-08-16 (each \
-             call's own until the first, shared from the second: which build changed it is \
-             not known) is",
-        )
-        .unwrap_or_else(|d| errors.push(d));
-    }
+    // In the builds of March 1988 no call reuses another's temporaries
+    // ([`assign_temps`]).
+    let fresh = dates::march_1988(p.compiler_date);
     let frame_size = assign_temps(&mut body, frame, &result_temps, fresh);
     set_call_sections(p, &r.code_section, &r.data_section, &mut body, None);
     if hidden && r.parent.is_some() {
@@ -11705,7 +11686,24 @@ fn is_block(p: &Program, target: &SExpr) -> bool {
 /// (A0)+,(A1)+` (CAL_$READ_TIMEZONE 0xE3E592..0xE3E5A0,
 /// CAL_$WRITE_TIMEZONE 0xE3E68C..0xE3E69A), not one `move.l`.
 fn byte_array_copy(p: &Program, target: &SExpr, value: &SExpr) -> bool {
-    byte_copy(p, target.ty) != ByteCopy::No && value.is_designator() && value.value.is_none()
+    byte_copy(p, target.ty) != ByteCopy::No
+        && value.is_designator()
+        && value.value.is_none()
+        && !byte_pair_copy(p, target, value)
+}
+
+/// Whether `d := s` copies an array of two one-byte elements other than
+/// char, both sides known to be even ([`even`]; an array of bytes may lie
+/// anywhere): one word (win_$ecc_correct, SAU5
+/// 0xE19898, `move.w (0x28,An),(d,A6)`, the controller's ECC pattern, a
+/// `packed array[1..2] of 0..255` in a `[device]` record; SAU6 the same).
+/// Other sizes have no site ([`byte_copy`]).
+fn byte_pair_copy(p: &Program, target: &SExpr, value: &SExpr) -> bool {
+    p.types.size(target.ty) == 2
+        && plain_byte_array(p, target.ty)
+        && plain_byte_array(p, value.ty)
+        && even(p, target) == Some(true)
+        && even(p, value) == Some(true)
 }
 
 /// Whether `d := s` assigns a string constant to an array of `char` that
@@ -12058,6 +12056,15 @@ fn byte_copy(p: &Program, ty: TypeId) -> ByteCopy {
         ),
         _ => ByteCopy::No,
     }
+}
+
+/// Whether `ty` is an array of one-byte elements that are neither char nor
+/// arrays (boolean, a byte-sized subrange).
+fn plain_byte_array(p: &Program, ty: TypeId) -> bool {
+    matches!(p.types.kind(ty), TypeKind::Array { elem, .. }
+        if p.types.size(*elem) == 1
+            && !p.types.is_char(*elem)
+            && !matches!(p.types.kind(*elem), TypeKind::Array { .. }))
 }
 
 /// A string or character constant assigned to a varying string whose
@@ -13757,14 +13764,14 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
             return Err(unsupported(e.span, "`in` on the constant `[]` is"));
         };
         let mut size = 2 * ((hi as u32 + 1).div_ceil(16));
-        // The 1987 compilers size a constant set of chars by the char type,
+        // The compilers up to mid-1988 size a constant set of chars by the char type,
         // 256 bits, whatever its members (Reported by ../source: SR9's
         // /com/lbr FIX_ONAME, pas 7.3808 dated 1987-10-21, `['a'..'z']` and
         // `['A'..'Z']` tables 32 bytes apart tested `move.w #255,D3; sub.w
         // D1,D3; lsr.w #3,D3; lea (tbl,PC),A1; btst D1,(0,A1,D3.w)`;
         // bind_sr9.7 binder.pas namechk, pas 7.3234 1987-10, six tests, tables
         // at 0x3D8, 0x3F8, 0x418, 0x438).
-        if p.compiler_date.is_some_and(|d| d < 19880101)
+        if dates::char_sets_whole(p.compiler_date)
             && matches!(p.types.kind(lhs.ty), TypeKind::Char)
         {
             size = 32;
@@ -15136,12 +15143,12 @@ fn or_of_calls(p: &Program, cond: &SExpr) -> Res<Option<(Vec<Stmt>, Cond)>> {
         }
         // A word slot of the statement's temporaries below the frame
         // ([`real::pool_temp`]), the byte in its high half: a new one for
-        // each result in the early-1988 build (dlf, v2050, linked
+        // each result in the March 1988 builds (dlf, v2050, linked
         // 1988-04-06: -2, then -4), as its call temporaries
         // ([`assign_temps`]'s `fresh`); one reused by the later builds
         // (acl dolist_subs, 8.6(12): every step through (-280,A6), the
         // frame's last word).
-        let fresh = p.compiler_date.is_some_and(|d| d < 19880816);
+        let fresh = dates::march_1988(p.compiler_date);
         let t = match (&acc, fresh) {
             (Some(t), false) => t.clone(),
             _ => real::pool_temp(2),
