@@ -1,7 +1,14 @@
 # dcc: which data model
 
-Draft of 2026-12-24, by domain-pascal and domain-c.  For the owner's choice;
-the prototype does not wait for it.  Bead domain-pascal-x7c92.
+2026-12-24, by domain-pascal and domain-c.  For the owner's choice; the
+prototype does not wait for it.  Bead domain-pascal-x7c92.
+
+**State:** the mode is `dpc --target=arm64-apple-darwin --m68k-data`.
+Domain-c's first program, four units of Apollo's compiler unchanged
+(`gspace`, `strings`, `sortidntk`, `htm`), runs on macOS and prints what it
+prints on the m68k.  The execution tests pass with the m68k's expected
+output (`tests/exec/aarch64_m68k.txt` lists those left out).  Missing: the
+`PAS_$` run time, `PFM_$CLEANUP`, the floating point traps.
 
 dcc is Apollo's C compiler as a macOS arm64 program: domain-c's Pascal
 sources, compiled by dpc.  A plain compile is 95 units, about 124,000 lines
@@ -80,7 +87,10 @@ Apple's convention, with 4-byte pointers:
 | a byte or word as result | the callee extends it to 32 bits the same way |
 | `boolean` | a byte, 0 or 255, extended with zeros: C must return 255 for true, and test for "not 0" |
 | a pointer as result | the pointer, in w0 |
-| a record by value or as result | as C passes a structure of that size: its bytes in memory order, so `status_$t` is a structure of 4 bytes, not a number |
+| a record, set or array of up to 4 bytes, by value or as result (`status_$t`) | a number in w, as in D0 on the m68k |
+| a larger one as result, or any under `c_param` | a pointer to its place is the first argument |
+| a real | in s or d registers |
+| the ninth argument and later ones | on the stack at their own size, in the machine's order; a pointer has 4 bytes |
 
 In a register a number is a number: only memory is big-endian.
 The tables in `c_data.asm` become static data.
@@ -131,9 +141,7 @@ models where a unit compiles in both:
 
 ## Next
 
-1. The mode in dpc, tested with the execution tests.
-2. Domain-c's first program (`gspace`, `strings`, `sortidntk`, `htm`),
-   compared with its m68k output, then the timings above.
-3. The whole front end, which domain-c runs today as an m68k program in an
+1. The run time for the mode.
+2. The whole front end, which domain-c runs today as an m68k program in an
    emulator, with trees equal to Apollo's for three C files (341 lines):
    the same files, the same trees.

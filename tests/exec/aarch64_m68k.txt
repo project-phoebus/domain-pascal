@@ -1,0 +1,64 @@
+# tests/exec/aarch64_m68k.txt - the execution tests with the m68k's data
+# model on macOS (tools/exectest_a64.py --m68k-data; docs/dcc-data-model.md,
+# bead domain-pascal-x7c92).
+#
+#   NAME skip REASON     the test does not apply, or not yet
+#   NAME xfail REASON    a known failure (must fail)
+#   NAME expect REASON   the output differs by design; it is
+#                        tests/exec/aarch64_be/NAME.expect
+#
+# The expected output is the m68k's.  dpc's run time (runtime/aarch64/
+# dpcrt.c) is for 8-byte pointers and little-endian data only.
+
+aapcs_args skip records by value in registers (c_param) are not in this mode
+set_sr_state skip supervisor instructions (user mode)
+overlay_own_name skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+add_constant_in_memory skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+same_push_twice skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+for_to_field_from_zero skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+odd_computed skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+flip_one_bit skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+set_member_range skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+and_long_low skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+parked_pointer_nil skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+pointer_targets_chain skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+ptoc_ctop skip needs the run time (PAS_$CTOP, PAS_$OUTPUT, PAS_$PTOC, PAS_$WRITE, PAS_$WRITELN)
+set_expr_args skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+set_widen skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+char_array_forms skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+fp_args skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+fp_pointers skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+fp_uplevel skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+integer64 skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+many_args skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+nonlocal_goto skip needs the run time (PAS_$NLG2)
+nonlocal_goto_else skip needs the run time (PAS_$NLG2)
+nonlocal_goto_for skip needs the run time (PAS_$NLG2)
+nonlocal_goto_held skip needs the run time (PAS_$NLG2)
+nonlocal_goto_regs skip needs the run time (PAS_$NLG2)
+nonlocal_goto_with skip needs the run time (PAS_$NLG2)
+nonlocal_goto_loops skip needs the run time (PAS_$NLG2)
+nonlocal_label_state skip needs the run time (PAS_$NLG2)
+reals skip needs the run time (atan, cos, exp, log, pow, sin)
+record_args_c skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+record_results_c skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+textfiles skip needs the run time (PAS_$CLOSE, PAS_$OPEN, PAS_$OUTPUT, PAS_$REWRITE, PAS_$WRITE, PAS_$WRITELN)
+varying_compare skip needs the run time (PAS_$APPEND, PAS_$CTOV, PAS_$OUTPUT, PAS_$STR_COMPARE, PAS_$SUBSTR, PAS_$WRITE, PAS_$WRITELN)
+varying_strings skip needs the run time (PAS_$APPEND, PAS_$CTOV, PAS_$OUTPUT, PAS_$SUBSTR, PAS_$WRITE, PAS_$WRITELN)
+writes skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+reads skip reads input (no input under the PROM)
+be_l_stmts skip exec_$counter is the m68k runner's device register
+param_attrs skip exec_$counter is the m68k runner's device register
+volatile skip exec_$counter is the m68k runner's device register
+ptr_a0 skip disable/enable (ref Appendix E)
+narrow expect its last two lines read exec_$counter, the m68k runner's device register (a plain variable here)
+be_ptr_views expect reads exec_$counter, the m68k runner's device register (a plain variable here)
+int_power skip needs the run time (M$EIS$LLL)
+large_set_transfer skip needs the run time (PAS_$OUTPUT, PAS_$WRITE, PAS_$WRITELN)
+for_long_low skip the original compiler's low-word bound (m68k only); exec-a64/for_exact
+for_ubound expect an unsigned word index to a bound below 0: the original's low word on the m68k, the value elsewhere
+for_uindex expect an unsigned word index to a bound below 0: the original's low word on the m68k, the value elsewhere
+for_wide expect an unsigned word or longword index to a bound below 0: compared unsigned on the m68k, by value elsewhere
+abnormal_registers skip needs a cleanup handler (tools/exectest/stubs.s, m68k)
+record_files skip needs the run time (PAS_$RESET, PAS_$PUT, PAS_$GET, PAS_$EOF)
+text_read skip reads input (no input under the PROM)

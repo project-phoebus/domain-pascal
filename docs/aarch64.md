@@ -446,6 +446,21 @@ audit of each point, and what dpc does:
   2026-11-26: kept).  Such code needs `PtrInt` instead (above); the
   exec tests that made one use it under `%if` (tests/exec/aarch64.txt).
 
+## The m68k's data model on macOS (`--m68k-data`)
+
+For Apollo's C compiler as a macOS program; why and how in
+[dcc-data-model.md](dcc-data-model.md) (bead domain-pascal-x7c92).  4-byte
+pointers and big-endian data as on Domain/OS, in Mach-O and under Apple's
+convention.  In `emit.rs`:
+
+- `mem_op_al` turns a value round after a load and before a store; `raw_op`
+  does not, for what only the routine sees (saved registers, spills).
+- `follow` makes an address of a pointer: `orr x, x, #0x100000000`.
+- Register arguments are stored turned round in their homes, stack arguments
+  turned in their places, at entry.
+- `address_cell` and `fixup_list`: addresses in initialised data;
+  `runtime/aarch64/m68k_data.c` completes them.
+
 ## aarch64_be-apollo-domainos
 
 The owner's decision (2026-12-17, epic bead domain-pascal-qz48): the
