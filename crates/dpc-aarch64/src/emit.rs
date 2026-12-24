@@ -2298,6 +2298,11 @@ impl<'a> FnGen<'a> {
     fn counter(&mut self, c: Change, av: Av, n: u32) {
         let base = av.base_name();
         self.add_imm("x0", &base, av.off);
+        self.count(c, n);
+    }
+
+    /// The call of the page's counter `c` for the `n` bytes at x0.
+    fn count(&mut self, c: Change, n: u32) {
         let size = match n {
             4 => 0,
             2 => 1,
@@ -3562,7 +3567,7 @@ impl<'a> FnGen<'a> {
                     self.e(format!("cmp\t{}, w16", k.w()));
                     self.e(format!("b.hi\t{end}"));
                 }
-                self.set_bit(rb, k, *bytes, *value);
+                self.set_bit(rb, k, *bytes, *value, on_page(set, 1));
                 if *guard {
                     self.label(&end);
                 }
@@ -3592,7 +3597,7 @@ impl<'a> FnGen<'a> {
                 self.e(format!("cmp\t{}, {}", l.w(), h.w()));
                 self.e(format!("b.hi\t{end}"));
                 self.label(&top);
-                self.set_bit(rb, l, *bytes, *value);
+                self.set_bit(rb, l, *bytes, *value, on_page(set, 1));
                 self.e(format!("cmp\t{}, {}", l.w(), h.w()));
                 self.e(format!("b.hs\t{end}"));
                 self.e(format!("add\t{0}, {0}, #1", l.w()));
@@ -3875,11 +3880,21 @@ impl<'a> FnGen<'a> {
     }
 
     /// Set (`value`) or clear member `k` of the set of `bytes` bytes at the
-    /// address in `rb` (ref 3.9.3 Figure 3-6).
-    fn set_bit(&mut self, rb: R, k: R, bytes: u32, value: bool) {
+    /// address in `rb` (ref 3.9.3 Figure 3-6).  `page`: by the kernel's
+    /// page ([`on_page`]), its byte the operand's.
+    fn set_bit(&mut self, rb: R, k: R, bytes: u32, value: bool, page: bool) {
         self.mov_imm("w16", (bytes * 8 - 1) as i64, false);
         self.e(format!("sub\tw16, w16, {}", k.w()));
         self.e("lsr\tw16, w16, #3");
+        if page {
+            self.e(format!("add\tx0, {}, w16, uxtw", rb.x()));
+            self.e(format!("and\tw17, {}, #7", k.w()));
+            self.e("mov\tw1, #1");
+            self.e("lsl\tw1, w1, w17");
+            let c = if value { Change::Set } else { Change::Clear };
+            self.count(c, 1);
+            return;
+        }
         self.e(format!("add\tx16, {}, w16, uxtw", rb.x()));
         self.e("ldrb\tw9, [x16]");
         self.e(format!("and\tw17, {}, #7", k.w()));
