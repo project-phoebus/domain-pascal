@@ -6,8 +6,10 @@
  * module with tools/exectest/stubs.s and M$ARITH (../source's arith.s),
  * converts it to a flat binary and runs this program on it:
  *
- *   runner [--trace] [--max-steps N] --bin FILE --base ADDR [--end ADDR]
+ *   runner [--trace] [--mathchip] [--max-steps N] --bin FILE --base ADDR [--end ADDR]
  *          [--text-end ADDR] [--stub NAME=ADDR]... --call 'ADDR [ARG]... [-> KIND]'...
+ *
+ * --mathchip: an MC68020 with the MC68881 instructions of fpu881.h.
  *
  * Memory is a flat 16 MB (the 68010's 24-bit bus).  The binary is loaded
  * at ADDR (--end: the end of its bss, past the flat file); the rest is zero except the stack region, which is filled with
@@ -281,6 +283,10 @@ static int32_t fix32(double v)
     return (t >= 2147483648.0 || t < -2147483648.0) ? 0 : (int32_t)t;
 }
 static int32_t sign_of(double a, double b) { return a < b ? -1 : a > b ? 1 : 0; }
+
+#include "fpu881.h"
+
+static int cpu_type = M68K_CPU_TYPE_68010;
 
 /* Whether the word leaves a double in the accumulator.  The interpreter
    keeps SA and DA in the same registers (D3-D5), so stest and sabs work on
@@ -992,6 +998,7 @@ static int do_call(char *spec)
     setreg(M68K_REG_A7, sp);
     setreg(M68K_REG_PC, entry);
     in_setup = 0;
+    fp_setup();
     wild_addr = 0xffffffffu;
 
     long steps = 0;
@@ -1021,14 +1028,16 @@ static int do_call(char *spec)
         if (trace) {
             char buf[128];
             in_setup = 1;
-            m68k_disassemble(buf, pc, M68K_CPU_TYPE_68010);
+            m68k_disassemble(buf, pc, cpu_type);
             in_setup = 0;
             fprintf(stderr, "%06x  %-34s D0=%08x D1=%08x A0=%08x A1=%08x SP=%06x\n",
                     pc, buf, reg(M68K_REG_D0), reg(M68K_REG_D1), reg(M68K_REG_A0),
                     reg(M68K_REG_A1), reg(M68K_REG_A7));
         }
         last_pc = pc;
-        m68k_execute(1);
+        if (cpu_type == M68K_CPU_TYPE_68010 || !run_fpu(pc))
+            m68k_execute(1);
+        if (failed) return -1;
         /* an exception first: its vector fetch is a "wild" low read */
         pc = reg(M68K_REG_PC);
         if (pc >= VEC_HANDLERS && pc < VEC_HANDLERS + 0x200) continue;
@@ -1056,6 +1065,7 @@ static int do_call(char *spec)
             ok = -1;
         }
     }
+    if (!fp_check()) ok = -1;
     if (reg(M68K_REG_A7) != sp_args) {
         fail("SP 0x%06x after return, expected 0x%06x", reg(M68K_REG_A7), sp_args);
         ok = -1;
@@ -1113,6 +1123,7 @@ int main(int argc, char **argv)
     if (!mem) { perror("calloc"); return 2; }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--trace")) trace = 1;
+        else if (!strcmp(argv[i], "--mathchip")) cpu_type = M68K_CPU_TYPE_68020;
         else if (!strcmp(argv[i], "--max-steps") && i + 1 < argc) max_steps = atol(argv[++i]);
         else if (!strcmp(argv[i], "--bin") && i + 1 < argc) bin = argv[++i];
         else if (!strcmp(argv[i], "--text-end") && i + 1 < argc) text_end = (uint32_t)strtoul(argv[++i], NULL, 0);
@@ -1157,7 +1168,7 @@ int main(int argc, char **argv)
     }
 
     m68k_init();
-    m68k_set_cpu_type(M68K_CPU_TYPE_68010);
+    m68k_set_cpu_type(cpu_type);
     m68k_pulse_reset();
     /* supervisor mode, IPL 0 */
     setreg(M68K_REG_SR, 0x2000);

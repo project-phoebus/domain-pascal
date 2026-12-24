@@ -66,7 +66,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::insn::{Ea, Insn, Reg, RegNo, RegSet, Size};
+use crate::insn::{Ea, FpArg, Insn, Reg, RegNo, RegSet, Size};
 
 /// Data or address register.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -418,6 +418,14 @@ pub fn access(insn: &Insn) -> Access {
             }
         }
         Insn::Pea(ea) => a.ea_address(ea),
+        Insn::Fpu(x) => {
+            if let FpArg::Ea(ea) = &x.src {
+                a.src(ea);
+            }
+            if let FpArg::Ea(ea) = &x.dst {
+                a.dst(ea);
+            }
+        }
         Insn::Move { src, dst, .. } | Insn::MovemOne { src, dst } => {
             a.src(src);
             a.dst(dst);
@@ -606,6 +614,13 @@ pub fn rename(insn: &mut Insn, f: &dyn Fn(Reg) -> Reg) {
         Insn::MoveToSr { src } => fe(src),
         Insn::TableIndex { reg, .. } | Insn::TableJump { reg, .. } => fd(reg),
         Insn::Pea(ea) | Insn::Jsr(ea) | Insn::Jmp(ea) => fe(ea),
+        Insn::Fpu(x) => {
+            for a in [&mut x.src, &mut x.dst] {
+                if let FpArg::Ea(ea) = a {
+                    fe(ea);
+                }
+            }
+        }
         Insn::MovemOne { src, dst } => {
             fe(src);
             fe(dst);

@@ -327,6 +327,135 @@ impl fmt::Display for Ea {
     }
 }
 
+/// An operand of an MC68881 instruction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FpArg {
+    Reg(u8),
+    Ea(Ea),
+    /// A constant, its bits.
+    Const(u64),
+    /// FP2 and the registers after it, this many (`fmovem`).
+    List(u8),
+    /// None (`ftst`'s second).
+    No,
+}
+
+/// An operation of the MC68881.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FpOp {
+    Move,
+    /// A constant of the chip's ROM, by its number (`fmovecr`).
+    Rom(u8),
+    Abs,
+    Neg,
+    Sqrt,
+    IntRz,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Cmp,
+    Tst,
+    Movem,
+}
+
+impl FpOp {
+    fn name_and_code(self) -> (&'static str, u16) {
+        match self {
+            FpOp::Move => ("fmove", 0x00),
+            FpOp::Rom(n) => ("fmovecr", n as u16),
+            FpOp::IntRz => ("fintrz", 0x03),
+            FpOp::Sqrt => ("fsqrt", 0x04),
+            FpOp::Abs => ("fabs", 0x18),
+            FpOp::Neg => ("fneg", 0x1A),
+            FpOp::Div => ("fdiv", 0x20),
+            FpOp::Add => ("fadd", 0x22),
+            FpOp::Mul => ("fmul", 0x23),
+            FpOp::Sub => ("fsub", 0x28),
+            FpOp::Cmp => ("fcmp", 0x38),
+            FpOp::Tst => ("ftst", 0x3A),
+            FpOp::Movem => ("fmovem", 0),
+        }
+    }
+}
+
+/// An MC68881 instruction: `op.fmt src,dst`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fpu {
+    pub op: FpOp,
+    /// `x`, `d`, `s`, `l`, `w`.
+    pub fmt: char,
+    pub src: FpArg,
+    pub dst: FpArg,
+}
+
+impl Fpu {
+    /// The memory operand it writes.
+    pub fn writes(&self) -> Option<&Ea> {
+        match &self.dst {
+            FpArg::Ea(ea) if !matches!(ea, Ea::Reg(_)) => Some(ea),
+            _ => None,
+        }
+    }
+
+    fn ea_bytes(&self) -> u32 {
+        [&self.src, &self.dst]
+            .into_iter()
+            .map(|a| match a {
+                FpArg::Ea(ea) => ea.ext_len(Size::L),
+                FpArg::Const(_) => match self.fmt {
+                    'w' => 2,
+                    's' => 4,
+                    _ => 8,
+                },
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// `fmuld #0e1e+20,fp2` as its words (gas has no exact spelling of a
+    /// constant that all its versions read alike).
+    fn constant_words(&self, v: f64) -> Vec<u16> {
+        let dst = match self.dst {
+            FpArg::Reg(n) => n as u16,
+            _ => 0,
+        };
+        let (fmt, bytes) = match self.fmt {
+            'w' => (4, (v as i16).to_be_bytes().to_vec()),
+            's' => (1, (v as f32).to_be_bytes().to_vec()),
+            _ => (5, v.to_be_bytes().to_vec()),
+        };
+        let mut w = vec![0xF23C, 0x4000 | fmt << 10 | dst << 7 | self.op.name_and_code().1];
+        w.extend(bytes.chunks(2).map(|b| u16::from_be_bytes([b[0], b[1]])));
+        w
+    }
+}
+
+impl fmt::Display for Fpu {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let show = |a: &FpArg| match a {
+            FpArg::Reg(n) => format!("%fp{n}"),
+            FpArg::Ea(ea) => ea.to_string(),
+            FpArg::Const(v) => format!("#{:e}", f64::from_bits(*v)),
+            FpArg::List(n) => format!("%fp2-%fp{}", n + 1),
+            FpArg::No => String::new(),
+        };
+        let name = self.op.name_and_code().0;
+        if let FpOp::Rom(n) = self.op {
+            return write!(f, "fmovecr.x\t#{n},{}", show(&self.dst));
+        }
+        if let FpArg::Const(v) = self.src {
+            let w: Vec<String> = self.constant_words(f64::from_bits(v)).iter().map(|w| format!("0x{w:04x}")).collect();
+            return write!(f, ".short\t{}\t| {name}.{} {},{}", w.join(","), self.fmt, show(&self.src), show(&self.dst));
+        }
+        write!(f, "{name}.{}\t{}", self.fmt, show(&self.src))?;
+        if self.dst != FpArg::No {
+            write!(f, ",{}", show(&self.dst))?;
+        }
+        Ok(())
+    }
+}
+
 /// A condition code, for `Scc` and `Bcc` (MC68000 PRM, condition tests).
 /// [`Cond::T`] is "always": `st`, and `bra` as a branch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -349,9 +478,22 @@ pub enum Cond {
     Lt,
     Gt,
     Le,
+    /// The MC68881's conditions, after a floating point compare or test
+    /// (`fbge` 0x85E0 of /lib/syslib.881).
+    FEq,
+    FNe,
+    FGe,
+    FLt,
+    FGt,
+    FLe,
 }
 
 impl Cond {
+    /// Whether it is one of the floating point coprocessor's.
+    pub fn is_float(self) -> bool {
+        matches!(self, Cond::FEq | Cond::FNe | Cond::FGe | Cond::FLt | Cond::FGt | Cond::FLe)
+    }
+
     /// The condition that holds exactly when `self` does not.  [`Cond::T`]
     /// has none (no "never" branch is emitted).
     pub fn negate(self) -> Cond {
@@ -369,6 +511,12 @@ impl Cond {
             Cond::Lt => Cond::Ge,
             Cond::Gt => Cond::Le,
             Cond::Le => Cond::Gt,
+            Cond::FEq => Cond::FNe,
+            Cond::FNe => Cond::FEq,
+            Cond::FGe => Cond::FLt,
+            Cond::FLt => Cond::FGe,
+            Cond::FGt => Cond::FLe,
+            Cond::FLe => Cond::FGt,
         }
     }
 }
@@ -388,7 +536,12 @@ impl fmt::Display for Cond {
             Cond::Ge => "ge",
             Cond::Lt => "lt",
             Cond::Gt => "gt",
-            Cond::Le => "le",
+            Cond::Le | Cond::FLe => "le",
+            Cond::FEq => "eq",
+            Cond::FNe => "ne",
+            Cond::FGe => "ge",
+            Cond::FLt => "lt",
+            Cond::FGt => "gt",
         })
     }
 }
@@ -810,6 +963,8 @@ pub enum Insn {
         symbol: String,
         offset: i32,
     },
+    /// An MC68881 instruction (`-cpu mathchip`).
+    Fpu(Fpu),
     /// An instruction written as its encoding, `.short` with the mnemonic
     /// in a comment, where gas cannot produce it (CLAUDE.md 4.4): a
     /// `bsr.s` to a routine outside a fragment, whose 8-bit displacement
@@ -863,6 +1018,13 @@ impl Insn {
                 vec![ea]
             }
             Insn::Move { src, dst, .. } | Insn::MovemOne { src, dst } => vec![src, dst],
+            Insn::Fpu(x) => [&x.src, &x.dst]
+                .into_iter()
+                .filter_map(|a| match a {
+                    FpArg::Ea(ea) => Some(ea),
+                    _ => None,
+                })
+                .collect(),
             Insn::Movea { src, .. }
             | Insn::Lea { src, .. }
             | Insn::Cmp { src, .. }
@@ -930,6 +1092,13 @@ impl Insn {
                 vec![ea]
             }
             Insn::Move { src, dst, .. } | Insn::MovemOne { src, dst } => vec![src, dst],
+            Insn::Fpu(x) => [&mut x.src, &mut x.dst]
+                .into_iter()
+                .filter_map(|a| match a {
+                    FpArg::Ea(ea) => Some(ea),
+                    _ => None,
+                })
+                .collect(),
             Insn::Movea { src, .. }
             | Insn::Lea { src, .. }
             | Insn::Cmp { src, .. }
@@ -1122,7 +1291,9 @@ impl fmt::Display for Insn {
             }
             Insn::Clr { size, dst } => write!(f, "clr.{size}\t{dst}"),
             Insn::Btst { bit, dst } => write!(f, "btst\t{},{dst}", Reg::D(*bit)),
+            Insn::Scc { cond, dst } if cond.is_float() => write!(f, "fs{cond}\t{dst}"),
             Insn::Scc { cond, dst } => write!(f, "s{cond}\t{dst}"),
+            Insn::Fpu(x) => write!(f, "{x}"),
             Insn::Align4 => f.write_str(".balignw\t4,0x2048"),
             Insn::PoolLabel(n) => write!(f, "{}:", pool_label(*n)),
             Insn::SymLabel(name) => write!(f, "{name}:"),
@@ -1162,8 +1333,12 @@ impl fmt::Display for Insn {
                     Cond::T => "bra".to_string(),
                     c => format!("b{c}"),
                 };
-                let size = if *short { "s" } else { "w" };
                 let dir = if *back { "b" } else { "f" };
+                // gas has no size suffix for it: a word displacement.
+                if cond.is_float() {
+                    return write!(f, "f{mn}\t{label}{dir}");
+                }
+                let size = if *short { "s" } else { "w" };
                 write!(f, "{mn}.{size}\t{label}{dir}")
             }
             Insn::Tst { size, dst } => write!(f, "tst.{size}\t{dst}"),
@@ -1409,6 +1584,9 @@ impl Insn {
             Insn::Addq { size, dst, .. }
             | Insn::Subq { size, dst, .. }
             | Insn::Clr { size, dst } => 2 + dst.ext_len(*size),
+            Insn::Fpu(x) => 4 + x.ea_bytes(),
+            Insn::Scc { cond, dst } if cond.is_float() => 4 + dst.ext_len(Size::B),
+            Insn::Branch { cond, .. } if cond.is_float() => 4,
             Insn::Btst { dst, .. } | Insn::Scc { dst, .. } | Insn::Bit { dst, .. } => {
                 2 + dst.ext_len(Size::B)
             }

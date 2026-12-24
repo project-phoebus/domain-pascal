@@ -1357,6 +1357,7 @@ impl<'t> Checker<'t> {
             fp_args: self.target.fp_arg_registers() > 0,
             call_headings: self.target.call_headings(),
             double_values: self.target.fp_arg_registers() > 0 && !self.target.doubles_by_address(),
+            native_reals: self.target.native_reals(),
             declared_alignment: self.target.declared_alignment(),
             native_record_results: self.target.native_record_results(),
             rev889_format_words: false,

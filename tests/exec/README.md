@@ -65,6 +65,8 @@ The runner (`tools/exectest/runner.c`) does the following:
 - It single-steps a 68010 in supervisor mode (so privileged
   instructions, `disable`/`enable`, do not trap).  It refuses to build
   unless Musashi's `m68kconf.h` enables the 68010 and address errors.
+- A test with `-cpu mathchip` runs on Musashi's MC68020 with the MC68881
+  instructions of `tools/exectest/fpu881.h`; FP2-FP7 must be preserved.
 - For each call, it pushes the arguments right to left with the word-slot
   ABI (codegen-patterns 1.3):
   - a 2-byte pad first if the slots do not total a multiple of 4;
