@@ -110,8 +110,12 @@ fn is_abnormal(name: &str) -> bool {
 fn is_abnormal_call(c: &Call) -> bool {
     user()
         && matches!(&c.callee, Callee::Local(s) | Callee::External(s) | Callee::Section(s)
-            if is_abnormal(s))
+            if is_abnormal(s) || TWICE.contains(&s.to_ascii_lowercase().as_str()))
 }
+
+/// The routines that come back twice whatever their declaration says
+/// (the same page, 6.4).
+const TWICE: [&str; 5] = ["pfm_$cleanup", "setjmp", "_setjmp", "sigsetjmp", "vfork"];
 
 /// Whether an access must be naturally aligned (Domain/OS: the PROM runs
 /// programs with the MMU off, where every access is to Device memory and

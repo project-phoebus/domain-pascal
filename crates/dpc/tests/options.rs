@@ -507,7 +507,40 @@ end.
     let r = run("native_user", src, &[be, "--native-user"]);
     assert_eq!(r.code, Some(0), "{}", r.stderr);
     let asm = r.asm.unwrap();
-    assert!(asm.contains("\t.globl\t\"M\"\n\"M\":\n"), "{asm}");
+    // Its descriptor and its code (../source docs/sau31-native-format.md, 2).
+    assert!(asm.contains("\t.globl\t\"m.entry\"\n\t.hidden\t\"m.entry\"\n\"m.entry\":\n"), "{asm}");
+    assert!(
+        asm.contains("\"m\":\n\t.hword\t0xa31f, 0\n\t.word\t\"m.entry\"\n\t.word\t0\n\t.hword\t0, 0\n"),
+        "{asm}"
+    );
     assert_eq!(asm.matches("\tbrk\t#5\n").count(), 1, "{asm}");
     assert!(!asm.contains("ldrh"), "{asm}");
+}
+
+/// Signatures and cells (../source docs/sau31-native-format.md, 2.2, 3.1),
+/// and a routine that comes back twice by its name (6.4).
+#[test]
+fn native_user_cells() {
+    let src = "module m;
+type st = integer32; cb = ^procedure(in w: integer); options(val_param);
+var c: cb;
+function pfm_$cleanup(out h: st): st; extern;
+procedure e(in w: integer; in l: integer32; in b: char; in x: single); options(val_param); extern;
+procedure p(in w: integer; in l: integer32); options(val_param);
+var h: st;
+begin
+  if pfm_$cleanup(h) <> 0 then return;
+  e(w, l, 'a', 1.0);
+  c^(w);
+end;
+";
+    let r = run("native_user_cells", src, &["--target=aarch64_be-apollo-domainos", "--native-user"]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    assert!(asm.contains("\t.word\t0x3c3ff020\n\t.word\t\"pfm_$cleanup\"\n\t.word\t0\n\t.hword\t1, 1\n"), "{asm}");
+    // word, longword, byte, single; and the word and longword of p.
+    for sig in ["0x02,0x01,0x05,0x06,0x00", "0x02,0x01,0x00", "0x02,0x00"] {
+        assert!(asm.contains(&format!("\t.byte\t{sig}\n")), "{sig}: {asm}");
+    }
+    assert!(asm.contains("\tblr\tx11\n") && asm.contains("stp\td8, d9"), "{asm}");
 }
