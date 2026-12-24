@@ -132,7 +132,7 @@ fn is_abnormal_call(c: &Call) -> bool {
 
 /// The routines that come back twice whatever their declaration says
 /// (the same page, 6.4).
-const TWICE: [&str; 5] = ["pfm_$cleanup", "setjmp", "_setjmp", "sigsetjmp", "vfork"];
+const TWICE: [&str; 6] = ["pfm_$cleanup", "pfm_$nl_mark", "setjmp", "_setjmp", "sigsetjmp", "vfork"];
 
 /// Whether an access must be naturally aligned (Domain/OS: the PROM runs
 /// programs with the MMU off, where every access is to Device memory and
