@@ -6,10 +6,9 @@ pea (%a5)
 lea (.Ldata).l,%a5
 move.l #1,(%a5)
 move.w #2,(4,%a5)
-move.w #3,(6,%a5)
-move.w #4,(8,%a5)
+move.l #0x30004,(8,%a5)
+pea (0xa,%a5)
 pea (8,%a5)
-pea (6,%a5)
 move.w (4,%a5),%d0
 add.w %d0,%d0
 move.w %d0,%d1
