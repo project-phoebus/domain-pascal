@@ -123,6 +123,14 @@ pub trait Target {
         false
     }
 
+    /// Whether a change of shared memory is a call
+    /// (Domain/OS user code on aarch64): a store into a packed field whose
+    /// record has a volatile part is then marked volatile too, since it
+    /// writes the neighbours of its unit back.
+    fn shared_changes(&self) -> bool {
+        false
+    }
+
     /// Whether real arithmetic is by instructions where the m68k's default
     /// is calls of the floating point interpreter (`-cpu mathchip`).
     fn native_reals(&self) -> bool {

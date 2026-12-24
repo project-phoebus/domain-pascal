@@ -497,6 +497,103 @@ impl UserPool {
 /// through a cell, and one through a routine pointer.
 const CALL_CELL: u32 = 0x3C3F_F020;
 const CALL_POINTER: u32 = 0x3C3F_F040;
+/// The page's counters: for a longword, a word and a byte 0x100 apart, the
+/// operations ([`Change`]) 0x20.
+const COUNTERS: u32 = 0x3C3F_F100;
+
+/// A change of an object in memory by one of the page's counters: x0 the
+/// object's address, w1 the operand.  They change x3, x4, x16, x17, x30 and
+/// the condition codes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Change {
+    Add,
+    /// The bits of the operand cleared.
+    Clear,
+    Set,
+    Flip,
+}
+
+/// What an assignment of `value` to the object at `addr`, `n` bytes long,
+/// does to it, when it is a sum, a difference or a bit operation of the
+/// object itself: the counter and its operand.  Only the operand's low `n`
+/// bytes count, so conversions that keep them are looked through.
+fn change_of(addr: &Addr, value: &Expr, n: u32) -> Option<(Change, Expr)> {
+    let whole = |e: &Expr| nbytes(e.ty()) >= n;
+    let this = |e: &Expr| {
+        let mut e = e;
+        while let (Expr::Convert { value, .. }, true) = (e, whole(e)) {
+            e = value;
+        }
+        matches!(e, Expr::Load { addr: a, ty } if a == addr && nbytes(*ty) == n)
+    };
+    if !whole(value) {
+        return None;
+    }
+    let not = |e: &Expr| match e {
+        Expr::Const { value, ty } => Expr::Const { value: !value, ty: *ty },
+        e => Expr::Unary { op: UnOp::Not, operand: Box::new(e.clone()), ty: e.ty() },
+    };
+    match value {
+        Expr::Convert { value, .. } => change_of(addr, value, n),
+        Expr::Unary { op: UnOp::Not, operand, ty } if this(operand) => {
+            Some((Change::Flip, Expr::Const { value: -1, ty: *ty }))
+        }
+        Expr::SetOp { op, lhs, rhs, .. } => {
+            let (l, r) = (this(lhs), this(rhs));
+            match op {
+                SetOp::Union if l => Some((Change::Set, (**rhs).clone())),
+                SetOp::Union if r => Some((Change::Set, (**lhs).clone())),
+                SetOp::Diff if l => Some((Change::Clear, (**rhs).clone())),
+                SetOp::Inter if l => Some((Change::Clear, not(rhs))),
+                SetOp::Inter if r => Some((Change::Clear, not(lhs))),
+                _ => None,
+            }
+        }
+        Expr::Binary { op, lhs, rhs, ty } => {
+            let (l, r) = (this(lhs), this(rhs));
+            let bin = |op, a: Expr, b: &Expr| Expr::Binary {
+                op,
+                lhs: Box::new(a),
+                rhs: Box::new(b.clone()),
+                ty: *ty,
+            };
+            let zero = Expr::Const { value: 0, ty: *ty };
+            match op {
+                BinOp::Add if l => Some((Change::Add, (**rhs).clone())),
+                BinOp::Add if r => Some((Change::Add, (**lhs).clone())),
+                BinOp::Sub if l => Some((Change::Add, bin(BinOp::Sub, zero, rhs))),
+                BinOp::Or if l => Some((Change::Set, (**rhs).clone())),
+                BinOp::Or if r => Some((Change::Set, (**lhs).clone())),
+                BinOp::And if l => Some((Change::Clear, not(rhs))),
+                BinOp::And if r => Some((Change::Clear, not(lhs))),
+                BinOp::Xor if l => Some((Change::Flip, (**rhs).clone())),
+                BinOp::Xor if r => Some((Change::Flip, (**lhs).clone())),
+                // `x + a - b`: the object first, then the rest of a sum.
+                BinOp::Add | BinOp::Sub => match change_of(addr, lhs, n)? {
+                    (Change::Add, d) if nbytes(d.ty()) == nbytes(*ty) => {
+                        Some((Change::Add, bin(*op, d, rhs)))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Whether the change of the object at `addr`, `n` bytes long, is made on
+/// the kernel's page: in user code, where processes share memory and one
+/// may be switched in between the load and the store (../source
+/// docs/sau31-native-user.md, 3.2; on the m68k it is one instruction), of a
+/// volatile object (ref 3.15.1).  Not a device's; and not where the object
+/// is named by a call, which is made as often as it is written.
+fn on_page(addr: &Addr, n: u32) -> bool {
+    user()
+        && n <= 4
+        && matches!(addr, Addr::Volatile { access, .. } if !access.device)
+        && !dpc_ir::constprop::has_call(&Expr::AddrOf(addr.clone()))
+}
 
 /// The heading of call `c` where the lowering gives none (a run-time
 /// routine's): from its arguments, the result in the data register.
@@ -2179,6 +2276,99 @@ impl<'a> FnGen<'a> {
         }
     }
 
+    /// The call of the page's counter `c` for the `n` bytes at `av`, the
+    /// operand in w1.
+    fn counter(&mut self, c: Change, av: Av, n: u32) {
+        let base = av.base_name();
+        self.add_imm("x0", &base, av.off);
+        let size = match n {
+            4 => 0,
+            2 => 1,
+            _ => 2,
+        };
+        let op = match c {
+            Change::Add => 0,
+            Change::Clear => 1,
+            Change::Set => 2,
+            Change::Flip => 3,
+        };
+        self.mov_imm("x16", (COUNTERS + size * 0x100 + op * 0x20) as i64, false);
+        self.e("blr\tx16");
+    }
+
+    /// `x := x + a` and its like of a volatile object: by the kernel's page
+    /// ([`on_page`]).  `false`: another assignment, nothing emitted.
+    fn changed_on_page(&mut self, addr: &Addr, value: &Expr) -> Res<bool> {
+        let n = nbytes(value.ty());
+        if !on_page(addr, n) {
+            return Ok(false);
+        }
+        let Some((c, by)) = change_of(addr, value, n) else {
+            return Ok(false);
+        };
+        let v = self.expr(&by)?;
+        let av = self.addr(addr)?;
+        self.e(format!("mov\tw1, {}", v.w()));
+        self.counter(c, av, n);
+        self.free(av);
+        self.pop(v);
+        Ok(true)
+    }
+
+    /// A store into a packed field of a volatile object: its bits alone, as
+    /// the m68k's `bset`, `bclr`, or `and` and then `or` have it.
+    fn field_on_page(&mut self, addr: &Addr, field: dpc_ir::BitField, value: &Expr) -> Res<()> {
+        let n = field.unit.bytes();
+        let ones = (1i64 << field.width) - 1;
+        let mask = ones << field.shift;
+        let this = |e: &Expr| matches!(e, Expr::Bits { addr: a, field: f, .. }
+            if a.unwrap_volatile().0 == addr.unwrap_volatile().0 && *f == field);
+        // The field itself with bits set or cleared.
+        let (value, same) = match value {
+            Expr::Binary { op: BinOp::Or, lhs, rhs, .. } if this(lhs) => (&**rhs, Some(Change::Set)),
+            Expr::Binary { op: BinOp::And, lhs, rhs, .. } if this(lhs) => (&**rhs, Some(Change::Clear)),
+            v => (v, None),
+        };
+        if let Expr::Const { value, .. } = value {
+            let set = (value & ones) << field.shift;
+            let clear = mask & !set;
+            let av = self.addr(addr)?;
+            for (c, bits) in [(Change::Clear, clear), (Change::Set, set)] {
+                if bits != 0 && same.map_or(true, |s| s == c) {
+                    self.mov_imm("w1", bits, false);
+                    self.counter(c, av, n);
+                }
+            }
+            self.free(av);
+            return Ok(());
+        }
+        let v = self.expr(value)?;
+        let av = self.addr(addr)?;
+        let place = |s: &mut Self| {
+            let (sh, w) = (field.shift, field.width);
+            s.e(format!("ubfiz\tw1, {}, #{sh}, #{w}", v.w()));
+        };
+        match same {
+            Some(Change::Clear) => {
+                place(self);
+                self.mov_imm("w3", mask, false);
+                self.e("eor\tw1, w1, w3");
+                self.counter(Change::Clear, av, n);
+            }
+            _ => {
+                if same.is_none() {
+                    self.mov_imm("w1", mask, false);
+                    self.counter(Change::Clear, av, n);
+                }
+                place(self);
+                self.counter(Change::Set, av, n);
+            }
+        }
+        self.free(av);
+        self.pop(v);
+        Ok(())
+    }
+
     /// For a packed array of booleans: `rb += (index - lo) div 8` and
     /// `ri := 7 - (index - lo) mod 8` (ref 3.11.4.2, 3.15.5).
     fn bit_elem_locate(&mut self, rb: R, ri: R, lo: i64) {
@@ -3243,6 +3433,7 @@ impl<'a> FnGen<'a> {
                 }
                 self.pop(r);
             }
+            StmtKind::Store { addr, value } if self.changed_on_page(addr, value)? => {}
             StmtKind::Store { addr, value } => {
                 let v = self.expr(value)?;
                 let av = self.addr(addr)?;
@@ -3250,6 +3441,9 @@ impl<'a> FnGen<'a> {
                 self.free(av);
                 self.pop(v);
             }
+            StmtKind::StoreBits {
+                addr, field, value, ..
+            } if on_page(addr, field.unit.bytes()) => self.field_on_page(addr, *field, value)?,
             StmtKind::StoreBits {
                 addr, field, value, ..
             } => {

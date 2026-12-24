@@ -44,7 +44,7 @@ rts
 .balign 4
 .globl OVL_$INIT_SEC
 .type OVL_$INIT_SEC,@object
-.size OVL_$INIT_SEC,12
+.size OVL_$INIT_SEC,10
 OVL_$INIT_SEC:
 .byte 0x00,0x03
-.space 10
+.space 8

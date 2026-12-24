@@ -39756,6 +39756,7 @@ mod tests {
                 insns,
                 saves,
                 spill: 0,
+                fp_saves: 0,
             },
         )
         .unwrap()

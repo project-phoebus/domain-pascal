@@ -16667,9 +16667,13 @@ fn store_bits(
             )?;
         }
     }
-    if let Some(st) = store_bits_set_update(p, s, target, value, &addr, field, ty)? {
+    if let Some(mut st) = store_bits_set_update(p, s, target, value, &addr, field, ty)? {
+        if let StmtKind::StoreBits { addr, .. } = &mut st.kind {
+            *addr = beside_volatile(p, target, addr.clone());
+        }
         return Ok(st);
     }
+    let addr = beside_volatile(p, target, addr);
     let (v, mask) = if let Some(c) = &value.value {
         (const_of(c, ty, value.span)?, false)
     } else {
@@ -16728,6 +16732,28 @@ fn store_bits(
         },
         span: s.span,
     })
+}
+
+/// The address of the packed field `target` for a store, marked volatile
+/// when a record it is in has a volatile part, which its unit may hold, and
+/// the target changes such memory by a call
+/// ([`dpc_sema::Program::shared_changes`]; bead domain-pascal-cnlb6).
+fn beside_volatile(p: &Program, target: &SExpr, addr: Addr) -> Addr {
+    if !p.shared_changes || matches!(addr, Addr::Volatile { .. }) {
+        return addr;
+    }
+    let mut e = target;
+    while let ExprKind::Field { base, .. } | ExprKind::Index { base, .. } = &e.kind {
+        e = base;
+        if p.types.has_volatile_part(e.ty) {
+            let device = p.types.attrs(e.ty).device.is_some();
+            return Addr::Volatile {
+                addr: Box::new(addr),
+                access: Access { device, atomic: false },
+            };
+        }
+    }
+    addr
 }
 
 /// `f := f + c`, `f := f - c`, `f := f * c` for a set field `f` that is a
