@@ -117,6 +117,7 @@ fn mem_write(i: &Insn) -> Option<(&Ea, Size)> {
         | Insn::AluImm { dst, size, .. }
         | Insn::AluToMem { dst, size, .. } => (dst, *size),
         Insn::Scc { dst, .. } => (dst, Size::B),
+        Insn::Fpu(x) => (x.writes()?, Size::L),
         Insn::BitImm { dst, .. } | Insn::Bit { dst, .. } => (dst, Size::L),
         _ => return None,
     };
@@ -940,7 +941,8 @@ pub fn store_cache(
             }
         }
         // The location a store writes, before its registers change.
-        let written = mem_write(&out[k]).and_then(|(w, ws)| Some((st.loc(w)?, ws, w.clone())));
+        // A real stored is no longword: its write of an unknown place.
+        let written = mem_write(&out[k]).filter(|_| !matches!(out[k], Insn::Fpu(_))).and_then(|(w, ws)| Some((st.loc(w)?, ws, w.clone())));
         let unknown_write = mem_write(&out[k]).is_some() && written.is_none();
         // Writes of registers.
         let acc = access(&out[k]);
@@ -975,12 +977,13 @@ pub fn store_cache(
         } else if unknown_write {
             if let Some((w, _)) = mem_write(&out[k]) {
                 let w = Loc::Plain(w.clone());
+                let wb = if matches!(out[k], Insn::Fpu(_)) { 8 } else { 4 };
                 st.entries
-                    .retain(|e| !may_overlap(&w, 4, &e.loc, bytes(e.size), frame_escaped));
+                    .retain(|e| !may_overlap(&w, wb, &e.loc, bytes(e.size), frame_escaped));
                 let gone: Vec<Ea> = st
                     .base
                     .values()
-                    .filter(|v| may_overlap(&w, 4, &Loc::Plain((*v).clone()), 4, frame_escaped))
+                    .filter(|v| may_overlap(&w, wb, &Loc::Plain((*v).clone()), 4, frame_escaped))
                     .cloned()
                     .collect();
                 st.entries

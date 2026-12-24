@@ -294,7 +294,18 @@ pub(super) fn place_temps(body: &mut [Stmt], frame: u32) -> u32 {
 
 /// Visit every frame offset of `s` and the statements in it.
 pub(super) fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
-    fn addr(a: &mut Addr, f: &mut dyn FnMut(&mut i32)) {
+    frames_in(s, true, f, &mut |_| {});
+}
+
+/// [`frames_mut`], the statements in `s` only when `nested`; `g` is given
+/// each call before its operands are visited.
+pub(super) fn frames_in(
+    s: &mut Stmt,
+    nested: bool,
+    f: &mut dyn FnMut(&mut i32),
+    g: &mut dyn FnMut(&mut Call),
+) {
+    fn addr(a: &mut Addr, f: &mut dyn FnMut(&mut i32), g: &mut dyn FnMut(&mut Call)) {
         match a {
             Addr::Frame(o) => f(o),
             Addr::Enclosing(_)
@@ -302,21 +313,21 @@ pub(super) fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
             | Addr::OtherStatic { .. }
             | Addr::Symbol { .. }
             | Addr::Const(_) => {}
-            Addr::Volatile { addr: a, .. } => addr(a, f),
-            Addr::Indirect { base, .. } => expr(base, f),
+            Addr::Volatile { addr: a, .. } => addr(a, f, g),
+            Addr::Indirect { base, .. } => expr(base, f, g),
             Addr::Index { base, index, .. } => {
-                addr(base, f);
-                expr(index, f);
+                addr(base, f, g);
+                expr(index, f, g);
             }
         }
     }
-    fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut i32)) {
+    fn expr(e: &mut Expr, f: &mut dyn FnMut(&mut i32), g: &mut dyn FnMut(&mut Call)) {
         match e {
             Expr::Const { .. } => {}
-            Expr::Load { addr: a, .. } | Expr::Bits { addr: a, .. } | Expr::AddrOf(a) => addr(a, f),
+            Expr::Load { addr: a, .. } | Expr::Bits { addr: a, .. } | Expr::AddrOf(a) => addr(a, f, g),
             Expr::SetMember { elem, set, .. } => {
-                expr(elem, f);
-                expr(set, f);
+                expr(elem, f, g);
+                expr(set, f, g);
             }
             Expr::SetMemberAt { elem, set: a, .. }
             | Expr::BitElem {
@@ -324,64 +335,70 @@ pub(super) fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
                 array: a,
                 ..
             } => {
-                expr(elem, f);
-                addr(a, f);
+                expr(elem, f, g);
+                addr(a, f, g);
             }
             Expr::Binary { lhs, rhs, .. } | Expr::SetOp { lhs, rhs, .. } => {
-                expr(lhs, f);
-                expr(rhs, f);
+                expr(lhs, f, g);
+                expr(rhs, f, g);
             }
             Expr::Unary { operand: x, .. }
             | Expr::Convert { value: x, .. }
-            | Expr::SetSr(x) => expr(x, f),
+            | Expr::SetSr(x) => expr(x, f, g),
             Expr::SetOf { elem, built, .. } => {
-                expr(elem, f);
+                expr(elem, f, g);
                 if let Some(a) = built {
-                    addr(a, f);
+                    addr(a, f, g);
                 }
             }
-            Expr::Call { call: c, .. } => call(c, f),
-            Expr::Test(c) => cond(c, f),
+            Expr::Call { call: c, .. } => call(c, f, g),
+            Expr::Test(c) => cond(c, f, g),
         }
     }
-    fn call(c: &mut Call, f: &mut dyn FnMut(&mut i32)) {
+    fn call(c: &mut Call, f: &mut dyn FnMut(&mut i32), g: &mut dyn FnMut(&mut Call)) {
+        g(c);
         for a in &mut c.args {
             match a {
-                Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, f),
-                Arg::Address { addr: a, .. } => addr(a, f),
-                Arg::Call { call: c, .. } => call(c, f),
+                Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, f, g),
+                Arg::Address { addr: a, .. } => addr(a, f, g),
+                Arg::Call { call: c, .. } => call(c, f, g),
             }
         }
         if let Some(x) = c.pointer_mut() {
-            expr(x, f);
+            expr(x, f, g);
         }
     }
-    fn cond(c: &mut Cond, f: &mut dyn FnMut(&mut i32)) {
+    fn cond(c: &mut Cond, f: &mut dyn FnMut(&mut i32), g: &mut dyn FnMut(&mut Call)) {
         match c {
             Cond::Compare { lhs, rhs, .. } => {
-                expr(lhs, f);
-                expr(rhs, f);
+                expr(lhs, f, g);
+                expr(rhs, f, g);
             }
-            Cond::Test(e) | Cond::Odd(e) => expr(e, f),
-            Cond::Not(x) => cond(x, f),
+            Cond::Test(e) | Cond::Odd(e) => expr(e, f, g),
+            Cond::Not(x) => cond(x, f, g),
             Cond::AndThen(a, b) | Cond::OrElse(a, b) | Cond::And(a, b) | Cond::Or(a, b) => {
-                cond(a, f);
-                cond(b, f);
+                cond(a, f, g);
+                cond(b, f, g);
             }
             Cond::Block { lhs, rhs, .. } => {
-                addr(lhs, f);
-                addr(rhs, f);
+                addr(lhs, f, g);
+                addr(rhs, f, g);
             }
-            Cond::SetEmpty { set, .. } => addr(set, f),
+            Cond::SetEmpty { set, .. } => addr(set, f, g),
         }
     }
-    fn body(b: &mut [Stmt], f: &mut dyn FnMut(&mut i32)) {
+    fn body(b: &mut [Stmt], f: &mut dyn FnMut(&mut i32), g: &mut dyn FnMut(&mut Call)) {
         for s in b {
-            frames_mut(s, f);
+            frames_in(s, true, f, g);
         }
     }
+    let body = |b: &mut [Stmt], f: &mut dyn FnMut(&mut i32), g: &mut dyn FnMut(&mut Call)| {
+        if nested {
+            body(b, f, g);
+        }
+    };
     match &mut s.kind {
-        StmtKind::SetResult(e) | StmtKind::Discard(e) => expr(e, f),
+        StmtKind::SetResult(e) | StmtKind::Discard(e) => expr(e, f, g),
         StmtKind::Store { addr: a, value }
         | StmtKind::StoreBits { addr: a, value, .. }
         | StmtKind::StoreBitElem {
@@ -394,62 +411,62 @@ pub(super) fn frames_mut(s: &mut Stmt, f: &mut dyn FnMut(&mut i32)) {
             elem: value,
             ..
         } => {
-            addr(a, f);
-            expr(value, f);
+            addr(a, f, g);
+            expr(value, f, g);
         }
-        StmtKind::StoreSetConst { set: a, .. } => addr(a, f),
+        StmtKind::StoreSetConst { set: a, .. } => addr(a, f, g),
         StmtKind::StoreSetRange { set: a, lo, hi, .. } => {
-            addr(a, f);
-            expr(lo, f);
-            expr(hi, f);
+            addr(a, f, g);
+            expr(lo, f, g);
+            expr(hi, f, g);
         }
         StmtKind::Copy { dst, src, .. } | StmtKind::VaryingCopy { dst, src, .. } => {
-            addr(dst, f);
-            addr(src, f);
+            addr(dst, f, g);
+            addr(src, f, g);
         }
-        StmtKind::Call(c) => call(c, f),
+        StmtKind::Call(c) => call(c, f, g),
         StmtKind::Fill { start, value, .. } => {
-            addr(start, f);
-            expr(value, f);
+            addr(start, f, g);
+            expr(value, f, g);
         }
         StmtKind::If {
             cond: c,
             then_,
             else_,
         } => {
-            cond(c, f);
-            body(then_, f);
-            body(else_, f);
+            cond(c, f, g);
+            body(then_, f, g);
+            body(else_, f, g);
         }
         StmtKind::Repeat { body: b, until } => {
-            body(b, f);
+            body(b, f, g);
             if let Some(u) = until {
-                cond(u, f);
+                cond(u, f, g);
             }
         }
         StmtKind::While { cond: c, body: b } => {
-            cond(c, f);
-            body(b, f);
+            cond(c, f, g);
+            body(b, f, g);
         }
         StmtKind::For(l) => {
             if let Some(h) = &mut l.home {
-                addr(h, f);
+                addr(h, f, g);
             }
-            expr(&mut l.from, f);
-            expr(&mut l.to, f);
-            body(&mut l.body, f);
+            expr(&mut l.from, f, g);
+            expr(&mut l.to, f, g);
+            body(&mut l.body, f, g);
         }
         StmtKind::Case {
             selector,
             arms,
             otherwise,
         } => {
-            expr(selector, f);
+            expr(selector, f, g);
             for a in arms.iter_mut() {
-                body(&mut a.body, f);
+                body(&mut a.body, f, g);
             }
             if let Some(o) = otherwise {
-                body(o, f);
+                body(o, f, g);
             }
         }
         StmtKind::Return
@@ -1224,6 +1241,17 @@ pub(super) fn assign_at(p: &Program, st: &SStmt, dst: Addr, q: Prec, value: &SEx
     // (-12,A6),A0; move.l (A0)+,(1368,A5); move.l (A0)+,(1372,A5)`).
     let mut s = Seq::new(st.span, true);
     load(p, &mut s, value, q)?;
+    // MC68881: stored from the register (lib_$cv_fp_in 0x8722 `fmoved
+    // fp0,(A3)`, 0x8762 `fmoves fp1,(A3)`).
+    if p.native_reals && super::fpregs::native_words(&s.words) {
+        s.addr(dst, true);
+        s.op(match q {
+            Prec::S => op::S_STORE_RET,
+            Prec::D => op::D_STORE_RET,
+        });
+        let (pre, call) = s.finish()?;
+        return Ok(stmts(pre, call, st.span));
+    }
     let copy = match q {
         Prec::S => {
             let t = pool_temp(4);

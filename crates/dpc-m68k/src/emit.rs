@@ -1889,6 +1889,8 @@ mod tests {
             result: None,
             loads_data_base: false,
             calls_abnormal: false,
+            double_locals: Vec::new(),
+            fp_held: 0,
             result_in_frame: false,
             has_data_base: false,
             data_absolute: false,

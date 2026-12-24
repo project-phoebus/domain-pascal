@@ -37,7 +37,7 @@
 
 use dpc_syntax::Diagnostic;
 
-use crate::insn::{Ea, Insn, Reg, RegNo, RegSet, Size};
+use crate::insn::{Ea, FpArg, FpOp, Fpu, Insn, Reg, RegNo, RegSet, Size};
 use crate::M68k;
 
 /// The frame pointer and stack pointer numbers.
@@ -59,6 +59,12 @@ pub struct Frame {
     /// Up to this many registers are saved and restored one at a time, more
     /// by `movem.l`: 1, and [`REV_8_89_EACH`] under Pascal Rev 8.89.
     pub each: u32,
+    /// The floating point registers saved, FP2 up ([`crate::fpu`]): right
+    /// below the `link` area, before the others (/lib/syslib.881 0x8946
+    /// `fmovex fp2,-(SP); movem.l D2-D3/A2-A3/A5,-(SP)`, 0x8A5E `fmovex
+    /// (-196,A6),fp2; movem.l (-216,A6),...`).  Several by `fmovem`: best
+    /// effort, no site.
+    pub fp: u8,
 }
 
 /// Rev 8.89 saves up to three registers one at a time, A5 first and D2
@@ -86,6 +92,7 @@ impl Frame {
             saves,
             big: 0,
             each: 1,
+            fp: 0,
         })
     }
 
@@ -101,7 +108,7 @@ impl Frame {
     /// The A6 offset of the save area's lowest byte, where the epilogue
     /// restores from.
     pub fn save_area_offset(&self) -> i32 {
-        -((self.link + 4 * self.saves.len()) as i32)
+        -((self.link + 12 * u32::from(self.fp) + 4 * self.saves.len()) as i32)
     }
 
     /// `link.w`, then the register save.
@@ -120,6 +127,7 @@ impl Frame {
         let mut out = vec![Insn::Link {
             disp: -(self.link as i32),
         }];
+        out.extend(self.fp_move(FpArg::Ea(Ea::PreDec(SP)), true));
         if self.big > 0 && self.big < 0x8000 {
             // /etc/netmain_srvr 0xE2EC `lea (-30028,SP),SP`; 32768 takes the
             // `suba.l` (/lib/pmlib).
@@ -179,6 +187,16 @@ impl Frame {
         out
     }
 
+    fn fp_move(&self, at: FpArg, save: bool) -> Option<Insn> {
+        let (op, regs) = match self.fp {
+            0 => return None,
+            1 => (FpOp::Move, FpArg::Reg(2)),
+            n => (FpOp::Movem, FpArg::List(n)),
+        };
+        let (src, dst) = if save { (regs, at) } else { (at, regs) };
+        Some(Insn::Fpu(Fpu { op, fmt: 'x', src, dst }))
+    }
+
     /// The restore from the frame, then `unlk A6; rts`.  With an area for
     /// locals beyond `link.w`, the save area lies below it, out of a
     /// displacement's reach: its address formed in A1 and the registers
@@ -221,6 +239,11 @@ impl Frame {
             });
         } else {
             out.extend(self.restores(disp, FP));
+        }
+        // The image restores FP2 first (0x8A5E).
+        let fp = Ea::Disp(disp + 4 * self.saves.len() as i32, FP);
+        if let Some(i) = self.fp_move(FpArg::Ea(fp), false) {
+            out.insert(0, i);
         }
         out.push(Insn::Unlk);
         out.push(Insn::Rts);

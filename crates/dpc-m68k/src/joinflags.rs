@@ -186,6 +186,7 @@ fn known_target(out: &[Insn], i: usize, label: u32, rev_8_89: bool) -> Option<us
                     Cond::Pl | Cond::Ge => v >= 0,
                     Cond::Gt => v > 0,
                     Cond::Le => v <= 0,
+                    _ => return None,
                 };
                 p = if taken { at(*label)? } else { p + 1 };
             }

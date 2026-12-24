@@ -28,6 +28,7 @@ use crate::{
 
 type Res<T> = Result<T, Diagnostic>;
 
+pub mod fpregs;
 mod keep;
 mod pic;
 mod real;
@@ -328,6 +329,14 @@ pub fn lower_with(program: &Program, db: &DataBaseOptions) -> Result<Module, Vec
             .filter(|r| r.options.nosave && r.body.is_none())
             .map(|r| r.symbol.clone())
             .collect();
+        for f in &mut functions {
+            let locals = std::mem::take(&mut f.double_locals);
+            // The handler of an `abnormal` routine finds the variables in
+            // memory, and no floating point register as it was.
+            if !f.calls_abnormal && f.nonlocal_labels.is_empty() && f.big_bytes == 0 {
+                f.fp_held = fpregs::hold(&mut f.body, &locals);
+            }
+        }
         Ok(Module {
             name: program.name.clone(),
             functions,
@@ -2956,7 +2965,11 @@ fn lower_routine_in_context(
     // the calls' temporaries below them ([`real::place_temps`]).
     settle_transfers(&mut body);
     drop_transfer_marks(&mut body);
-    keep::keep_values(&mut body, uplevel);
+    // Not with a floating point coprocessor: a sequence's temporaries are
+    // its registers there ([`fpregs`]), gone after it.
+    if !p.native_reals {
+        keep::keep_values(&mut body, uplevel);
+    }
     // An index nothing reads lies in its loop's counter's word
     // (`dpc-sema`, `place_counts`), reserved though the loop be gone.
     let indices = r.frame_vars.iter().filter_map(|&v| match p.var(v).storage {
@@ -3042,6 +3055,8 @@ fn lower_routine_in_context(
         // Decided once every routine is lowered (`set_loads_data_base`).
         loads_data_base: false,
         calls_abnormal: false,
+        double_locals: if p.native_reals { double_locals(p, r, uplevel) } else { Vec::new() },
+        fp_held: 0,
             result_in_frame: false,
         has_data_base: false,
         data_absolute: false,
@@ -4569,6 +4584,22 @@ fn scalar_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<ValueP
                 return None;
             }
             Some(ValueParam { offset, ty })
+        })
+        .collect()
+}
+
+/// [`Function::double_locals`].
+fn double_locals(p: &Program, r: &Routine, uplevel: &[(i32, u32)]) -> Vec<i32> {
+    r.frame_vars
+        .iter()
+        .filter_map(|&v| match p.var(v).storage {
+            Storage::Frame { offset }
+                if real::prec_of(p, p.var(v).ty) == Some(real::Prec::D)
+                    && !overlaps(uplevel, offset, 8) =>
+            {
+                Some(offset)
+            }
+            _ => None,
         })
         .collect()
 }

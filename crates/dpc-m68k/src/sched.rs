@@ -315,6 +315,7 @@ fn fx(insn: &Insn) -> Fx {
         | Insn::Bsr { .. }
         | Insn::SrImm { .. }
         | Insn::MoveToSr { .. }
+        | Insn::Fpu(_)
         | Insn::MoveFromSr { .. } => f.barrier = true,
         Insn::Pea(ea) => {
             f.address_only = true;

@@ -208,7 +208,7 @@ def build_runner():
         objs.append(obj)
     src = os.path.join(TOOLDIR, 'runner.c')
     obj = os.path.join(BUILD, 'runner.o')
-    if newer(obj, [src]):
+    if newer(obj, [src, os.path.join(TOOLDIR, 'fpu881.h')]):
         p = run([CC, '-O2', '-Wall', '-I', MUSASHI, '-c', src, '-o', obj])
         if p.returncode:
             raise SpecError('building runner.c:\n%s' % p.stderr)
@@ -272,6 +272,9 @@ def run_test(spec, runner, trace=False):
     binf = os.path.join(work, spec.name + '.bin')
     objs = []
     stderr = ''
+    # `-cpu mathchip': an MC68020 with an MC68881.
+    mathchip = 'mathchip' in spec.dpc_opts
+    cpu = '-m68020' if mathchip else '-m68010'
     for src in [spec.path] + spec.links:
         stem = os.path.basename(src)[:-len('.pas')]
         asm = os.path.join(work, stem + '.s')
@@ -282,7 +285,7 @@ def run_test(spec, runner, trace=False):
         stderr += p.stderr
         # Every displacement checked against its target (gas wraps an
         # out-of-reach one silently; tools/dispcheck.py).
-        p, bad = dispcheck.assemble_checked(asm, obj, ['-m68010'], as_cmd=AS)
+        p, bad = dispcheck.assemble_checked(asm, obj, [cpu], as_cmd=AS)
         if p.returncode:
             return Result(False, [], 'as failed:\n' + p.stderr)
         if bad:
@@ -309,6 +312,8 @@ def run_test(spec, runner, trace=False):
            '--text-end', hex(syms['_etext'])]
     if trace:
         cmd.append('--trace')
+    if mathchip:
+        cmd.append('--mathchip')
     for name, addr in sorted(syms.items()):
         if name.startswith('EXEC_$') or name in ('FPP_$', 'FPP_$ESLA', 'FPP_$ESLV',
                                                  'FPP_$ESLC', 'PAS_$WRITE', 'PAS_$WRITELN',

@@ -1468,6 +1468,13 @@ pub fn wrap(f: &Function, body: Body) -> Result<Vec<Insn>, Diagnostic> {
         frame.each = crate::frame::REV_8_89_EACH;
     }
     frame.big = f.big_bytes;
+    frame.fp = body.fp_saves;
+    if frame.fp > 0 && frame.big > 0 {
+        return Err(unsupported(
+            f.span,
+            "floating point registers saved in a routine with locals beyond `link.w` is",
+        ));
+    }
     let mut out = frame.prologue_with(&f.big_locals);
     let reached = end_reached(&body.insns);
     out.extend(body.insns);
@@ -1659,6 +1666,8 @@ pub struct Body {
     /// Frame bytes for spilled values below the locals ([`crate::spill`];
     /// 0 but where the body does not colour otherwise).
     pub spill: u32,
+    /// The floating point registers to save, FP2 up.
+    pub fp_saves: u8,
 }
 
 /// Phase 1: the body of `f`, without prologue and epilogue.
@@ -2824,6 +2833,7 @@ fn select_body_once(
     s.call_compare_scc = f.call_compare_scc;
     s.pic = f.pic;
     s.cpu = cpu;
+    s.fp_held = f.fp_held;
     s.call_modes = modes.to_vec();
     s.cse_plan = plan;
     s.overlays = overlays.to_vec();
@@ -4600,6 +4610,7 @@ fn select_body_once(
             insns: out,
             saves: saves.union(s.clobbered),
             spill: spill_bytes,
+            fp_saves: s.fp_saves.max(f.fp_held),
         },
         s.cse_hits,
     ))
@@ -5141,6 +5152,7 @@ fn memory_operands(i: &Insn) -> Vec<&Ea> {
         | Insn::BitImm { dst, .. }
         | Insn::Bit { dst, .. }
         | Insn::AluToMem { dst, .. } => vec![dst],
+        Insn::Fpu(_) => i.eas(),
         _ => vec![],
     };
     v.into_iter()
@@ -8303,6 +8315,7 @@ fn mem_dst(i: &Insn) -> Option<&Ea> {
         | Insn::BitImm { dst, .. }
         | Insn::Bit { dst, .. }
         | Insn::AluToMem { dst, .. } => dst,
+        Insn::Fpu(x) => x.writes()?,
         // `Alu` writes a register; `Tst`, `Cmpi`, `Btst`, `BtstImm` read.
         _ => return None,
     };
@@ -8318,7 +8331,10 @@ fn mem_dst(i: &Insn) -> Option<&Ea> {
 /// the frame).
 fn may_write_frame(i: &Insn, o: i32, escaped: bool) -> bool {
     let base = match mem_dst(i) {
-        Some(Ea::Disp(d, FP)) => return *d < o + 4 && o < *d + 4,
+        Some(Ea::Disp(d, FP)) => {
+            let n = if matches!(i, Insn::Fpu(_)) { 8 } else { 4 };
+            return *d < o + 4 && o < *d + n;
+        }
         Some(Ea::Ind(a) | Ea::Disp(_, a) | Ea::Idx(_, a, ..) | Ea::PostInc(a) | Ea::PreDec(a)) => {
             *a
         }
@@ -11591,6 +11607,13 @@ pub struct Selector {
     /// Callee-saved registers the body writes outside the allocator (A5,
     /// [`Self::load_data_base`]).
     clobbered: RegSet,
+    /// The floating point registers from FP2 up the body writes, and the
+    /// variables' of them ([`crate::fpu`]).
+    fp_saves: u8,
+    fp_held: u8,
+    /// The next native compare's answer is taken from the coprocessor's
+    /// condition codes ([`Self::compare`]): anywhere else it is refused.
+    fp_flags: bool,
     /// Indices in `out` of the moves of a function result into D0
     /// ([`Self::set_result`]): dropped when the value is already there.
     result_moves: Vec<usize>,
@@ -12401,6 +12424,9 @@ impl Selector {
             out: Vec::new(),
             vregs: VRegs::new(),
             clobbered: RegSet::EMPTY,
+            fp_saves: 0,
+            fp_held: 0,
+            fp_flags: false,
             result_moves: Vec::new(),
             units: Vec::new(),
             colour_after: Vec::new(),
@@ -18471,7 +18497,20 @@ impl Selector {
         if let (Expr::Call { call: c, .. }, Expr::Const { value: 0, .. }) = (lhs, rhs) {
             if let Callee::Fpp { words, .. } = &c.callee {
                 if fpp_sets_cc(words) {
-                    self.call_value(c)?;
+                    self.fp_flags = true;
+                    let done = self.call_value(c);
+                    self.fp_flags = false;
+                    done?;
+                    if self.is_native_fpp(c) {
+                        return Ok(match op {
+                            Rel::Eq => Cond::FEq,
+                            Rel::Ne => Cond::FNe,
+                            Rel::Lt => Cond::FLt,
+                            Rel::Le => Cond::FLe,
+                            Rel::Gt => Cond::FGt,
+                            Rel::Ge => Cond::FGe,
+                        });
+                    }
                     // `<` and `>=`: `blt`, `bge` after a single's test
                     // against 0.0, `bmi`, `bpl` after the others (Reported
                     // by ../source, lib/swtlib gap 50: /lib/ftnlib
@@ -23096,6 +23135,9 @@ impl Selector {
             update_shared: _,
             vregs: _,
             clobbered: _,
+            fp_saves: _,
+            fp_held: _,
+            fp_flags: _,
             colour_after: _,
             callee_only: _,
             colour_apart: _,
@@ -24074,6 +24116,20 @@ impl Selector {
     ///    followed by an `if`).  The remaining 56 unpopped calls branch to
     ///    a pop shared at a join (see [`Self::if_`]).
     fn call(&mut self, c: &Call, no_pop: bool) -> Res<()> {
+        // A call among the arguments pops its own: this call's pushes are
+        // around it, whatever follows the statement (Reported by domain-c:
+        // DOMAIN C 6.9's opt_reachdef, `f := h(g(v), t)`, `addq.w #4,SP`
+        // before g's result is pushed on t).
+        let outer = std::mem::replace(&mut self.call_no_pop, false);
+        let done = self.call_popped(c, no_pop);
+        self.call_no_pop = outer;
+        done
+    }
+
+    fn call_popped(&mut self, c: &Call, no_pop: bool) -> Res<()> {
+        if self.is_native_fpp(c) {
+            return self.fpu(c).map(|_| ());
+        }
         // A value live across the call gets a callee-saved register from
         // the allocator (codegen-patterns 12.4 R3), and so may a value the
         // arguments read ([`held_through_calls`]).
@@ -24740,6 +24796,122 @@ impl Selector {
             }
         }
         Ok(())
+    }
+
+    fn is_native_fpp(&self, c: &Call) -> bool {
+        self.cpu.is_68020()
+            && matches!(&c.callee, Callee::Fpp { words, .. } if dpc_ir::fpregs::native_words(words))
+    }
+
+    /// A floating point sequence as MC68881 instructions ([`crate::fpu`]):
+    /// its operands' evaluation first, those with a call before the others
+    /// and kept on the stack if there are more than one.
+    fn fpu(&mut self, c: &Call) -> Res<crate::fpu::Leaves> {
+        use crate::fpu::Operand;
+        let Callee::Fpp { words, .. } = &c.callee else {
+            unreachable!()
+        };
+        let unsigned = |k: usize| dpc_ir::fpregs::operand_words(words).get(k).is_some_and(|w| matches!(w, 0x01D4 | 0x01D8));
+        let has_call = |a: &Arg| match a {
+            Arg::Value { value, .. } | Arg::Temp { value, .. } => expr_has_call(value),
+            Arg::Call { .. } => true,
+            Arg::Address { addr, .. } => addr_has_call(addr),
+        };
+        let mut ops: Vec<Option<Operand>> = vec![None; c.args.len()];
+        let calls: Vec<usize> = (0..c.args.len()).rev().filter(|&k| has_call(&c.args[k])).collect();
+        let rest = (0..c.args.len()).filter(|k| !calls.contains(k));
+        for (n, k) in calls.iter().copied().chain(rest).enumerate() {
+            let stacked = n < calls.len() && calls.len() > 1;
+            ops[k] = Some(match &c.args[k] {
+                Arg::Address { addr: Addr::Frame(o), .. } if dpc_ir::fpregs::fp_register(*o).is_some() => {
+                    Operand::Fp(dpc_ir::fpregs::fp_register(*o).unwrap())
+                }
+                Arg::Address { addr, held, .. } if !stacked => {
+                    if held.store.is_some() || held.load.is_some() {
+                        return Err(unsupported(
+                            self.span,
+                            "a real held in a data register as an MC68881 operand is",
+                        ));
+                    }
+                    match self.ea_of(addr)? {
+                        Ea::Reg(Reg::A(_)) | Ea::PostInc(_) | Ea::PreDec(_) => {
+                            return Err(unsupported(self.span, "this operand of an MC68881 instruction is"))
+                        }
+                        ea => Operand::Mem(ea),
+                    }
+                }
+                Arg::Value { value, .. } => {
+                    let outer = std::mem::replace(&mut self.in_args, true);
+                    let temp = std::mem::replace(&mut self.in_temp, false);
+                    let called = self.called;
+                    let v = self.eval(value);
+                    self.in_args = outer;
+                    self.in_temp = temp;
+                    self.called = called;
+                    let mut ea = match v? {
+                        Val::Reg(r @ Reg::D(_)) => Ea::Reg(r),
+                        Val::Mem(ea)
+                            if matches!(value, Expr::Load { .. })
+                                && !matches!(ea, Ea::PostInc(_) | Ea::PreDec(_) | Ea::Reg(Reg::A(_))) =>
+                        {
+                            ea
+                        }
+                        v => Ea::Reg(Reg::D(self.in_tmp(v, value.ty().width)?)),
+                    };
+                    if unsigned(k) {
+                        let d = Ea::Reg(Reg::D(self.alloc_d()?));
+                        self.out.push(Insn::Move { size: Size::L, src: ea, dst: d.clone() });
+                        self.out.push(Insn::AluImm {
+                            op: AluOp::Add,
+                            size: Size::L,
+                            imm: i64::from(i32::MIN),
+                            dst: d.clone(),
+                        });
+                        ea = d;
+                    }
+                    if stacked {
+                        self.out.push(Insn::Move {
+                            size: size_of(value.ty().width),
+                            src: ea,
+                            dst: Ea::PreDec(SP),
+                        });
+                        ea = Ea::PostInc(SP);
+                    }
+                    Operand::Mem(ea)
+                }
+                // A function's real result, in its temporary.
+                Arg::Call { call, .. } => {
+                    let of_fpp = matches!(call.callee, Callee::Fpp { .. });
+                    let place = if of_fpp { call.args.last() } else { call.args.first() };
+                    let Some(Arg::Address { addr: Addr::Frame(o), .. }) = place else {
+                        return Err(unsupported(self.span, "this operand of an MC68881 sequence is"));
+                    };
+                    self.call(call, false)?;
+                    Operand::Mem(Ea::Disp(*o, FP))
+                }
+                _ => return Err(unsupported(self.span, "this operand of an MC68881 sequence is")),
+            });
+        }
+        let ops: Vec<Operand> = ops.into_iter().flatten().collect();
+        let free: Vec<u8> = std::iter::once(1).chain(2 + self.fp_held..8).collect();
+        let Some((insns, leaves)) = crate::fpu::select(words, &ops, &free) else {
+            return Err(unsupported(self.span, "this floating point sequence as MC68881 instructions is"));
+        };
+        for i in insns {
+            if let Insn::Fpu(crate::insn::Fpu { dst: crate::insn::FpArg::Reg(k), .. }) = &i {
+                self.fp_saves = self.fp_saves.max(k.saturating_sub(1));
+            }
+            self.out.push(i);
+        }
+        if leaves == crate::fpu::Leaves::Integer {
+            self.out.push(Insn::Fpu(crate::insn::Fpu {
+                op: crate::insn::FpOp::Move,
+                fmt: 'l',
+                src: crate::insn::FpArg::Reg(0),
+                dst: crate::insn::FpArg::Ea(Ea::Reg(Reg::D(0))),
+            }));
+        }
+        Ok(leaves)
     }
 
     /// The load at entry of a value parameter held as a pseudo local
@@ -31853,6 +32025,24 @@ impl Selector {
     /// was consumed (pushed, or tested by a branch) does not count
     /// ([`Self::push`], [`Self::branch`]).
     fn call_value(&mut self, c: &Call) -> Res<()> {
+        if self.is_native_fpp(c) {
+            let flags = std::mem::replace(&mut self.fp_flags, false);
+            let leaves = self.fpu(c)?;
+            if leaves == crate::fpu::Leaves::Flags && !flags {
+                return Err(unsupported(
+                    self.span,
+                    "a real comparison in this place (its answer is in the coprocessor's condition \
+                     codes) is",
+                ));
+            }
+            if leaves == crate::fpu::Leaves::Integer {
+                if self.called && !self.call_mode().save {
+                    return Err(unsupported(self.span, TWO_CALLS));
+                }
+                self.called = true;
+            }
+            return Ok(());
+        }
         if self.called && !self.call_mode().save {
             return Err(unsupported(self.span, TWO_CALLS));
         }
@@ -32622,6 +32812,12 @@ impl Selector {
             self.jump(if when { Cond::Mi } else { Cond::Pl }, l);
             return Ok(());
         };
+        // The coprocessor's compare: no call, and no D0.
+        if matches!(lhs, Expr::Call { call, .. } if self.is_native_fpp(call)) {
+            let cc = self.compare(*op, lhs, rhs)?;
+            self.jump(if when { cc } else { cc.negate() }, l);
+            return Ok(());
+        }
         let (op, call, other) = if d0_call(lhs) {
             (*op, lhs, rhs)
         } else if d0_call(rhs) {
@@ -39316,6 +39512,8 @@ mod tests {
             result,
             loads_data_base: false,
             calls_abnormal: false,
+            double_locals: Vec::new(),
+            fp_held: 0,
             result_in_frame: false,
             has_data_base: false,
             data_absolute: false,
