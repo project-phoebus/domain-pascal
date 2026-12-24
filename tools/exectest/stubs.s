@@ -76,7 +76,11 @@ PAS_$READLN:
 | the last frame left (the target's SP at its call), and the label
 | jumped to.  No floating point descriptor, no SR9 entry, no stack
 | adjustment at the label.
+	.globl	CACHE_$CLEAR
 	.globl	PAS_$NLG2
+CACHE_$CLEAR:
+	rts
+
 PAS_$NLG2:
 	addq.l	#4,%sp
 	movea.l	(%sp)+,%a0

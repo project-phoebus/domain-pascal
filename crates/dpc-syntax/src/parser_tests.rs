@@ -972,6 +972,20 @@ fn routine_parameters() {
         sparams(routine(&d[2]).params.as_ref().unwrap()),
         "function a(procedure b()):integer"
     );
+    // Its own options (Appendix B message 344, p. 9-44); a parameter may
+    // still be called `options`.
+    let d = decls(
+        "procedure c4(procedure p(n : integer); options(val_param); k : integer); begin end;\n\
+         procedure c5(procedure p; options : integer); begin end;",
+    );
+    let ps = routine(&d[0]).params.as_ref().unwrap();
+    assert_eq!(sparams(ps), "procedure p(n:integer); val_param; k:integer");
+    let Param::Routine { sig, .. } = &ps[0] else { panic!() };
+    assert_eq!(sig.options[0].name, "val_param");
+    assert_eq!(
+        sparams(routine(&d[1]).params.as_ref().unwrap()),
+        "procedure p(); options:integer"
+    );
 }
 
 #[test]

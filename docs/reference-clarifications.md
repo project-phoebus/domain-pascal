@@ -1166,6 +1166,22 @@ Raised by the overlay-section work (bead domain-pascal-raxl):
     records aligned on the elements' alignment when it is a field?
     *Current: word aligned (+0x13A); ../source keeps a stand-in word.*
 
+55. **5.4, p. 5-13 (the options of a routine parameter).**  5.4 shows
+    routine parameters without options, but Appendix B message 344 (p.
+    9-44, PDF checked), "Incompatible routine OPTIONS", says "The options
+    clause in the procedure or function parameter you specified is
+    incompatible with the options clause of the formal type signature":
+    so the formal can have one.  The DOMAIN C compiler's
+    SPOS_$APPLY_OVER_SOURCE_FILES (cc.m68k 6.9, 0x072CC2) pushes its
+    routine parameter's argument by value (`move.l D2,-(SP)`, 0x072CF0),
+    as under `val_param`.  Where is it written?  *Current (the lead's
+    decision, 2026-12-24; bead domain-pascal-sr0t): `options(...)` after
+    the parameter's heading, `procedure apply(procedure p(n: integer);
+    options(val_param); k: integer)`, with the options of a routine
+    pointer type; without it the parameters go by the default
+    convention, and a routine matches when every parameter's convention
+    does.*
+
 ## Reference errata noticed (no ruling needed)
 
 - **2.1.2, p. 2-2**: the integer example uses C-style `/* ... */`

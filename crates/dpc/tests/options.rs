@@ -552,6 +552,63 @@ end;
     assert_eq!(calls(&r.asm.unwrap()), 0);
 }
 
+/// The elementary functions in user code: ../source's static routines by a
+/// `bl`, a double in d0 (bead domain-pascal-3wmki); `**` has none.
+/// A nested routine passed as an argument (bead domain-pascal-sr0t): a
+/// descriptor copied into the frame in user code; the kernel's routine
+/// pointers are plain addresses, so it is refused there, and in a
+/// position-independent unit.
+#[test]
+fn nested_routine_passed() {
+    let src = "module m;
+procedure walk(procedure p(n: integer32); options(val_param)); options(val_param); extern;
+procedure run;
+var s: integer32;
+  procedure add(n: integer32); options(val_param);
+  begin s := s + n end;
+begin
+  s := 0;
+  walk(add);
+end;
+";
+    // The DOMAIN C compiler's trampoline (cc.m68k 6.9, 0x0ABCB2) but for
+    // its `nop`.
+    let r = run("nested_passed_m68k", src, &[]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    let words = ["#0x41f9,", "#0x43f9,", "move.l\t%fp,(", "#0x4ef9,", "#ADD,", "CACHE_$CLEAR", "pea\t("];
+    let mut at = asm.find("RUN:").unwrap();
+    for w in words {
+        at += asm[at..].find(w).unwrap_or_else(|| panic!("{w}: {asm}"));
+    }
+    let be = "--target=aarch64_be-apollo-domainos";
+    let r = run("nested_passed_user", src, &[be, "--native-user"]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    assert!(asm.contains("ldr\tw15, [x16, #16]\n\tb\t\"add.entry\""), "{asm}");
+    let r = run("nested_passed_kernel", src, &[be]);
+    assert!(r.stderr.contains("a nested routine as an argument on this target"), "{}", r.stderr);
+    let r = run("nested_passed_pic", src, &["--pic"]);
+    assert!(r.stderr.contains("in a position-independent unit"), "{}", r.stderr);
+    let r = run("nested_passed_strict", src, &["--strict"]);
+    assert_ne!(r.code, Some(0));
+}
+
+#[test]
+fn native_user_mathematics() {
+    let flags = ["--target=aarch64_be-apollo-domainos", "--native-user"];
+    let src = |e: &str| format!("module m;\nprocedure p(var x: double; var s: single);\nbegin {e} end;\n");
+    let r = run("native_user_math", &src("x := exp(x) + sin(x) * cos(x) - arctan(x) / ln(x); s := exp(s)"), &flags);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    for (f, n) in [("exp", 2), ("sin", 1), ("cos", 1), ("arctan", 1), ("ln", 1)] {
+        assert_eq!(asm.matches(&format!("\tbl\t\"native_${f}\"\n")).count(), n, "{f}: {asm}");
+    }
+    assert!(asm.contains("\tfcvt\td0, s16\n\tbl\t\"native_$exp\"\n\tldp\td16, d17, [sp], #16\n\tfcvt\ts16, d0\n"), "{asm}");
+    let r = run("native_user_pow", &src("x := x ** 2.5"), &flags);
+    assert!(r.stderr.contains("`**` of reals with --native-user"), "{}", r.stderr);
+}
+
 /// Signatures and cells (../source docs/sau31-native-format.md, 2.2, 3.1),
 /// and a routine that comes back twice by its name (6.4).
 #[test]

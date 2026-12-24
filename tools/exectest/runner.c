@@ -1021,7 +1021,10 @@ static int do_call(char *spec)
             if (failed) return -1;
             continue;
         }
-        if (pc < bin_base || pc >= bin_end) {
+        /* A frame's own code, the trampoline of a nested routine passed as
+         * an argument (codegen-patterns 1.6): only in a live frame. */
+        int in_frame = pc >= reg(M68K_REG_A7) && pc < STACK_TOP;
+        if ((pc < bin_base || pc >= bin_end) && !in_frame) {
             fail("pc 0x%06x outside the binary (from 0x%06x)", pc, last_pc);
             return -1;
         }

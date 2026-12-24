@@ -23,6 +23,7 @@ use dpc_syntax::ast::CompilationUnit;
 use dpc_syntax::Diagnostic;
 use dpc_target::Target;
 
+pub use dpc_target::NestedPointer;
 pub use program::*;
 
 /// Check a parsed compilation unit for `target`.  On success the program

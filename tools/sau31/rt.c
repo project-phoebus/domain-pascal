@@ -131,6 +131,22 @@ uint64_t dpc_start(uint32_t handoff)
     return 0;
 }
 
+/* `exp' for tests/exec/real_exp.pas, by the kernel's name (libm's) and by
+ * the one native elements have (`native_$exp', ../source): the series. */
+double exp(double x)
+{
+    double t = 1, r = 1, y = x / 64;
+
+    for (int i = 1; i < 20; i++)
+        r += t = t * y / i;
+    for (int i = 0; i < 6; i++)
+        r *= r;
+    return r;
+}
+float expf(float x) { return (float)exp(x); }
+double native_exp(double x) __asm__("native_$exp");
+double native_exp(double x) { return exp(x); }
+
 /* ---- printf: %d %i %u %x %X %c %s %f %%, with l/ll, width, 0, -, .prec */
 
 struct buf {

@@ -149,5 +149,6 @@ What (b) showed on the same units, without a change to them:
 ## Next
 
 The back end: the same units are linked already, but the front end returns
-before it runs.  Routines passed as arguments while nested in another are
-refused by dpc (domain-c's gap 21; it replaces them in two units).
+before it runs.  Routines passed as arguments while nested in another
+(domain-c's gap 21) are compiled since 2026-12-24 (docs/aarch64.md, "Known
+limits").
