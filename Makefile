@@ -4,7 +4,7 @@
 CARGO   ?= cargo
 PYTHON  ?= python3
 
-PHONY_A64 := exectest-a64 debugtest-a64 exectest-be exectest-user
+PHONY_A64 := exectest-a64 exectest-m68k-data debugtest-a64 exectest-be exectest-user
 .PHONY: all build runtime stable test exectest $(PHONY_A64) corpus conform snapshot snapshot-update linktest srcsurvey clean
 
 all: build
@@ -45,7 +45,7 @@ runtime:
 # host only for now.
 A64_CC ?= clang
 A64_AR ?= ar
-A64_RUNTIME_SRCS := runtime/aarch64/dpcrt.c
+A64_RUNTIME_SRCS := runtime/aarch64/dpcrt.c runtime/aarch64/m68k_data.c
 A64_RUNTIME_OUT := target/runtime/aarch64
 A64_RUNTIME_OBJS := $(patsubst runtime/aarch64/%.c,$(A64_RUNTIME_OUT)/%.o,$(A64_RUNTIME_SRCS))
 A64_RUNTIME_LIB := $(A64_RUNTIME_OUT)/libdpcrt.a
@@ -115,6 +115,10 @@ exectest: build
 # an arm64 macOS host.  About 40 seconds.
 exectest-a64: build
 	$(PYTHON) tools/exectest_a64.py
+
+# The same with the m68k's data model on macOS (docs/dcc-data-model.md).
+exectest-m68k-data: build
+	python3 tools/exectest_a64.py --m68k-data
 
 # The execution tests on aarch64_be-apollo-domainos (docs/aarch64.md,
 # "aarch64_be-apollo-domainos"): the same tests compiled big-endian and

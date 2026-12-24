@@ -37,16 +37,30 @@ pub struct Aarch64 {
     /// (`--native-user`; ../source docs/sau31-native-format.md), rather
     /// than the kernel's or a PROM program's.
     pub user: bool,
+    /// macOS with the m68k's data model (`--m68k-data`;
+    /// docs/dcc-data-model.md): 4-byte pointers, the lower half of the
+    /// address, and big-endian data.
+    pub m68k_data: bool,
+}
+
+impl Aarch64 {
+    /// 4-byte pointers and big-endian data.
+    fn m68k_model(&self) -> bool {
+        self.os == Os::DomainOs || self.m68k_data
+    }
 }
 
 /// `arm64-apple-darwin`.
-pub const DARWIN: Aarch64 = Aarch64 { os: Os::Darwin, user: false };
+pub const DARWIN: Aarch64 = Aarch64 { os: Os::Darwin, user: false, m68k_data: false };
+
+/// `arm64-apple-darwin` with `--m68k-data`.
+pub const DARWIN_M68K_DATA: Aarch64 = Aarch64 { os: Os::Darwin, user: false, m68k_data: true };
 
 /// `aarch64_be-apollo-domainos`.
-pub const DOMAIN_OS: Aarch64 = Aarch64 { os: Os::DomainOs, user: false };
+pub const DOMAIN_OS: Aarch64 = Aarch64 { os: Os::DomainOs, user: false, m68k_data: false };
 
 /// `aarch64_be-apollo-domainos` with `--native-user`.
-pub const DOMAIN_OS_USER: Aarch64 = Aarch64 { os: Os::DomainOs, user: true };
+pub const DOMAIN_OS_USER: Aarch64 = Aarch64 { os: Os::DomainOs, user: true, m68k_data: false };
 
 impl Target for Aarch64 {
     fn name(&self) -> &'static str {
@@ -59,9 +73,10 @@ impl Target for Aarch64 {
     /// Domain/OS is ILP32: an address is 4 bytes in memory, zero-extended
     /// in a register (everything is below 4 GB).
     fn pointer_size(&self) -> u32 {
-        match self.os {
-            Os::Darwin => 8,
-            Os::DomainOs => 4,
+        if self.m68k_model() {
+            4
+        } else {
+            8
         }
     }
 
@@ -78,11 +93,14 @@ impl Target for Aarch64 {
     /// Where a small value sits in its 8-byte slot: at the lowest address
     /// little-endian; at the slot's top big-endian, where AAPCS64 (C.16)
     /// puts an argument of less than 8 bytes on the stack and where a
-    /// 64-bit store of its register leaves its bytes.
+    /// 64-bit store of its register leaves its bytes.  With the m68k's
+    /// data model that is a register argument's home (`emit` stores the
+    /// register's bytes turned round).
     fn small_arg_offset_in_slot(&self, size: u32) -> u32 {
-        match self.os {
-            Os::Darwin => 0,
-            Os::DomainOs => 8 - size.min(8),
+        if self.m68k_model() {
+            8 - size.min(8)
+        } else {
+            0
         }
     }
 
@@ -151,9 +169,10 @@ impl Target for Aarch64 {
                 ]
             };
         }
-        match self.os {
-            Os::Darwin => vars!(false),
-            Os::DomainOs => vars!(true),
+        if self.m68k_model() {
+            vars!(true)
+        } else {
+            vars!(false)
         }
     }
 
@@ -162,9 +181,10 @@ impl Target for Aarch64 {
     /// "Record results").  Not in Domain/OS user code: every hidden result
     /// address is the first argument, in x0, as it is the first on the
     /// 68k's stack, so that code of either kind calls the other
-    /// (../source docs/sau31-native-format.md, 4.2).
+    /// (../source docs/sau31-native-format.md, 4.2).  The same with the
+    /// m68k's data model, where a record of up to 4 bytes is a number in x0.
     fn native_record_results(&self) -> bool {
-        !self.user
+        !self.user && !self.m68k_data
     }
 
     /// Domain/OS user code: what the m68k passes by address goes by
@@ -185,6 +205,9 @@ impl Target for Aarch64 {
     /// other of 16 bytes or less in one or two x registers, a larger one
     /// by reference to a copy (docs/aarch64.md, "Records by value").
     fn c_param_record(&self, size: u32, floats: Option<(u32, u32)>) -> Option<RecordArg> {
+        if self.m68k_data {
+            return None;
+        }
         Some(match floats {
             Some((count, size)) if count <= 4 => RecordArg::FpRegs { count, size },
             _ if size <= 16 => RecordArg::IntRegs(size.div_ceil(8).max(1)),
@@ -209,7 +232,7 @@ impl Target for Aarch64 {
     }
 
     fn big_endian(&self) -> bool {
-        self.os == Os::DomainOs
+        self.m68k_model()
     }
 
     fn program_extern_cells(&self) -> bool {

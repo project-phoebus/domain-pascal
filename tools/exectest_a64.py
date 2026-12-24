@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execution tests on aarch64: dpc output run natively on this Mac.
 
-    exectest_a64.py [-v] [tests/exec/NAME.pas ...]
+    exectest_a64.py [-v] [--m68k-data] [tests/exec/NAME.pas ...]
 
 The tests of tests/exec/ (tests/exec/README.md), compiled with
 `dpc --target=arm64-apple-darwin', assembled and linked with the host's
@@ -19,6 +19,10 @@ tests/exec/aarch64/NAME.expect.
 
 tests/exec-a64/ holds tests of aarch64 only (dpc's integer64, which the
 m68k refuses), in the same form; dpc's include/ is on their include path.
+
+--m68k-data: compiled with the m68k's data model on macOS
+(docs/dcc-data-model.md); the stubs are a64_m68k_stubs.c, the list is
+tests/exec/aarch64_m68k.txt, and the expected output the m68k's.
 
 Needs an arm64 macOS host (`uname -m' arm64, `uname -s' Darwin); elsewhere
 the tests are skipped with a notice.  Work files go to
@@ -46,6 +50,7 @@ DPC = exectest.DPC
 TRIPLE = 'arm64-apple-darwin'
 STUBS = os.path.join(exectest.TOOLDIR, 'a64_stubs.c')
 LIST = os.path.join(TESTDIR, 'aarch64.txt')
+M68K_DATA = False
 CC = os.environ.get('CC', 'clang')
 CFLAGS = ['-arch', 'arm64', '-Wno-dollar-in-identifier-extension']
 
@@ -80,10 +85,11 @@ def c_arg(tok, i, pre, post):
         ctype = {'l': 'int32_t', 'w': 'int16_t', 'b': 'uint8_t'}[size]
         return '(%s)%d' % (ctype, v)
     ctype = {'l': 'int32_t', 'w': 'int16_t', 'b': 'uint8_t'}[size]
-    pre.append('%s cell%s = (%s)%d;' % (ctype, i, ctype, v))
+    turn = {'l': '__builtin_bswap32', 'w': '__builtin_bswap16', 'b': ''}[size] if M68K_DATA else ''
+    pre.append('%s cell%s = (%s)%s(%d);' % (ctype, i, ctype, turn, v))
     if out:
         fmt = '%u' if size == 'b' else '%d'
-        post.append('printf("out %s\\n", (int)cell%s);' % (fmt, i))
+        post.append('printf("out %s\\n", (int)(%s)%s(cell%s));' % (fmt, ctype, turn, i))
     return '(int64_t)&cell%s' % i
 
 
@@ -145,7 +151,8 @@ def run_test(spec, runtime):
         stem = os.path.basename(src)[:-len('.pas')]
         asm = os.path.join(work, stem + '.s')
         obj = os.path.join(work, stem + '.o')
-        p = exectest.run([DPC, '--target=' + TRIPLE, '-I', TESTDIR, '-I', INCDIR] + spec.dpc_opts +
+        p = exectest.run([DPC, '--target=' + TRIPLE] + (['--m68k-data'] if M68K_DATA else []) +
+                         ['-I', TESTDIR, '-I', INCDIR] + spec.dpc_opts +
                          ['-o', asm, src])
         if p.returncode:
             return exectest.Result(False, [], 'dpc failed:\n' + p.stderr)
@@ -192,7 +199,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('tests', nargs='*')
     ap.add_argument('-v', '--verbose', action='store_true')
+    ap.add_argument('--m68k-data', action='store_true')
     a = ap.parse_args(argv)
+    if a.m68k_data:
+        global M68K_DATA, WORK, STUBS, LIST
+        M68K_DATA = True
+        WORK += '_m68k'
+        STUBS = os.path.join(exectest.TOOLDIR, 'a64_m68k_stubs.c')
+        LIST = os.path.join(TESTDIR, 'aarch64_m68k.txt')
     if platform.system() != 'Darwin' or platform.machine() != 'arm64':
         print('exectest_a64: skipped: not an arm64 macOS host')
         return 0
@@ -210,7 +224,7 @@ def main(argv=None):
         spec = exectest.parse_spec(path)
         how, why = listed.get(spec.name, (None, None))
         if how == 'expect':
-            with open(os.path.join(TESTDIR, 'aarch64', spec.name + '.expect')) as f:
+            with open(os.path.join(TESTDIR, 'aarch64_be' if M68K_DATA else 'aarch64', spec.name + '.expect')) as f:
                 spec.expect = [l.strip() for l in f if l.strip()]
         if how == 'skip' and not a.tests:
             counts['skip'] += 1

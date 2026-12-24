@@ -560,3 +560,24 @@ function f: integer32; begin f := a + c; end;
     let kernel = run("native_user_sections_k", src, &[be]).asm.unwrap();
     assert!(kernel.contains("\".data.overlay.TRAIT_DATA$\"") && kernel.contains("\".moddata.OVL.MY_DATA$\""), "{kernel}");
 }
+
+/// The m68k's data model on macOS (docs/dcc-data-model.md): 4-byte
+/// pointers, values turned round, an address in initialised data as the
+/// distance from its cell, in the list for the start-up code.
+#[test]
+fn m68k_data() {
+    let src = "module m;
+type p_t = ^integer32;
+var x: integer32 := 16#12345678; q: p_t := addr(x);
+function f(p: p_t): integer32; options(val_param); begin f := p^ + sizeof(p_t); end;
+";
+    let r = run("m68k_data_m68k", src, &["--m68k-data"]);
+    assert!(r.stderr.contains("--m68k-data: only with"), "{}", r.stderr);
+    let r = run("m68k_data", src, &["--target=arm64-apple-darwin", "--m68k-data"]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let asm = r.asm.unwrap();
+    assert!(asm.contains("0x12,0x34,0x56,0x78"), "{asm}");
+    assert!(asm.contains("l_dpc.fix.0:\n\t.long\tl_dpc.data.0+0-l_dpc.fix.0\n"), "{asm}");
+    assert!(asm.contains("l_dpc.at.0:\n\t.long\tl_dpc.fix.0-l_dpc.at.0\n"), "{asm}");
+    assert!(asm.contains("#0x100000000") && asm.contains("\trev\tw"), "{asm}");
+}
