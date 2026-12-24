@@ -24074,6 +24074,17 @@ impl Selector {
     ///    followed by an `if`).  The remaining 56 unpopped calls branch to
     ///    a pop shared at a join (see [`Self::if_`]).
     fn call(&mut self, c: &Call, no_pop: bool) -> Res<()> {
+        // A call among the arguments pops its own: this call's pushes are
+        // around it, whatever follows the statement (Reported by domain-c:
+        // DOMAIN C 6.9's opt_reachdef, `f := h(g(v), t)`, `addq.w #4,SP`
+        // before g's result is pushed on t).
+        let outer = std::mem::replace(&mut self.call_no_pop, false);
+        let done = self.call_popped(c, no_pop);
+        self.call_no_pop = outer;
+        done
+    }
+
+    fn call_popped(&mut self, c: &Call, no_pop: bool) -> Res<()> {
         // A value live across the call gets a callee-saved register from
         // the allocator (codegen-patterns 12.4 R3), and so may a value the
         // arguments read ([`held_through_calls`]).
