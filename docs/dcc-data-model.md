@@ -67,6 +67,10 @@ A C routine that Pascal calls gets its arguments in x0 to x7, an address as
 an offset.  It may run on the arena's stack, and may call macOS from there.
 The tables in `c_data.asm` become data of the segment.
 
+**The preprocessor** is a program of its own: Apollo's compiler starts it
+for ANSI C, which is its default (domain-c).  So dcc starts one program, a
+C routine's work; without `-xansi` the compiler uses its own.
+
 **The run time.**  dpc's: `PAS_$NEW` and the other `PAS_$` names, and
 `PFM_$CLEANUP`, which comes back twice.  Domain-c's: the system's names
 (`IOS_$` and so on).  Floating point is compiled inline, as for the other
