@@ -134,6 +134,20 @@ fn is_abnormal_call(c: &Call) -> bool {
 /// (the same page, 6.4).
 const TWICE: [&str; 6] = ["pfm_$cleanup", "pfm_$nl_mark", "setjmp", "_setjmp", "sigsetjmp", "vfork"];
 
+/// In user code, the constant `e` that an `add`, `sub` or `cmp` can hold
+/// (bead domain-pascal-2952t; the kernel's code stays as it is).  A negative
+/// one only of a signed type, whose register has it sign-extended.
+fn small(e: &Expr) -> Option<i64> {
+    match e {
+        Expr::Const { value, ty } if user() && !ty.pointer => {
+            let low = if ty.sign == Sign::Signed { -4095 } else { 0 };
+            (low..4096).contains(value).then_some(*value)
+        }
+        Expr::Const { value: 0, .. } if user() => Some(0),
+        _ => None,
+    }
+}
+
 /// Whether an access must be naturally aligned (Domain/OS: the PROM runs
 /// programs with the MMU off, where every access is to Device memory and
 /// an unaligned one faults, sau31-prom docs/interface.md, section 4).  An
@@ -1524,9 +1538,17 @@ impl<'a> FnGen<'a> {
         }
         let mut pro = Vec::new();
         std::mem::swap(&mut self.code, &mut pro);
-        self.e(format!("sub\tsp, sp, #{}", home + 16));
-        self.e("stp\tx29, x30, [sp]");
-        self.e("mov\tx29, sp");
+        // User code: SP moved once where both parts' size fits.
+        let once = user() && total > 0 && total <= 504 && home + 16 + total < 4096;
+        if once {
+            self.e(format!("sub\tsp, sp, #{}", home + 16 + total));
+            self.e(format!("stp\tx29, x30, [sp, #{total}]"));
+            self.e(format!("add\tx29, sp, #{total}"));
+        } else {
+            self.e(format!("sub\tsp, sp, #{}", home + 16));
+            self.e("stp\tx29, x30, [sp]");
+            self.e("mov\tx29, sp");
+        }
         // The record result's address: x8, or the place in this frame of
         // a result that goes back in registers.
         match f.hidden_result {
@@ -1569,11 +1591,10 @@ impl<'a> FnGen<'a> {
             let off = self.frame_off(o);
             self.fp_mem(false, k, "x29", off, bytes);
         }
-        self.sub_sp(total);
-        for j in 0..nsaved {
-            let off = -(self.save_base + 8 * (j + 1));
-            self.raw_op("str", &format!("x{}", EVAL[j as usize]), "x29", off, 8);
+        if !once {
+            self.sub_sp(total);
         }
+        self.eval_saved(true, nsaved);
         self.fp_saved("stp", fp_saves);
         if let Some(n) = &f.nesting {
             match n.link {
@@ -1641,14 +1662,15 @@ impl<'a> FnGen<'a> {
             Some(_) => self.e("fmov\td0, x0"),
             None => {}
         }
-        for j in 0..nsaved {
-            let off = -(self.save_base + 8 * (j + 1));
-            self.raw_op("ldr", &format!("x{}", EVAL[j as usize]), "x29", off, 8);
-        }
+        self.eval_saved(false, nsaved);
         self.fp_saved("ldp", fp_saves);
         self.e("mov\tsp, x29");
-        self.e("ldp\tx29, x30, [sp]");
-        self.e(format!("add\tsp, sp, #{}", home + 16));
+        if user() && home + 16 <= 504 {
+            self.e(format!("ldp\tx29, x30, [sp], #{}", home + 16));
+        } else {
+            self.e("ldp\tx29, x30, [sp]");
+            self.e(format!("add\tsp, sp, #{}", home + 16));
+        }
         self.e("ret");
         if self.dbg.is_some() {
             let end = format!("L{}_end:", self.idx);
@@ -1659,6 +1681,24 @@ impl<'a> FnGen<'a> {
             out.push('\n');
         }
         Ok(out)
+    }
+
+    /// Save (or restore) the first `n` of [`EVAL`] below `save_base`, in
+    /// user code two at a time where `stp` reaches.
+    fn eval_saved(&mut self, save: bool, n: i64) {
+        let mut j = 0;
+        while j < n {
+            let off = -(self.save_base + 8 * (j + 1));
+            let r = |j: i64| format!("x{}", EVAL[j as usize]);
+            if user() && j + 1 < n && off % 8 == 0 && off - 8 >= -512 {
+                let op = if save { "stp" } else { "ldp" };
+                self.e(format!("{op}\t{}, {}, [x29, #{}]", r(j + 1), r(j), off - 8));
+                j += 2;
+            } else {
+                self.raw_op(if save { "str" } else { "ldr" }, &r(j), "x29", off, 8);
+                j += 1;
+            }
+        }
     }
 
     fn sub_sp(&mut self, n: i64) {
@@ -2405,6 +2445,13 @@ impl<'a> FnGen<'a> {
 
     fn binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, ty: Scalar) -> Res<R> {
         let l = self.expr(lhs)?;
+        if let (Some(k), BinOp::Add | BinOp::Sub) = (small(rhs), op) {
+            let up = (op == BinOp::Add) == (k >= 0);
+            let a = if nbytes(ty) == 8 { l.x() } else { l.w() };
+            self.e(format!("{}\t{a}, {a}, #{}", if up { "add" } else { "sub" }, k.abs()));
+            self.canon(l, ty);
+            return Ok(l);
+        }
         let r = self.expr(rhs)?;
         let wide = nbytes(ty) == 8;
         let (a, b) = if wide {
@@ -2500,15 +2547,23 @@ impl<'a> FnGen<'a> {
             Cond::Compare { op, lhs, rhs } => {
                 let t = lhs.ty();
                 let l = self.expr(lhs)?;
-                let r = self.expr(rhs)?;
-                if nbytes(t) == 8 || nbytes(rhs.ty()) == 8 {
-                    self.e(format!("cmp\t{}, {}", l.x(), r.x()));
-                } else {
-                    self.e(format!("cmp\t{}, {}", l.w(), r.w()));
-                }
-                self.pop(r);
-                self.pop(l);
                 let op = if sense { *op } else { op.negate() };
+                let wide = nbytes(t) == 8 || nbytes(rhs.ty()) == 8;
+                let a = if wide { l.x() } else { l.w() };
+                if let Some(k) = small(rhs) {
+                    self.pop(l);
+                    if k == 0 && matches!(op, Rel::Eq | Rel::Ne) {
+                        let i = if op == Rel::Eq { "cbz" } else { "cbnz" };
+                        self.e(format!("{i}\t{a}, {target}"));
+                        return Ok(());
+                    }
+                    self.e(format!("{}\t{a}, #{}", if k < 0 { "cmn" } else { "cmp" }, k.abs()));
+                } else {
+                    let r = self.expr(rhs)?;
+                    self.e(format!("cmp\t{a}, {}", if wide { r.x() } else { r.w() }));
+                    self.pop(r);
+                    self.pop(l);
+                }
                 let signed = t.sign == Sign::Signed && !t.pointer;
                 let cc = match (op, signed) {
                     (Rel::Eq, _) => "eq",
@@ -3666,7 +3721,28 @@ impl<'a> FnGen<'a> {
                 let rd = self.materialize(d)?;
                 self.copy_mem(&rd.x(), &rs.x(), n);
                 if pad > 0 {
-                    self.e("mov\tw11, #0x20");
+                    let mut pad = pad;
+                    if user() && pad >= 2 {
+                        // Eight at a time: any address will do.
+                        self.e("mov\tx11, #0x2020202020202020");
+                        if pad > 64 {
+                            let l = self.new_label();
+                            self.mov_imm("x12", (pad / 8) as i64, true);
+                            self.label(&l);
+                            self.e(format!("str\tx11, [{}], #8", rd.x()));
+                            self.e("subs\tx12, x12, #1");
+                            self.e(format!("b.ne\t{l}"));
+                            pad %= 8;
+                        }
+                        for (k, st, r) in [(8, "str", "x11"), (4, "str", "w11"), (2, "strh", "w11")] {
+                            while pad >= k {
+                                self.e(format!("{st}\t{r}, [{}], #{k}", rd.x()));
+                                pad -= k;
+                            }
+                        }
+                    } else {
+                        self.e("mov\tw11, #0x20");
+                    }
                     for _ in 0..pad {
                         self.e(format!("strb\tw11, [{}], #1", rd.x()));
                     }
