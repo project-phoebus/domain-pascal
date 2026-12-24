@@ -2550,6 +2550,7 @@ impl<'t> Checker<'t> {
             f.pop().unwrap()
         });
         let mut arms = Vec::new();
+        let mut given = HashSet::new();
         for arm in &v.arms {
             let mut labels = Vec::new();
             for l in &arm.labels {
@@ -2558,6 +2559,16 @@ impl<'t> Checker<'t> {
                     Some(o) => {
                         if !self.ordinal_compatible(e.ty, tag_type) {
                             self.error(l.span, "variant label does not match the tag type");
+                        }
+                        // Message 46 (p. 9-11) refuses a repeated constant in
+                        // a case statement; nothing is said of a variant
+                        // part (ref 3.10.2), so this is a warning (bead
+                        // domain-pascal-fvc).
+                        if !given.insert(o) {
+                            self.warnings.push(Diagnostic::warning(
+                                l.span,
+                                "this variant label has already been given in the variant part",
+                            ));
                         }
                         labels.push(o);
                     }
