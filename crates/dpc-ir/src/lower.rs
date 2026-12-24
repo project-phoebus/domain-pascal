@@ -10064,9 +10064,27 @@ fn run_elem_stmt(
 /// stores before it (a member's value cannot depend on `d`'s bits but
 /// through `in`, which no kernel site does).
 fn large_set_store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Vec<Stmt>> {
-    if volatile_access(p, target).is_some()
-        || p.types.has_volatile_part(target.ty)
-        || volatile_access(p, value).is_some()
+    let volatile =
+        volatile_access(p, target).is_some() || p.types.has_volatile_part(target.ty);
+    check_even(p, target)?;
+    let bytes = p.types.size(target.ty);
+    let dst = addr_of(p, target)?;
+    // Shared memory in Domain/OS user code (bead domain-pascal-w0gc0; asked
+    // for by ../source, evidence/native-user/repro/volatile_big_set.pas): a
+    // constant or a set copied, by plain stores, or members of `d` itself
+    // changed, each by one change of its byte.
+    let shared = p.shared_changes
+        && (value.value.is_some()
+            || value.is_designator()
+            || matches!(&value.kind, ExprKind::Binary { op, lhs, rhs }
+                if match op {
+                    BinOp::Add if cons_like(lhs) && !cons_like(rhs) => Some(rhs),
+                    BinOp::Add | BinOp::Sub if cons_like(rhs) => Some(lhs),
+                    _ => None,
+                }
+                .is_some_and(|x| x.is_designator() && addr_of(p, x).is_ok_and(|a| a == dst))));
+    if (volatile || volatile_access(p, value).is_some())
+        && !(shared && shared_set(p, target) && shared_set(p, value))
     {
         return Err(unsupported(
             s.span,
@@ -10074,12 +10092,26 @@ fn large_set_store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res
              3.15.1-3.15.3) is",
         ));
     }
-    check_even(p, target)?;
-    let bytes = p.types.size(target.ty);
-    let dst = addr_of(p, target)?;
     let mut out = Vec::new();
     large_set_into(p, s.span, &dst, bytes, value, &mut out)?;
+    if volatile {
+        for st in &mut out {
+            if let StmtKind::StoreSetMember { set, .. } | StmtKind::StoreSetRange { set, .. } = &mut st.kind {
+                *set = Addr::Volatile {
+                    addr: Box::new(set.clone()),
+                    access: Access { device: false, atomic: false },
+                };
+            }
+        }
+    }
     Ok(out)
+}
+
+/// Whether set `e` of more than a longword, if it is volatile, is ordinary
+/// memory that the target reads by plain loads and changes by a call
+/// ([`dpc_sema::Program::shared_changes`]).
+fn shared_set(p: &Program, e: &SExpr) -> bool {
+    p.shared_changes && !volatile_access(p, e).is_some_and(|a| a.device)
 }
 
 /// The statements of [`large_set_store`] that make the set of `bytes`
@@ -10112,7 +10144,7 @@ fn large_set_into(
                 "assigning a set of another size is",
             ));
         }
-        if volatile_access(p, value).is_some() {
+        if volatile_access(p, value).is_some() && !shared_set(p, value) {
             return Err(unsupported(
                 value.span,
                 "assigning a volatile set of more than a longword is",
@@ -10336,7 +10368,7 @@ fn large_set_unit(p: &Program, e: &SExpr, bytes: u32, o: i32, w: Width) -> Res<E
         if o < pad {
             return Ok(Expr::Const { value: 0, ty });
         }
-        if volatile_access(p, e).is_some() {
+        if volatile_access(p, e).is_some() && !shared_set(p, e) {
             return Err(unsupported(
                 e.span,
                 "a volatile set of more than a longword as an operand is",
@@ -14101,7 +14133,7 @@ fn set_member_at(p: &Program, e: &SExpr, lhs: &SExpr, rhs: &SExpr, bytes: u32) -
             format!("`in` on a {bytes}-byte set that is not a variable is"),
         ));
     }
-    if volatile_access(p, rhs).is_some() {
+    if volatile_access(p, rhs).is_some() && !shared_set(p, rhs) {
         return Err(unsupported(
             e.span,
             format!("`in` on a volatile {bytes}-byte set in memory is"),
