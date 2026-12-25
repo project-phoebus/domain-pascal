@@ -1,0 +1,1 @@
+tests/exec/and_or_evaluated_prog.pas -I tests/exec --program-forms
