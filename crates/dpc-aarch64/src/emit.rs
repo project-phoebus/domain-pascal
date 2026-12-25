@@ -30,7 +30,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use dpc_ir::sections::{code_section_name, data_section_name, DEFAULT_CODE_SECTION, DEFAULT_DATA_SECTION};
-use dpc_ir::{Heading, 
+use dpc_ir::plain::{has_block, has_comparison, plain_form, reads_tested_pointer, same_kind_ops, PlainForm};
+use dpc_ir::{cond_makes_call, Heading, 
     overlay_symbol, Addr, Aggregate, Arg, ArgAbi, BinOp, Call, Callee, Cond, DataArea, Expr, ForLoop,
     Function, InitAddr, InitValue, LinkArg, Module, PoolConst, Rel, Scalar, SetOp, Sign,
     StaticLink, Stmt, StmtKind, UnOp, Width,
@@ -1139,6 +1140,12 @@ struct FnGen<'a> {
     /// The places kept for calls that may come back twice, 8 bytes each,
     /// below everything else in the frame ([`Self::keep`]).
     kept: usize,
+    /// A program's jumping code for a plain `and`/`or` with a call, and
+    /// Rev 8.7.127 ([`dpc_ir::plain`]); `whole`: the next condition is one
+    /// whose `and`/`or` is a value under 8.7.127.
+    early: bool,
+    rev_8_7_127: bool,
+    whole: bool,
     /// The calls that may come back twice so far.
     twice: usize,
     /// The `for` loops around the statement: the first entries of the
@@ -1206,6 +1213,9 @@ impl<'a> FnGen<'a> {
             save_base: link_abs + big,
             calls_abnormal: false,
             kept: 0,
+            early: f.in_program || f.compiler_revision.as_deref() == Some("8.7.127"),
+            rev_8_7_127: f.compiler_revision.as_deref() == Some("8.7.127"),
+            whole: false,
             twice: 0,
             counts: 0,
             open: 0,
@@ -2420,6 +2430,14 @@ impl<'a> FnGen<'a> {
                 self.clean(r, *ty);
                 Ok(r)
             }
+            // As a value, both operands are evaluated (/lib/tfp 0xF998
+            // `or.b (d,A6),D0; and.b D2,D0`, codegen-patterns 7.1).
+            Expr::Test(c) if matches!(&**c, Cond::And(_, b) | Cond::Or(_, b) if cond_makes_call(b)) => {
+                let (Cond::And(a, b) | Cond::Or(a, b)) = &**c else {
+                    unreachable!()
+                };
+                self.join(a, b, matches!(**c, Cond::Or(..)), false)
+            }
             Expr::Test(c) => {
                 let f = self.new_label();
                 let done = self.new_label();
@@ -2700,8 +2718,27 @@ impl<'a> FnGen<'a> {
 
     // ---- conditions ----
 
+    /// The value of a plain `and`/`or`, both operands evaluated, the right
+    /// one first if `right_first`.
+    fn join(&mut self, a: &Cond, b: &Cond, is_or: bool, right_first: bool) -> Res<R> {
+        let (p, q) = if right_first { (b, a) } else { (a, b) };
+        let x = self.expr(&Expr::Test(Box::new(p.clone())))?;
+        let y = self.expr(&Expr::Test(Box::new(q.clone())))?;
+        let m = if is_or { "orr" } else { "and" };
+        self.e(format!("{m}\t{0}, {0}, {1}", x.w(), y.w()));
+        self.pop(y);
+        Ok(x)
+    }
+
     /// Branch to `target` when `c` is `sense`; fall through otherwise.
     fn jump_if(&mut self, c: &Cond, sense: bool, target: &str) -> Res<()> {
+        // Under Rev 8.7.127 a program's jumping code is not that of an
+        // `and`/`or` under `not`, of one of booleans alone, nor of one that
+        // is not the last member of an `and then`/`or else` (the m68k
+        // backend's `branch`).
+        let whole = std::mem::take(&mut self.whole);
+        let value = whole
+            || self.rev_8_7_127 && !has_comparison(c) && !has_block(c);
         match c {
             Cond::Compare { op, lhs, rhs } => {
                 let t = lhs.ty();
@@ -2746,43 +2783,76 @@ impl<'a> FnGen<'a> {
                 self.pop(r);
                 self.e(format!("b.{}\t{target}", if sense { "ne" } else { "eq" }));
             }
-            Cond::Not(c) => self.jump_if(c, !sense, target)?,
+            Cond::Not(c) => {
+                self.whole = self.rev_8_7_127 && matches!(**c, Cond::And(..) | Cond::Or(..));
+                self.jump_if(c, !sense, target)?;
+                self.whole = false;
+            }
             Cond::AndThen(a, b) => {
                 if sense {
                     let skip = self.new_label();
+                    self.whole = self.rev_8_7_127;
                     self.jump_if(a, false, &skip)?;
+                    self.whole = whole;
                     self.jump_if(b, true, target)?;
+                    self.whole = false;
                     self.label(&skip);
                 } else {
+                    self.whole = self.rev_8_7_127;
                     self.jump_if(a, false, target)?;
+                    self.whole = whole;
                     self.jump_if(b, false, target)?;
+                    self.whole = false;
                 }
             }
             Cond::OrElse(a, b) => {
                 if sense {
+                    self.whole = self.rev_8_7_127;
                     self.jump_if(a, true, target)?;
+                    self.whole = whole || self.rev_8_7_127 && matches!(**b, Cond::Or(..));
                     self.jump_if(b, true, target)?;
+                    self.whole = false;
                 } else {
                     let skip = self.new_label();
+                    self.whole = self.rev_8_7_127;
                     self.jump_if(a, true, &skip)?;
+                    self.whole = whole || self.rev_8_7_127 && matches!(**b, Cond::Or(..));
                     self.jump_if(b, false, target)?;
+                    self.whole = false;
                     self.label(&skip);
                 }
             }
+            // Which operands are evaluated is Apollo's compiler's choice,
+            // the m68k backend's too ([`dpc_ir::plain`]).
             Cond::And(a, b) | Cond::Or(a, b) => {
-                // Both operands evaluated (ref "And", "Or", pp. 4-18, 4-134).
-                let x = self.expr(&Expr::Test(a.clone()))?;
-                let y = self.expr(&Expr::Test(b.clone()))?;
-                let m = if matches!(c, Cond::And(..)) {
-                    "and"
-                } else {
-                    "orr"
-                };
-                self.e(format!("{m}\t{0}, {0}, {1}", x.w(), y.w()));
-                self.pop(y);
-                self.e(format!("tst\t{}, #0x80", x.w()));
-                self.pop(x);
-                self.e(format!("b.{}\t{target}", if sense { "ne" } else { "eq" }));
+                let is_or = matches!(c, Cond::Or(..));
+                let mut ops: Vec<&Cond> = Vec::new();
+                match plain_form(c, self.early && !value, &cond_makes_call) {
+                    PlainForm::Chain => same_kind_ops(c, is_or, &mut ops),
+                    PlainForm::LeftFirst => ops.extend([&**a, &**b]),
+                    // Not Apollo's compiler's choice (it joins), but no
+                    // call is left out, and nil is not mapped here.
+                    _ if !cond_makes_call(b) && reads_tested_pointer(a, b) => {
+                        ops.extend([&**a, &**b])
+                    }
+                    f => {
+                        let r = self.join(a, b, is_or, f == PlainForm::CallFirst)?;
+                        self.e(format!("tst\t{}, #0x80", r.w()));
+                        self.pop(r);
+                        self.e(format!("b.{}\t{target}", if sense { "ne" } else { "eq" }));
+                        return Ok(());
+                    }
+                }
+                // An operand that is `is_or` settles the whole.
+                let skip = self.new_label();
+                let last = ops.pop().expect("two operands");
+                for o in ops {
+                    self.jump_if(o, is_or, if sense == is_or { target } else { &skip })?;
+                }
+                self.jump_if(last, sense, target)?;
+                if sense != is_or {
+                    self.label(&skip);
+                }
             }
             Cond::Odd(e) => {
                 let r = self.expr(e)?;

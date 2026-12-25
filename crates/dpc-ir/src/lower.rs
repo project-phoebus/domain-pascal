@@ -4386,6 +4386,13 @@ fn call_arg_calls<'a>(c: &'a Call, out: &mut Vec<&'a Call>) {
     }
 }
 
+/// Whether evaluating `c` calls a function.
+pub fn cond_makes_call(c: &Cond) -> bool {
+    let mut calls = Vec::new();
+    cond_calls(c, &mut calls);
+    !calls.is_empty()
+}
+
 fn cond_calls<'a>(c: &'a Cond, out: &mut Vec<&'a Call>) {
     match c {
         Cond::Compare { lhs, rhs, .. } => {

@@ -34,6 +34,7 @@
 pub use dpc_sema::dates;
 pub mod constprop;
 mod lower;
+pub mod plain;
 pub use lower::fpregs;
 pub mod sections;
 
@@ -41,7 +42,7 @@ pub mod sections;
 mod tests;
 
 pub use lower::{
-    lower, lower_each, lower_with, nonlocal_label_symbol, stmt_calls_mut, WITH_TEMP_BASE,
+    cond_makes_call, lower, lower_each, lower_with, nonlocal_label_symbol, stmt_calls_mut, WITH_TEMP_BASE,
 };
 
 use dpc_syntax::Span;

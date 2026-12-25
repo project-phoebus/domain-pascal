@@ -1,0 +1,1 @@
+tests/exec/and_or_evaluated.pas -I tests/exec
