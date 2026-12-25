@@ -30,7 +30,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use dpc_ir::sections::{code_section_name, data_section_name, DEFAULT_CODE_SECTION, DEFAULT_DATA_SECTION};
-use dpc_ir::plain::{has_block, has_comparison, plain_form, reads_tested_pointer, same_kind_ops, PlainForm};
+use dpc_ir::plain::{has_block, has_comparison, has_effects, plain_form, reads_tested_pointer, same_kind_ops, PlainForm};
 use dpc_ir::{cond_makes_call, Heading, 
     overlay_symbol, Addr, Aggregate, Arg, ArgAbi, BinOp, Call, Callee, Cond, DataArea, Expr, ForLoop,
     Function, InitAddr, InitValue, LinkArg, Module, PoolConst, Rel, Scalar, SetOp, Sign,
@@ -2830,9 +2830,14 @@ impl<'a> FnGen<'a> {
                 match plain_form(c, self.early && !value, &cond_makes_call) {
                     PlainForm::Chain => same_kind_ops(c, is_or, &mut ops),
                     PlainForm::LeftFirst => ops.extend([&**a, &**b]),
-                    // Not Apollo's compiler's choice (it joins), but no
-                    // call is left out, and nil is not mapped here.
-                    _ if !cond_makes_call(b) && reads_tested_pointer(a, b) => {
+                    // Not Apollo's compiler's choice (it joins), but
+                    // nothing is lost, and the left operand may guard the
+                    // right one: `(p <> nil) and (p^.n = 3)`, `(k <> 0)
+                    // and (tab[k] >= 3)`, `(n <> 0) and (x div n > 3)`.  A
+                    // volatile read is lost only behind a nil pointer.
+                    _ if !has_effects(b)
+                        || !cond_makes_call(b) && reads_tested_pointer(a, b) =>
+                    {
                         ops.extend([&**a, &**b])
                     }
                     f => {

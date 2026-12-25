@@ -641,10 +641,12 @@ exceptions:
 - a quotient or product that the m68k computes with a call of M$ARITH
   counts as a call there only.
 
-A right operand without a call that reads through a pointer the left one
-tests against nil is left out when the left one settles the condition,
-where the m68k's code may join both.  Any other operand without a call is
-evaluated.
+A right operand without effects (no call, no volatile or device read) is
+left out when the left one settles the condition, where the m68k's code may
+join both (bead domain-pascal-t9xgz): the left one may guard it, as in
+`(k <> 0) and (tab[k] >= 3)` or `(n <> 0) and (x div n > 3)`.  A volatile
+read is made always, except through a pointer the left operand tests against
+nil.
 
 **Descriptors and cells** (sections 2 and 3 of that page; bead
 domain-pascal-hnw7f; `emit.rs`, `UserPool`).  Names are written in lower

@@ -80,44 +80,66 @@ pub fn reads_tested_pointer(a: &Cond, b: &Cond) -> bool {
     }
     let mut ps = Vec::new();
     tested(a, &mut ps);
-    !ps.is_empty() && cond_reads_through(b, &ps)
+    !ps.is_empty()
+        && cond_any(b, &|_| false, &|a| {
+            matches!(a, Addr::Indirect { base, .. } if ps.contains(&&**base))
+        })
 }
 
-fn cond_reads_through(c: &Cond, ps: &[&Expr]) -> bool {
+/// Whether evaluating `c` does more than give its value: a call, a read of
+/// a volatile or device object, `set_sr`.
+pub fn has_effects(c: &Cond) -> bool {
+    cond_any(
+        c,
+        &|e| matches!(e, Expr::Call { .. } | Expr::SetSr(_)),
+        &|a| matches!(a, Addr::Volatile { .. }),
+    )
+}
+
+type ExprTest<'a> = &'a dyn Fn(&Expr) -> bool;
+type AddrTest<'a> = &'a dyn Fn(&Addr) -> bool;
+
+/// Whether `ex` holds of an expression in `c`, or `ad` of an address it
+/// reads.
+fn cond_any(c: &Cond, ex: ExprTest, ad: AddrTest) -> bool {
     match c {
         Cond::And(a, b) | Cond::Or(a, b) | Cond::AndThen(a, b) | Cond::OrElse(a, b) => {
-            cond_reads_through(a, ps) || cond_reads_through(b, ps)
+            cond_any(a, ex, ad) || cond_any(b, ex, ad)
         }
-        Cond::Not(x) => cond_reads_through(x, ps),
-        Cond::Compare { lhs, rhs, .. } => reads_through(lhs, ps) || reads_through(rhs, ps),
-        Cond::Test(e) | Cond::Odd(e) => reads_through(e, ps),
-        Cond::Block { lhs, rhs, .. } => addr_through(lhs, ps) || addr_through(rhs, ps),
-        Cond::SetEmpty { set, .. } => addr_through(set, ps),
+        Cond::Not(x) => cond_any(x, ex, ad),
+        Cond::Compare { lhs, rhs, .. } => expr_any(lhs, ex, ad) || expr_any(rhs, ex, ad),
+        Cond::Test(e) | Cond::Odd(e) => expr_any(e, ex, ad),
+        Cond::Block { lhs, rhs, .. } => addr_any(lhs, ex, ad) || addr_any(rhs, ex, ad),
+        Cond::SetEmpty { set, .. } => addr_any(set, ex, ad),
     }
 }
 
-fn reads_through(e: &Expr, ps: &[&Expr]) -> bool {
+fn expr_any(e: &Expr, ex: ExprTest, ad: AddrTest) -> bool {
     let mut found = false;
     walk_expr(e, &mut |x| {
-        found |= match x {
-            Expr::Load { addr, .. } | Expr::Bits { addr, .. } => addr_through(addr, ps),
-            Expr::BitElem { array: addr, .. } | Expr::SetMemberAt { set: addr, .. } => {
-                addr_through(addr, ps)
+        found |= ex(x)
+            || match x {
+                Expr::Load { addr, .. } | Expr::Bits { addr, .. } => addr_any(addr, ex, ad),
+                Expr::BitElem { array: addr, .. } | Expr::SetMemberAt { set: addr, .. } => {
+                    addr_any(addr, ex, ad)
+                }
+                Expr::Test(c) => cond_any(c, ex, ad),
+                _ => false,
             }
-            Expr::Test(c) => cond_reads_through(c, ps),
-            _ => false,
-        }
     });
     found
 }
 
-fn addr_through(a: &Addr, ps: &[&Expr]) -> bool {
-    match a {
-        Addr::Indirect { base, .. } => ps.contains(&&**base) || reads_through(base, ps),
-        Addr::Index { base, index, .. } => addr_through(base, ps) || reads_through(index, ps),
-        Addr::Volatile { addr, .. } => addr_through(addr, ps),
-        _ => false,
-    }
+fn addr_any(a: &Addr, ex: ExprTest, ad: AddrTest) -> bool {
+    ad(a)
+        || match a {
+            Addr::Indirect { base, .. } => expr_any(base, ex, ad),
+            Addr::Index { base, index, .. } => {
+                addr_any(base, ex, ad) || expr_any(index, ex, ad)
+            }
+            Addr::Volatile { addr, .. } => addr_any(addr, ex, ad),
+            _ => false,
+        }
 }
 
 /// Whether `c` is boolean variables only, possibly under `not` or joined
