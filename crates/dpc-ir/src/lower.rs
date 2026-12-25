@@ -10072,9 +10072,16 @@ fn large_set_store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res
     // Shared memory in Domain/OS user code (bead domain-pascal-w0gc0; asked
     // for by ../source, evidence/native-user/repro/volatile_big_set.pas): a
     // constant or a set copied, by plain stores, or members of `d` itself
-    // changed, each by one change of its byte.
+    // changed, each by one change of its byte.  Also an operation on other
+    // set variables, whose units are each stored once; one on `d` itself
+    // stays refused, a change by another process between its load and its
+    // store being lost.  Into a set that is not volatile, anything: the
+    // operands are read by plain loads, as the m68k reads their longwords
+    // (bead domain-pascal-1g9ly).
     let shared = p.shared_changes
-        && (value.value.is_some()
+        && (!volatile
+            || value.value.is_some()
+            || set_variables_only(p, value, &dst)
             || value.is_designator()
             || matches!(&value.kind, ExprKind::Binary { op, lhs, rhs }
                 if match op {
@@ -10105,6 +10112,22 @@ fn large_set_store(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res
         }
     }
     Ok(out)
+}
+
+/// Whether set `e` is `+`, `*`, `-` of set variables alone, none of them the
+/// one at `dst`.
+fn set_variables_only(p: &Program, e: &SExpr, dst: &Addr) -> bool {
+    match &e.kind {
+        ExprKind::Binary { op: BinOp::Add | BinOp::Sub | BinOp::Mul, lhs, rhs } => [lhs, rhs].iter().all(|x| {
+            x.value.is_none()
+                && if x.is_designator() {
+                    addr_of(p, x).is_ok_and(|a| a != *dst)
+                } else {
+                    set_variables_only(p, x, dst)
+                }
+        }),
+        _ => false,
+    }
 }
 
 /// Whether set `e` of more than a longword, if it is volatile, is ordinary
@@ -10499,7 +10522,10 @@ fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr)
              codegen-patterns 5.1) is",
         ));
     }
-    if volatile_access(p, lhs).is_some() || volatile_access(p, rhs).is_some() {
+    // Shared memory in user code: read by plain loads, as the m68k reads
+    // the longwords one after the other (bead domain-pascal-1g9ly).
+    let plain = |x: &SExpr| volatile_access(p, x).is_none() || shared_set(p, x);
+    if !plain(lhs) || !plain(rhs) {
         return Err(unsupported(
             e.span,
             "comparing a volatile set of more than a longword is",
@@ -10515,7 +10541,10 @@ fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr)
             c
         }
     };
-    if matches!(&rhs.value, Some(ConstValue::Set(m)) if m.is_empty()) {
+    // A volatile one by whole longwords, not by the bytes of a loop: a
+    // member put for another in one longword is not to look like none.
+    let volatile = volatile_access(p, lhs).is_some() || volatile_access(p, rhs).is_some();
+    if !volatile && matches!(&rhs.value, Some(ConstValue::Set(m)) if m.is_empty()) {
         return Ok(wrap(Cond::SetEmpty { set, size: bytes }));
     }
     if rhs.value.is_none() {
@@ -10527,7 +10556,7 @@ fn large_set_compare(p: &Program, e: &SExpr, rel: Rel, lhs: &SExpr, rhs: &SExpr)
             ));
         }
         check_even(p, rhs)?;
-        if bytes == 6 || bytes == 8 || (bytes % 4 == 0 && (32..=512).contains(&bytes)) {
+        if !volatile && (bytes == 6 || bytes == 8 || (bytes % 4 == 0 && (32..=512).contains(&bytes))) {
             best_effort(
                 e.span,
                 "comparing two sets of more than a longword (as records of that size: no set \
