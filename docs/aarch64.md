@@ -673,6 +673,24 @@ case.
   and after (bead domain-pascal-3wmki).  `sqrt` is `fsqrt`.  `**` of reals
   is refused: no unit needs it, and it has no name there.
 
+### Functions that return without a result
+
+`dpc --list-unset-results OPTIONS file.pas` checks the unit, writes no
+assembly, and lists on the standard output each function that can return
+without its result set (bead domain-pascal-vabgd):
+
+```
+lib/kslib/mbx_close.pas:551: mbx_$close_fork: result never set, at the end
+```
+
+On the m68k such a function gives what D0 or A0 happens to hold, often the
+last call's result; natively it is a stray value.  An assignment to any part
+of a record result counts as setting it.  A path that ends in a routine
+declared `noreturn`, in one of the unit that never returns, or in
+`pgm_$exit` or `pfm_$signal` is not listed; one that ends in another
+external routine that never returns is, as is a `case` without `otherwise`
+whose labels do not cover the selector's type.
+
 ### Tests
 
 `make exectest-be` (`tools/exectest_be.py`) compiles the execution tests

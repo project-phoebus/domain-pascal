@@ -13,7 +13,7 @@
 //!            [--data-temps=BYTES]
 //!            [--compiler-date=YYYY-MM-DD] [--compiler-revision=REV] [--program-forms]
 //!            [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos] [-g]
-//!            [--parse-only | --dump-ast | --check-only | --dump-locals] file.pas
+//!            [--parse-only | --dump-ast | --check-only | --list-unset-results | --dump-locals] file.pas
 //!
 //! The reference's compiler options (ref 6.4, Table 6-2, pp. 6-6..6-8:
 //! `-config var...`, `-cond`, `-idir dir...`, `-nwarn`, `-msgs`, `-b
@@ -30,7 +30,9 @@
 //!
 //! `--parse-only` stops after parsing (syntax errors are reported with
 //! their positions); `--dump-ast` also prints the AST to stdout;
-//! `--check-only` stops after semantic analysis.  `--dump-locals` lowers
+//! `--check-only` stops after semantic analysis.  `--list-unset-results`
+//! stops there too and lists the functions that can return without their
+//! result (`dpc_sema::unset`).  `--dump-locals` lowers
 //! every routine that lowers and prints, one JSON object per line, how
 //! each body uses its scalar locals (`dpc_m68k::locals`; the input of
 //! `tools/localsurvey.py`, codegen-patterns 12.5); routines that do not
@@ -310,7 +312,7 @@ const USAGE: &str = "usage: dpc --print-runtime[=TARGET]\n       \
                      [--redundant-zero-test] [--with-pointer-slots] [--native-user] [--m68k-data] [--pic] \
                      [--target=m68k-apollo-domainos|arm64-apple-darwin|aarch64_be-apollo-domainos \
                      (ILP32: 4-byte pointers)] [-g] \
-                     [--parse-only | --dump-ast | --check-only | --dump-locals] \
+                     [--parse-only | --dump-ast | --check-only | --list-unset-results | --dump-locals] \
                      [reference options: -config var..., -cond, -idir dir..., -nwarn, -msgs, \
                      -b [pathname], -nb, -natural, -comchk, ... (docs/compiler-options.md)] \
                      [--] file.pas\n       \
@@ -327,6 +329,9 @@ enum Stop {
     DumpAst,
     /// Stop after semantic analysis.
     AfterCheck,
+    /// Stop after semantic analysis and list the functions that can return
+    /// without their result ([`dpc_sema::unset`]).
+    UnsetResults,
     /// Lower what lowers and print the uses of scalar locals.
     DumpLocals,
 }
@@ -864,6 +869,7 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
             "--parse-only" => stop = Stop::AfterParse,
             "--dump-ast" => stop = Stop::DumpAst,
             "--check-only" => stop = Stop::AfterCheck,
+            "--list-unset-results" => stop = Stop::UnsetResults,
             "--dump-locals" => stop = Stop::DumpLocals,
             s if s.starts_with("-I") && s.len() > 2 => include_dirs.push(s[2..].into()),
             s if s.starts_with('-') && s != "-" => return Err(format!("unknown option `{s}`")),
@@ -1002,7 +1008,7 @@ fn compile(
     warnings.extend(pp.diagnostics);
     let unit = dpc_syntax::parser::parse(&pp.tokens)?;
     match args.stop {
-        Stop::Never | Stop::AfterCheck | Stop::DumpLocals => {}
+        Stop::Never | Stop::AfterCheck | Stop::UnsetResults | Stop::DumpLocals => {}
         Stop::AfterParse => return Ok(()),
         Stop::DumpAst => {
             println!("{unit:#?}");
@@ -1030,6 +1036,29 @@ fn compile(
     program.wide_word_sums = args.compiler_revision.as_deref() == Some("8.7.271");
     warnings.extend(program.warnings.iter().cloned());
     if args.stop == Stop::AfterCheck {
+        return Ok(());
+    }
+    if args.stop == Stop::UnsetResults {
+        for u in dpc_sema::unset::unset_results(&program) {
+            let r = &program.routines[u.routine.0 as usize];
+            let file = sm.file(r.span.file);
+            let mut lines: Vec<String> = u
+                .returns
+                .iter()
+                .map(|&s| format!("the return on line {}", sm.file(s.file).line_col(s.lo).line))
+                .collect();
+            if u.end {
+                lines.push("the end".into());
+            }
+            println!(
+                "{}:{}: {}: {}, at {}",
+                file.path.display(),
+                file.line_col(r.span.lo).line,
+                r.name,
+                if u.never { "result never set" } else { "result not set on a path" },
+                lines.join(", ")
+            );
+        }
         return Ok(());
     }
     if args.stop == Stop::DumpLocals {
