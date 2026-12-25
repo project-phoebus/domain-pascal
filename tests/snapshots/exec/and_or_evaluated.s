@@ -66,12 +66,11 @@ lea (.Ldata).l,%a5
 move.b (8,%fp),%d2
 clr.w (%a5)
 clr.b (-2,%fp)
-move.b %d2,%d3
 subq.l #2,%sp
 move.w #1,-(%sp)
 bsr.w YES
 addq.w #4,%sp
-and.b %d0,%d3
+and.b %d2,%d0
 bpl.s 1f
 st (-2,%fp)
 1:
@@ -80,27 +79,25 @@ move.b (-2,%fp),-(%sp)
 bsr.s NOTE
 addq.w #4,%sp
 clr.b (-2,%fp)
-move.b %d2,%d3
 subq.l #2,%sp
 clr.w -(%sp)
 bsr.w YES
 addq.w #4,%sp
 not.b %d0
-and.b %d0,%d3
+and.b %d2,%d0
 bpl.s 2f
 st (-2,%fp)
 2:
 subq.l #2,%sp
 move.b (-2,%fp),-(%sp)
-bsr.w NOTE
+bsr.s NOTE
 addq.w #4,%sp
 clr.b (-2,%fp)
-move.b %d2,%d3
 subq.l #2,%sp
 clr.w -(%sp)
 bsr.w YES
 addq.w #4,%sp
-or.b %d0,%d3
+or.b %d2,%d0
 bpl.s 3f
 st (-2,%fp)
 3:
@@ -109,12 +106,11 @@ move.b (-2,%fp),-(%sp)
 bsr.w NOTE
 addq.w #4,%sp
 clr.b (-2,%fp)
-move.b %d2,%d3
 subq.l #2,%sp
 move.w #1,-(%sp)
 bsr.w YES
 addq.w #4,%sp
-and.b %d0,%d3
+and.b %d2,%d0
 bmi.s 4f
 st (-2,%fp)
 4:
@@ -147,20 +143,19 @@ subq.l #2,%sp
 move.b (-2,%fp),-(%sp)
 bsr.w NOTE
 addq.w #4,%sp
-move.b %d2,%d0
+move.b %d2,%d3
 clr.b (-2,%fp)
 bra.s 8f
 .balignw 4,0x2048
 7:
 st (-2,%fp)
-clr.b %d0
+clr.b %d3
 8:
-move.b %d0,%d3
 subq.l #2,%sp
 move.w #1,-(%sp)
 bsr.w YES
 addq.w #4,%sp
-and.b %d0,%d3
+and.b %d3,%d0
 bmi.s 7b
 subq.l #2,%sp
 move.b (-2,%fp),-(%sp)
