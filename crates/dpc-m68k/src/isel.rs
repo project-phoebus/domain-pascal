@@ -32,6 +32,7 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use dpc_ir::dates;
+use dpc_ir::plain::{has_block, has_comparison, plain_form, reads_tested_pointer, same_kind_ops, PlainForm};
 
 use crate::emit::DATA_BASE_LABEL;
 use crate::frame::{frame_for, FP, SP};
@@ -440,22 +441,6 @@ fn runs_before(c: &IrCond, first: &IrCond, later: &IrCond) -> bool {
     }
 }
 
-/// The operands of a chain of plain `or`s (`is_or`) or plain `and`s,
-/// flattened, in written order.
-fn same_kind_ops<'a>(c: &'a IrCond, is_or: bool, out: &mut Vec<&'a IrCond>) {
-    match c {
-        IrCond::Or(a, b) if is_or => {
-            same_kind_ops(a, is_or, out);
-            same_kind_ops(b, is_or, out);
-        }
-        IrCond::And(a, b) if !is_or => {
-            same_kind_ops(a, is_or, out);
-            same_kind_ops(b, is_or, out);
-        }
-        _ => out.push(c),
-    }
-}
-
 /// The operands of a plain `and` chain, flattened, in written order.
 fn and_chain_ops<'a>(c: &'a IrCond, out: &mut Vec<&'a IrCond>) {
     match c {
@@ -493,33 +478,6 @@ fn and_then_chain(c: &IrCond) -> IrCond {
             IrCond::AndThen(Box::new(and_then_chain(a)), Box::new(and_then_chain(b)))
         }
         other => other.clone(),
-    }
-}
-
-/// Whether `c` holds a comparison of blocks (wbak resolve_acl `(acl_uid =
-/// uid_$nil)`, beside a call: jumping, [`Selector::branch`]).
-fn has_block(c: &IrCond) -> bool {
-    match c {
-        IrCond::And(a, b) | IrCond::Or(a, b) | IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
-            has_block(a) || has_block(b)
-        }
-        IrCond::Not(x) => has_block(x),
-        IrCond::Block { .. } => true,
-        _ => false,
-    }
-}
-
-/// Whether `c` holds a comparison or a set test (not only booleans).
-fn has_comparison(c: &IrCond) -> bool {
-    match c {
-        IrCond::And(a, b) | IrCond::Or(a, b) | IrCond::AndThen(a, b) | IrCond::OrElse(a, b) => {
-            has_comparison(a) || has_comparison(b)
-        }
-        IrCond::Not(x) => has_comparison(x),
-        IrCond::Compare { .. }
-        | IrCond::Block { .. }
-        | IrCond::Test(Expr::SetMember { .. } | Expr::SetMemberAt { .. }) => true,
-        _ => false,
     }
 }
 
@@ -17387,16 +17345,7 @@ impl Selector {
             // cpt, dll, mvf, cpl, wbak.pas write_backup, cpf, emt do_command,
             // dlf 0x8284 and 0x8302 (v2050), uctob 0x825E (v2057)).
             IrCond::And(..) | IrCond::Or(..)
-                if self.early
-                    && cond_has_call(c)
-                    && (has_comparison(c)
-                        || has_block(c)
-                        || matches!(c, IrCond::And(..))
-                        || {
-                            let mut ops = Vec::new();
-                            same_kind_ops(c, true, &mut ops);
-                            ops.iter().all(|o| matches!(o, IrCond::Not(x) if cond_has_call(x)))
-                        }) =>
+                if plain_form(c, self.early, &cond_has_call) == PlainForm::Chain =>
             {
                 // A run of operands with no call stays one operand, so that
                 // comparisons of one variable load it once (ppri 0x84C8 `not
@@ -17450,7 +17399,28 @@ impl Selector {
                 }
                 Ok(())
             }
-            IrCond::And(a, b) | IrCond::Or(a, b) if cond_has_call(b) && !cond_has_call(a) => {
+            // A boolean variable in memory and a boolean function's own
+            // result or its `not`: the call first, always made, then the
+            // variable joined to it ([`PlainForm::CallFirst`]).
+            IrCond::And(a, b) | IrCond::Or(a, b)
+                if plain_form(c, self.early, &cond_has_call) == PlainForm::CallFirst
+                    && !matches!(&**a, IrCond::Test(Expr::Load { addr: Addr::Frame(o), .. })
+                        if self.pinned(*o).is_some()) =>
+            {
+                let d = self.bool_into_reg(b)?;
+                let src = self.bool_operand(a)?;
+                self.out.push(Insn::Alu {
+                    op: if matches!(c, IrCond::And(..)) { AluOp::And } else { AluOp::Or },
+                    size: Size::B,
+                    src,
+                    dst: d,
+                });
+                self.jump(if when { Cond::Mi } else { Cond::Pl }, l);
+                Ok(())
+            }
+            IrCond::And(a, b) | IrCond::Or(a, b)
+                if plain_form(c, self.early, &cond_has_call) == PlainForm::LeftFirst =>
+            {
                 if !matches!(**a, IrCond::Compare { .. }) {
                     // E5DE5A's left operand is a chain of jumping tests:
                     // a nested plain `and`, or `and then`?  Not settled.
@@ -32718,6 +32688,16 @@ impl Selector {
                 "a plain `and`/`or` with a call in its right operand outside a condition, or \
                  under `not` (codegen-patterns 7.1; bead domain-pascal-1rwo) is",
             )?;
+        }
+        // As Apollo's compiler does, but a source written with `and then`
+        // is likelier than a read through nil.
+        if reads_tested_pointer(a, b) && !dpc_syntax::diag::is_strict() {
+            dpc_syntax::diag::note_warning(Diagnostic::warning(
+                self.span,
+                "both operands of this plain `and`/`or` are evaluated: the right one reads \
+                 through a pointer the left one tests against nil (`and then`/`or else` do not; \
+                 ref pp. 4-18, 4-134)",
+            ));
         }
         let d = self.bool_into_reg(a)?;
         let src = self.bool_operand(b)?;

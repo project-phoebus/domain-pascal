@@ -99,13 +99,20 @@ pub fn best_effort(refusal: Diagnostic) -> Result<(), Diagnostic> {
         span: refusal.span,
         message: format!("{BEST_EFFORT_PREFIX}{}", refusal.message),
     };
+    note_warning(w);
+    Ok(())
+}
+
+/// Records the warning `w` with the best-effort ones, once
+/// ([`take_best_effort`]): for a phase that finds something to say about
+/// the source, not about its own code.
+pub fn note_warning(w: Diagnostic) {
     BEST_EFFORT.with(|b| {
         let mut b = b.borrow_mut();
         if !b.contains(&w) {
             b.push(w);
         }
     });
-    Ok(())
 }
 
 /// The best-effort warnings recorded on this thread since the last call

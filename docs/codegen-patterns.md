@@ -12172,7 +12172,35 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   `and_or_bool_call`.  Any other right operand that calls (a nested
   plain `or` with a compare of a call, `odd` of an M$ARITH quotient):
   **best effort**, formed as a boolean value, `tst.b`, `bmi`/`bpl`
-  (exec test `and_or_nested_call`).  Before this, dpc compiled `if f() < v`
+  (exec test `and_or_nested_call`).
+  **Which calls are made** (bead domain-pascal-0z7jx; `dpc_ir::plain`,
+  asked by both backends; exec tests `and_or_evaluated`,
+  `and_or_evaluated_prog`).  Outside the kernel an `and.b`/`or.b` does
+  join a call's result.  In a condition whose right operand calls:
+  - boolean variables on the left and a boolean function's own result, or
+    its `not`, on the right: the call is always made and joined.
+    /etc/netmain (Rev v2050) 0xB104 `bsr; not.b D0; and.b (12,A6),D0;
+    move.b D0,D3; tst.b D3; bpl`, 0xA88A `jsr; move.b D2,D5; and.b D0,D5;
+    tst.b D5; bmi`, 0x9310, 0x9E0A, 0x32296; /etc/chuvol 0xA86E, 0x12398
+    `not.b D0; and.b <abs>,D0`; /etc/salvol 0xB444, 0x1AD54;
+    /usr/apollo/bin/emt 0xBC18 (Rev 8.7(10)) `or.b (d,A5),D0; bmi`
+    (Verified in the images; that their sources have plain `and`/`or` is
+    a reading).  The variable, if in memory, is read after the call.  Best
+    effort: the copy into a callee-saved register is not made;
+  - any other right operand that calls (a comparison): the left operand
+    is jumping code, and the call is left out when it settles the
+    condition (/sys/vtserver 0x83E0 `tst.b; bmi; jsr; cmp.l; sge D0;
+    tst.b D0; bpl`; /com/bind_sr9.7 0x9C10, Reported by ../source);
+  - a program's jumping code tests every operand in turn, a boolean
+    function's result too, except under Rev 8.7(127) and 8.7(271), whose
+    `and`/`or` of booleans alone is a value (/lib/pmlib 0x13380 `bsr;
+    and.b (A0),D0; bpl`).  So /com/db amap 0xA74E `tst.b D5; bpl; ...;
+    bsr; tst.b D0; bpl` (Rev 8.7(271)) reads as `and then`;
+  - both operands call, elsewhere: both calls are made and joined
+    (/lib/swtlib 0x27722 `and.b (d,A6),D0`).
+  As a value (`b := v and f(x)`) both operands are always evaluated.
+  Joined, `(p <> nil) and (p^.n = 3)` reads through nil: dpc warns
+  (`dpc_ir::plain::reads_tested_pointer`); the code stays Apollo's.  Before this, dpc compiled `if f() < v`
   with the variable loaded before the call and `cmp.w Dn,D0; b<cc>`,
   a form no site has.  Golden
   `control/and_or_call`; exec test `and_or_call`; driver test

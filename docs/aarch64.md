@@ -631,6 +631,21 @@ On both: a routine declared `options(abnormal)` saves x19-x28 and d8-d15,
 and a nested routine may name another code section than its enclosing
 one's; its static link is passed as always.
 
+**Plain `and`/`or`**, every target (bead domain-pascal-0z7jx).  A call in
+the right operand is made or left out as on the m68k: `dpc_ir::plain`
+decides for both, codegen-patterns 7.1, "Which calls are made".  Two
+exceptions:
+
+- where Apollo's rule is a program's or Rev 8.7(127)'s, the unit must be
+  compiled with the same `--program-forms` and `--compiler-revision`;
+- a quotient or product that the m68k computes with a call of M$ARITH
+  counts as a call there only.
+
+A right operand without a call that reads through a pointer the left one
+tests against nil is left out when the left one settles the condition,
+where the m68k's code may join both.  Any other operand without a call is
+evaluated.
+
 **Descriptors and cells** (sections 2 and 3 of that page; bead
 domain-pascal-hnw7f; `emit.rs`, `UserPool`).  Names are written in lower
 case.

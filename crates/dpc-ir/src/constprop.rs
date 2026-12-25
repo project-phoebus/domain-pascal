@@ -995,7 +995,7 @@ pub fn has_call(e: &Expr) -> bool {
 /// Every expression under `e`, `e` first (the operands of its addresses
 /// too, and those of calls; not the conditions' expressions under
 /// `Expr::Test`).
-fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+pub(crate) fn walk_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     f(e);
     let addr = |a: &Addr, f: &mut dyn FnMut(&Expr)| walk_addr(a, f);
     match e {
