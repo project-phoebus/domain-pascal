@@ -17399,13 +17399,12 @@ impl Selector {
                 }
                 Ok(())
             }
-            // A boolean variable in memory and a boolean function's own
-            // result or its `not`: the call first, always made, then the
-            // variable joined to it ([`PlainForm::CallFirst`]).
+            // A boolean variable and a boolean function's own result or
+            // its `not`: the call first, always made, then the variable
+            // joined into D0, from memory or its register (/etc/netmain
+            // 0x9318 `and.b D2,D0`; [`PlainForm::CallFirst`]).
             IrCond::And(a, b) | IrCond::Or(a, b)
-                if plain_form(c, self.early, &cond_has_call) == PlainForm::CallFirst
-                    && !matches!(&**a, IrCond::Test(Expr::Load { addr: Addr::Frame(o), .. })
-                        if self.pinned(*o).is_some()) =>
+                if plain_form(c, self.early, &cond_has_call) == PlainForm::CallFirst =>
             {
                 let d = self.bool_into_reg(b)?;
                 let src = self.bool_operand(a)?;

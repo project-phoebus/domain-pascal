@@ -96,12 +96,11 @@ move.b (-2,%fp),-(%sp)
 bsr.w NOTE
 addq.w #4,%sp
 clr.b (-2,%fp)
-move.b %d2,%d3
 subq.l #2,%sp
 clr.w -(%sp)
 bsr.w YES
 addq.w #4,%sp
-or.b %d0,%d3
+or.b %d2,%d0
 bpl.s 3f
 st (-2,%fp)
 3:

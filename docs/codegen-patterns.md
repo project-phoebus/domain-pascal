@@ -12185,7 +12185,12 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
     `not.b D0; and.b <abs>,D0`; /etc/salvol 0xB444, 0x1AD54;
     /usr/apollo/bin/emt 0xBC18 (Rev 8.7(10)) `or.b (d,A5),D0; bmi`
     (Verified in the images; that their sources have plain `and`/`or` is
-    a reading).  The variable, if in memory, is read after the call.  Best
+    a reading).  The same under Rev 8.89: cc.a88k 0x26266A,
+    POST_$SPRINKLE_FPQUIESCE, `bsr; addq #8,SP; not.b D0; and.b
+    (-20,A6),D0; bpl` for `if t and not bit_vector_test(..)` (Reported by
+    domain-c).  The variable is joined into D0 after the call, from
+    memory or its register (0x9318 `and.b D2,D0`; bead
+    domain-pascal-4ijak; exec test `and_or_held`).  Best
     effort: the copy into a callee-saved register is not made;
   - any other right operand that calls (a comparison): the left operand
     is jumping code, and the call is left out when it settles the
