@@ -127,12 +127,8 @@ fn is_abnormal(name: &str) -> bool {
 fn is_abnormal_call(c: &Call) -> bool {
     (user() || m68k_data())
         && matches!(&c.callee, Callee::Local(s) | Callee::External(s) | Callee::Section(s)
-            if is_abnormal(s) || TWICE.contains(&s.to_ascii_lowercase().as_str()))
+            if is_abnormal(s) || dpc_ir::TWICE.contains(&s.to_ascii_lowercase().as_str()))
 }
-
-/// The routines that come back twice whatever their declaration says
-/// (the same page, 6.4).
-const TWICE: [&str; 6] = ["pfm_$cleanup", "pfm_$nl_mark", "setjmp", "_setjmp", "sigsetjmp", "vfork"];
 
 /// In user code, the constant `e` that an `add`, `sub` or `cmp` can hold
 /// (bead domain-pascal-2952t; the kernel's code stays as it is).  A negative
@@ -283,6 +279,11 @@ fn unsupported(span: Span, what: impl std::fmt::Display) -> Diagnostic {
 /// body's code, patched once the frame's size is known.
 const NLG_SP: &str = "@nlg-sp@";
 
+/// `@keep@ str|ldr REG SLOT`: a store or load of a place kept for a call that
+/// may come back twice ([`FnGen::keep`]), written out in
+/// [`FnGen::function`] once the frame's size is known.
+const KEEP: &str = "@keep@";
+
 /// The last instructions that form a value in a register, which use no other
 /// register but x29 and so may stand anywhere up to its use ([`tail_of`]):
 /// the first one's index, how many, whether they read memory.
@@ -360,7 +361,7 @@ fn rename(l: &str, r: &R, to: u8) -> String {
 /// that a jump comes to.
 fn changes_memory(l: &str) -> bool {
     let op = l.trim_start_matches('\t').split('\t').next().unwrap_or("");
-    !l.starts_with('\t') || op.starts_with("st") || op.starts_with("bl") || op.starts_with("svc")
+    !l.starts_with('\t') || op == KEEP || op.starts_with("st") || op.starts_with("bl") || op.starts_with("svc")
 }
 
 /// Where a call's argument goes ([`FnGen::call`]).
@@ -1135,6 +1136,17 @@ struct FnGen<'a> {
     /// The routine calls one that may come back twice
     /// ([`is_abnormal_call`]).
     calls_abnormal: bool,
+    /// The places kept for calls that may come back twice, 8 bytes each,
+    /// below everything else in the frame ([`Self::keep`]).
+    kept: usize,
+    /// The calls that may come back twice so far.
+    twice: usize,
+    /// The `for` loops around the statement: the first entries of the
+    /// evaluation stack are their counts.
+    counts: usize,
+    /// The bytes of the stack areas of the calls whose arguments are being
+    /// formed: what lies between SP and the frame.
+    open: i64,
     /// A C library function was called ([`c_sym`]) that user code has no
     /// name for: `pow`.
     library: bool,
@@ -1193,6 +1205,10 @@ impl<'a> FnGen<'a> {
             big_base: -(link_abs + big),
             save_base: link_abs + big,
             calls_abnormal: false,
+            kept: 0,
+            twice: 0,
+            counts: 0,
+            open: 0,
             library: false,
             ret: local(format!("L{idx}_ret")),
             span: f.span,
@@ -1269,6 +1285,21 @@ impl<'a> FnGen<'a> {
             let off = self.spill_off(self.depth - n);
             self.raw_op("ldr", &r.x(), "x29", off, 8);
         }
+    }
+
+    /// A new place in the frame that nothing else uses (bead
+    /// domain-pascal-l8rpl): what a routine needs after a call that may
+    /// come back a second time, when everything else that was not in the
+    /// frame, and what lay below it, may have been written over.
+    fn new_kept(&mut self) -> usize {
+        self.kept += 1;
+        self.kept - 1
+    }
+
+    /// `op` (`str` or `ldr`) of the 64-bit `reg` and the place `slot` of
+    /// [`Self::new_kept`].  Uses x16.
+    fn keep(&mut self, op: &str, reg: &str, slot: usize) {
+        self.e(format!("{KEEP}\t{op}\t{reg}\t{slot}"));
     }
 
     /// The frame slot of the evaluation stack's entry 10 + `m`'s rotated
@@ -1608,7 +1639,16 @@ impl<'a> FnGen<'a> {
             total += 64;
             total
         });
+        let kept_base = total;
+        total += round(8 * self.kept as i64, 16);
         for l in &mut body_code {
+            if let Some(k) = l.trim_start().strip_prefix(KEEP) {
+                let k: Vec<&str> = k.trim_start().split('\t').collect();
+                let slot: i64 = k[2].parse().expect("a place's number");
+                let own = std::mem::take(&mut self.code);
+                self.raw_op(k[0], k[1], "x29", -(kept_base + 8 * (slot + 1)), 8);
+                *l = std::mem::replace(&mut self.code, own).join("\n");
+            }
             if l.trim() == NLG_SP {
                 *l = if total < 4096 {
                     format!("\tsub\tsp, x29, #{total}")
@@ -2830,27 +2870,47 @@ impl<'a> FnGen<'a> {
             return self.plain_call(c);
         }
         // The values held in registers are not there when it comes back a
-        // second time: they are kept below SP's place at the call.
+        // second time, and what is below the frame (the areas of the calls
+        // this one is an argument of) or in a slot of the evaluation stack
+        // may be another's: each call keeps them in places of its own.  The
+        // counts of the loops around it have theirs ([`Self::for_loop`]).
         self.calls_abnormal = true;
-        let live = self.depth.min(EVAL.len()) as i64;
-        let room = round(8 * live, 16);
-        if live > 0 {
-            self.e(format!("sub\tsp, sp, #{room}"));
-            for j in 0..live {
-                self.e(format!("str\tx{}, [sp, #{}]", EVAL[j as usize], 8 * j));
-            }
+        self.twice += 1;
+        let n = EVAL.len();
+        let from = self.depth.saturating_sub(n);
+        let live: Vec<(usize, usize)> =
+            (from.max(self.counts)..self.depth).map(|j| (j % n, self.new_kept())).collect();
+        let spilled: Vec<(usize, usize)> =
+            (self.counts..from).map(|m| (m, self.new_kept())).collect();
+        let area: Vec<usize> = (0..self.open / 8).map(|_| self.new_kept()).collect();
+        for &(j, k) in &live {
+            self.keep("str", &format!("x{}", EVAL[j]), k);
+        }
+        for &(m, k) in &spilled {
+            self.raw_op("ldr", "x17", "x29", self.spill_off(m), 8);
+            self.keep("str", "x17", k);
+        }
+        for (j, &k) in area.iter().enumerate() {
+            self.e(format!("ldr\tx17, [sp, #{}]", 8 * j));
+            self.keep("str", "x17", k);
         }
         self.plain_call(c)?;
-        if live > 0 {
-            for j in 0..live {
-                self.e(format!("ldr\tx{}, [sp, #{}]", EVAL[j as usize], 8 * j));
-            }
-            self.e(format!("add\tsp, sp, #{room}"));
+        for (j, &k) in area.iter().enumerate() {
+            self.keep("ldr", "x17", k);
+            self.e(format!("str\tx17, [sp, #{}]", 8 * j));
+        }
+        for &(m, k) in &spilled {
+            self.keep("ldr", "x17", k);
+            self.raw_op("str", "x17", "x29", self.spill_off(m), 8);
+        }
+        for &(j, k) in &live {
+            self.keep("ldr", &format!("x{}", EVAL[j]), k);
         }
         Ok(())
     }
 
-    /// [`Self::call`] of a routine that comes back once.
+    /// [`Self::call`] without what a second return needs of the values
+    /// held around it.
     fn plain_call(&mut self, c: &Call) -> Res<()> {
         let n = c.args.len();
         let fpp = matches!(c.callee, Callee::Fpp { .. });
@@ -3017,6 +3077,7 @@ impl<'a> FnGen<'a> {
         let stack = round(off, 16);
         if stack > 0 {
             self.e(format!("sub\tsp, sp, #{stack}"));
+            self.open += stack;
         }
         // Right to left, as the m68k pushes them (an argument's temporary
         // or call is formed where it would be pushed).
@@ -3089,6 +3150,7 @@ impl<'a> FnGen<'a> {
             let res = self.fpp(words, &srcs);
             if stack > 0 {
                 self.e(format!("add\tsp, sp, #{stack}"));
+                self.open -= stack;
             }
             for (_, r) in held {
                 self.pop(r);
@@ -3180,6 +3242,18 @@ impl<'a> FnGen<'a> {
                 }
             }
         }
+        // The address of a record result that comes back in registers, for a
+        // second return.
+        let again = (is_abnormal_call(c) && hidden.is_some_and(result_in_regs)).then(|| {
+            let k = self.new_kept();
+            if let Some(at) = stage[0] {
+                self.e(format!("ldr\tx17, [sp, #{at}]"));
+                self.keep("str", "x17", k);
+            } else if let Some(&(0, t)) = held.first() {
+                self.keep("str", &t.x(), k);
+            }
+            k
+        });
         match &c.callee {
             Callee::External(s) if user() && !self.pool.user.own.contains_key(s) => {
                 let i = intern(&mut self.pool.user.calls, (s.clone(), call_heading(c)));
@@ -3234,7 +3308,10 @@ impl<'a> FnGen<'a> {
         // A record result in registers, stored into its temporary, byte
         // for byte (the temporary is the result's size).
         if let Some(h) = hidden.filter(|&h| result_in_regs(h)) {
-            if let Some(at) = stage[0] {
+            if let Some(k) = again {
+                self.keep("ldr", "x10", k);
+                self.store_result_regs("x10", h);
+            } else if let Some(at) = stage[0] {
                 self.e(format!("ldr\tx10, [sp, #{at}]"));
                 self.store_result_regs("x10", h);
             } else if let Some(&(0, t)) = held.first() {
@@ -3243,6 +3320,7 @@ impl<'a> FnGen<'a> {
         }
         if stack > 0 {
             self.e(format!("add\tsp, sp, #{stack}"));
+            self.open -= stack;
         }
         if let Some(p) = ptr {
             self.pop(p);
@@ -4214,10 +4292,25 @@ impl<'a> FnGen<'a> {
             self.e(format!("sub\t{}, x10, x9", vf.x()));
         }
         self.pop(vt);
+        let (start, twice) = (self.code.len(), self.twice);
+        self.counts += 1;
         self.label(&top);
         self.loops.push((step.clone(), exit.clone()));
         self.stmts(&l.body)?;
         self.loops.pop();
+        self.counts -= 1;
+        // With a call that may come back twice in the body, the count is in
+        // the frame: a cleanup handler finds how many passes are left when
+        // it runs, not when it was set (bead domain-pascal-l8rpl; as in
+        // Apollo's code, Reported by ../source: /lib/awslib
+        // uet_$static_cleanup).  `dpc-ir` does the same for a body that a
+        // nested routine's `goto` reaches.
+        let left = (self.twice != twice).then(|| self.new_kept());
+        if let Some(k) = left {
+            self.keep("str", &vf.x(), k);
+            let store = self.code.pop().expect("just made");
+            self.code.insert(start, store);
+        }
         self.label(&step);
         // `-g`: the step takes the `for`'s line again.
         self.loc(at);
@@ -4231,8 +4324,14 @@ impl<'a> FnGen<'a> {
         self.store(&t.x(), av, nbytes(ity));
         self.free(av);
         self.pop(t);
+        if let Some(k) = left {
+            self.keep("ldr", &vf.x(), k);
+        }
         self.e(format!("cbz\t{}, {exit}", vf.x()));
         self.e(format!("sub\t{0}, {0}, #1", vf.x()));
+        if let Some(k) = left {
+            self.keep("str", &vf.x(), k);
+        }
         self.e(format!("b\t{top}"));
         self.label(&exit);
         self.pop(vf);

@@ -67,7 +67,8 @@ ilp32 skip 4-byte pointers
 # use PtrInt (include/ptrint.ins.pas) otherwise (owner, 2026-11-26).
 
 array_fn_result expect little-endian memory dumps
-abnormal_registers skip needs a cleanup handler (tools/exectest/stubs.s, m68k)
+abnormal_registers skip a call that comes back twice: --m68k-data and --native-user only (docs/aarch64.md)
+abnormal_loops skip as abnormal_registers
 record_files skip needs the run time (PAS_$RESET, PAS_$PUT, PAS_$GET, PAS_$EOF)
 text_read skip needs the run time (PAS_$RESET, and a file named in PAS_$OPEN)
 fp_mathchip skip its digits are the MC68881's, with a 64-bit mantissa

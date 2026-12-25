@@ -59,7 +59,6 @@ for_long_low skip the original compiler's low-word bound (m68k only); exec-a64/f
 for_ubound expect an unsigned word index to a bound below 0: the original's low word on the m68k, the value elsewhere
 for_uindex expect an unsigned word index to a bound below 0: the original's low word on the m68k, the value elsewhere
 for_wide expect an unsigned word or longword index to a bound below 0: compared unsigned on the m68k, by value elsewhere
-abnormal_registers skip needs a cleanup handler (tools/exectest/stubs.s, m68k)
 record_files skip needs the run time (PAS_$RESET, PAS_$PUT, PAS_$GET, PAS_$EOF)
 text_read skip reads input (no input under the PROM)
 fp_mathchip skip its digits are the MC68881's, with a 64-bit mantissa

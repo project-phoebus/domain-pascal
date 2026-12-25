@@ -89,31 +89,52 @@ pub fn substitute_constants(f: &mut Function, abnormal: &HashSet<String>) {
 
 /// Whether `body` calls one of `names`.
 pub(crate) fn calls_any(body: &[Stmt], names: &HashSet<String>) -> bool {
-    fn callee(c: &Call, names: &HashSet<String>) -> bool {
-        matches!(&c.callee, Callee::External(n) | Callee::Local(n) | Callee::Section(n)
-            if names.contains(n))
-            || c.args.iter().any(|a| match a {
-                Arg::Call { call, .. } => callee(call, names),
-                Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, names),
-                Arg::Address { .. } => false,
-            })
-    }
-    fn expr(e: &Expr, names: &HashSet<String>) -> bool {
-        let mut found = false;
-        walk_expr(e, &mut |x| {
-            if let Expr::Call { call, .. } = x {
-                found |= callee(call, names);
-            }
-        });
-        found
-    }
-    if names.is_empty() {
-        return false;
-    }
+    !names.is_empty() && any_call(body, &|c| is_of(c, names))
+}
+
+/// Whether `body` has a call with a call of one of `names` among its
+/// arguments.
+pub(crate) fn calls_in_arguments(body: &[Stmt], names: &HashSet<String>) -> bool {
+    any_call(body, &|c| {
+        c.args.iter().any(|a| match a {
+            Arg::Call { call, .. } => callee(call, &|c| is_of(c, names)),
+            Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, &|c| is_of(c, names)),
+            Arg::Address { .. } => false,
+        })
+    })
+}
+
+fn is_of(c: &Call, names: &HashSet<String>) -> bool {
+    matches!(&c.callee, Callee::External(n) | Callee::Local(n) | Callee::Section(n)
+        if names.contains(n))
+}
+
+/// Whether `is` holds for call `c` or one in its arguments.
+fn callee(c: &Call, is: &dyn Fn(&Call) -> bool) -> bool {
+    is(c)
+        || c.args.iter().any(|a| match a {
+            Arg::Call { call, .. } => callee(call, is),
+            Arg::Value { value, .. } | Arg::Temp { value, .. } => expr(value, is),
+            Arg::Address { .. } => false,
+        })
+}
+
+fn expr(e: &Expr, is: &dyn Fn(&Call) -> bool) -> bool {
+    let mut found = false;
+    walk_expr(e, &mut |x| {
+        if let Expr::Call { call, .. } = x {
+            found |= callee(call, is);
+        }
+    });
+    found
+}
+
+/// Whether `is` holds for a call in `body`.
+fn any_call(body: &[Stmt], is: &dyn Fn(&Call) -> bool) -> bool {
     let mut found = false;
     crate::visit_stmts(body, &mut |s| {
         if let StmtKind::Call(c) = &s.kind {
-            found |= callee(c, names);
+            found |= callee(c, is);
         }
     });
     // Function calls in expressions: those of the statements' values and
@@ -138,22 +159,18 @@ pub(crate) fn calls_any(body: &[Stmt], names: &HashSet<String>) -> bool {
     found
         || values
             .iter()
-            .any(|e| expr(e, names) || cond_calls(e, names))
+            .any(|e| expr(e, is) || cond_calls(e, is))
 }
 
 /// Calls inside the conditions of an `Expr::Test` (which `walk_expr`
 /// does not enter).
-fn cond_calls(e: &Expr, names: &HashSet<String>) -> bool {
-    fn c(cond: &Cond, names: &HashSet<String>) -> bool {
+fn cond_calls(e: &Expr, is: &dyn Fn(&Call) -> bool) -> bool {
+    fn c(cond: &Cond, is: &dyn Fn(&Call) -> bool) -> bool {
         let e = |x: &Expr| {
             let mut found = false;
             walk_expr(x, &mut |y| match y {
-                Expr::Call { call, .. } => {
-                    found |= matches!(&call.callee,
-                        Callee::External(n) | Callee::Local(n) | Callee::Section(n)
-                        if names.contains(n))
-                }
-                Expr::Test(t) => found |= c(t, names),
+                Expr::Call { call, .. } => found |= is(call),
+                Expr::Test(t) => found |= c(t, is),
                 _ => {}
             });
             found
@@ -161,15 +178,15 @@ fn cond_calls(e: &Expr, names: &HashSet<String>) -> bool {
         match cond {
             Cond::Compare { lhs, rhs, .. } => e(lhs) || e(rhs),
             Cond::Test(x) | Cond::Odd(x) => e(x),
-            Cond::Not(a) => c(a, names),
+            Cond::Not(a) => c(a, is),
             Cond::AndThen(a, b) | Cond::OrElse(a, b) | Cond::And(a, b) | Cond::Or(a, b) => {
-                c(a, names) || c(b, names)
+                c(a, is) || c(b, is)
             }
             Cond::Block { .. } | Cond::SetEmpty { .. } => false,
         }
     }
     match e {
-        Expr::Test(t) => c(t, names),
+        Expr::Test(t) => c(t, is),
         _ => false,
     }
 }

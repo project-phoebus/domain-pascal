@@ -89,3 +89,44 @@ int32_t EXEC_$NINE(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e, int32_
 {
     return a + b + c + d + e + f + g + h + i * 1000;
 }
+
+#ifdef __APPLE__
+#define SYM(n) "_" n
+#define ADR(r, n) "\tadrp " r ", _" n "@PAGE\n\tadd " r ", " r ", _" n "@PAGEOFF\n"
+#else
+#define SYM(n) n
+#define ADR(r, n) "\tadrp " r ", " n "\n\tadd " r ", " r ", :lo12:" n "\n"
+#endif
+#define REC "\tmov w0, w0\n\torr x0, x0, #0x100000000\n"
+/* A cleanup handler, as pfm_$cleanup's (ref 5.5.6, p. 5-19;
+   tests/exec/abnormal_registers.pas): FAULT_$CATCH notes the frame pointer,
+   SP and its return address and returns 0; FAULT_$THROW returns 1 from the
+   call that filled the record, with every other register and what lies below
+   SP written over.  The record holds the number of the note: Pascal's 16
+   bytes are too few for three addresses. */
+uint64_t dpc_faults[16][3];
+uint32_t dpc_nfaults;
+__asm__(
+    "\t.text\n\t.p2align 2\n"
+    "\t.globl " SYM("FAULT_$CATCH") "\n" SYM("FAULT_$CATCH") ":\n"
+    ADR("x9", "dpc_nfaults")
+    "\tldr w10, [x9]\n\tadd w11, w10, #1\n\tstr w11, [x9]\n"
+    "\tand x10, x10, #15\n"
+    REC
+    "\tstr w10, [x0]\n"
+    ADR("x9", "dpc_faults")
+    "\tadd x9, x9, x10, lsl #4\n\tadd x9, x9, x10, lsl #3\n"
+    "\tmov x11, sp\n\tstp x29, x11, [x9]\n\tstr x30, [x9, #16]\n"
+    "\tmov w0, #0\n\tret\n"
+    "\t.globl " SYM("FAULT_$THROW") "\n" SYM("FAULT_$THROW") ":\n"
+    REC
+    "\tldr w10, [x0]\n"
+    ADR("x9", "dpc_faults")
+    "\tadd x9, x9, x10, lsl #4\n\tadd x9, x9, x10, lsl #3\n"
+    "\tldp x29, x11, [x9]\n\tldr x30, [x9, #16]\n\tmov sp, x11\n"
+    "\tmov x0, #0xf00d\n\tmovk x0, #0x0bad, lsl #16\n"
+    "\tmov x12, #32\n"
+    "1:\tstp x0, x0, [x11, #-16]!\n\tsubs x12, x12, #1\n\tb.ne 1b\n"
+    "\t.irp r,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,19,20,21,22,23,24,25,26,27,28\n"
+    "\tmov x\\r, x0\n\t.endr\n"
+    "\tmov w0, #1\n\tret\n");

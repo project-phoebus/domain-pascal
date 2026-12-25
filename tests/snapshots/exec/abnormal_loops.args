@@ -1,0 +1,1 @@
+tests/exec/abnormal_loops.pas -I tests/exec

@@ -1145,6 +1145,11 @@ impl StmtKind {
     }
 }
 
+/// The routines that come back twice whatever their declaration says
+/// (../source
+/// docs/sau31-native-format.md, 6.4).
+pub const TWICE: [&str; 6] = ["pfm_$cleanup", "pfm_$nl_mark", "setjmp", "_setjmp", "sigsetjmp", "vfork"];
+
 /// Visit every statement of `body` and of the sequences nested in it, each
 /// statement before the ones inside it.
 pub fn visit_stmts<'a>(body: &'a [Stmt], f: &mut dyn FnMut(&'a Stmt)) {
