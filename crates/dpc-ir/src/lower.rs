@@ -3002,7 +3002,19 @@ fn lower_routine_in_context(
     let frame = real::place_temps(&mut body, with_slots(counted, elem_temps));
     // Up to March 1988 no call reuses another's temporaries
     // ([`assign_temps`]).
-    let fresh = dates::own_temporaries(p.compiler_date);
+    // Natively, a call that may come back a second time needs what was put
+    // in the temporaries for the call it is an argument of (ref 5.5.6, p.
+    // 5-19; tests/exec-user/abnormal_args.pas; bead domain-pascal-l8rpl).
+    let fresh = dates::own_temporaries(p.compiler_date)
+        || (p.fp_args && {
+            let twice: std::collections::HashSet<String> = p
+                .routines
+                .iter()
+                .filter(|r| r.options.abnormal || crate::TWICE.contains(&r.symbol.to_ascii_lowercase().as_str()))
+                .map(|r| r.symbol.clone())
+                .collect();
+            !twice.is_empty() && crate::constprop::calls_in_arguments(&body, &twice)
+        });
     let frame_size = assign_temps(&mut body, frame, &result_temps, fresh);
     set_call_sections(p, &r.code_section, &r.data_section, &mut body, None);
     if hidden && r.parent.is_some() {

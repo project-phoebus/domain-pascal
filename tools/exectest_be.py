@@ -97,6 +97,8 @@ USER_SKIP = {
 KERNEL_SKIP = {
     'nested_params': ('skip', "a nested routine as an argument: the kernel's routine pointers "
                       'are plain addresses'),
+    'abnormal_registers': ('skip', 'a call that comes back twice: user code only (docs/aarch64.md)'),
+    'abnormal_loops': ('skip', 'as abnormal_registers'),
 }
 
 

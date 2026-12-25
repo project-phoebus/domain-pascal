@@ -625,6 +625,7 @@ compiled without it, and its code is not touched.
 | `x := x + a`, `-`, bits set or cleared, of a volatile object | load, change, store | a call of the kernel's page (8) |
 | `div`, `mod` by a variable | `sdiv` | `cbnz` over `brk #5` first (7.3) |
 | a routine that calls an `options(abnormal)` one | nothing | saves x19-x28, d8-d15; no value held in a register over the call (6.4) |
+| what is held over such a call outside the variables | nothing | in the frame, 8 bytes each, at a place nothing else uses: a `for` loop's count of passes left (kept there throughout), operands, other arguments and their temporaries |
 
 On both: a routine declared `options(abnormal)` saves x19-x28 and d8-d15,
 and a nested routine may name another code section than its enclosing
