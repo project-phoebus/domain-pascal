@@ -21,6 +21,7 @@ fn scratch(name: &str) -> PathBuf {
 
 struct Run {
     code: Option<i32>,
+    stdout: String,
     stderr: String,
     /// The output file `m.s`, if written.
     asm: Option<String>,
@@ -40,6 +41,7 @@ fn run(name: &str, src: &str, args: &[&str]) -> Run {
         .unwrap();
     Run {
         code: out.status.code(),
+        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
         asm: std::fs::read_to_string(dir.join("m.s")).ok(),
     }
@@ -725,4 +727,92 @@ end;
     assert_eq!(r.code, Some(0), "{}", r.stderr);
     assert_eq!(r.stderr.matches("this variant label has already been given").count(), 1, "{}", r.stderr);
     assert!(r.stderr.contains("m.pas:6:7"), "{}", r.stderr);
+}
+
+/// `--list-unset-results`: the functions that can return without their
+/// result, one line each, and no others (bead domain-pascal-vabgd).
+#[test]
+fn list_unset_results() {
+    let src = "module m;
+type
+  r = record a, b: integer; end;
+  c = (red, green);
+procedure stop; options(noreturn); extern; procedure pgm_$exit; extern;
+function g(in n: integer): integer; extern;
+
+function never(in n: integer): integer;
+begin discard(g(n)); end;
+
+function early(in n: integer): integer;
+begin
+  if n = 0 then return;
+  early := 1;
+end;
+
+function branch(in n: integer): integer;
+begin if n = 0 then branch := 1; end;
+
+function none_of(in n: integer): integer;
+begin case n of 1: none_of := 1; 2: none_of := 2; end; end;
+
+function loop(in n: integer): integer;
+var i: integer;
+begin for i := 1 to n do loop := i; end;
+
+function left(in n: integer): integer;
+begin while true do begin if n = 0 then exit; left := 1; return; end; end;
+
+function jump(in n: integer): integer;
+label 1;
+begin if n = 0 then goto 1; jump := 1; 1: end;
+
+function inner(in n: integer): integer;
+  procedure s; begin if n = 0 then inner := 1; end;
+begin s; end;
+
+function self(in n: integer): integer;
+begin if n = 0 then self := 1 else discard(self(n - 1)); end;
+
+procedure fatal; internal; begin stop; end;
+
+function ok1(in n: integer): integer;
+begin if n = 0 then ok1 := 1 else ok1 := 2; end;
+function ok2(in n: integer): integer;
+begin if n = 0 then begin ok2 := 1; return; end; fatal; end;
+function ok3(in n: integer): r;
+begin with ok3 do a := n; end;
+function ok4(in n: c): integer;
+begin case n of red: ok4 := 1; green: ok4 := 2; end; end;
+function ok5(in n: integer): integer;
+  procedure s; begin ok5 := 1; end;
+begin s; end;
+function ok6(in n: integer): integer;
+begin repeat if g(n) = 0 then begin ok6 := 1; exit; end; until false; end;
+function ok7(in n: integer): integer;
+label 1;
+begin if n = 0 then goto 1; stop; 1: ok7 := 1; end;
+function ok8(in n: integer): integer;
+var i: integer;
+begin for i := 1 to 3 do ok8 := i; end;
+function ok9(in n: integer): integer;
+begin if n = 0 then ok9 := 1 else pgm_$exit; end;
+procedure p; begin return; end;
+";
+    let r = run("list_unset_results", src, &["--list-unset-results"]);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let lines: Vec<&str> = r.stdout.lines().map(|l| &l[l.find("m.pas:").unwrap() + 6..]).collect();
+    assert_eq!(
+        lines,
+        [
+            "8: never: result never set, at the end",
+            "11: early: result not set on a path, at the return on line 13",
+            "17: branch: result not set on a path, at the end",
+            "20: none_of: result not set on a path, at the end",
+            "23: loop: result not set on a path, at the end",
+            "27: left: result not set on a path, at the end",
+            "30: jump: result not set on a path, at the end",
+            "34: inner: result not set on a path, at the end",
+            "38: self: result not set on a path, at the end",
+        ]
+    );
 }
