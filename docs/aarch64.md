@@ -185,7 +185,10 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   reference-clarifications, "For bounds outside the index's type";
   `Target::exact_for_bounds`, bead domain-pascal-741l): a longword bound
   of an `integer` index whole, a word sum, difference or negation formed
-  in more than 16 bits (`bound64`).  The m68k takes words there, as the
+  in more than 16 bits (`bound64`).  A type transfer written in the bound
+  is part of its value: `integer(len - 1)` is a signed word there too
+  (`lower.rs` `transfer`, bead domain-pascal-0rebz; exec test
+  `for_transfer`).  The m68k takes words there, as the
   original compiler does (codegen-patterns 7.4).  The index keeps its
   width, so in a pass beyond its type it holds the low bits.  Exec test
   `exec-a64/for_exact`.

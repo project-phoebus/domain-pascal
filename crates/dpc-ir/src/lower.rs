@@ -1050,6 +1050,9 @@ fn lower_tree(
 }
 
 thread_local! {
+    /// Whether a `for` bound is lowered whose own value the target compares
+    /// ([`transfer`]).
+    static EXACT_BOUND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The data sections of which the unit has a block ([`nested`]).
     static UNIT_DATA: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
@@ -8195,7 +8198,12 @@ impl Cx<'_> {
                     const_of(c, Scalar::signed(Width::Long), e.span)
                 }
                 Some(c) => const_of(c, ty, e.span),
-                None if p.exact_for_bounds && p.types.is_integer(e.ty) => value_of(p, e),
+                None if p.exact_for_bounds && p.types.is_integer(e.ty) => {
+                    let before = EXACT_BOUND.with(|b| b.replace(true));
+                    let v = value_of(p, e);
+                    EXACT_BOUND.with(|b| b.set(before));
+                    v
+                }
                 // An index other than a signed word held in a register: an
                 // integer bound wider than the index is kept at its own
                 // width, the target computing the guard and the count there
@@ -14670,7 +14678,33 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
 ///   add.l (0x14,A5),D3; movea.l D3,A1` for `univ_ptr(integer32(p) +
 ///   offset)`, p. 4-199's `UNIV_PTR(INTEGER32(namepointer) + 2)`;
 ///   codegen-patterns 5.2, "Pointer arithmetic").
+///
+/// In a `for` bound compared at its own value (not on the m68k), a target
+/// looks through a conversion of the same width, which mixed operands get
+/// too, and forms a word sum in more bits.  A transfer written there is
+/// part of the value, `integer(len - 1)` a signed word: it goes through a
+/// longword, which nothing looks through (bead domain-pascal-0rebz).
 fn transfer(p: &Program, e: &SExpr, x: &SExpr) -> Res<Expr> {
+    let v = transfer_value(p, e, x)?;
+    let ty = v.ty();
+    let formed = match &v {
+        Expr::Binary { .. } | Expr::Unary { .. } => true,
+        Expr::Convert { value, .. } => value.ty().bytes() == ty.bytes(),
+        _ => false,
+    };
+    if !(formed && ty.bytes() <= 2 && !ty.pointer && EXACT_BOUND.with(|b| b.get())) {
+        return Ok(v);
+    }
+    let through = |value, ty| Expr::Convert {
+        value: Box::new(value),
+        ty,
+        in_place: false,
+    };
+    Ok(through(through(v, Scalar::signed(Width::Long)), ty))
+}
+
+/// [`transfer`], the value alone.
+fn transfer_value(p: &Program, e: &SExpr, x: &SExpr) -> Res<Expr> {
     let ty = scalar_of(p, e)?;
     let v = value_of(p, x)?;
     if v.ty().width != ty.width {
