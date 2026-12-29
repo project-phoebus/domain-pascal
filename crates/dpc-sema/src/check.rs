@@ -276,6 +276,9 @@ pub(crate) struct Checker<'t> {
     /// The members of `var (section_name)` parts, (section, variable,
     /// span), in declaration order, and the order they were allocated
     /// in (ref 3.14, p. 3-52; [`Checker::check_overlay_order`]).
+    /// The size of the array being declared, for `*` as its upper bound
+    /// ([`Self::open_length`]).
+    open_len: Option<i64>,
     overlay_decls: Vec<(String, VarId, Span)>,
     overlay_allocs: Vec<(String, VarId)>,
     next_with: u32,
@@ -376,6 +379,7 @@ impl<'t> Checker<'t> {
             pre_defined: HashSet::new(),
             defines: Vec::new(),
             extern_sections: HashMap::new(),
+            open_len: None,
             overlay_decls: Vec::new(),
             overlay_allocs: Vec::new(),
             next_with: 0,
@@ -1712,9 +1716,24 @@ impl<'t> Checker<'t> {
             T::Subrange { lo, hi } => {
                 let hi = match hi {
                     ast::Bound::Expr(e) => e,
+                    // The size of an initialised array ([`Self::open_length`]).
                     ast::Bound::Star(s) => {
-                        self.unsupported(*s, "an open array bound `*`");
-                        return err;
+                        let Some(n) = self.open_len.take() else {
+                            self.unsupported(*s, "an open array bound `*` without an initial value");
+                            return err;
+                        };
+                        let Some(l) = self.const_int(lo) else {
+                            return err;
+                        };
+                        return self.new_type(TypeKind::Subrange {
+                            base: if l >= -32768 && l + n - 1 <= 32767 {
+                                self.types.builtins.integer16
+                            } else {
+                                self.types.builtins.integer32
+                            },
+                            lo: l,
+                            hi: l + n - 1,
+                        });
                     }
                 };
                 self.subrange(lo, hi, t.span)
@@ -2833,7 +2852,9 @@ impl<'t> Checker<'t> {
         owner: Option<RoutineId>,
         vars_out: &mut Vec<VarId>,
     ) {
+        self.open_len = self.open_length(vd);
         let ty = self.type_expr(&vd.ty);
+        self.open_len = None;
         let kind = vd.alloc.map(|a| a.kind);
         let overlay = section.map(|s| match s {
             ast::SectionName::Ident(i) => i.name.clone(),
@@ -3185,6 +3206,46 @@ impl<'t> Checker<'t> {
                 Some(_) => self.error(span, format!("`{name}` cannot be defined")),
             }
         }
+    }
+
+    /// The number of elements the initial value of `x : array[lo..*] of T :=
+    /// v` gives the array's first dimension (ref 3.11.1.5, p. 3-42: "The
+    /// compiler defines the upper bound once it has counted the number of
+    /// initializers"): a string's characters, or the values of a list, to
+    /// the last one a key names.  `None`: no `*` there, or nothing to count.
+    fn open_length(&mut self, vd: &ast::VarDecl) -> Option<i64> {
+        let ast::TypeKind::Array { indices, .. } = &vd.ty.kind else {
+            return None;
+        };
+        let ast::TypeKind::Subrange { lo, hi: ast::Bound::Star(_) } = &indices.first()?.kind else {
+            return None;
+        };
+        // What is wrong with the value is reported where it is laid out.
+        let reported = self.errors.len();
+        let n = match vd.init.as_ref()? {
+            ast::Init::Expr(e) => match self.expr(e).value {
+                Some(ConstValue::Str(s)) => Some(s.len() as i64),
+                Some(ConstValue::Char(_)) => Some(1),
+                _ => None,
+            },
+            ast::Init::List { items, .. } => (|| {
+                let l = self.const_int(lo)?;
+                let (mut next, mut most) = (0, 0);
+                for it in items {
+                    next = match it {
+                        ast::InitItem::Value(_) => next + 1,
+                        ast::InitItem::Repeat { count, .. } => next + self.const_int(count.as_ref()?)?,
+                        ast::InitItem::Keyed { key, key_hi: None, .. } => self.const_int(key)? - l + 1,
+                        ast::InitItem::Keyed { key_hi: Some(ast::Bound::Expr(h)), .. } => self.const_int(h)? - l + 1,
+                        _ => return None,
+                    };
+                    most = most.max(next);
+                }
+                Some(most)
+            })(),
+        };
+        self.errors.truncate(reported);
+        n.filter(|&n| n > 0)
     }
 
     /// `define x [:= v];` (ref 7.2.2, p. 7-5).
