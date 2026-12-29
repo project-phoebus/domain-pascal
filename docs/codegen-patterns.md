@@ -16537,8 +16537,10 @@ A5 offsets aside):
   with `pea f` as the file (siotf say_hello 0x877A `pea (0xC02,A5)`); a
   `var f: text` parameter or `p^` of a `^text` passes the address it
   holds, `move.l f,-(SP)` (bind +0x145B0, +0x14098).
-- Not supported for `text`: `reset`, `get`/`put`, `eof`/`eoln`, `page`,
-  `read` from a file; for any file `open` with a buffer size, a pathname
+- `eof(f)`/`eoln(f)`: `pea f; jsr pas_$eof` or `pas_$eoln`, as for a file
+  of records below; no `f`, or `input`: the run time's `PAS_$INPUT` (ref
+  pp. 4-73, 4-75; no site; bead domain-pascal-6ta6j).
+- Not supported for `text`: `get`/`put`, `page`; for any file `open` with a buffer size, a pathname
   or history in a variable (no site seen).
 
 **Files of records** (Verified at /etc/audit/audit_daemon, Rev 8.7(10);
