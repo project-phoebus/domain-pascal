@@ -1337,6 +1337,11 @@ non-`_ASM` `I` segment split at map symbols and `link` words, as
     Refused (no site known): a one-byte set (`[byte] set of 0..7`).  `dpc`:
     `dpc-ir` `pool_const`; golden `sets/set_compares`; exec test
     `set_compares`.
+  - **A double constant (Reported by domain-fortran)** is a cell of its
+    eight bytes: ftn.m68k (Rev 8.89) expr_syn 0x5263C and 0x52A04 `pea
+    (d,PC)` of one cell of zeros, 0x542E4, for `0.0` to an `in x: univ
+    double` (bead domain-pascal-cb5z7; its place among the other cells is
+    not checked).  Exec test `set_expr_member`.
   - **A string constant to an array of char (Verified at the sites;
     implemented, bead domain-pascal-jgtd).**  A string constant passed
     by address to a value or `in` parameter that is an unpacked array of
@@ -4969,6 +4974,12 @@ this pair.
   domain-pascal-15kt).  Golden `control/one_bit`; exec test `onebit`.
   (The earlier lead: ../source pascal-translation-notes finding 2; bead
   domain-pascal-ogzd.)
+- **`in` on a computed set (Reported by domain-fortran).**  The set in a
+  register, then the element, then `btst`: ftn.m68k (Rev 8.89)
+  ck_var_ident 0x6BB34 `move.w (0x11e,A5),D0; moveq #15,D1; andi.w
+  #0xdfbf,D0; and.b (10,A0),D1; btst D1,D0` for `dtype in numeric_types -
+  [dt_complex, dt_dcomplex]`.  `dpc` does not interleave the two.  Bead
+  domain-pascal-g20rz; exec test `set_expr_member`.
 - **Set constants** sit in data, for example the two 32-byte `set of char`
   tables at the start of the OLD_DIR data segment 0xE7FD24 (Reported:
   `name-dir-subsystems.md`); initialised static sets in the routine's
@@ -10584,7 +10595,11 @@ split as `tools/loopalign.py` does; ad-hoc scripts, not kept).
   Records with bytes no field covers compare every byte, padding
   included, and a size two beyond a multiple of 4 is a `cmpm.w` loop
   (Reported by ../source: db's asm get_expr 0x112A2, two 50-byte
-  opval_t holding a small set, `cmpm.w` ×25).  Reported by ../source,
+  opval_t holding a small set, `cmpm.w` ×25), a count past `moveq`'s
+  loaded by `move.w` (Reported by domain-fortran: ftn.m68k, Rev 8.89,
+  options_statement 0x69B88 `lea (-9264,A6),A1; move.w #4628,D1; cmpm.w
+  (A0)+,(A1)+; dbne D1,*-2; beq.s`, 9258 bytes; bead
+  domain-pascal-c6ljs).  Reported by ../source,
   SR10.2 /com/bind and /com/bind_sr9.7 (best effort, no kernel site;
   bead domain-pascal-6t2v): an array of `char` of more than 128
   characters against a string constant (padded to its length) compares

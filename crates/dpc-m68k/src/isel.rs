@@ -17886,15 +17886,17 @@ impl Selector {
             6 => (Size::W, 3),
             // Two words beyond a multiple of 4: a `cmpm.w` loop (Reported
             // by ../source: db's asm get_expr 0x112A2, two 50-byte records
-            // as 25 words).
-            s if s % 4 == 2 && (10..=256).contains(&s) => (Size::W, s / 2),
+            // as 25 words), whatever the count (Reported by domain-fortran:
+            // ftn.m68k options_statement 0x69B88 `lea (-9264,A6),A1;
+            // move.w #4628,D1; cmpm.w (A0)+,(A1)+; dbne D1,*-2; beq.s`,
+            // 9258 bytes; bead domain-pascal-c6ljs).
+            s if s % 4 == 2 && (10..=0x10000).contains(&s) => (Size::W, s / 2),
             s if s % 4 == 0 && (32..=512).contains(&s) => (Size::L, s / 4),
             // Best effort (not byte-identical): other sizes in a `cmpm`
             // loop of the largest unit that divides the size (longwords,
-            // words, bytes), as the 6-byte and 32-byte forms are; the
-            // count is `moveq`'s.
+            // words, bytes), as the 6-byte and 32-byte forms are.
             s if s >= 1
-                && (s % 4 == 0 && s / 4 <= 128 || s % 2 == 0 && s / 2 <= 128 || s <= 128) =>
+                && (s % 4 == 0 && s / 4 <= 0x8000 || s % 2 == 0 && s / 2 <= 0x8000 || s <= 0x8000) =>
             {
                 best_effort(
                     self.span,
@@ -35436,6 +35438,28 @@ impl Selector {
                     src: ea,
                     dst: Ea::Reg(Reg::D(r)),
                 });
+                self.out.push(Insn::Btst {
+                    bit,
+                    dst: Ea::Reg(Reg::D(r)),
+                });
+                return Ok(r);
+            }
+            // A computed set: in a register, then the element (Reported by
+            // domain-fortran: ftn.m68k ck_var_ident 0x6BB34 `move.w
+            // (0x11e,A5),D0; moveq #15,D1; andi.w #0xdfbf,D0; and.b
+            // (10,A0),D1; btst D1,D0`, the two interleaved there; bead
+            // domain-pascal-g20rz).  An element that is a call's result
+            // first, so that nothing is held across the call.
+            e if matches!(e.ty().width, Width::Word | Width::Long) => {
+                let early = match elem {
+                    Expr::Load { .. } => None,
+                    e => Some(bit_of(self, e)?),
+                };
+                let r = self.eval_d(e)?;
+                let bit = match early {
+                    Some(b) => b,
+                    None => bit_of(self, elem)?,
+                };
                 self.out.push(Insn::Btst {
                     bit,
                     dst: Ea::Reg(Reg::D(r)),

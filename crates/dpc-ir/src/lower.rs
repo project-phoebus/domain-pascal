@@ -12876,6 +12876,18 @@ fn pool_const(p: &Program, v: &ConstValue, ty: TypeId, span: Span) -> Res<PoolCo
             text: None,
         });
     }
+    if let (ConstValue::Real(r), 8) = (v, size) {
+        // A double: its eight bytes, a cell of its own type (Reported by
+        // domain-fortran: ftn.m68k expr_syn 0x5263C and 0x52A04 `pea
+        // (d,PC)` of one cell of zeros at 0x542E4 for `r8_conv(r, rlen_r4,
+        // 0.0)`; bead domain-pascal-cb5z7).
+        return Ok(PoolConst {
+            bytes: int_cell(p, *r as i64, Width::Quad),
+            key: ty.0,
+            symbol: None,
+            text: None,
+        });
+    }
     if *v == ConstValue::Nil && size == 8 && p.pointer_size == 8 {
         // `nil` by address on a target with 8-byte pointers: a cell of 8
         // zeros (docs/aarch64.md).
