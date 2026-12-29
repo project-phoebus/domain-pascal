@@ -1610,7 +1610,14 @@ impl<'a> FnGen<'a> {
         // integer registers' (`dpc-sema`; `Target::native_record_results`).
         let hidden = i64::from(f.hidden_result.is_some());
         let nhome = (nslots as i64).min(8 + hidden);
-        let home = round(8 * nhome, 16);
+        // With the m68k's data model the parameters on the stack are read
+        // from a copy in this frame, just above the registers' homes (at
+        // the offsets they have elsewhere), and the caller's words are
+        // `stack_copy` bytes further up: they are never written, since a
+        // call of a `variable` routine (ref 5.5.5, p. 5-17) may stop short
+        // of them, and what is there is then the caller's own frame.
+        let stack_copy = if m68k_data() { round(8 * (nslots as i64 - nhome), 16) } else { 0 };
+        let home = round(8 * nhome, 16) + stack_copy;
         // A routine a non-local `goto` reaches saves every callee-saved
         // register it could be handed back: the frames the `goto` leaves
         // do not restore theirs, so this routine's epilogue restores its
@@ -1715,15 +1722,19 @@ impl<'a> FnGen<'a> {
         if m68k_data() {
             // Turned round, so that a value is where it is big-endian; and
             // those on the stack, which the caller put there in the
-            // machine's order, in their places.
+            // machine's order, in this frame's copy (`stack_copy`).
             for k in 0..nint {
                 self.mem_op("str", &format!("x{k}"), "x29", at(k), 8);
             }
             k = nint;
             for (o, n) in stack_params(f) {
                 let r = if n == 8 { "x9" } else { "w9" };
-                let (ld, st) = if n == 2 { ("ldrh", "strh") } else { ("ldr", "str") };
-                self.raw_op(ld, r, "x29", o, n);
+                let (ld, st) = match n {
+                    1 => ("ldrb", "strb"),
+                    2 => ("ldrh", "strh"),
+                    _ => ("ldr", "str"),
+                };
+                self.raw_op(ld, r, "x29", o + stack_copy, n);
                 self.mem_op(st, r, "x29", o, n);
             }
         }
@@ -4463,7 +4474,7 @@ fn stack_params(f: &Function) -> Vec<(i64, u32)> {
         .map(|p| (p.offset as i64, nbytes(p.ty)))
         .chain(f.address_params.iter().map(|&o| (o as i64, 4)))
         .chain(f.param_copies.iter().map(|c| (c.slot as i64, 4)))
-        .filter(|&(o, n)| o >= 16 + 8 * 8 && n > 1)
+        .filter(|&(o, _)| o >= 16 + 8 * 8)
         .collect();
     v.sort();
     v.dedup();

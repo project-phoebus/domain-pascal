@@ -473,8 +473,10 @@ convention.  In `emit.rs`:
 - `mem_op_al` turns a value round after a load and before a store; `raw_op`
   does not, for what only the routine sees (saved registers, spills).
 - `follow` makes an address of a pointer: `orr x, x, #0x100000000`.
-- Register arguments are stored turned round in their homes, stack arguments
-  turned in their places, at entry.
+- Register arguments are stored turned round in their homes at entry, and
+  stack arguments in a copy just above those, in the routine's own frame.
+  The caller's words are not written: a call of a `variable` routine may
+  stop short of them (bead domain-pascal-55fre).
 - `address_cell` and `fixup_list`: addresses in initialised data;
   `runtime/aarch64/m68k_data.c` completes them.
 
