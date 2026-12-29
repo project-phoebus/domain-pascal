@@ -1529,7 +1529,9 @@ fn constant_set_refusals() {
         let e = error(&format!("{CONST_TYPES}{src}"));
         assert!(e.contains(want), "{src}: {e}");
     };
-    // A boolean element: true is 0xFF, `btst` would take bit 31.
+    // A boolean element, no site: its ordinal, best effort without
+    // `--strict` (true is 0xFF, `btst` would take bit 31; bead
+    // domain-pascal-45v; exec test boolean_set).
     refused(
         "function t(b: boolean): boolean; options(val_param); begin t := b in [true] end;",
         "with a boolean element",

@@ -13591,13 +13591,6 @@ fn set_member(p: &Program, lhs: &SExpr, rhs: &SExpr, set_width: Width) -> Res<Ex
     }
     if set_width == Width::Word && runtime {
         match elem.ty().width {
-            Width::Byte if p.types.is_boolean(lhs.ty) => {
-                return Err(unsupported(
-                    lhs.span,
-                    "`in` on a one-word constant set with a boolean element (no site, \
-                     codegen-patterns 5.1; a boolean's true is 0xFF) is",
-                ))
-            }
             // A 4-byte element as it is, the constant a longword, `btst
             // Dk,Dn`: best effort (not byte-identical; bead
             // domain-pascal-338r, domain-c's gap 23; no kernel site).
@@ -13720,6 +13713,26 @@ fn within_word(p: &Program, e: &SExpr) -> bool {
     masked(e).is_some_and(|(_, c)| c <= 15) || typed
 }
 
+/// The member a boolean value names, 0 or 1, as a word: `true` is 16#FF in
+/// memory (ref 3.5.3, p. 3-11) and member 1 of a set of boolean, by its top
+/// bit as an index of an array ([`boolean_ordinal`]).  Best effort: no site
+/// known (bead domain-pascal-45v).
+fn boolean_member(v: Expr, span: Span) -> Res<Expr> {
+    best_effort(
+        span,
+        "a set with a boolean element (its ordinal by `lsr.b #7`, as an array index: no site, \
+         codegen-patterns 5.1) is",
+    )?;
+    let word = Scalar::signed(Width::Word);
+    Ok(match v {
+        Expr::Const { value, .. } => Expr::Const {
+            value: i64::from(value != 0),
+            ty: word,
+        },
+        v => convert(boolean_ordinal(v), word),
+    })
+}
+
 /// The run-time element `e` of an `in` on a set of at most a longword: one
 /// masked by a word's constant is a word whatever its type (Reported by
 /// domain-c: a longword's low word, cc.a88k lir_main_$entry 0x249772
@@ -13729,6 +13742,9 @@ fn within_word(p: &Program, e: &SExpr) -> bool {
 fn member_value(p: &Program, e: &SExpr) -> Res<Expr> {
     let v = value_of(p, e)?;
     let word = Scalar::signed(Width::Word);
+    if p.types.is_boolean(e.ty) {
+        return boolean_member(v, e.span);
+    }
     if !masked(e).is_some_and(|(_, c)| c <= 0x7fff) {
         return Ok(v);
     }
@@ -14042,10 +14058,13 @@ fn set_built(p: &Program, x: &SExpr, ty: Scalar) -> Option<Box<Addr>> {
 }
 
 /// A run-time set member as a word (ref 3.9.3: ordinals 0..1023): an
-/// enumeration or integer16 value as it is, a char or boolean byte
-/// zero-extended.
+/// enumeration or integer16 value as it is, a char byte zero-extended, a
+/// boolean its ordinal ([`boolean_member`]).
 fn set_element(p: &Program, x: &SExpr) -> Res<Expr> {
     let v = value_of(p, x)?;
+    if p.types.is_boolean(x.ty) {
+        return boolean_member(v, x.span);
+    }
     match v.ty().width {
         // `abs` of a word (unsigned, codegen-patterns 8, "abs"): as a
         // signed word, an `integer`'s form (its values 0..32767 are the
