@@ -13213,6 +13213,12 @@ fn univ_const_type(
         // vol_$validate_lvl 0x22930 `pea (0x229A0,PC)`, the cell `A987`
         // for the cookie FEDCA987; bead domain-pascal-x9srt).
         Ok(fty)
+    } else if matches!(v, ConstValue::Nil) && !fint {
+        // And for a smaller one, as the integer below (Reported by
+        // ../source: Apollo's example /usr/X11/examples/pascal/xhw1.pas
+        // passes `nil` to xopendisplay's `in display: univ x_string`, a
+        // packed array[0..0] of char; its code is in no image).
+        Ok(cty)
     } else if cs == 4 && cs > fs && int && !fint {
         // A 4-byte integer constant for a smaller non-integer parameter: its
         // own type, not cut (PROC2's debug_setup_internal 0xE419E8 passes
