@@ -188,7 +188,10 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   in more than 16 bits (`bound64`).  A type transfer written in the bound
   is part of its value: `integer(len - 1)` is a signed word there too
   (`lower.rs` `transfer`, bead domain-pascal-0rebz; exec test
-  `for_transfer`).  The m68k takes words there, as the
+  `for_transfer`).  A signed run-time longword against one of
+  `0..2147483647`: both widened by the sign, so the same bits outside the
+  subrange are the same value (bead domain-pascal-vhiay; exec test
+  `for_long_unsigned`).  The m68k takes words there, as the
   original compiler does (codegen-patterns 7.4).  The index keeps its
   width, so in a pass beyond its type it holds the low bits.  Exec test
   `exec-a64/for_exact`.

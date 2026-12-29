@@ -4333,11 +4333,33 @@ impl<'a> FnGen<'a> {
         }
     }
 
+    /// [`Self::bound64`]; `signed`: a longword, widened by its sign
+    /// whatever its type ([`Self::for_loop`]).
+    fn for_bound(&mut self, e: &Expr, signed: bool) -> Res<R> {
+        if !signed {
+            return self.bound64(e);
+        }
+        let r = self.expr(e)?;
+        self.ext64(&r.x(), r, Scalar::signed(Width::Long));
+        Ok(r)
+    }
+
     fn for_loop(&mut self, l: &ForLoop) -> Res<()> {
         let at = self.span;
         let ity = l.index.ty;
         let idx = l.home.clone().unwrap_or(Addr::Frame(l.index.offset));
-        let vf = self.bound64(&l.from)?;
+        // A signed longword and one of `0..2147483647`: both widened by the
+        // sign.  No value of the subrange changes; one outside it, the same
+        // bits in both bounds, gives one pass as on the m68k, not 2**32 + 1
+        // (Reported by ../source: /etc/chuvol's `badspot_$read_lv`, a
+        // damaged label; bead domain-pascal-vhiay).  Two unsigned bounds
+        // compare unsigned, as there.
+        let long = |e: &Expr, sign| {
+            nbytes(e.ty()) == 4 && e.ty().sign == sign && !matches!(e, Expr::Const { .. })
+        };
+        let mixed = long(&l.from, Sign::Signed) && long(&l.to, Sign::Unsigned)
+            || long(&l.from, Sign::Unsigned) && long(&l.to, Sign::Signed);
+        let vf = self.for_bound(&l.from, mixed)?;
         // A local index is set before the guard ([`ForLoop`]); one kept in
         // memory elsewhere only when the loop runs, so an empty range
         // leaves it as it was (RINGLOG_$CNTL's nested 0xE721EC `bmi`
@@ -4347,7 +4369,7 @@ impl<'a> FnGen<'a> {
             self.store(&vf.x(), av, nbytes(ity));
             self.free(av);
         }
-        let vt = self.bound64(&l.to)?;
+        let vt = self.for_bound(&l.to, mixed)?;
         let exit = self.new_label();
         let top = self.new_label();
         let step = self.new_label();
