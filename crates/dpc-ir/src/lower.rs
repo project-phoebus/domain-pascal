@@ -13717,15 +13717,20 @@ fn within_word(p: &Program, e: &SExpr) -> bool {
 /// memory (ref 3.5.3, p. 3-11) and member 1 of a set of boolean, by its top
 /// bit as an index of an array ([`boolean_ordinal`]).  Best effort: no site
 /// known (bead domain-pascal-45v).
-fn boolean_member(v: Expr) -> Expr {
+fn boolean_member(v: Expr, span: Span) -> Res<Expr> {
+    best_effort(
+        span,
+        "a set with a boolean element (its ordinal by `lsr.b #7`, as an array index: no site, \
+         codegen-patterns 5.1) is",
+    )?;
     let word = Scalar::signed(Width::Word);
-    match v {
+    Ok(match v {
         Expr::Const { value, .. } => Expr::Const {
             value: i64::from(value != 0),
             ty: word,
         },
         v => convert(boolean_ordinal(v), word),
-    }
+    })
 }
 
 /// The run-time element `e` of an `in` on a set of at most a longword: one
@@ -13738,7 +13743,7 @@ fn member_value(p: &Program, e: &SExpr) -> Res<Expr> {
     let v = value_of(p, e)?;
     let word = Scalar::signed(Width::Word);
     if p.types.is_boolean(e.ty) {
-        return Ok(boolean_member(v));
+        return boolean_member(v, e.span);
     }
     if !masked(e).is_some_and(|(_, c)| c <= 0x7fff) {
         return Ok(v);
@@ -14058,7 +14063,7 @@ fn set_built(p: &Program, x: &SExpr, ty: Scalar) -> Option<Box<Addr>> {
 fn set_element(p: &Program, x: &SExpr) -> Res<Expr> {
     let v = value_of(p, x)?;
     if p.types.is_boolean(x.ty) {
-        return Ok(boolean_member(v));
+        return boolean_member(v, x.span);
     }
     match v.ty().width {
         // `abs` of a word (unsigned, codegen-patterns 8, "abs"): as a
