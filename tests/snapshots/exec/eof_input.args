@@ -1,0 +1,1 @@
+tests/exec/eof_input.pas -I tests/exec
