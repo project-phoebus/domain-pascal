@@ -7040,6 +7040,15 @@ impl Cx<'_> {
                         span: s.span,
                     });
                 }
+                // `varying := array of char` (ref p. 4-206).
+                SStmtKind::Assign { target, value }
+                    if matches!(p.types.kind(p.types.canon(target.ty)), TypeKind::Varying { .. })
+                        && value.value.is_none()
+                        && value.is_designator()
+                        && p.types.char_array_len(value.ty).is_some() =>
+                {
+                    out.extend(array_to_varying(p, s, target, value)?)
+                }
                 SStmtKind::Assign { target, value } if hidden_call(p, value).is_some() => {
                     out.extend(self.hidden_call_assignment(s, target, value)?)
                 }
@@ -12566,6 +12575,51 @@ fn varying_source(p: &Program, s: &SExpr, key: TypeId) -> Res<Arg> {
         slot: 4,
         value: None,
     })
+}
+
+/// `v := a`, `a` an array of char ("varying := array of char", p. 4-206):
+/// made a varying string by the run time's `pas_$ctov` in a temporary
+/// ([`varying_source`]), then copied into `v` by longwords (Reported by
+/// domain-fortran: ftn.m68k, Rev 8.89, main's preprocess 0x5CD64..0x5CD8A
+/// `move.w #1024,-(SP); pea (A5); pea (-4164,A6); jsr pas_$ctov; lea
+/// (10,SP),SP; lea (-4164,A6),A1; lea (-2064,A6),A0; move.w (A1),D0;
+/// addq.w #2,D0; lsr.w #2,D0; move.l (A1)+,(A0)+; dbf`; cc.m68k's c_main
+/// alike; bead domain-pascal-8aokt).
+fn array_to_varying(p: &Program, s: &SStmt, target: &SExpr, value: &SExpr) -> Res<Vec<Stmt>> {
+    best_effort(
+        s.span,
+        "a character array assigned to a variable-length string (made one by the run time's \
+         PAS_$CTOV, then copied; no kernel site) is",
+    )?;
+    if volatile_access(p, target).is_some() {
+        return Err(unsupported(
+            s.span,
+            "a character array assigned to a volatile or device variable-length string (no site) is",
+        ));
+    }
+    let Arg::Call { call, .. } = varying_source(p, value, target.ty)? else {
+        unreachable!("a character array's PAS_$CTOV")
+    };
+    let Some(Arg::Address { addr: src, .. }) = call.args.first() else {
+        unreachable!("PAS_$CTOV's result")
+    };
+    let src = src.clone();
+    let n = p.types.char_array_len(value.ty).expect("a character array");
+    Ok(vec![
+        Stmt {
+            kind: StmtKind::Call(*call),
+            span: s.span,
+        },
+        Stmt {
+            kind: StmtKind::VaryingCopy {
+                dst: addr_of(p, target)?,
+                src,
+                dst_bytes: p.types.size(target.ty),
+                src_bytes: varying_temp_bytes(n),
+            },
+            span: s.span,
+        },
+    ])
 }
 
 /// `v := substr(s, start, length)` ("Substr", p. 4-189): the run time's

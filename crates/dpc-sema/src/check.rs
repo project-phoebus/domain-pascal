@@ -4766,7 +4766,18 @@ impl<'t> Checker<'t> {
     fn assign(&mut self, target: &ast::Expr, value: &ast::Expr) -> StmtKind {
         let t = self.assign_target(target);
         let v = self.expr(value);
-        if !self.types.is_error(t.ty) {
+        // "varying := array of char" (p. 4-206): "The length of the resulting
+        // string is the number of elements in the source character array",
+        // an error when that is "larger than the maximum size of the
+        // destination string".  In an assignment only: an argument stays
+        // refused (bead domain-pascal-8aokt).
+        let promoted = v.value.is_none()
+            && v.is_designator()
+            && matches!(
+                (self.types.kind(self.types.canon(t.ty)), self.types.char_array_len(v.ty)),
+                (TypeKind::Varying { max, .. }, Some(n)) if n <= *max
+            );
+        if !self.types.is_error(t.ty) && !promoted {
             // Error 79, p. 9-32.
             self.check_assignable(t.ty, &v, value.span);
         }
