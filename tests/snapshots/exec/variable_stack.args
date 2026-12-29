@@ -1,0 +1,1 @@
+tests/exec/variable_stack.pas -I tests/exec
