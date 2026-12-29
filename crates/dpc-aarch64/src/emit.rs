@@ -2158,11 +2158,13 @@ impl<'a> FnGen<'a> {
                 let align = eff_align(b.align, b.off).min(1 << scale.trailing_zeros().min(4));
                 let rb = self.materialize(b)?;
                 let ri = self.expr(index)?;
-                let ext = if index.ty().sign == Sign::Signed {
-                    "sxtw"
-                } else {
-                    "uxtw"
-                };
+                // By the sign of its 32 bits whatever its type: an element
+                // before the array (`w[k + 1]`, k below -1, the sum typed
+                // unsigned by the array's bounds) is there on the m68k,
+                // whose addresses are formed in 32 bits, and no array has
+                // 2**31 elements (Reported by ../source; exec test
+                // `index_before`).
+                let ext = "sxtw";
                 let it = index.ty();
                 if nbytes(it) == 8 {
                     return Err(unsupported(self.span, "a pointer as an array index is"));

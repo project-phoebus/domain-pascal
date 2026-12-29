@@ -195,6 +195,10 @@ callee:          register arguments 1..8, stored at entry (x29+16 ..)
   original compiler does (codegen-patterns 7.4).  The index keeps its
   width, so in a pass beyond its type it holds the low bits.  Exec test
   `exec-a64/for_exact`.
+- **An array index** is extended to the 64-bit address by the sign of its
+  32 bits, whatever its type (bead domain-pascal-60gt5; exec test
+  `index_before`): the m68k forms addresses in 32 bits, so an element
+  before the array is before it there too.
 - **Copies** go forward a longword at a time, like `move.l (An)+,(Am)+`,
   so an overlapping copy gives what it gives on the m68k.  A string
   constant assigned to an array of char is blank-padded (ref p. 4-204).
