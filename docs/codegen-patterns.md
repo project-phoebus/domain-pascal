@@ -4974,6 +4974,11 @@ this pair.
   domain-pascal-15kt).  Golden `control/one_bit`; exec test `onebit`.
   (The earlier lead: ../source pascal-translation-notes finding 2; bead
   domain-pascal-ogzd.)
+- **A boolean element** of `in` or of a constructor is made its ordinal,
+  0 or 1, by the top bit (`lsr.b #7`), as an index is (5.2): `true` is
+  16#FF in memory (ref 3.5.3, p. 3-11).  Best effort, no site known; it
+  was taken for member 255 mod 32 before (bead domain-pascal-45v; exec
+  test `boolean_set`).
 - **`in` on a computed set (Reported by domain-fortran).**  The set in a
   register, then the element, then `btst`: ftn.m68k (Rev 8.89)
   ck_var_ident 0x6BB34 `move.w (0x11e,A5),D0; moveq #15,D1; andi.w
