@@ -29939,9 +29939,14 @@ impl Selector {
                 Ok(Val::Tmp(d))
             }
             Width::Long => {
-                if let (Some(l), Some(r)) =
-                    (Self::word_part(lhs, ty.sign), Self::word_part(rhs, ty.sign))
-                {
+                // A signed result used as a longword: the longword routines
+                // below, `integer32(n) div d mod 10` the calls M$DIS$LLW and
+                // M$OIS$WLW (Reported by domain-fortran: ftn.m68k, Rev 8.89,
+                // iostmt_syn make_default_filename 0x5B452 `move.w D0,D3;
+                // ext.l D3`, 0x5B460, 0x5B46E; bead domain-pascal-k7c4g).
+                // `divs.w` would overflow for -32768 div -1.
+                let words = (Self::word_part(lhs, ty.sign), Self::word_part(rhs, ty.sign));
+                if let (true, (Some(l), Some(r))) = (narrow || !signed, words) {
                     // Two words (a `0..65535` subrange has an integer32
                     // host): the word division; used as a longword, an
                     // unsigned result is zero-extended into a new register
@@ -29952,12 +29957,6 @@ impl Selector {
                     let v = self.div(op, &l, &r, wty, false)?;
                     if narrow {
                         return Ok(v);
-                    }
-                    if signed {
-                        return Err(unsupported(
-                            self.span,
-                            "a signed word quotient or remainder used as a longword is",
-                        ));
                     }
                     let d = self.alloc_d()?;
                     self.out.push(Insn::Clr {
