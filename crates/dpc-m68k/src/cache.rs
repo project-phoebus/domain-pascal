@@ -951,44 +951,39 @@ pub fn store_cache(
             st.entries.retain(|e| {
                 !defs.contains(&reg_code(e.reg))
                     && match &e.loc {
-                        Loc::Plain(ea) => !addr_regs(ea).iter().any(|r| defs.contains(r)),
-                        Loc::Field(..) => true,
+                        // A field through a pointer that is itself read
+                        // through a register (`p^.sub^.kind`): with the
+                        // register changed it is another pointer.
+                        Loc::Plain(ea) | Loc::Field(ea, _) => {
+                            !addr_regs(ea).iter().any(|r| defs.contains(r))
+                        }
                     }
             });
-            for d in &defs {
-                st.base.remove(d);
-            }
+            st.base.retain(|a, v| {
+                !defs.contains(a) && !addr_regs(v).iter().any(|r| defs.contains(r))
+            });
         }
         // Writes of memory.
         if let Some((w, ws, _)) = &written {
             let wb = bytes(*ws);
             st.entries
                 .retain(|e| !may_overlap(w, wb, &e.loc, bytes(e.size), frame_escaped));
-            // The pointer variables the write may change.
-            let gone: Vec<Ea> = st
-                .base
-                .values()
-                .filter(|v| may_overlap(w, wb, &Loc::Plain((*v).clone()), 4, frame_escaped))
-                .cloned()
-                .collect();
-            st.entries
-                .retain(|e| !matches!(&e.loc, Loc::Field(v, _) if gone.contains(v)));
-            st.base.retain(|_, v| !gone.contains(v));
+            // The pointer variables the write may change: a field read
+            // through one is another object's then, whether or not a
+            // register is still known to hold the pointer (Reported by
+            // domain-fortran; bead domain-pascal-zw5go).
+            let gone = |v: &Ea| may_overlap(w, wb, &Loc::Plain(v.clone()), 4, frame_escaped);
+            st.entries.retain(|e| !matches!(&e.loc, Loc::Field(v, _) if gone(v)));
+            st.base.retain(|_, v| !gone(v));
         } else if unknown_write {
             if let Some((w, _)) = mem_write(&out[k]) {
                 let w = Loc::Plain(w.clone());
                 let wb = if matches!(out[k], Insn::Fpu(_)) { 8 } else { 4 };
                 st.entries
                     .retain(|e| !may_overlap(&w, wb, &e.loc, bytes(e.size), frame_escaped));
-                let gone: Vec<Ea> = st
-                    .base
-                    .values()
-                    .filter(|v| may_overlap(&w, wb, &Loc::Plain((*v).clone()), 4, frame_escaped))
-                    .cloned()
-                    .collect();
-                st.entries
-                    .retain(|e| !matches!(&e.loc, Loc::Field(v, _) if gone.contains(v)));
-                st.base.retain(|_, v| !gone.contains(v));
+                let gone = |v: &Ea| may_overlap(&w, wb, &Loc::Plain(v.clone()), 4, frame_escaped);
+                st.entries.retain(|e| !matches!(&e.loc, Loc::Field(v, _) if gone(v)));
+                st.base.retain(|_, v| !gone(v));
             }
         }
         // A pointer register loaded from a variable.
