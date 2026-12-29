@@ -642,13 +642,19 @@ pub(super) fn file_op(p: &Program, st: &SStmt, b: Builtin, args: &[SExpr]) -> Re
 
 /// `eof(f)` of a `file of T` ("Eof", p. 4-73): `pas_$eof(f)`, a boolean in
 /// D0.b (SR10.2 /etc/audit/audit_daemon 0x9668 `pea (-296,A6); jsr
-/// pas_$eof; addq.w #4,SP; tst.b D0`; bead domain-pascal-ra1ie).
-pub(super) fn eof(p: &Program, e: &SExpr, f: &SExpr) -> Res<Expr> {
-    best_effort(e.span, "`eof` (a call of the run time's PAS_$EOF; no kernel site) is")?;
+/// pas_$eof; addq.w #4,SP; tst.b D0`; bead domain-pascal-ra1ie), and
+/// `eoln(f)` ("Eoln", p. 4-75): `pas_$eoln(f)`, its heading alike (../source
+/// lib/ftnlib/pasio.pas).  No `f`: the standard input (no site; bead
+/// domain-pascal-6ta6j).
+pub(super) fn eof(p: &Program, e: &SExpr, routine: &str, f: Option<&SExpr>) -> Res<Expr> {
+    best_effort(e.span, "`eof`/`eoln` (calls of the run time's PAS_$EOF and PAS_$EOLN; no kernel site) is")?;
     Ok(Expr::Call {
         call: Call {
-            callee: runtime_callee(p, "PAS_$EOF"),
-            args: vec![file_var(p, f)?],
+            callee: runtime_callee(p, routine),
+            args: vec![match f {
+                Some(f) => file_var(p, f)?,
+                None => file(p, "PAS_$INPUT"),
+            }],
             pad: 0,
             link: None,
             abi: None,

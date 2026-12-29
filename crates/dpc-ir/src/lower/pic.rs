@@ -644,6 +644,9 @@ fn expr(w: &mut Walk, x: &SExpr) {
             if *builtin == dpc_sema::Builtin::Eof {
                 w.call_of("PAS_$EOF".to_string());
             }
+            if *builtin == dpc_sema::Builtin::Eoln {
+                w.call_of("PAS_$EOLN".to_string());
+            }
         }
         ExprKind::Transfer(y) => expr(w, y),
         _ => {}

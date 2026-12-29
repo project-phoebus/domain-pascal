@@ -36,8 +36,8 @@ PAS_$REWRITE:
 	.globl	PAS_$CLOSE
 PAS_$CLOSE:
 	illegal
-| RESET, PUT, GET and EOF of a file of records.
-	.irp	n,RESET,PUT,GET,EOF
+| RESET, PUT, GET and EOF of a file of records; EOLN of a text file.
+	.irp	n,RESET,PUT,GET,EOF,EOLN
 	.globl	PAS_$\n
 PAS_$\n:
 	illegal

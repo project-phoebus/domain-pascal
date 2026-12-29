@@ -506,6 +506,8 @@ impl<'t> Checker<'t> {
             // "Reset" p. 4-164, "Eof" p. 4-73, "Put" and "Get" (ref 8).
             ("reset", Builtin::Reset),
             ("eof", Builtin::Eof),
+            // "Eoln", p. 4-75.
+            ("eoln", Builtin::Eoln),
             ("put", Builtin::Put),
             ("get", Builtin::Get),
             ("new", Builtin::New),
@@ -5859,6 +5861,9 @@ impl<'t> Checker<'t> {
                 self.error(span, format!("type `{}` used as a value", id.name));
                 self.error_expr(span)
             }
+            // Without a file, the standard input ("Eof", p. 4-73; "Eoln",
+            // p. 4-75).
+            Sym::Builtin(b @ (Builtin::Eof | Builtin::Eoln)) => self.builtin_fn(b, &id.name, &[], span),
             Sym::Builtin(_) => {
                 self.error(span, format!("`{}` needs arguments", id.name));
                 self.error_expr(span)
@@ -7480,6 +7485,33 @@ impl<'t> Checker<'t> {
 
     fn builtin_fn(&mut self, b: Builtin, name: &str, args: &[ast::Expr], span: Span) -> Expr {
         let bi = self.types.builtins;
+        // "Eof", p. 4-73: "If you do not specify filename, Domain Pascal
+        // assumes that the file is standard input (input)"; "Eoln", p. 4-75,
+        // the same.  `input` is that file whatever the program's heading
+        // names: the compiler ignores its file list (2.2.1).
+        if matches!(b, Builtin::Eof | Builtin::Eoln) {
+            let standard = match args {
+                [] => true,
+                [ast::Expr { kind: ast::ExprKind::Name(f), .. }] => {
+                    if f.name == "output" && self.lookup("output").is_none() {
+                        // Its error, ref 9: "Procedure cannot be performed on
+                        // OUTPUT file."
+                        self.error(span, format!("`{name}` cannot be used on the standard output"));
+                        return self.error_expr(span);
+                    }
+                    f.name == "input" && self.lookup("input").is_none()
+                }
+                _ => false,
+            };
+            if standard {
+                return Expr {
+                    kind: ExprKind::Builtin { builtin: b, args: Vec::new() },
+                    ty: bi.boolean,
+                    value: None,
+                    span,
+                };
+            }
+        }
         let want = match b {
             Builtin::Disable
             | Builtin::Enable
@@ -7606,8 +7638,18 @@ impl<'t> Checker<'t> {
             }
             // "Eof", p. 4-73: "The eof function returns a Boolean value."
             Builtin::Eof => {
-                if self.file_elem(xs[0].ty).is_none() || !xs[0].is_designator() {
-                    self.unsupported(span, "`eof` of anything but a `file of T` variable");
+                let text = matches!(self.types.kind(self.types.canon(xs[0].ty)), TypeKind::Text);
+                if !(text || self.file_elem(xs[0].ty).is_some()) || !xs[0].is_designator() {
+                    self.error(span, "`eof` takes a file variable (ref p. 4-73)");
+                    return self.error_expr(span);
+                }
+                bi.boolean
+            }
+            // "Eoln", p. 4-75: "A variable having the text data type."
+            Builtin::Eoln => {
+                let text = matches!(self.types.kind(self.types.canon(xs[0].ty)), TypeKind::Text);
+                if !text || !xs[0].is_designator() {
+                    self.error(span, "`eoln` takes a `text` variable (ref p. 4-75)");
                     return self.error_expr(span);
                 }
                 bi.boolean

@@ -72,3 +72,4 @@ abnormal_loops skip as abnormal_registers
 record_files skip needs the run time (PAS_$RESET, PAS_$PUT, PAS_$GET, PAS_$EOF)
 text_read skip needs the run time (PAS_$RESET, and a file named in PAS_$OPEN)
 fp_mathchip skip its digits are the MC68881's, with a 64-bit mantissa
+eof_text skip needs the run time (PAS_$RESET, and a file named in PAS_$OPEN)

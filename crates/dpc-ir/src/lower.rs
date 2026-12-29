@@ -5895,7 +5895,7 @@ fn var_touched(stmts: &[SStmt], v: VarId, assign: bool) -> bool {
                 .any(|(a, b)| expr(a, v) || b.as_ref().is_some_and(|b| expr(b, v))),
             ExprKind::Call(c) => call(c, v),
             ExprKind::Builtin { builtin, args } => {
-                (matches!(builtin, Builtin::Addr | Builtin::Eof) && args.iter().any(|a| root_var(a) == Some(v)))
+                (matches!(builtin, Builtin::Addr | Builtin::Eof | Builtin::Eoln) && args.iter().any(|a| root_var(a) == Some(v)))
                     || args.iter().any(|a| expr(a, v))
             }
         }
@@ -6003,7 +6003,7 @@ fn walk_body(stmts: &[SStmt], f: &mut dyn FnMut(&SExpr, Use)) {
             }
             ExprKind::Call(c) => call(c, f),
             ExprKind::Builtin { builtin, args } => {
-                let u = if matches!(builtin, Builtin::Addr | Builtin::Eof) {
+                let u = if matches!(builtin, Builtin::Addr | Builtin::Eof | Builtin::Eoln) {
                     Use::Addr
                 } else {
                     Use::Read
@@ -14630,7 +14630,11 @@ fn value_of(p: &Program, e: &SExpr) -> Res<Expr> {
         ExprKind::Builtin {
             builtin: Builtin::Eof,
             args,
-        } => write::eof(p, e, &args[0]),
+        } => write::eof(p, e, "PAS_$EOF", args.first()),
+        ExprKind::Builtin {
+            builtin: Builtin::Eoln,
+            args,
+        } => write::eof(p, e, "PAS_$EOLN", args.first()),
         ExprKind::Index { .. } => Ok(Expr::Load {
             addr: access_of(p, e, true)?,
             ty: scalar_of(p, e)?,

@@ -18,7 +18,8 @@
      7..6 the width's form, 5..4 the size, 3..0 the kind (kind 11, a
      64-bit integer, is dpc's own).
    - PAS_$READ / PAS_$READLN / PAS_$INPUT: `read`/`readln` from the
-     standard input (ref "Read, Readln", p. 4-155).
+     standard input (ref "Read, Readln", p. 4-155); PAS_$EOF / PAS_$EOLN
+     of it (pp. 4-73, 4-75).
    - PAS_$OPEN / PAS_$REWRITE / PAS_$CLOSE: text files written (below).
    - PAS_$NLG2: a non-local `goto` (p. 4-97).
    - PAS_$NEW / PAS_$DISPOSE: `new` and `dispose` (pp. 4-117, 4-64), the
@@ -288,6 +289,36 @@ void PAS_$READLN(void *f)
     (void)f;
     while ((c = getchar()) != EOF && c != '\n')
         ;
+}
+
+/* `eof` and `eoln` ("Eof", p. 4-73; "Eoln", p. 4-75) of the standard input,
+   which a program need not open; a Pascal boolean, 0 or 0xFF.  `eoln` at the
+   end of the file is an error (p. 4-75).  Text files are only written here. */
+static int next_of(const void *f, const char *name)
+{
+    int c;
+    if (f != PAS_$INPUT) {
+        fprintf(stderr, "%s: only of the standard input\n", name);
+        abort();
+    }
+    c = getchar();
+    if (c != EOF) ungetc(c, stdin);
+    return c;
+}
+
+uint8_t PAS_$EOF(void *f)
+{
+    return next_of(f, "PAS_$EOF") == EOF ? 0xFF : 0;
+}
+
+uint8_t PAS_$EOLN(void *f)
+{
+    int c = next_of(f, "PAS_$EOLN");
+    if (c == EOF) {
+        fprintf(stderr, "PAS_$EOLN: read past the end of the file\n");
+        abort();
+    }
+    return c == '\n' ? 0xFF : 0;
 }
 
 /* A non-local `goto` (ref "Goto", p. 4-97): `frame` the target routine's

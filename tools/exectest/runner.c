@@ -243,6 +243,7 @@ static struct stub stubs[] = {
     { "PAS_$PUT" },
     { "PAS_$GET" },
     { "PAS_$EOF" },
+    { "PAS_$EOLN" },
     { "PAS_$CTOV" },      /* its varying strings: pas_$ctov, pas_$substr, */
     { "PAS_$SUBSTR" },    /* pas_$append (below) */
     { "PAS_$APPEND" },
@@ -741,7 +742,7 @@ static void run_stub(struct stub *s)
         || !strcmp(s->name, "PAS_$STR_COMPARE") || !strcmp(s->name, "PAS_$PTOC")
         || !strcmp(s->name, "PAS_$CTOP") || !strcmp(s->name, "PAS_$RESET")
         || !strcmp(s->name, "PAS_$PUT") || !strcmp(s->name, "PAS_$GET")
-        || !strcmp(s->name, "PAS_$EOF")) {
+        || !strcmp(s->name, "PAS_$EOF") || !strcmp(s->name, "PAS_$EOLN")) {
         uint32_t sp = reg(M68K_REG_A7);
         uint32_t d0 = garbage();
         if (!strcmp(s->name, "PAS_$WRITE")) run_pas_write();
@@ -757,8 +758,22 @@ static void run_stub(struct stub *s)
             run_pas_file(s->name);
         else if (!strcmp(s->name, "PAS_$EOF")) {
             struct tfile *t = tfile_of(rd32(sp + 4));
-            if (!t) fail("PAS_$EOF: not open");
-            d0 = (d0 & 0xffffff00) | (t->rewritten || t->eof ? 0xff : 0);
+            /* The standard input, or a text file (its lines are the test's
+               input too), else a file of records. */
+            if (!t || t->size == 0xffffffffu) {
+                check_reading(rd32(sp + 4));
+                int c = getchar();
+                if (c != EOF) ungetc(c, stdin);
+                d0 = (d0 & 0xffffff00) | (c == EOF ? 0xff : 0);
+            } else
+                d0 = (d0 & 0xffffff00) | (t->rewritten || t->eof ? 0xff : 0);
+        }
+        else if (!strcmp(s->name, "PAS_$EOLN")) {
+            check_reading(rd32(sp + 4));
+            int c = getchar();
+            if (c == EOF) fail("PAS_$EOLN: read past the end of the file");
+            ungetc(c, stdin);
+            d0 = (d0 & 0xffffff00) | (c == '\n' ? 0xff : 0);
         }
         else if (!strcmp(s->name, "PAS_$READ")) run_pas_read();
         else if (!strcmp(s->name, "PAS_$CTOV") || !strcmp(s->name, "PAS_$SUBSTR")

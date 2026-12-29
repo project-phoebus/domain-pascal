@@ -741,8 +741,12 @@ pub enum Builtin {
     Close,
     /// `reset(f)` ("Reset", p. 4-164), `f` a `file of T`.  A procedure.
     Reset,
-    /// `eof(f)` ("Eof", p. 4-73), `f` a `file of T`: a boolean function.
+    /// `eof(f)` ("Eof", p. 4-73), `f` a `file of T` or `text` variable: a
+    /// boolean function.  No argument: the standard input.
     Eof,
+    /// `eoln(f)` ("Eoln", p. 4-75), `f` a `text` variable, or the standard
+    /// input as for `eof`: a boolean function.
+    Eoln,
     /// `put(f)` / `get(f)`, `f` a `file of T`: the run time's step that
     /// writes the buffer variable or fills it with the next component.
     /// `write(f, x)` is `f^ := x; put(f)` and `read(f, x)` is `x := f^;
